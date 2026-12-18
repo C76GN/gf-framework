@@ -2,8 +2,8 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "2a0a34888c58f9e7da9035518d4dcef317fecf6834c4a636502da64d5b1f95d8",
-  "class_count": 968,
+  "source_digest": "de1db90d003df7b3ec1e3a01f0ed926eebdbc4daa735b701a45761026dd7cfca",
+  "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
   "packages": [
@@ -246,7 +246,7 @@
       "dependencies": [
         "gf.kernel"
       ],
-      "representative_path": "addons/gf/standard/command/gf_undoable_command.gd"
+      "representative_path": "addons/gf/standard/command/gf_undo_capture_cursor.gd"
     },
     {
       "id": "gf.standard.config",
@@ -3091,7 +3091,7 @@
         {
           "kind": "func",
           "name": "restore_all_models_state",
-          "signature": "func restore_all_models_state(data: Dictionary) -> Dictionary",
+          "signature": "func restore_all_models_state(data: Dictionary, options: Dictionary = {}) -> Dictionary",
           "summary": "从状态字典恢复所有已注册 Model 的数据。",
           "visibility": "public"
         },
@@ -3100,6 +3100,20 @@
           "name": "restore_all_models_state_async",
           "signature": "func restore_all_models_state_async(data: Dictionary, options: Dictionary = {}) -> Dictionary",
           "summary": "分帧恢复所有已注册 Model 的数据。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "configure_model_snapshot_limits",
+          "signature": "func configure_model_snapshot_limits(limits: Dictionary) -> bool",
+          "summary": "为本架构的每个 Model 的快照配置 JSON 容量。保存、恢复、读回和回滚使用同一预算。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "configure_global_history_limits",
+          "signature": "func configure_global_history_limits(limits: Dictionary) -> bool",
+          "summary": "为本架构的全局命令历史配置 JSON 容量。保存、恢复、读回和回滚使用同一预算。",
           "visibility": "public"
         },
         {
@@ -3119,7 +3133,7 @@
         {
           "kind": "func",
           "name": "restore_global_snapshot",
-          "signature": "func restore_global_snapshot(data: Dictionary, command_builder: Callable = Callable()) -> Dictionary",
+          "signature": "func restore_global_snapshot( data: Dictionary, command_builder: Callable = Callable(), options: Dictionary = {} ) -> Dictionary",
           "summary": "从全局快照中恢复整个框架的状态，包含 Model 状态以及可选命令历史记录。",
           "visibility": "public"
         },
@@ -18642,7 +18656,7 @@
           "kind": "signal",
           "name": "history_changed",
           "signature": "signal history_changed(snapshot: Dictionary)",
-          "summary": "历史内容、容量或真实操作锁状态变化时，同步发布有界、只读的值数据快照。",
+          "summary": "历史内容、容量或操作状态变化时同步发布只读快照。架构恢复只同步最终历史，期间忙碌状态请读取 is_processing_operation。",
           "visibility": "public"
         },
         {
@@ -18684,7 +18698,7 @@
           "kind": "var",
           "name": "is_processing_operation",
           "signature": "var is_processing_operation: bool",
-          "summary": "当前是否持有同步或异步历史操作锁，包括命令调用、终态判断和历史提交。",
+          "summary": "当前是否占用历史写入权。架构恢复自预检至完成均为 true，跨帧期间可据此禁用按钮。",
           "visibility": "public"
         },
         {
@@ -18703,16 +18717,23 @@
         },
         {
           "kind": "func",
+          "name": "bind_state_owner",
+          "signature": "func bind_state_owner(architecture: GFArchitecture) -> bool",
+          "summary": "将独立历史关联到其实际写入的 Model 所属架构。注册为本级工具时自动建立关系。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "record",
           "signature": "func record(cmd: GFUndoableCommand) -> void",
-          "summary": "记录一条已经执行完成的命令。",
+          "summary": "记录一条已经执行完成的命令。仍在任一历史双栈中的命令不能再次记录。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "execute_command",
           "signature": "func execute_command(cmd: GFUndoableCommand) -> Variant",
-          "summary": "执行命令并自动记录到撤销栈。",
+          "summary": "执行命令，按 should_record() 的判断记录到撤销栈。异步完成参数与重做采用相同的规范化规则。",
           "visibility": "public"
         },
         {
@@ -18788,29 +18809,43 @@
         {
           "kind": "func",
           "name": "serialize_history",
-          "signature": "func serialize_history() -> Array[Dictionary]",
-          "summary": "将撤销栈序列化为纯数据数组。",
+          "signature": "func serialize_history(budget: GFExecutionBudget) -> Dictionary",
+          "summary": "同步保存撤销栈。只有成功时才提供 data，合法空栈也会成功。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "serialize_full_history",
-          "signature": "func serialize_full_history() -> Dictionary",
-          "summary": "将完整命令历史序列化为纯数据字典。",
+          "signature": "func serialize_full_history(budget: GFExecutionBudget) -> Dictionary",
+          "summary": "同步保存撤销栈和重做栈。只有成功时才提供 data，合法空栈也会成功。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "deserialize_history",
-          "signature": "func deserialize_history(data_array: Array, command_builder: Callable) -> void",
-          "summary": "通过构造器从纯数据恢复撤销栈。",
+          "signature": "func deserialize_history( data_array: Array, command_builder: Callable, budget: GFExecutionBudget ) -> Dictionary",
+          "summary": "同步恢复撤销栈。失败时保留原双栈。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "deserialize_full_history",
-          "signature": "func deserialize_full_history(data: Dictionary, command_builder: Callable) -> void",
-          "summary": "通过构造器从完整历史数据恢复撤销栈与重做栈。",
+          "signature": "func deserialize_full_history( data: Dictionary, command_builder: Callable, budget: GFExecutionBudget ) -> Dictionary",
+          "summary": "同步恢复撤销栈和重做栈。失败时保留原双栈。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "begin_serialize_history",
+          "signature": "func begin_serialize_history(full: bool = false, total_budget: GFExecutionBudget = null) -> GFUndoSnapshotOperation",
+          "summary": "分步保存当前已提交的历史。历史版本或生命周期变化会使本次保存失效。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "begin_deserialize_history",
+          "signature": "func begin_deserialize_history( source: GFUndoSnapshotSource, command_builder: Callable, full: bool = false, total_budget: GFExecutionBudget = null ) -> GFUndoSnapshotOperation",
+          "summary": "分步恢复历史，直至提交、取消或失败期间独占历史写入权。收回来源时放弃恢复。",
           "visibility": "public"
         },
         {
@@ -18963,14 +18998,14 @@
           "kind": "var",
           "name": "stop_on_error",
           "signature": "var stop_on_error: bool = false",
-          "summary": "步骤返回失败结果时是否停止后续步骤。",
+          "summary": "步骤返回失败结果时是否停止后续步骤。run() 开始时读取，运行中修改在下一次生效。",
           "visibility": "public"
         },
         {
           "kind": "var",
           "name": "rollback_on_failure",
           "signature": "var rollback_on_failure: bool = false",
-          "summary": "stop_on_error 生效后，是否对已完成且实现 undo() 的步骤逆序回滚。",
+          "summary": "与 stop_on_error 同时开启时，逆序补偿实现 undo() 的步骤。run() 开始时读取，运行中修改在下一次生效。",
           "visibility": "public"
         },
         {
@@ -19012,7 +19047,7 @@
           "kind": "func",
           "name": "with_failure_policy",
           "signature": "func with_failure_policy(should_stop_on_error: bool = true, should_rollback_on_failure: bool = false) -> GFCommandSequence",
-          "summary": "设置失败处理策略，并返回自身以便链式调用。",
+          "summary": "设置下一次 run() 的失败处理策略，并返回自身以便链式调用。",
           "visibility": "public"
         }
       ]
@@ -47328,6 +47363,13 @@
         },
         {
           "kind": "func",
+          "name": "get_snapshot_source",
+          "signature": "func get_snapshot_source() -> Dictionary",
+          "summary": "供预算捕获借用的只读视图。调用方不得写入嵌套数据，普通读取请使用 to_dict()。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "to_dict",
           "signature": "func to_dict() -> Dictionary",
           "summary": "序列化库存状态。",
@@ -49359,6 +49401,13 @@
         },
         {
           "kind": "func",
+          "name": "get_snapshot_source",
+          "signature": "func get_snapshot_source() -> Dictionary",
+          "summary": "供预算捕获借用的只读视图。调用方不得写入嵌套数据，普通读取请使用 to_dict()。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "to_dict",
           "signature": "func to_dict() -> Dictionary",
           "summary": "序列化进度。",
@@ -51188,6 +51237,13 @@
       "since": "3.17.0",
       "members": [
         {
+          "kind": "signal",
+          "name": "snapshot_restored",
+          "signature": "signal snapshot_restored",
+          "summary": "该 Model 参与的架构恢复已整体提交。此时其他 Model 和命令历史均处于新时间线。",
+          "visibility": "public"
+        },
+        {
           "kind": "var",
           "name": "lifecycle_priority",
           "signature": "var lifecycle_priority: int = 0",
@@ -51280,6 +51336,20 @@
         },
         {
           "kind": "func",
+          "name": "get_snapshot_source",
+          "signature": "func get_snapshot_source() -> Dictionary",
+          "summary": "为有帧预算的捕获取得常数成本的只读视图。默认不支持，不调用 to_dict()。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "uses_snapshot_value_tree",
+          "signature": "func uses_snapshot_value_tree() -> bool",
+          "summary": "显式选择值树投影。默认保留单个模型内的容器共享关系。捕获和恢复期间不得改变策略。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "to_dict",
           "signature": "func to_dict() -> Dictionary",
           "summary": "将此模型的状态序列化为字典，用于存档、状态快照等。",
@@ -51325,6 +51395,13 @@
           "name": "send_simple_event",
           "signature": "func send_simple_event(event_id: StringName, payload: Variant = null) -> void",
           "summary": "发送轻量级 StringName 事件，避免高频 new() 带来的 GC 压力。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "notify_after_restore",
+          "signature": "func notify_after_restore(callback: Callable) -> void",
+          "summary": "发布依赖模型状态的通知。日常修改立即执行，读档期间按调用顺序延至整组提交后执行。回滚时丢弃。",
           "visibility": "public"
         }
       ]
@@ -86869,6 +86946,13 @@
         },
         {
           "kind": "func",
+          "name": "get_snapshot_source",
+          "signature": "func get_snapshot_source() -> Dictionary",
+          "summary": "供预算捕获借用的只读视图。调用方不得写入嵌套数据，普通读取请使用 to_dict()。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "to_dict",
           "signature": "func to_dict() -> Dictionary",
           "summary": "序列化为字典。",
@@ -102274,13 +102358,95 @@
         }
       ]
     },
+    "GFUndoSnapshotOperation": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "standard",
+      "package_id": "gf.standard.base",
+      "path": "addons/gf/standard/command/gf_undo_snapshot_operation.gd",
+      "summary": "GFUndoSnapshotOperation: 调用方驱动的撤销快照捕获或命令历史传输。",
+      "visibility": "public",
+      "category": "runtime_handle",
+      "since": "13.0.0",
+      "members": [
+        {
+          "kind": "func",
+          "name": "step",
+          "signature": "func step(budget: GFExecutionBudget) -> StringName",
+          "summary": "本次推进固定入口剩余步数和原始期限。可收紧额度，放宽或重置不能延长本次推进。只有帧额度耗尽时才保留游标，下一次应传入新预算。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "cancel",
+          "signature": "func cancel() -> bool",
+          "summary": "在操作所属线程取消尚未取得提交资格的捕获，并丢弃未提交结果。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_status",
+          "signature": "func get_status() -> StringName",
+          "summary": "获取当前状态，终态的重复推进不会再次提交。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_stage",
+          "signature": "func get_stage() -> StringName",
+          "summary": "获取下一步或结束时所在阶段。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_result",
+          "signature": "func get_result() -> Dictionary",
+          "summary": "获取结果外壳的浅副本。只有成功的历史保存提供 data，其所有权交给调用方。",
+          "visibility": "public"
+        }
+      ]
+    },
+    "GFUndoSnapshotSource": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "standard",
+      "package_id": "gf.standard.base",
+      "path": "addons/gf/standard/command/gf_undo_snapshot_source.gd",
+      "summary": "GFUndoSnapshotSource: 跨帧捕获的独占输入。交出整个无环图及其嵌套引用的写权限，收回前调用方不得再通过任何别名写入。",
+      "visibility": "public",
+      "category": "runtime_handle",
+      "since": "13.0.0",
+      "members": [
+        {
+          "kind": "func",
+          "name": "take_exclusive",
+          "signature": "static func take_exclusive(data: Variant) -> GFUndoSnapshotSource",
+          "summary": "交出整张图的独占写权限，直到 reclaim() 前禁止通过保留的根或嵌套别名编辑。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "reclaim",
+          "signature": "func reclaim() -> Variant",
+          "summary": "先撤销读取资格，再把整张图交还调用方。重复收回返回 null。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "is_released",
+          "signature": "func is_released() -> bool",
+          "summary": "查询独占输入是否已收回。",
+          "visibility": "public"
+        }
+      ]
+    },
     "GFUndoableCommand": {
       "owner_kind": "class",
       "extends": "GFCommand",
       "module": "standard",
       "package_id": "gf.standard.base",
       "path": "addons/gf/standard/command/gf_undoable_command.gd",
-      "summary": "GFUndoableCommand: 可撤销命令的抽象基类。 继承自 GFCommand，在标准命令的基础上新增撤销能力。 子类须在 execute() 执行前通过 set_snapshot() 保存当前状态快照，",
+      "summary": "GFUndoableCommand: 可撤销命令的抽象基类。 继承自 GFCommand，在标准命令的基础上新增撤销能力。 子类可在修改业务数据前同步或分步保存快照，",
       "visibility": "public",
       "category": "protocol",
       "since": "3.17.0",
@@ -102302,50 +102468,78 @@
         {
           "kind": "func",
           "name": "execute",
-          "signature": "func execute() -> Variant",
-          "summary": "执行命令逻辑。子类必须重写此方法，并建议在此处先调用 set_snapshot()。",
+          "signature": "func execute(_context: HistoryContext = null) -> Variant",
+          "summary": "执行命令逻辑。子类必须重写此方法，并在编辑生效前准备好所需的撤销数据。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "undo",
-          "signature": "func undo() -> Variant",
-          "summary": "撤销命令。子类必须重写此方法，使用 get_snapshot() 还原状态。",
+          "signature": "func undo(_context: HistoryContext) -> Variant",
+          "summary": "撤销命令。子类使用 context.get_snapshot() 或命令自有的撤销数据还原状态。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "should_record",
-          "signature": "func should_record(_execute_result: Variant) -> bool",
+          "signature": "func should_record(_execute_result: Variant, _context: HistoryContext) -> bool",
           "summary": "判断 execute() 返回后是否应该写入命令历史。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "is_undo_successful",
-          "signature": "func is_undo_successful(_undo_result: Variant) -> bool",
+          "signature": "func is_undo_successful(_undo_result: Variant, _context: HistoryContext) -> bool",
           "summary": "判断一次 undo() 的终态结果是否成功。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "is_redo_successful",
-          "signature": "func is_redo_successful(_execute_result: Variant) -> bool",
+          "signature": "func is_redo_successful(_execute_result: Variant, _context: HistoryContext) -> bool",
           "summary": "判断一次重做 execute() 的终态结果是否成功。",
           "visibility": "public"
         },
         {
           "kind": "func",
-          "name": "set_snapshot",
-          "signature": "func set_snapshot(data: Variant) -> bool",
-          "summary": "保存执行前的状态快照。应在 execute() 内部、修改数据之前调用。",
+          "name": "check_snapshot",
+          "signature": "static func check_snapshot(data: Variant) -> Dictionary",
+          "summary": "只检查候选快照。不生成副本、不输出错误、不修改命令或历史。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "try_set_snapshot",
+          "signature": "func try_set_snapshot(data: Variant, budget: GFExecutionBudget) -> Dictionary",
+          "summary": "限制整次写入的工作量。失败保留旧快照，独立预检可直接调用 check_snapshot()。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "try_set_snapshot_blocking",
+          "signature": "func try_set_snapshot_blocking(data: Variant) -> Dictionary",
+          "summary": "显式允许本次同步写入持续阻塞调用线程，适合离线工具。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "begin_set_snapshot",
+          "signature": "func begin_set_snapshot(source: GFUndoSnapshotSource, total_budget: GFExecutionBudget = null) -> GFUndoSnapshotOperation",
+          "summary": "发起可分步的捕获，取代此命令尚未完成的请求。调用方在成功后决定何时应用编辑并记录历史。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "mark_custom_undo_ready",
+          "signature": "func mark_custom_undo_ready() -> void",
+          "summary": "确认命令已准备好自有撤销数据，撤销未完成的捕获并清除旧快照。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "get_snapshot",
           "signature": "func get_snapshot() -> Variant",
-          "summary": "获取由 set_snapshot() 保存的状态快照。在 undo() 中调用以还原数据。",
+          "summary": "获取独立的快照副本。单次读回保留数组、字典及 Packed 数组的共享引用。",
           "visibility": "public"
         }
       ]

@@ -15,6 +15,7 @@
 
 | 类型 | 名称 | 签名 |
 |---|---|---|
+| 信号 | [`snapshot_restored`](#member-gfmodel-signals-snapshot_restored) | `signal snapshot_restored` |
 | 属性 | [`lifecycle_priority`](#member-gfmodel-properties-lifecycle_priority) | `var lifecycle_priority: int = 0` |
 | 方法 | [`get_required_models`](#member-gfmodel-methods-get_required_models) | `func get_required_models() -> Array[Script]:` |
 | 方法 | [`get_required_systems`](#member-gfmodel-methods-get_required_systems) | `func get_required_systems() -> Array[Script]:` |
@@ -28,6 +29,8 @@
 | 方法 | [`dispose`](#member-gfmodel-methods-dispose) | `func dispose() -> void:` |
 | 方法 | [`release_dependencies`](#member-gfmodel-methods-release_dependencies) | `func release_dependencies() -> void:` |
 | 方法 | [`get_save_key`](#member-gfmodel-methods-get_save_key) | `func get_save_key() -> StringName:` |
+| 方法 | [`get_snapshot_source`](#member-gfmodel-methods-get_snapshot_source) | `func get_snapshot_source() -> Dictionary:` |
+| 方法 | [`uses_snapshot_value_tree`](#member-gfmodel-methods-uses_snapshot_value_tree) | `func uses_snapshot_value_tree() -> bool:` |
 | 方法 | [`to_dict`](#member-gfmodel-methods-to_dict) | `func to_dict() -> Dictionary:` |
 | 方法 | [`from_dict`](#member-gfmodel-methods-from_dict) | `func from_dict(_data: Dictionary) -> void:` |
 | 方法 | [`is_lifecycle_active`](#member-gfmodel-methods-is_lifecycle_active) | `func is_lifecycle_active() -> bool:` |
@@ -35,6 +38,22 @@
 | 方法 | [`get_utility`](#member-gfmodel-methods-get_utility) | `func get_utility(utility_type: Script, require_ready: bool = false) -> Object:` |
 | 方法 | [`send_event`](#member-gfmodel-methods-send_event) | `func send_event(event_instance: Object) -> void:` |
 | 方法 | [`send_simple_event`](#member-gfmodel-methods-send_simple_event) | `func send_simple_event(event_id: StringName, payload: Variant = null) -> void:` |
+| 方法 | [`notify_after_restore`](#member-gfmodel-methods-notify_after_restore) | `func notify_after_restore(callback: Callable) -> void:` |
+
+## 信号
+
+<a id="member-gfmodel-signals-snapshot_restored"></a>
+
+### `snapshot_restored`
+
+- API：`public`
+- 首次版本：`13.0.0`
+
+```gdscript
+signal snapshot_restored
+```
+
+该 Model 参与的架构恢复已整体提交。此时其他 Model 和命令历史均处于新时间线。
 
 ## 属性
 
@@ -239,6 +258,40 @@ func get_save_key() -> StringName:
 
 返回：稳定存档键；为空时使用框架默认规则。
 
+<a id="member-gfmodel-methods-get_snapshot_source"></a>
+
+### `get_snapshot_source`
+
+- API：`public`
+- 首次版本：`13.0.0`
+
+```gdscript
+func get_snapshot_source() -> Dictionary:
+```
+
+为有帧预算的捕获取得常数成本的只读视图。默认不支持，不调用 to_dict()。 每个具体脚本须显式覆写此方法。仅增加行为的子类可以转调父类。 项目须保证视图与 to_dict() 的持久化字段一致。不可变视图在整个捕获期间保持不变。 可变视图的单调版本必须覆盖全部相关写入，包括嵌套原地修改和改后改回。此回调不得复制整棵树。
+
+返回：空字典表示不支持，其他情况返回视图及其一致性凭证。
+
+结构：
+
+- `return`: Empty or {view: Dictionary, revision: nonnegative int} or {view: Dictionary, immutable: true}.
+
+<a id="member-gfmodel-methods-uses_snapshot_value_tree"></a>
+
+### `uses_snapshot_value_tree`
+
+- API：`public`
+- 首次版本：`13.0.0`
+
+```gdscript
+func uses_snapshot_value_tree() -> bool:
+```
+
+显式选择值树投影。默认保留单个模型内的容器共享关系。捕获和恢复期间不得改变策略。
+
+返回：仅当持久化和恢复均无需容器共享时返回 true。
+
 <a id="member-gfmodel-methods-to_dict"></a>
 
 ### `to_dict`
@@ -372,3 +425,22 @@ func send_simple_event(event_id: StringName, payload: Variant = null) -> void:
 结构：
 
 - `payload`: {"type": "Variant", "description": "事件附加数据；由事件消费者约定结构。"}
+
+<a id="member-gfmodel-methods-notify_after_restore"></a>
+
+### `notify_after_restore`
+
+- API：`public`
+- 首次版本：`13.0.0`
+
+```gdscript
+func notify_after_restore(callback: Callable) -> void:
+```
+
+发布依赖模型状态的通知。日常修改立即执行，读档期间按调用顺序延至整组提交后执行。回滚时丢弃。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `callback` | 不需要参数的变更回调，可以用 bind 绑定信号参数。 |

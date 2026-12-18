@@ -258,6 +258,16 @@ func test_cross_inventory_transfer_commits_both_models_once() -> void:
 		"有效跨库存转移应生成可提交计划。"
 	)
 	var result: GFInventoryTransferResult = transaction.commit()
+	for model: GFSlotInventoryModel in [source, target]:
+		var view: Dictionary = model.get_snapshot_source()
+		assert_eq(
+			GFVariantData.get_option_int(view, "revision"),
+			model.get_revision()
+		)
+		assert_eq(
+			GFVariantData.as_dictionary(view.get("view")),
+			model.to_dict()
+		)
 
 	assert_true(
 		result.is_successful(),

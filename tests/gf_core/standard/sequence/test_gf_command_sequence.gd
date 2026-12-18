@@ -251,17 +251,17 @@ class HookFailingUndoCommand extends GFUndoableCommand:
 		order = p_order
 
 
-	func execute() -> Variant:
+	func execute(_context: GFUndoableCommand.HistoryContext = null) -> Variant:
 		order.append("execute_command")
 		return null
 
 
-	func undo() -> Variant:
+	func undo(_context: GFUndoableCommand.HistoryContext) -> Variant:
 		order.append("undo_command")
 		return false
 
 
-	func is_undo_successful(undo_result: Variant) -> bool:
+	func is_undo_successful(undo_result: Variant, _context: GFUndoableCommand.HistoryContext) -> bool:
 		hook_count += 1
 		return GFVariantData.to_bool(undo_result, false)
 
@@ -853,6 +853,291 @@ func test_sequence_failure_without_stop_does_not_complete_failed_step() -> void:
 	)
 
 
+class ReusedMove extends GFUndoableCommand:
+	var ticket: Completion
+	var listen_before: bool = false
+	var listen_after: bool = false
+	var position: int = 10
+	var undone: Array[int] = []
+	var verified: Array[int] = []
+	var asynchronous: bool = false
+	var fail_at: int = -1
+	var invalidate: bool = false
+	var request: bool = true
+	var reply: Dictionary = {}
+
+
+	func execute(_context: HistoryContext = null) -> Variant:
+		var source: Dictionary = {
+			"coordinates": [position],
+		}
+		var _saved: Dictionary = try_set_snapshot_blocking(source)
+		if invalidate:
+			var _invalid: Dictionary = try_set_snapshot_blocking(self)
+		source["coordinates"][0] = -1
+		position += 10
+		reply = {
+			"ok": position != fail_at,
+			"rollback_required": request,
+			"charge": 12,
+		}
+		if asynchronous:
+			ticket = Completion.new()
+			if listen_before:
+				var _connected: Error = ticket.completed.connect(_change_during_notice)
+			_finish_and_recapture.call_deferred(reply)
+			return ticket.completed
+		return reply
+
+
+	func rewrite_reply() -> void:
+		if request:
+			reply.clear()
+		else:
+			reply["rollback_required"] = true
+
+
+	func _change_during_notice(result: Dictionary) -> void:
+		result.clear()
+		recapture()
+
+
+	func _finish_and_recapture(result: Dictionary) -> void:
+		if listen_after:
+			var _connected: Error = ticket.completed.connect(_change_during_notice)
+		var _sent: bool = ticket.finish(result)
+		result["rollback_required"] = false
+		recapture()
+
+
+	func undo(context: HistoryContext) -> Variant:
+		var copy: Dictionary = context.get_snapshot()
+		position = copy["coordinates"][0]
+		undone.append(position)
+		copy["coordinates"][0] = -2
+		recapture()
+		return true
+
+
+	func is_undo_successful(_result: Variant, context: HistoryContext) -> bool:
+		verified.append(context.get_snapshot()["coordinates"][0])
+		return verified.back() == position
+
+
+	func recapture() -> void:
+		var _saved: Dictionary = try_set_snapshot_blocking(
+			{
+				"coordinates": [999],
+			}
+		)
+
+
+func test_completion_is_stable_before_both_early_and_late_observers() -> void:
+	for early: bool in [true, false]:
+		var move: ReusedMove = ReusedMove.new()
+		move.asynchronous = true
+		move.listen_before = early
+		move.listen_after = not early
+		move.fail_at = 20
+		var sequence: GFCommandSequence = GFCommandSequence.new([move]).with_failure_policy(true, true)
+		await sequence.run()
+		assert_eq(
+			sequence.last_run_report["rollback_attempted_count"],
+			1
+		)
+		assert_eq(
+			sequence.last_run_report["rollback_status"],
+			&"completed"
+		)
+		assert_eq(
+			sequence.last_run_report["failed_index"],
+			0
+		)
+		assert_eq(
+			move.undone,
+			[10]
+		)
+		assert_eq(
+			move.verified,
+			[10]
+		)
+		assert_false(move.reply.has("ok"))
+
+
+func test_sequence_pins_each_execution_before_completion_and_failure_listeners() -> void:
+	for asynchronous: bool in [false, true]:
+		var move: ReusedMove = ReusedMove.new()
+		move.asynchronous = asynchronous
+		move.fail_at = 30
+		var sequence: GFCommandSequence = GFCommandSequence.new([move, move]).with_failure_policy(true, true)
+		assert_eq(
+			sequence.step_completed.connect(move.recapture.unbind(2)),
+			OK
+		)
+		assert_eq(
+			sequence.step_failed.connect(move.recapture.unbind(3)),
+			OK
+		)
+		await sequence.run()
+		assert_eq(
+			GFVariantData.get_option_string_name(sequence.last_run_report, "rollback_status"),
+			&"completed"
+		)
+		assert_eq(
+			move.undone,
+			[20, 10]
+		)
+		assert_eq(
+			move.verified,
+			[20, 10]
+		)
+		assert_eq(move.position, 10)
+		assert_true(
+			is_same(
+				move.get_snapshot()["coordinates"][0],
+				999
+			)
+		)
+
+
+func test_sequence_step_notifications_cannot_rewrite_reports_or_compensation() -> void:
+	for asynchronous: bool in [false, true]:
+		for request: bool in [false, true]:
+			await _check_reused_reply(asynchronous, request)
+
+
+func _check_reused_reply(asynchronous: bool, request: bool) -> void:
+	var move: ReusedMove = ReusedMove.new()
+	move.asynchronous = asynchronous
+	move.request = request
+	var sequence: GFCommandSequence = GFCommandSequence.new([move]).with_failure_policy(true, true)
+	assert_eq(
+		sequence.step_completed.connect(move.rewrite_reply.unbind(2)),
+		OK
+	)
+	assert_eq(
+		sequence.step_failed.connect(move.rewrite_reply.unbind(3)),
+		OK
+	)
+	assert_eq(
+		sequence.sequence_failed.connect(_consume_failure_report),
+		OK
+	)
+	await sequence.run()
+	var success: Dictionary = sequence.last_run_report["results"][0]["result"]
+	assert_true(
+		is_same(
+			success["charge"],
+			12
+		)
+	)
+	assert_true(
+		is_same(
+			success["rollback_required"],
+			request
+		)
+	)
+	move.position = 10
+	move.fail_at = 20
+	await sequence.run()
+	var report: Dictionary = sequence.last_run_report
+	var failure: Dictionary = report["results"][0]["result"]
+	assert_true(
+		is_same(
+			failure["ok"],
+			false
+		)
+	)
+	assert_true(
+		is_same(
+			failure["rollback_required"],
+			request
+		)
+	)
+	assert_true(
+		is_same(
+			report["rollback_attempted_count"],
+			1 if request else 0
+		)
+	)
+	assert_eq(
+		move.undone.size(),
+		1 if request else 0
+	)
+	assert_eq(
+		move.position,
+		10 if request else 20
+	)
+
+
+func _consume_failure_report(report: Dictionary) -> void:
+	var result: Dictionary = report["results"][0]["result"]
+	result.clear()
+	report.clear()
+
+
+func test_sequence_uses_the_failure_policy_at_run_start_and_resamples_it_next_time() -> void:
+	for enabled: bool in [false, true]:
+		var move: ReusedMove = ReusedMove.new()
+		move.fail_at = 30
+		var sequence: GFCommandSequence = GFCommandSequence.new([move, move]).with_failure_policy(true, enabled)
+		assert_eq(
+			sequence.sequence_started.connect(
+				sequence.with_failure_policy.bind(true, not enabled),
+				CONNECT_ONE_SHOT
+			),
+			OK
+		)
+		await sequence.run()
+		assert_eq(
+			move.position,
+			10 if enabled else 30
+		)
+		assert_eq(
+			move.undone.size(),
+			2 if enabled else 0
+		)
+		move.position = 10
+		move.undone.clear()
+		await sequence.run()
+		assert_eq(
+			move.position,
+			30 if enabled else 10
+		)
+		assert_eq(
+			move.undone.size(),
+			0 if enabled else 2
+		)
+
+
+func test_sequence_never_reuses_the_last_good_snapshot_after_failed_capture() -> void:
+	for asynchronous: bool in [false, true]:
+		await _check_failed_capture(asynchronous)
+
+
+func _check_failed_capture(asynchronous: bool) -> void:
+	var move: ReusedMove = ReusedMove.new()
+	move.invalidate = true
+	move.asynchronous = asynchronous
+	move.fail_at = 20
+	var sequence: GFCommandSequence = GFCommandSequence.new([move]).with_failure_policy(true, true)
+	await sequence.run()
+	assert_eq(
+		GFVariantData.get_option_string_name(sequence.last_run_report, "rollback_status"),
+		&"failed"
+	)
+	var failure: Dictionary = sequence.last_run_report["rollback_errors"][0]
+	assert_eq(
+		GFVariantData.get_option_string(failure, "error"),
+		"snapshot_not_ready"
+	)
+	assert_true(move.undone.is_empty())
+	assert_eq(
+		sequence.last_run_report["rollback_attempted_count"],
+		0
+	)
+
+
 func test_sequence_rollback_on_failure_undoes_completed_steps_reverse_order() -> void:
 	var order: Array[String] = []
 	var sequence: GFCommandSequence = (
@@ -951,6 +1236,10 @@ func test_sequence_rollback_uses_undoable_command_outcome_hook() -> void:
 			"undo_command",
 		],
 		"序列应执行并补偿 GFUndoableCommand。"
+	)
+	assert_eq(
+		sequence.last_run_report["rollback_attempted_count"],
+		1
 	)
 	assert_eq(
 		command.hook_count,

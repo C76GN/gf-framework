@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFCommandHistoryUtility" path="addons/gf/standard/utilities/history/gf_command_history_utility.gd" module="standard" extends="GFUtility" classDigest="6d56328cfcce94ec24e31a434fc3f8c932fa9638369bc2df0af976f1d5fbdaf0">
+<class name="GFCommandHistoryUtility" path="addons/gf/standard/utilities/history/gf_command_history_utility.gd" module="standard" extends="GFUtility" classDigest="88a59db58390dac714d87b82a28290396470abfb58beb778da99ea8bf630216c">
 	<description>GFCommandHistoryUtility: 可撤销命令历史管理器。
 负责维护 `GFUndoableCommand` 的撤销栈与重做栈，
 并提供同步/异步重放与历史序列化能力。</description>
@@ -11,7 +11,7 @@
 	<signals>
 		<member kind="signal" name="history_changed">
 			<signature>signal history_changed(snapshot: Dictionary)</signature>
-			<description>历史内容、容量或真实操作锁状态变化时，同步发布有界、只读的值数据快照。
+			<description>历史内容、容量或操作状态变化时同步发布只读快照。架构恢复只同步最终历史，期间忙碌状态请读取 is_processing_operation。
 监听器只能观察；历史修改请求会被拒绝，init/dispose 仍可使当前生命周期失效。</description>
 			<tags>
 				<tag name="api">public</tag>
@@ -64,7 +64,7 @@
 		</member>
 		<member kind="property" name="is_processing_operation">
 			<signature>var is_processing_operation: bool:</signature>
-			<description>当前是否持有同步或异步历史操作锁，包括命令调用、终态判断和历史提交。</description>
+			<description>当前是否占用历史写入权。架构恢复自预检至完成均为 true，跨帧期间可据此禁用按钮。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="since">12.0.0</tag>
@@ -86,22 +86,36 @@
 				<tag name="api">public</tag>
 			</tags>
 		</member>
+		<member kind="method" name="bind_state_owner">
+			<signature>func bind_state_owner(architecture: GFArchitecture) -&gt; bool:</signature>
+			<description>将独立历史关联到其实际写入的 Model 所属架构。注册为本级工具时自动建立关系。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">architecture: 该历史操作的状态所属架构。应在记录或执行命令前指定。</tag>
+				<tag name="return">历史已有条目、正在执行或架构正在恢复时返回 false。</tag>
+				<tag name="since">13.0.0</tag>
+			</tags>
+		</member>
 		<member kind="method" name="record">
 			<signature>func record(cmd: GFUndoableCommand) -&gt; void:</signature>
-			<description>记录一条已经执行完成的命令。</description>
+			<description>记录一条已经执行完成的命令。仍在任一历史双栈中的命令不能再次记录。
+拒绝时保留双栈，业务层自行处理调用前已经发生的写入。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">cmd: 已执行的命令实例。</tag>
+				<tag name="since">13.0.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="execute_command">
 			<signature>func execute_command(cmd: GFUndoableCommand) -&gt; Variant:</signature>
-			<description>执行命令并自动记录到撤销栈。</description>
+			<description>执行命令，按 should_record() 的判断记录到撤销栈。异步完成参数与重做采用相同的规范化规则。
+同一实例只允许一个活动条目。已被预留或仍在任一历史栈中时，执行前返回 null。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">cmd: 要执行的命令实例。</tag>
 				<tag name="return">`execute()` 的原始返回值；异步命令可由调用方自行 `await`。</tag>
 				<tag name="schema">return: Variant returned by GFUndoableCommand.execute(), including null or Signal.</tag>
+				<tag name="since">1.6.2</tag>
 			</tags>
 		</member>
 		<member kind="method" name="undo_last">
@@ -171,7 +185,7 @@ Signal 完成参数会规范化后传入 `is_redo_successful()`：无参数为 n
 			<description>检查当前是否允许撤销。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="return">有可撤销命令时返回 `true`。</tag>
+				<tag name="return">空闲且栈顶有可用的撤销方案时返回 `true`。当前执行已绑定的快照可在额外捕获失败后继续用于撤销。</tag>
 			</tags>
 		</member>
 		<member kind="method" name="can_redo">
@@ -179,7 +193,7 @@ Signal 完成参数会规范化后传入 `is_redo_successful()`：无参数为 n
 			<description>检查当前是否允许重做。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="return">有可重做命令时返回 `true`。</tag>
+				<tag name="return">空闲且栈顶已为下一次执行准备好撤销方案时返回 `true`。</tag>
 			</tags>
 		</member>
 		<member kind="method" name="get_undo_history">
@@ -199,46 +213,75 @@ Signal 完成参数会规范化后传入 `is_redo_successful()`：无参数为 n
 			</tags>
 		</member>
 		<member kind="method" name="serialize_history">
-			<signature>func serialize_history() -&gt; Array[Dictionary]:</signature>
-			<description>将撤销栈序列化为纯数据数组。</description>
+			<signature>func serialize_history(budget: GFExecutionBudget) -&gt; Dictionary:</signature>
+			<description>同步保存撤销栈。只有成功时才提供 data，合法空栈也会成功。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="return">适合持久化的历史数据。</tag>
-				<tag name="schema">return: Array[Dictionary] serialized command snapshots produced by command serialize() or get_snapshot().</tag>
+				<tag name="param">budget: 必须显式提供整次操作的步数或时间限制，或传 null 允许同步阻塞至结束。</tag>
+				<tag name="return">保存结果。失败时包含错误类型、栈名、条目下标与路径。</tag>
+				<tag name="schema">return: Dictionary with ok, error_kind, stack, index and error_path. Success includes data, a Array of serialized command dictionaries.</tag>
 			</tags>
 		</member>
 		<member kind="method" name="serialize_full_history">
-			<signature>func serialize_full_history() -&gt; Dictionary:</signature>
-			<description>将完整命令历史序列化为纯数据字典。
-包含 `undo` 与 `redo` 两个栈，可用于全量运行时快照恢复。</description>
+			<signature>func serialize_full_history(budget: GFExecutionBudget) -&gt; Dictionary:</signature>
+			<description>同步保存撤销栈和重做栈。只有成功时才提供 data，合法空栈也会成功。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="return">适合持久化的完整历史数据。</tag>
-				<tag name="schema">return: Dictionary with undo and redo Array[Dictionary] stacks.</tag>
+				<tag name="param">budget: 必须显式提供整次操作的步数或时间限制，或传 null 允许同步阻塞至结束。</tag>
+				<tag name="return">保存结果。失败时包含错误类型、栈名、条目下标与路径。</tag>
+				<tag name="schema">return: Dictionary with ok, error_kind, stack, index and error_path. Success includes data, a Dictionary with undo and redo arrays of serialized commands.</tag>
 			</tags>
 		</member>
 		<member kind="method" name="deserialize_history">
-			<signature>func deserialize_history(data_array: Array, command_builder: Callable) -&gt; void:</signature>
-			<description>通过构造器从纯数据恢复撤销栈。
-构建任意条目失败时保持原撤销栈和重做栈不变。</description>
+			<signature>func deserialize_history( data_array: Array, command_builder: Callable, budget: GFExecutionBudget ) -&gt; Dictionary:</signature>
+			<description>同步恢复撤销栈。失败时保留原双栈。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="param">data_array: 历史数据数组。</tag>
-				<tag name="param">command_builder: 负责反序列化命令实例的构造器。</tag>
-				<tag name="schema">data_array: Array[Dictionary] serialized command snapshots produced by serialize_history().</tag>
-				<tag name="since">3.17.0</tag>
+				<tag name="param">data_array: 成功保存结果中的 data。</tag>
+				<tag name="param">command_builder: 从独立条目副本构建命令的同步函数。</tag>
+				<tag name="param">budget: 必须显式提供整次操作的步数或时间限制，或传 null 允许同步阻塞至结束。</tag>
+				<tag name="return">独立恢复允许按容量裁剪，成功时报告裁剪数。失败时包含错误类型、栈名、条目下标与路径。</tag>
+				<tag name="schema">data_array: Array of serialized command dictionaries.</tag>
+				<tag name="schema">return: Dictionary with ok, error_kind, stack, index and error_path. Success includes trimmed_count, trimmed_undo and trimmed_redo.</tag>
+				<tag name="since">1.1.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="deserialize_full_history">
-			<signature>func deserialize_full_history(data: Dictionary, command_builder: Callable) -&gt; void:</signature>
-			<description>通过构造器从完整历史数据恢复撤销栈与重做栈。
-构建任意条目失败时保持原撤销栈和重做栈不变。</description>
+			<signature>func deserialize_full_history( data: Dictionary, command_builder: Callable, budget: GFExecutionBudget ) -&gt; Dictionary:</signature>
+			<description>同步恢复撤销栈和重做栈。失败时保留原双栈。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="param">data: 由 `serialize_full_history()` 生成的字典数据。</tag>
-				<tag name="param">command_builder: 负责反序列化命令实例的构造器。</tag>
-				<tag name="schema">data: Dictionary with undo and redo Array[Dictionary] stacks.</tag>
-				<tag name="since">3.17.0</tag>
+				<tag name="param">data: 成功保存结果中的 data。</tag>
+				<tag name="param">command_builder: 从独立条目副本构建命令的同步函数。</tag>
+				<tag name="param">budget: 必须显式提供整次操作的步数或时间限制，或传 null 允许同步阻塞至结束。</tag>
+				<tag name="return">独立恢复允许按容量裁剪，成功时报告裁剪数。失败时包含错误类型、栈名、条目下标与路径。</tag>
+				<tag name="schema">data: Dictionary with undo and redo arrays of serialized commands.</tag>
+				<tag name="schema">return: Dictionary with ok, error_kind, stack, index and error_path. Success includes trimmed_count, trimmed_undo and trimmed_redo.</tag>
+				<tag name="since">1.6.3</tag>
+			</tags>
+		</member>
+		<member kind="method" name="begin_serialize_history">
+			<signature>func begin_serialize_history(full: bool = false, total_budget: GFExecutionBudget = null) -&gt; GFUndoSnapshotOperation:</signature>
+			<description>分步保存当前已提交的历史。历史版本或生命周期变化会使本次保存失效。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">full: 同时保存重做栈。</tag>
+				<tag name="param">total_budget: 可选整次限制，与每次 step 的额度分开。</tag>
+				<tag name="return">调用方驱动的操作。成功后从 get_result().data 获取保存数据。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="begin_deserialize_history">
+			<signature>func begin_deserialize_history( source: GFUndoSnapshotSource, command_builder: Callable, full: bool = false, total_budget: GFExecutionBudget = null ) -&gt; GFUndoSnapshotOperation:</signature>
+			<description>分步恢复历史，直至提交、取消或失败期间独占历史写入权。收回来源时放弃恢复。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">source: 独占的已保存 data，含嵌套引用。</tag>
+				<tag name="param">command_builder: 从独立条目副本构建命令的同步函数。</tag>
+				<tag name="param">full: 输入包含撤销与重做两栈。单栈成功时清空重做栈。</tag>
+				<tag name="param">total_budget: 可选整次限制。</tag>
+				<tag name="return">由调用方推进或取消的恢复操作。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="bind_history_buttons">

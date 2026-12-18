@@ -370,6 +370,31 @@ var _module_lifecycle_stages: Dictionary = {}
 ## @api private
 var _services: Dictionary = {}
 
+## 子架构也可继承本级历史服务，按活动恢复次数保护此注册位。
+## [br]
+## @api private
+var _history_restore_pins: int = 0
+
+## 只跟踪本级 Model 的执行，不把父链查找锁当作父级恢复。
+## [br]
+## @api private
+var _active_command_writes: int = 0
+
+## 从开始读取基线到提交或回滚结束期间拒绝新的命令写入。
+## [br]
+## @api private
+var _restoring_models: bool = false
+
+## 显式绑定到当前架构的历史，即使服务注册位后来发生变化也不能漏掉旧栈。
+## [br]
+## @api private
+var _state_histories: Array[WeakRef] = []
+
+## 固定历史查询的下一跳，其他服务仍可按当前严格模式和父架构解析。
+## [br]
+## @api private
+var _history_restore_parent: GFArchitecture = null
+
 ## 架构拥有的类型事件系统。
 ## [br]
 ## @api private
@@ -521,7 +546,10 @@ func _init(parent_architecture: GFArchitecture = null) -> void:
 		_GF_ARCHITECTURE_SNAPSHOT_COORDINATOR_SCRIPT.new().configure(
 			_models,
 			Callable(self, &"_get_command_history_store"),
-			DEFAULT_SNAPSHOT_MODELS_PER_FRAME
+			DEFAULT_SNAPSHOT_MODELS_PER_FRAME,
+			_pin_history_service_path,
+			_get_command_history_store.bind(false),
+			_get_owned_history_store
 		)
 	)
 	_assign_parent_architecture(parent_architecture, "_init")
@@ -1149,13 +1177,14 @@ func physics_tick(delta: float) -> void:
 
 
 ## 执行命令实例。支持 await：'await send_command(MyCommand.new())'。
+## 同一命令实例运行时拒绝重复提交，包括历史和序列启动的执行。异步命令在实际完成后才释放运行占用。
 ## command 缺少 execute() 方法时会输出 warning 并返回 null。
 ## [br]
 ## @api public
 ## [br]
 ## @param command: 要执行的命令实例。
 ## [br]
-## @return 命令 execute() 的返回值；空对象或缺少 execute() 时返回 null。
+## @return 命令 execute() 的返回值。命令缺少 execute() 或被拒绝时返回 null。
 ## [br]
 ## @schema return: Variant command result returned by command.execute().
 func send_command(command: Object) -> Variant:
@@ -1165,14 +1194,20 @@ func send_command(command: Object) -> Variant:
 	if not _can_execute_runtime("send_command"):
 		return null
 
+	if not GFCommand.begin_run_for_framework(command, self):
+		return null
 	if not _inject_dependencies_if_needed(
 		command,
 		_get_active_lifecycle_serial_or_unbound(),
 		true
 	):
-		return null
+		return GFCommand.returned_for_framework(command)
 	if command.has_method("execute"):
-		return command.call("execute")
+		return GFCommand.returned_for_framework(
+			command,
+			command.call("execute")
+		)
+	var _released: Variant = GFCommand.returned_for_framework(command)
 	push_warning("[GFArchitecture][architecture.command_execute_missing] send_command ignored the command because it has no execute() method.")
 	return null
 
@@ -2089,6 +2124,8 @@ func register_service(service_key: StringName, provider: Object) -> bool:
 	if provider == null:
 		push_error("[GFArchitecture][architecture.register_service_provider_null] register_service failed: provider is null.")
 		return false
+	if _history_restore_pins > 0 and service_key == SERVICE_COMMAND_HISTORY_STORE:
+		return _get_local_service(service_key) == provider
 	if _topology_mutation != null:
 		return _stage_topology_service_registration(
 			_topology_mutation,
@@ -2121,6 +2158,8 @@ func unregister_service(service_key: StringName, provider: Object = null) -> boo
 		return false
 	if service_key == &"":
 		push_error("[GFArchitecture][architecture.unregister_service_key_empty] unregister_service failed: service_key is empty.")
+		return false
+	if _history_restore_pins > 0 and service_key == SERVICE_COMMAND_HISTORY_STORE:
 		return false
 	if _topology_mutation != null:
 		return _stage_topology_service_unregistration(
@@ -2728,21 +2767,22 @@ func get_all_models_state() -> Dictionary:
 
 
 ## 分帧收集所有已注册 Model 的状态快照。
-## 为保证耦合 Model 的默认持久化一致性，所有 `Model.to_dict()` 会在首次让帧前
-## 同步冻结；`max_models_per_frame` 只分摊冻结数据的物化，不分摊 `to_dict()` 本身。
 ## 等待期间若 Model 注册表身份或稳定键发生变化，捕获会显式失败且不返回 snapshot。
 ## [br]
 ## @api public
 ## [br]
 ## @since 5.0.0
 ## [br]
-## @param options: 可选参数，支持 max_models_per_frame；小于等于 0 时不主动让出帧。
+## 默认仅接收 get_snapshot_source() 提供的有界视图。普通 to_dict() 需显式设置 allow_blocking_model_capture 为 true。
+## 单个 Model 的投影和身份查找可暂停。模型预算跨所有模型和重试累计，超限失败且不交付存档。
 ## [br]
-## @schema options: Dictionary，可包含 max_models_per_frame: int。
+## @param options: max_models_per_frame 控制 Model 之间的让帧，单个 Model 内仍按步数和时间推进。
+## [br]
+## @schema options: Optional model_steps_per_frame: positive int (32768), model_frame_usec: positive int (4000), max_model_work: positive int (33554432), allow_blocking_model_capture: bool, include_model_metrics: bool, max_models_per_frame: int.
 ## [br]
 ## @return 显式捕获 Result；成功时需取 `result.snapshot` 交给存储或恢复接口。
 ## [br]
-## @schema return: Dictionary with ok: bool, optional snapshot: Dictionary keyed by stable model save key, and error: String. A failed result never contains snapshot.
+## @schema return: Dictionary with ok: bool, optional snapshot: Dictionary keyed by stable model save key, and error: String. A failed result never contains snapshot. Optional model_metrics includes steps and identity_comparisons. Model failure phases include model_source_required, source_changed and work_limit_exceeded.
 func get_all_models_state_async(options: Dictionary = {}) -> Dictionary:
 	return await _snapshot_coordinator.get_all_models_state_async(options)
 
@@ -2761,13 +2801,17 @@ func get_all_models_state_async(options: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @schema data: Inner snapshot Dictionary keyed by stable model save key, storing serialized model data; do not pass the outer capture Result.
 ## [br]
+## @param options: 无历史字段且数据改变时默认拒绝覆盖本级非空历史。显式 start_new_timeline=true 使本级双栈与 Model 一起切换。
+## [br]
+## @schema options: Optional start_new_timeline: bool. A supplied command_history always uses its own restore protocol.
+## [br]
 ## @return 原子恢复 Result；任一步失败时回滚已应用 Model。
 ## 失败时 `phase` 标记 validate/apply/commit；`rolled_back` 表示失败前的已应用状态
 ## 是否全部通过基线核对，validate 零写入失败固定为 false。
 ## [br]
 ## @schema return: Dictionary with ok: bool, phase: StringName, rolled_back: bool, and error: String.
-func restore_all_models_state(data: Dictionary) -> Dictionary:
-	return _snapshot_coordinator.restore_all_models_state(data)
+func restore_all_models_state(data: Dictionary, options: Dictionary = {}) -> Dictionary:
+	return _snapshot_coordinator.restore_all_models_state(data, options)
 
 
 ## 分帧恢复所有已注册 Model 的数据。
@@ -2783,9 +2827,9 @@ func restore_all_models_state(data: Dictionary) -> Dictionary:
 ## [br]
 ## @schema data: Inner snapshot Dictionary keyed by stable model save key, storing serialized model data; do not pass the outer capture Result.
 ## [br]
-## @param options: 可选参数，支持 max_models_per_frame；小于等于 0 时不主动让出帧。
+## @param options: max_models_per_frame 小于等于 0 时不主动让帧。无历史字段时可显式设置 start_new_timeline=true，随 Model 一起切换本级历史。
 ## [br]
-## @schema options: Dictionary，可包含 max_models_per_frame: int。
+## @schema options: Optional max_models_per_frame: int, start_new_timeline: bool. A supplied command_history always uses its own restore protocol.
 ## [br]
 ## @return 原子恢复 Result；任一步失败时回滚已应用 Model。
 ## 失败时 `phase` 标记 validate/apply/commit；`rolled_back` 表示失败前的已应用状态
@@ -2796,10 +2840,43 @@ func restore_all_models_state_async(data: Dictionary, options: Dictionary = {}) 
 	return await _snapshot_coordinator.restore_all_models_state_async(data, options)
 
 
+## 为本架构的每个 Model 的快照配置 JSON 容量。保存、恢复、读回和回滚使用同一预算。
+## 省略的字段使用默认值，空字典重置全部配置。不会改变全局命令历史、单条命令或普通 JSON 转换的限制。
+## [br]
+## @api public
+## [br]
+## @since 13.0.0
+## [br]
+## @param limits: 正整数上限。默认深度 48、节点和集合项各 131072、输出 4194304 字节。
+## [br]
+## @schema limits: Optional max_depth (1..48), max_nodes, max_collection_items and max_bytes. Unknown keys are rejected.
+## [br]
+## @return 配置有效且没有正在进行的快照事务时生效并返回 true，否则保留原配置。
+func configure_model_snapshot_limits(limits: Dictionary) -> bool:
+	return _snapshot_coordinator.configure_model_snapshot_limits(limits)
+
+
+## 为本架构的全局命令历史配置 JSON 容量。保存、恢复、读回和回滚使用同一预算。
+## 省略的字段使用默认值，空字典重置全部配置。不会改变 Model、单条命令或普通 JSON 转换的限制。
+## [br]
+## @api public
+## [br]
+## @since 13.0.0
+## [br]
+## @param limits: 正整数上限。默认深度 32、节点和集合项各 131072、输出 4194304 字节。
+## [br]
+## @schema limits: Optional max_depth (1..48), max_nodes, max_collection_items and max_bytes. Unknown keys are rejected.
+## [br]
+## @return 配置有效且没有正在进行的快照事务时生效并返回 true，否则保留原配置。
+func configure_global_history_limits(limits: Dictionary) -> bool:
+	return _snapshot_coordinator.configure_global_history_limits(limits)
+
+
 ## 获取整个框架的全局快照，包含所有 Model 状态以及可选命令历史记录。
 ## 捕获成功的 snapshot 固定包含 `format_version` 与 `models`，注册完整命令历史
 ## 服务时还包含 Dictionary 形式的 `command_history`。任一捕获步骤失败时 Result
 ## 不包含 snapshot，持久化层不得提交失败结果。
+## 注册历史服务时，捕获前后要求同一服务空闲且版本一致。历史忙碌时返回 busy。
 ## [br]
 ## @api public
 ## [br]
@@ -2807,27 +2884,27 @@ func restore_all_models_state_async(data: Dictionary, options: Dictionary = {}) 
 ## [br]
 ## @return 显式捕获 Result；成功时需取 `result.snapshot` 交给存储或恢复接口。
 ## [br]
-## @schema return: Dictionary with ok: bool, optional snapshot: Dictionary with format_version: int, models: Dictionary, and optional command_history: Dictionary, and error: String. A failed result never contains snapshot.
+## @schema return: Dictionary with ok: bool, optional snapshot: Dictionary with format_version: int, models: Dictionary, and optional command_history: Dictionary, and error: String. A failed result never contains snapshot. An optional phase: StringName identifies busy, validate or source_changed failures.
 func get_global_snapshot() -> Dictionary:
 	return _snapshot_coordinator.get_global_snapshot()
 
 
 ## 分帧获取整个框架的全局快照。
-## 为保证 Model 与命令历史属于同一默认捕获点，全部 `Model.to_dict()` 与命令历史
-## 会在首次让帧前同步冻结；`max_models_per_frame` 只分摊冻结 Model 数据的物化。
-## 等待期间若 Model 注册表身份或稳定键发生变化，捕获会显式失败且不返回 snapshot。
 ## [br]
 ## @api public
 ## [br]
 ## @since 5.0.0
 ## [br]
-## @param options: 可选参数，支持 max_models_per_frame；小于等于 0 时不主动让出帧。
+## 默认仅接收 get_snapshot_source() 提供的有界视图。普通 to_dict() 需显式设置 allow_blocking_model_capture 为 true。
+## 单个 Model 的投影和身份查找可暂停。模型预算跨所有模型和重试累计，超限失败且不交付存档。
 ## [br]
-## @schema options: Dictionary，可包含 max_models_per_frame: int。
+## @param options: 默认按 max_models_per_frame 物化。显式提供正整数 history_steps_per_frame 时采用分帧捕获并复核版本，capture_retries 指定来源变化后的重试次数，默认零。历史忙时默认拒绝。history_wait 可显式指定最大等待帧数及可选取消视图。
+## [br]
+## @schema options: Optional model_steps_per_frame: positive int (32768), model_frame_usec: positive int (4000), max_model_work: positive int (33554432), allow_blocking_model_capture: bool, include_model_metrics: bool, max_models_per_frame: int, history_steps_per_frame: positive int, capture_retries: nonnegative int, history_wait: Dictionary with max_frames: positive int and optional cancel_token: GFCancellationView.
 ## [br]
 ## @return 显式捕获 Result；成功时需取 `result.snapshot` 交给存储或恢复接口。
 ## [br]
-## @schema return: Dictionary with ok: bool, optional snapshot: Dictionary with format_version: int, models: Dictionary, and optional command_history: Dictionary, and error: String. A failed result never contains snapshot.
+## @schema return: Dictionary with ok: bool, optional snapshot: Dictionary with format_version: int, models: Dictionary, and optional command_history: Dictionary, and error: String. A failed result never contains snapshot. An optional phase: StringName identifies busy, validate, source_changed, timeout or cancelled failures. Optional model_metrics includes steps and identity_comparisons. Model failure phases include model_source_required, source_changed and work_limit_exceeded.
 func get_global_snapshot_async(options: Dictionary = {}) -> Dictionary:
 	return await _snapshot_coordinator.get_global_snapshot_async(options)
 
@@ -2851,13 +2928,25 @@ func get_global_snapshot_async(options: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @param command_builder: 【可选】如果需要恢复历史记录，必须传入用于反序列化具体 Command 实例的 Callable。
 ## [br]
+## @param options: 无历史字段且数据改变时默认拒绝覆盖本级非空历史。显式 start_new_timeline=true 使本级双栈与 Model 一起切换。
+## [br]
+## @schema options: Optional start_new_timeline: bool. A supplied command_history always uses its own restore protocol.
+## [br]
 ## @return 原子恢复 Result；validate、apply 或 commit 失败时回滚全部 Model 与命令历史。
 ## `rolled_back` 表示失败前的已应用状态是否全部通过基线核对；
 ## validate 零写入失败固定为 false。
 ## [br]
 ## @schema return: Dictionary with ok: bool, phase: StringName, rolled_back: bool, and error: String.
-func restore_global_snapshot(data: Dictionary, command_builder: Callable = Callable()) -> Dictionary:
-	return _snapshot_coordinator.restore_global_snapshot(data, command_builder)
+func restore_global_snapshot(
+	data: Dictionary,
+	command_builder: Callable = Callable(),
+	options: Dictionary = {}
+) -> Dictionary:
+	return _snapshot_coordinator.restore_global_snapshot(
+		data,
+		command_builder,
+		options
+	)
 
 
 ## 分帧恢复整个框架的全局快照。
@@ -2875,9 +2964,9 @@ func restore_global_snapshot(data: Dictionary, command_builder: Callable = Calla
 ## [br]
 ## @param command_builder: 【可选】如果需要恢复历史记录，必须传入用于反序列化具体 Command 实例的 Callable。
 ## [br]
-## @param options: 可选参数，支持 max_models_per_frame；小于等于 0 时不主动让出帧。
+## @param options: max_models_per_frame 小于等于 0 时不主动让帧。无历史字段时可显式设置 start_new_timeline=true，随 Model 一起切换本级历史。
 ## [br]
-## @schema options: Dictionary，可包含 max_models_per_frame: int。
+## @schema options: Optional max_models_per_frame: int, start_new_timeline: bool. A supplied command_history always uses its own restore protocol.
 ## [br]
 ## @return 原子恢复 Result；validate、apply 或 commit 失败时回滚全部 Model 与命令历史。
 ## `rolled_back` 表示失败前的已应用状态是否全部通过基线核对；
@@ -3065,6 +3154,51 @@ func _on_dispose() -> void:
 
 
 # --- 框架内部方法 ---
+
+## 在依赖注入之前登记写入。独立命令可并行，读档期间不发出新资格。
+## [br]
+## @api framework_internal
+## [br]
+## @return 成功取得执行资格时为 true。
+func begin_command_write_for_framework() -> bool:
+	if _restoring_models:
+		return false
+	_active_command_writes += 1
+	return true
+
+
+## 只由原执行令牌在真正终止时交回。
+## [br]
+## @api framework_internal
+func end_command_write_for_framework() -> void:
+	_active_command_writes -= 1
+
+
+## 查询本级恢复状态。历史操作和直接命令写入共用同一状态。
+## [br]
+## @api framework_internal
+## [br]
+## @return 本级正在恢复时为 true。
+func is_restoring_models_for_framework() -> bool:
+	return _restoring_models
+
+
+## 登记与本级状态存在明确写入关系的历史持有者，不依赖服务对象是否相同。
+## [br]
+## @api framework_internal
+## [br]
+## @param history: 绑定到本级 Model 的命令历史。
+## [br]
+## @return 恢复期间拒绝建立新的写入关系。
+func track_state_history_for_framework(history: Object) -> bool:
+	if _restoring_models:
+		return false
+	for ref: WeakRef in _state_histories:
+		if ref.get_ref() == history:
+			return true
+	_state_histories.append(weakref(history))
+	return true
+
 
 ## 登记一个由框架启动入口拥有、需要随架构失败或 dispose 一并取消的异步作用域。
 ## [br]
@@ -4571,6 +4705,8 @@ func _validate_topology_service_intents(transaction: TopologyMutation) -> bool:
 	if not _is_topology_mutation_current(transaction):
 		return false
 	for service_key: Variant in transaction._service_intents.keys():
+		if _history_restore_pins > 0 and service_key == SERVICE_COMMAND_HISTORY_STORE:
+			return false
 		var expected_present: bool = _GF_VARIANT_ACCESS_SCRIPT.get_option_bool(
 			transaction._expected_service_presence,
 			service_key,
@@ -7264,6 +7400,8 @@ func _replace_module(
 	if not _can_mutate_registration_state("replace_%s" % module_registry._label_key()):
 		return false
 	var current_instance: Object = _get_dictionary_object(module_registry.instances, script_cls)
+	if current_instance != instance and _is_pinned_history_owner(current_instance):
+		return false
 	if not _validate_registration(
 		script_cls,
 		instance,
@@ -7324,7 +7462,7 @@ func _replace_uninitialized_module(
 		_cleanup_uncommitted_module_if_unregistered(module_registry, instance)
 		_runtime.finish_transaction(transaction)
 		return false
-	if _get_dictionary_object(module_registry.instances, script_cls) != current_instance:
+	if _get_dictionary_object(module_registry.instances, script_cls) != current_instance or _is_pinned_history_owner(current_instance):
 		_cleanup_uncommitted_module_if_unregistered(module_registry, instance)
 		_runtime.finish_transaction(transaction)
 		return false
@@ -7873,6 +8011,8 @@ func _unregister_module(module_registry: ModuleRegistry, script_cls: Script) -> 
 	if script_cls == null:
 		return false
 	if module_registry._has_direct(script_cls):
+		if _is_pinned_history_owner(_get_dictionary_object(module_registry.instances, script_cls)):
+			return false
 		if _runtime.is_ready():
 			return await _unregister_active_module(module_registry, script_cls)
 		var _removed_instance: Object = _remove_registered_module(
@@ -8299,30 +8439,112 @@ func _get_local_time_provider() -> Object:
 	return null
 
 
+## 固定到首个历史提供者为止的查找路径。空位也需固定，否则恢复让帧时可插入新提供者。
+## [br]
+## @api private
+func _pin_history_service_path() -> Callable:
+	if _restoring_models or _active_command_writes > 0:
+		return Callable()
+	var path: Array[GFArchitecture] = []
+	var provider: Object = _get_service_with_parent_lookup(
+		SERVICE_COMMAND_HISTORY_STORE,
+		true,
+		path.append
+	)
+	for index: int in range(
+		_state_histories.size() - 1,
+		-1,
+		-1
+	):
+		var tracked: Object = _state_histories[index].get_ref()
+		if tracked == null:
+			_state_histories.remove_at(index)
+		elif tracked != provider and tracked.call("conflicts_with_restore_for_framework", self):
+			# 当前写入协议一次只提交一个存储。不能越过其他持有同一状态的历史。
+			return Callable()
+	for item: GFArchitecture in path:
+		var mutation: TopologyMutation = item._topology_mutation
+		if mutation != null:
+			var removing_owner: bool = provider != null and mutation._previous == provider
+			if removing_owner or mutation._service_intents.has(SERVICE_COMMAND_HISTORY_STORE):
+				return Callable()
+	_restoring_models = true
+	for index: int in path.size():
+		var item: GFArchitecture = path[index]
+		item._history_restore_pins += 1
+		item._history_restore_parent = path[index + 1] if index + 1 < path.size() else null
+	return func() -> void:
+		_restoring_models = false
+		for item: GFArchitecture in path:
+			item._history_restore_pins -= 1
+			if item._history_restore_pins == 0:
+				item._history_restore_parent = null
+
+
+## 服务所有者随模块注销和替换而自动移除，须在生命周期清理前拒绝。
+## [br]
+## @api private
+func _is_pinned_history_owner(instance: Object) -> bool:
+	return (
+		_history_restore_pins > 0
+		and instance != null
+		and _get_local_service(SERVICE_COMMAND_HISTORY_STORE) == instance
+	)
+
+
+## 优先查询显式状态归属。没有额外声明的自定义服务按本级注册关系判断。
+## [br]
+## @api private
+func _get_owned_history_store() -> Object:
+	var store: Object = _get_command_history_store()
+	if store != null and store.has_method("owns_state_for_framework"):
+		return store if store.call("owns_state_for_framework", self) else null
+	return _get_local_service(SERVICE_COMMAND_HISTORY_STORE)
+
+
 ## 沿允许的父架构链查找命令历史服务。
 ## [br]
 ## @api private
-func _get_command_history_store() -> Object:
-	return _get_service_with_parent_lookup(SERVICE_COMMAND_HISTORY_STORE, true)
+func _get_command_history_store(use_pins: bool = true) -> Object:
+	return _get_service_with_parent_lookup(
+		SERVICE_COMMAND_HISTORY_STORE,
+		true,
+		Callable(),
+		use_pins
+	)
 
 
 ## 逐级检查本地服务；include_parent 为 false 时只检查当前架构。
 ## [br]
 ## @api private
-func _get_service_with_parent_lookup(service_key: StringName, include_parent: bool) -> Object:
+func _get_service_with_parent_lookup(
+	service_key: StringName,
+	include_parent: bool,
+	visit: Callable = Callable(),
+	use_pins: bool = true
+) -> Object:
 	var current: GFArchitecture = self
 	var visited: Dictionary = _create_parent_lookup_visited()
 	while current != null:
+		if visit.is_valid():
+			visit.call(current)
 		var service_provider: Object = current._get_local_service(service_key)
 		if service_provider != null:
 			return service_provider
 		if not include_parent:
 			return null
-		current = _get_next_parent_for_lookup(
-			current,
-			visited,
-			"get_service"
-		)
+		if (
+			use_pins
+			and service_key == SERVICE_COMMAND_HISTORY_STORE
+			and current._history_restore_pins > 0
+		):
+			current = current._history_restore_parent
+		else:
+			current = _get_next_parent_for_lookup(
+				current,
+				visited,
+				"get_service"
+			)
 	return null
 
 

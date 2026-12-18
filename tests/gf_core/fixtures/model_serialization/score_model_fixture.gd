@@ -19,6 +19,10 @@ func get_save_key() -> StringName:
 	return &"test_score_model_fixture"
 
 
+func get_snapshot_source() -> Dictionary:
+	return { "immutable": true, "view": to_dict() }
+
+
 func to_dict() -> Dictionary:
 	return { "score": score, "level": level, }
 
