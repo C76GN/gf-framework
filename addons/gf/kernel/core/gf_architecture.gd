@@ -1176,51 +1176,6 @@ func physics_tick(delta: float) -> void:
 	_tick_scheduler.drive_physics_tick(delta, time_provider)
 
 
-## 在依赖注入之前登记写入。独立命令可并行，读档期间不发出新资格。
-## [br]
-## @api framework_internal
-## [br]
-## @return 成功取得执行资格时为 true。
-func begin_command_write_for_framework() -> bool:
-	if _restoring_models:
-		return false
-	_active_command_writes += 1
-	return true
-
-
-## 只由原执行令牌在真正终止时交回。
-## [br]
-## @api framework_internal
-func end_command_write_for_framework() -> void:
-	_active_command_writes -= 1
-
-
-## 查询本级恢复状态。历史操作和直接命令写入共用同一状态。
-## [br]
-## @api framework_internal
-## [br]
-## @return 本级正在恢复时为 true。
-func is_restoring_models_for_framework() -> bool:
-	return _restoring_models
-
-
-## 登记与本级状态存在明确写入关系的历史持有者，不依赖服务对象是否相同。
-## [br]
-## @api framework_internal
-## [br]
-## @param history: 绑定到本级 Model 的命令历史。
-## [br]
-## @return 恢复期间拒绝建立新的写入关系。
-func track_state_history_for_framework(history: Object) -> bool:
-	if _restoring_models:
-		return false
-	for ref: WeakRef in _state_histories:
-		if ref.get_ref() == history:
-			return true
-	_state_histories.append(weakref(history))
-	return true
-
-
 ## 执行命令实例。支持 await：'await send_command(MyCommand.new())'。
 ## 同一命令实例运行时拒绝重复提交，包括历史和序列启动的执行。异步命令在实际完成后才释放运行占用。
 ## command 缺少 execute() 方法时会输出 warning 并返回 null。
@@ -3199,6 +3154,51 @@ func _on_dispose() -> void:
 
 
 # --- 框架内部方法 ---
+
+## 在依赖注入之前登记写入。独立命令可并行，读档期间不发出新资格。
+## [br]
+## @api framework_internal
+## [br]
+## @return 成功取得执行资格时为 true。
+func begin_command_write_for_framework() -> bool:
+	if _restoring_models:
+		return false
+	_active_command_writes += 1
+	return true
+
+
+## 只由原执行令牌在真正终止时交回。
+## [br]
+## @api framework_internal
+func end_command_write_for_framework() -> void:
+	_active_command_writes -= 1
+
+
+## 查询本级恢复状态。历史操作和直接命令写入共用同一状态。
+## [br]
+## @api framework_internal
+## [br]
+## @return 本级正在恢复时为 true。
+func is_restoring_models_for_framework() -> bool:
+	return _restoring_models
+
+
+## 登记与本级状态存在明确写入关系的历史持有者，不依赖服务对象是否相同。
+## [br]
+## @api framework_internal
+## [br]
+## @param history: 绑定到本级 Model 的命令历史。
+## [br]
+## @return 恢复期间拒绝建立新的写入关系。
+func track_state_history_for_framework(history: Object) -> bool:
+	if _restoring_models:
+		return false
+	for ref: WeakRef in _state_histories:
+		if ref.get_ref() == history:
+			return true
+	_state_histories.append(weakref(history))
+	return true
+
 
 ## 登记一个由框架启动入口拥有、需要随架构失败或 dispose 一并取消的异步作用域。
 ## [br]

@@ -1093,7 +1093,7 @@ func _prepare_restore(
 	return _prepare_timeline(
 		plan,
 		store,
-		start_new
+		is_same(start_new, true)
 	)
 
 
@@ -1139,7 +1139,7 @@ func _finish_restore_transaction(
 			if publish.is_valid():
 				publish.call()
 		for model: GFModel in models:
-			model.snapshot_restored.emit()
+			model.publish_snapshot_for_framework()
 	_active_snapshot_transaction_generation = 0
 	if not released:
 		return _make_restore_failure(&"commit", "Could not release the command history writer.")
@@ -1703,7 +1703,8 @@ func _prepare_timeline(
 	var changed: bool = false
 	for entry: Dictionary in entries:
 		var before: _Projection = entry["before_json"]
-		if not before.matches(entry["target_json"]):
+		var target: _Projection = entry["target_json"]
+		if not before.matches(target):
 			changed = true
 			break
 	if not changed and not start_new:
@@ -1874,10 +1875,8 @@ func _stage_restore_history(
 	)
 	if not _history_result_ok(applied):
 		return "Command history restore failed: " + _history_failure_detail(applied)
-	if not _history_state_matches(
-		store,
-		plan["history_expected"]
-	):
+	var expected: Dictionary = plan["history_expected"]
+	if not _history_state_matches(store, expected):
 		return "The command history state after application does not match the target snapshot."
 	return ""
 
@@ -1909,14 +1908,12 @@ func _history_state_matches(history_util: Object, expected_state: Dictionary) ->
 func _verify_global_rollback(plan: Dictionary) -> bool:
 	var store: Object = _get_dictionary_object(plan, "history_store")
 	var entries: Array = plan["entries"]
+	var before: Dictionary = plan.get("history_before", {})
 	return (
 		_is_command_history_store_current(store)
 		and (
 			not plan.has("history_before")
-			or _history_state_matches(
-				store,
-				plan["history_before"]
-			)
+			or _history_state_matches(store, before)
 		)
 		and _model_restore_entries_match_state(entries, "before")
 		and _check_history_checkpoint(plan, "matches")
@@ -2104,12 +2101,8 @@ func _apply_model_restore_plan_async(entries: Array, options: Dictionary) -> Dic
 			return _make_restore_failure(&"apply", "A Model snapshot target changed before asynchronous restore.")
 		var target: _Projection = entry["target_json"]
 		var model: GFModel = _get_model_from_snapshot_entry(entry)
-		if not target.matches(
-			_project_model(
-				model,
-				entry["target"]
-			)
-		):
+		var staged: Dictionary = entry["target"]
+		if not target.matches(_project_model(model, staged)):
 			return _make_restore_failure(&"validate", "The staged Model does not match its target.")
 		processed += 1
 		if index + 1 < entries.size() and await _wait_snapshot_frame_if_needed(processed, limit):

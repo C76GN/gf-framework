@@ -119,9 +119,11 @@ func test_all_ordered_pairs_reject_before_injection_and_keep_only_the_first_wait
 			)
 			assert_false(nested.is_running)
 			if second == "sequence":
-				assert_eq(
-					nested.last_run_report["error"],
-					"command_running"
+				assert_true(
+					is_same(
+						nested.last_run_report["error"],
+						"command_running"
+					)
 				)
 			assert_false(other.is_processing_operation)
 			assert_true(ticket.finish(true))
@@ -130,7 +132,12 @@ func test_all_ordered_pairs_reject_before_injection_and_keep_only_the_first_wait
 			if first == "history":
 				assert_true(_history.undo_last())
 				assert_eq(cmd.value, 10)
-				assert_null(_arch.send_command(cmd))
+				assert_true(
+					is_same(
+						_arch.send_command(cmd),
+						null
+					)
+				)
 				_history.clear()
 			_submit(
 				"history",
@@ -183,7 +190,7 @@ func test_direct_injection_is_guarded_and_post_completion_record_is_legal() -> v
 	assert_eq(cmd.executions, 1)
 	assert_eq(cmd.injected, 1)
 	assert_eq(_history.undo_count, 0)
-	assert_eq(result, cmd.pending.completed)
+	assert_true(is_same(result, cmd.pending.completed))
 	assert_true(cmd.pending.finish(true))
 	_history.record(cmd)
 	assert_true(_history.undo_last())
@@ -209,7 +216,12 @@ func test_detaching_waiter_does_not_authorize_another_writer_until_late_finish()
 			first._settled.get_connections().size(),
 			0
 		)
-		assert_null(_arch.send_command(cmd))
+		assert_true(
+			is_same(
+				_arch.send_command(cmd),
+				null
+			)
+		)
 		_ASYNC.run_detached(
 			_history.execute_command,
 			[cmd]
@@ -217,9 +229,11 @@ func test_detaching_waiter_does_not_authorize_another_writer_until_late_finish()
 		var other: GFCommandSequence = GFCommandSequence.new([cmd])
 		_ASYNC.run_detached(other.run, [])
 		assert_false(other.is_running)
-		assert_eq(
-			other.last_run_report["error"],
-			"command_running"
+		assert_true(
+			is_same(
+				other.last_run_report["error"],
+				"command_running"
+			)
 		)
 		assert_eq(cmd.executions, 1)
 		assert_false(_history.is_processing_operation)
@@ -231,7 +245,12 @@ func test_detaching_waiter_does_not_authorize_another_writer_until_late_finish()
 		)
 		assert_eq(cmd.executions, 2)
 		assert_false(first.finish(false))
-		assert_null(_arch.send_command(cmd))
+		assert_true(
+			is_same(
+				_arch.send_command(cmd),
+				null
+			)
+		)
 		assert_true(cmd.pending.finish(true))
 		await _drain()
 		assert_true(_history.undo_last())
@@ -248,27 +267,37 @@ func test_history_disposal_cannot_release_pending_undo_to_another_entry() -> voi
 	_ASYNC.run_detached(_history.undo_last_async, [])
 	_history.dispose()
 	await _drain()
-	assert_null(_arch.send_command(cmd))
+	assert_true(
+		is_same(
+			_arch.send_command(cmd),
+			null
+		)
+	)
 	assert_push_error_count(1)
 	assert_eq(cmd.executions, 0)
 	assert_eq(cmd.undo_count, 1)
 	assert_false(cmd.pending.finish(false))
 	var result: Variant = _arch.send_command(cmd)
-	assert_eq(result, cmd.pending.completed)
+	assert_true(is_same(result, cmd.pending.completed))
 	assert_true(cmd.pending.finish(true))
 
 
 func test_plain_execute_object_keeps_its_signal_contract() -> void:
 	var cmd: RawCommand = RawCommand.new()
 	var first: Variant = _arch.send_command(cmd)
-	assert_eq(first, cmd.finished)
+	assert_true(is_same(first, cmd.finished))
 	var seq: GFCommandSequence = GFCommandSequence.new([cmd])
 	await seq.run()
 	assert_push_error_count(1)
 	assert_eq(cmd.executions, 1)
 	cmd.finished.emit(true)
 	_ASYNC.run_detached(seq.run, [])
-	assert_null(_arch.send_command(cmd))
+	assert_true(
+		is_same(
+			_arch.send_command(cmd),
+			null
+		)
+	)
 	assert_push_error_count(2)
 	assert_eq(cmd.executions, 2)
 	cmd.finished.emit(true)
@@ -290,9 +319,11 @@ func test_running_instance_cannot_be_imported_and_late_public_callback_can_send_
 		builder,
 		null
 	)
-	assert_eq(
-		rejected["error_kind"],
-		"command_running"
+	assert_true(
+		is_same(
+			rejected["error_kind"],
+			"command_running"
+		)
 	)
 	assert_eq(cmd.injected, 1)
 	assert_eq(_history.undo_count, 0)
@@ -305,7 +336,12 @@ func test_running_instance_cannot_be_imported_and_late_public_callback_can_send_
 	assert_eq(cmd.executions, 2)
 	assert_eq(cmd.value, 30)
 	assert_false(old.finish(true))
-	assert_null(_arch.send_command(cmd))
+	assert_true(
+		is_same(
+			_arch.send_command(cmd),
+			null
+		)
+	)
 	assert_true(cmd.pending.finish(true))
 	assert_push_error_count(2)
 
@@ -322,14 +358,23 @@ func test_timeout_on_reused_step_cannot_compensate_across_a_live_write() -> void
 	assert_eq(cmd.executions, 2)
 	assert_eq(cmd.undo_count, 0)
 	assert_eq(cmd.undo_checks, 0)
-	assert_false(sequence.last_run_report["rolled_back"])
-	assert_eq(
-		sequence.last_run_report["rollback_attempted_count"],
-		0
+	assert_true(
+		is_same(
+			sequence.last_run_report["rolled_back"],
+			false
+		)
 	)
-	assert_eq(
-		sequence.last_run_report["rollback_errors"][0]["error"],
-		"command_running"
+	assert_true(
+		is_same(
+			sequence.last_run_report["rollback_attempted_count"],
+			0
+		)
+	)
+	assert_true(
+		is_same(
+			sequence.last_run_report["rollback_errors"][0]["error"],
+			"command_running"
+		)
 	)
 	assert_false(cmd.pending.finish(false))
 	var _next: Variant = _arch.send_command(cmd)
@@ -350,10 +395,17 @@ func test_prior_compensation_does_not_hide_the_later_steps_timeout() -> void:
 	assert_eq(prior.undo_checks, 1)
 	assert_eq(current.undo_count, 0)
 	assert_eq(current.undo_checks, 0)
-	assert_false(sequence.last_run_report["rolled_back"])
-	assert_eq(
-		sequence.last_run_report["rollback_status"],
-		&"timeout"
+	assert_true(
+		is_same(
+			sequence.last_run_report["rolled_back"],
+			false
+		)
+	)
+	assert_true(
+		is_same(
+			sequence.last_run_report["rollback_status"],
+			&"timeout"
+		)
 	)
 	var report: Dictionary = sequence.last_run_report.duplicate(true)
 	assert_false(current.pending.finish(true))
@@ -383,22 +435,35 @@ func test_finish_wins_same_frame_cancel_and_does_not_cancel_the_finished_step() 
 					seq.cancel()
 				result.clear()
 				await _drain()
-				assert_true(seq.last_run_report["cancelled"])
-				assert_eq(
-					seq.last_run_report["failed"],
-					not success
+				assert_true(
+					is_same(
+						seq.last_run_report["cancelled"],
+						true
+					)
 				)
-				assert_eq(
-					seq.last_run_report["failed_index"],
-					-1 if success else 0
+				assert_true(
+					is_same(
+						seq.last_run_report["failed"],
+						not success
+					)
 				)
-				assert_eq(
-					seq.last_run_report["results"].size(),
-					1
+				assert_true(
+					is_same(
+						seq.last_run_report["failed_index"],
+						-1 if success else 0
+					)
 				)
-				assert_eq(
-					seq.last_run_report["succeeded"],
-					int(success)
+				assert_true(
+					is_same(
+						GFVariantData.get_option_array(seq.last_run_report, "results").size(),
+						1
+					)
+				)
+				assert_true(
+					is_same(
+						seq.last_run_report["succeeded"],
+						int(success)
+					)
 				)
 				assert_eq(cmd.cancel_count, 0)
 				assert_eq(cmd.undo_count, 0)
@@ -417,8 +482,10 @@ func test_cancellation_after_next_step_started_targets_only_that_step() -> void:
 	await _drain()
 	assert_eq(first.cancel_count, 0)
 	assert_eq(second.cancel_count, 1)
-	assert_eq(
-		sequence.last_run_report["succeeded"],
-		1
+	assert_true(
+		is_same(
+			sequence.last_run_report["succeeded"],
+			1
+		)
 	)
 	assert_false(second.pending.finish(false))

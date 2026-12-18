@@ -132,9 +132,11 @@ func _seed(both: bool = true) -> void:
 	if both:
 		var _second: Variant = await _history.execute_command(Add.new(_ledger))
 		assert_true(_history.undo_last())
-	assert_eq(
-		_ledger.root["score"],
-		20
+	assert_true(
+		is_same(
+			_ledger.root["score"],
+			20
+		)
 	)
 
 
@@ -196,12 +198,24 @@ func test_missing_history_defaults_reject_undo_and_redo_before_any_model_write()
 						_snapshot(),
 						options
 					)
-					assert_false(denied["ok"])
-					assert_eq(
-						denied["phase"],
-						&"validate"
+					assert_true(
+						is_same(
+							denied["ok"],
+							false
+						)
 					)
-					assert_false(denied["rolled_back"])
+					assert_true(
+						is_same(
+							denied["phase"],
+							&"validate"
+						)
+					)
+					assert_true(
+						is_same(
+							denied["rolled_back"],
+							false
+						)
+					)
 					assert_eq(_ledger.writes, 0)
 					assert_true(is_same(held, _ledger.root))
 					assert_eq(
@@ -216,14 +230,18 @@ func test_missing_history_defaults_reject_undo_and_redo_before_any_model_write()
 					assert_true(notices.is_empty())
 		if redo_only:
 			assert_true(_history.redo())
-			assert_eq(
-				_ledger.root["score"],
-				20
+			assert_true(
+				is_same(
+					_ledger.root["score"],
+					20
+				)
 			)
 		assert_true(_history.undo_last())
-		assert_eq(
-			_ledger.root["score"],
-			10
+		assert_true(
+			is_same(
+				_ledger.root["score"],
+				10
+			)
 		)
 		_arch.dispose()
 
@@ -278,7 +296,12 @@ func _check_switch(
 		assert_true(_history.is_processing_operation)
 		assert_false(_history.undo_last())
 		assert_false(_history.redo())
-		assert_false(checkpoint.call())
+		assert_true(
+			is_same(
+				checkpoint.call(),
+				false
+			)
+		)
 		_history.record(intruder)
 		@warning_ignore("missing_await")
 		_history.execute_command(intruder)
@@ -305,9 +328,11 @@ func _check_switch(
 	_ledger.on_write = Callable()
 	assert_eq(intruder.calls, 0)
 	if framed:
-		assert_eq(
-			attempts.front(),
-			20
+		assert_true(
+			is_same(
+				attempts.front(),
+				20
+			)
 		)
 	assert_eq(
 		attempts.count(500),
@@ -316,7 +341,10 @@ func _check_switch(
 	assert_false(_history.is_processing_operation)
 	if outcome == "ok":
 		assert_true(
-			result["ok"],
+			is_same(
+				result["ok"],
+				true
+			),
 			str(result)
 		)
 		assert_eq_deep(
@@ -331,36 +359,62 @@ func _check_switch(
 				],
 			]
 		)
-		assert_false(checkpoint.call())
+		assert_true(
+			is_same(
+				checkpoint.call(),
+				false
+			)
+		)
 		assert_false(_history.undo_last())
 		assert_false(_history.redo())
-		assert_eq(
-			_ledger.root["score"],
-			500
+		assert_true(
+			is_same(
+				_ledger.root["score"],
+				500
+			)
 		)
 		var _next: Variant = await _history.execute_command(intruder)
-		assert_false(empty_checkpoint.call())
+		assert_true(
+			is_same(
+				empty_checkpoint.call(),
+				false
+			)
+		)
 		assert_true(_history.undo_last())
-		assert_eq(
-			_ledger.root["score"],
-			500
+		assert_true(
+			is_same(
+				_ledger.root["score"],
+				500
+			)
 		)
 	else:
-		assert_false(result["ok"])
-		assert_eq(
-			result["phase"],
-			StringName(outcome)
+		assert_true(
+			is_same(
+				result["ok"],
+				false
+			)
 		)
 		assert_true(
-			result["rolled_back"],
+			is_same(
+				result["phase"],
+				StringName(outcome)
+			)
+		)
+		assert_true(
+			is_same(
+				result["rolled_back"],
+				true
+			),
 			str(result)
 		)
 		if outcome == "commit":
 			assert_true((history as DenyCommit).staged)
 		assert_true(is_same(_ledger.root, held))
-		assert_eq(
-			held["score"],
-			20
+		assert_true(
+			is_same(
+				held["score"],
+				20
+			)
 		)
 		assert_eq(_tail.value, 3)
 		assert_eq_deep(
@@ -384,15 +438,19 @@ func _check_switch(
 			old_redo
 		)
 		assert_true(_history.undo_last())
-		assert_eq(
-			held["score"],
-			10
+		assert_true(
+			is_same(
+				held["score"],
+				10
+			)
 		)
 		assert_true(_history.redo())
 		assert_true(_history.redo())
-		assert_eq(
-			held["score"],
-			30
+		assert_true(
+			is_same(
+				held["score"],
+				30
+			)
 		)
 	_arch.dispose()
 
@@ -411,15 +469,24 @@ func test_independent_history_same_state_and_redo_only_switch() -> void:
 			_snapshot(),
 			{ "start_new_timeline": true }
 		)
-		assert_true(loaded["ok"])
-		assert_eq(
-			_ledger.root["score"],
-			500
+		assert_true(
+			is_same(
+				loaded["ok"],
+				true
+			)
+		)
+		assert_true(
+			is_same(
+				_ledger.root["score"],
+				500
+			)
 		)
 		assert_true(separate.undo_last())
-		assert_eq(
-			foreign.root["score"],
-			10
+		assert_true(
+			is_same(
+				foreign.root["score"],
+				10
+			)
 		)
 		_arch.dispose()
 		parent.dispose()
@@ -437,7 +504,12 @@ func test_independent_history_same_state_and_redo_only_switch() -> void:
 			unchanged,
 			{}
 		)
-		assert_true(same["ok"])
+		assert_true(
+			is_same(
+				same["ok"],
+				true
+			)
+		)
 		assert_true(_history.can_redo())
 		var switched: Dictionary = await _restore(
 			true,
@@ -445,11 +517,18 @@ func test_independent_history_same_state_and_redo_only_switch() -> void:
 			_snapshot(),
 			{ "start_new_timeline": true }
 		)
-		assert_true(switched["ok"])
+		assert_true(
+			is_same(
+				switched["ok"],
+				true
+			)
+		)
 		assert_eq(_history.redo_count, 0)
-		assert_eq(
-			_ledger.root["score"],
-			500
+		assert_true(
+			is_same(
+				_ledger.root["score"],
+				500
+			)
 		)
 		_arch.dispose()
 
@@ -468,9 +547,11 @@ func test_snapshot_history_viewer_can_restore_an_earlier_model_only_record_safel
 	assert_false(viewer.restore_snapshot_id(id))
 	assert_push_warning("[GFSnapshotHistoryUtility][snapshot_history_utility.restore_failed]")
 	assert_true(viewer.can_step_back())
-	assert_eq(
-		_ledger.root["score"],
-		20
+	assert_true(
+		is_same(
+			_ledger.root["score"],
+			20
+		)
 	)
 	viewer.configure(
 		Callable(),
@@ -478,9 +559,11 @@ func test_snapshot_history_viewer_can_restore_an_earlier_model_only_record_safel
 		{ "start_new_timeline": true }
 	)
 	assert_true(viewer.restore_snapshot_id(id))
-	assert_eq(
-		_ledger.root["score"],
-		500
+	assert_true(
+		is_same(
+			_ledger.root["score"],
+			500
+		)
 	)
 	assert_eq(_history.undo_count, 0)
 	assert_eq(_history.redo_count, 0)
@@ -510,29 +593,47 @@ func test_incomplete_writer_cannot_publish_models_or_request_clear_before_restor
 			_snapshot(),
 			{ "start_new_timeline": true }
 		)
-		assert_false(denied["ok"])
-		if defect == "ignored":
-			assert_eq(
-				denied["phase"],
-				&"commit"
+		assert_true(
+			is_same(
+				denied["ok"],
+				false
 			)
-			assert_true(denied["rolled_back"])
+		)
+		if defect == "ignored":
+			assert_true(
+				is_same(
+					denied["phase"],
+					&"commit"
+				)
+			)
+			assert_true(
+				is_same(
+					denied["rolled_back"],
+					true
+				)
+			)
 		else:
-			assert_eq(
-				denied["phase"],
-				&"validate"
+			assert_true(
+				is_same(
+					denied["phase"],
+					&"validate"
+				)
 			)
 			assert_eq(_ledger.writes, 0)
 		assert_true(is_same(_ledger.root, held))
-		assert_eq(
-			held["score"],
-			20
+		assert_true(
+			is_same(
+				held["score"],
+				20
+			)
 		)
 		assert_eq(_history.redo_count, 1)
 		assert_true(_history.undo_last())
-		assert_eq(
-			held["score"],
-			10
+		assert_true(
+			is_same(
+				held["score"],
+				10
+			)
 		)
 		_arch.dispose()
 
@@ -576,12 +677,22 @@ func _check_observers(
 	_connected = _tail.changed.connect(observe)
 	_ledger.on_change = observe
 	var intrude: Callable = func() -> void:
-		assert_null(_arch.send_command(probe))
+		assert_true(
+			is_same(
+				_arch.send_command(probe),
+				null
+			)
+		)
 		var sequence: GFCommandSequence = GFCommandSequence.new([probe])
 		sequence.inject_dependencies(_arch)
 		@warning_ignore("missing_await")
 		sequence.run()
-		assert_true(sequence.last_run_report["failed"])
+		assert_true(
+			is_same(
+				sequence.last_run_report["failed"],
+				true
+			)
+		)
 		@warning_ignore("missing_await")
 		other.execute_command(probe)
 		other.record(Add.new(_ledger))
@@ -608,9 +719,11 @@ func _check_observers(
 		_snapshot(fail),
 		{ "start_new_timeline": true }
 	)
-	assert_eq(
-		result["ok"],
-		not fail
+	assert_true(
+		is_same(
+			result["ok"],
+			not fail
+		)
 	)
 	assert_eq_deep(
 		gaps,
@@ -663,13 +776,20 @@ func test_additional_writer_uses_the_state_owner_even_after_a_service_swap() -> 
 				_snapshot(),
 				{}
 			)
-			assert_false(denied["ok"])
+			assert_true(
+				is_same(
+					denied["ok"],
+					false
+				)
+			)
 			assert_eq(_ledger.writes, 0)
 			assert_eq(other.redo_count, 1)
 	assert_true(other.redo())
-	assert_eq(
-		_ledger.root["score"],
-		20
+	assert_true(
+		is_same(
+			_ledger.root["score"],
+			20
+		)
 	)
 	other.dispose()
 	_arch.dispose()
@@ -690,11 +810,23 @@ func test_running_direct_command_or_timed_out_sequence_prevents_restore_until_fi
 			seq.inject_dependencies(_arch)
 			await seq.run()
 			assert_push_warning("[GFCommandSequence][command_sequence.signal_wait_timeout]")
-			assert_true(seq.last_run_report["rollback_failed"])
-			assert_false(seq.last_run_report["rolled_back"])
-			assert_eq(
-				seq.last_run_report["rollback_status"],
-				&"timeout"
+			assert_true(
+				is_same(
+					seq.last_run_report["rollback_failed"],
+					true
+				)
+			)
+			assert_true(
+				is_same(
+					seq.last_run_report["rolled_back"],
+					false
+				)
+			)
+			assert_true(
+				is_same(
+					seq.last_run_report["rollback_status"],
+					&"timeout"
+				)
 			)
 		for global: bool in [false, true]:
 			for framed: bool in [false, true]:
@@ -704,9 +836,11 @@ func test_running_direct_command_or_timed_out_sequence_prevents_restore_until_fi
 					_snapshot(),
 					{ "start_new_timeline": true }
 				)
-				assert_eq(
-					denied["phase"],
-					&"busy"
+				assert_true(
+					is_same(
+						denied["phase"],
+						&"busy"
+					)
 				)
 				assert_eq(_ledger.writes, 0)
 		assert_eq(
@@ -719,9 +853,16 @@ func test_running_direct_command_or_timed_out_sequence_prevents_restore_until_fi
 			_snapshot(),
 			{}
 		)
-		assert_true(loaded["ok"])
-		assert_eq(
-			_ledger.root["score"],
-			500
+		assert_true(
+			is_same(
+				loaded["ok"],
+				true
+			)
+		)
+		assert_true(
+			is_same(
+				_ledger.root["score"],
+				500
+			)
 		)
 		_arch.dispose()
