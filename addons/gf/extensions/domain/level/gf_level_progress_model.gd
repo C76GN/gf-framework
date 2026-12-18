@@ -232,17 +232,6 @@ func get_snapshot_source() -> Dictionary:
 	return { "revision": _snapshot_revision, "view": _level_state(false), }
 
 
-## 同步保存仅在字段边界把键转为文本并隔离数据，分帧捕获借出原字典。
-## [br]
-## @api private
-func _level_state(copy_fields: bool) -> Dictionary:
-	return {
-		"unlocked_levels": _stringify_key_dictionary(_unlocked_levels) if copy_fields else _unlocked_levels,
-		"completed_levels": _stringify_key_dictionary(_completed_levels) if copy_fields else _completed_levels,
-		"level_results": _stringify_key_dictionary(_level_results) if copy_fields else _level_results,
-	}
-
-
 ## 序列化进度。
 ## [br]
 ## @api public
@@ -287,6 +276,17 @@ func from_dict(data: Dictionary) -> void:
 
 
 # --- 私有/辅助方法 ---
+
+## 同步保存仅在字段边界把键转为文本并隔离数据，分帧捕获借出原字典。
+## [br]
+## @api private
+func _level_state(copy_fields: bool) -> Dictionary:
+	return {
+		"unlocked_levels": _stringify_key_dictionary(_unlocked_levels) if copy_fields else _unlocked_levels,
+		"completed_levels": _stringify_key_dictionary(_completed_levels) if copy_fields else _completed_levels,
+		"level_results": _stringify_key_dictionary(_level_results) if copy_fields else _level_results,
+	}
+
 
 ## 将字典键转成文本，并深拷贝对应值以供序列化。
 ## [br]

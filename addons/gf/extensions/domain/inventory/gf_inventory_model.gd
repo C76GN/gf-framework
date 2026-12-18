@@ -202,13 +202,6 @@ func to_dict() -> Dictionary:
 	return _inventory_state(serialized)
 
 
-## 同步副本与只读视图共用持久化字段。
-## [br]
-## @api private
-func _inventory_state(items: Dictionary) -> Dictionary:
-	return { "items": items }
-
-
 ## 从字典恢复库存状态。
 ## [br]
 ## @api public
@@ -232,6 +225,13 @@ func from_dict(data: Dictionary) -> void:
 
 
 # --- 私有/辅助方法 ---
+
+## 同步副本与只读视图共用持久化字段。
+## [br]
+## @api private
+func _inventory_state(items: Dictionary) -> Dictionary:
+	return { "items": items }
+
 
 ## 从堆叠表中读取记录并规范为 Dictionary。
 ## [br]
