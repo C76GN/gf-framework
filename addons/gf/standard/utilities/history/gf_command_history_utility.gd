@@ -29,12 +29,6 @@ signal history_changed(snapshot: Dictionary)
 
 # --- 常量 ---
 
-## 提供异步 Signal 等待状态捕获的内部协助脚本。
-## [br]
-## @api private
-## [br]
-const _GF_ASYNC_WAIT_SUPPORT = preload("res://addons/gf/standard/common/gf_async_wait_support.gd")
-
 ## 传输方向与栈数量共用的游标。
 ## [br]
 ## @api private
@@ -1009,7 +1003,7 @@ func _begin_history_import(
 	var close: Callable = Callable()
 	if cursor.report["ok"]:
 		var token: int = _begin_history_operation()
-		close = _finish_history_operation.bind(token)
+		close = _finish_history_import.bind(token, cursor)
 		if not _is_history_operation_current(token, serial):
 			cursor.reject("source_changed")
 		else:
@@ -1342,10 +1336,12 @@ func _publish_transfer(
 			return false
 		if owner._candidate != null:
 			return false
+		cursor.transferred = true
 		owner._candidate = cursor
 		owner._versions = _history_command_state(cursor.undo, cursor.redo)
 		return true
 	if cursor.restoring:
+		cursor.transferred = true
 		cursor.retired = _replace_stacks(cursor.undo, cursor.redo)
 		var dropped_undo: int = cursor.undo.size() - _undo_stack.size()
 		var dropped_redo: int = cursor.redo.size() - _redo_stack.size()
@@ -1402,6 +1398,16 @@ func _is_history_operation_current(operation_serial: int, lifecycle_serial: int)
 		and _active_operation_serial == operation_serial
 		and _lifecycle_serial == lifecycle_serial
 	)
+
+
+## 回调、局部游标及放弃操作的最后一个句柄都可能延长条目寿命。先撤销候选资格，再公开空闲。
+## [br]
+## @api private
+func _finish_history_import(operation_serial: int, cursor: _TRANSFER) -> void:
+	if not cursor.transferred:
+		_set_stack_active(cursor.undo, false)
+		_set_stack_active(cursor.redo, false)
+	_finish_history_operation(operation_serial)
 
 
 ## 仅由当前操作序号结束操作，断开告警观察器并复位锁与异步标记。
@@ -1505,8 +1511,8 @@ func _pop_expected_history_top(
 	return source_stack.pop_back()
 
 
-## 对非空 Signal 委托异步等待与载荷捕获，先接好完成监听再发布 async 状态，避免回调内完成丢失。
-## 在通知或后续帧使操作失效时停止等待；空 Signal 不等待但仍发布当前 async 阶段。
+## 先接好本次凭证的内部交付通道，再发布 async 状态，避免回调内完成丢失。
+## 在通知或后续帧使操作失效时停止等待。
 ## [br]
 ## @api private
 ## [br]
@@ -1516,12 +1522,6 @@ func _await_command_signal(
 	lifecycle_serial: int,
 	on_payload: Callable = Callable()
 ) -> Dictionary:
-	if result_signal.is_null():
-		if on_payload.is_valid():
-			on_payload.call()
-		_publish_history_changed()
-		return { "completed": true, "args": [], }
-
 	_start_async_stall_warning_observer(operation_serial, lifecycle_serial)
 	var notification_state: Dictionary = { "published": false }
 	var should_continue: Callable = func() -> bool:
@@ -1532,7 +1532,7 @@ func _await_command_signal(
 			_publish_history_changed()
 		return _is_history_operation_current(operation_serial, lifecycle_serial)
 	return await (
-		_GF_ASYNC_WAIT_SUPPORT.await_signal_state(
+		GFUndoableCommand.Completion.wait_for_framework(
 			result_signal,
 			{
 				"capture_payload": true,

@@ -7,7 +7,7 @@
 | 类别 | 类 | 成员 | 方法 |
 |---|---:|---:|---:|
 | [运行时服务](#category-runtime_service) | 209 | 3615 | 2480 |
-| [协议与扩展点](#category-protocol) | 31 | 384 | 312 |
+| [协议与扩展点](#category-protocol) | 32 | 386 | 313 |
 | [资源定义](#category-resource_definition) | 124 | 1611 | 808 |
 | [运行时句柄](#category-runtime_handle) | 69 | 1045 | 699 |
 | [值对象](#category-value_object) | 74 | 1137 | 773 |
@@ -269,6 +269,7 @@
 | [`GFTableRowPredicate`](classes/GFTableRowPredicate.md#gftablerowpredicate) | `RefCounted` | `addons/gf/standard/utilities/ui/gf_table_row_predicate.gd` |
 | [`GFUINavigationResolver`](classes/GFUINavigationResolver.md#gfuinavigationresolver) | `RefCounted` | `addons/gf/standard/utilities/ui/gf_ui_navigation_resolver.gd` |
 | [`GFUndoableCommand`](classes/GFUndoableCommand.md#gfundoablecommand) | `GFCommand` | `addons/gf/standard/command/gf_undoable_command.gd` |
+| [`GFUndoableCommand.Completion`](classes/GFUndoableCommand.md#gfundoablecommandcompletion) | `RefCounted` | `addons/gf/standard/command/gf_undoable_command.gd` |
 | [`GFUndoableCommand.HistoryContext`](classes/GFUndoableCommand.md#gfundoablecommandhistorycontext) | `RefCounted` | `addons/gf/standard/command/gf_undoable_command.gd` |
 | [`GFValidationRule`](classes/GFValidationRule.md#gfvalidationrule) | `Resource` | `addons/gf/standard/foundation/validation/gf_validation_rule.gd` |
 

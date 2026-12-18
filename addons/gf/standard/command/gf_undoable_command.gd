@@ -104,9 +104,9 @@ var _history_owner: WeakRef
 ## [br]
 ## @param _context: 首次执行时为 null，重做时提供本条目的只读上下文。
 ## [br]
-## @return 同步命令返回 null；异步命令可返回 Signal 供外部 await。
+## @return 同步命令直接返回结果。异步命令返回本次 Completion.completed 并在返回后调用 finish()。
 ## [br]
-## @schema return: Variant, null or Signal.
+## @schema return: Direct result or a fresh GFUndoableCommand.Completion.completed Signal.
 func execute(_context: HistoryContext = null) -> Variant:
 	return null
 
@@ -117,9 +117,9 @@ func execute(_context: HistoryContext = null) -> Variant:
 ## [br]
 ## @param _context: 本次历史操作的只读上下文。
 ## [br]
-## @return 同步命令返回 null；异步命令可返回 Signal 供外部 await。
+## @return 同步命令直接返回结果。异步命令返回本次 Completion.completed 并在返回后调用 finish()。
 ## [br]
-## @schema return: Variant, null or Signal.
+## @schema return: Direct result or a fresh GFUndoableCommand.Completion.completed Signal.
 func undo(_context: HistoryContext) -> Variant:
 	return null
 
@@ -130,13 +130,13 @@ func undo(_context: HistoryContext) -> Variant:
 ## [br]
 ## @since 1.14.3
 ## [br]
-## @param _execute_result: 同步返回值，或异步完成 Signal 的规范化载荷，与 is_redo_successful() 相同。
+## @param _execute_result: 同步返回值或本次 Completion.finish() 提交的结果。
 ## [br]
 ## @param _context: 执行完成时的只读快照。
 ## [br]
 ## @return 返回 false 时不记录。快照未成功时，返回 true 仍需先调用 mark_custom_undo_ready() 确认替代数据。
 ## [br]
-## @schema _execute_result: Direct execute() result, null for a no-argument completion Signal, one emitted value, or an Array containing the first 2 to 16 emitted values.
+## @schema _execute_result: Direct execute() result, or the value submitted to Completion.finish() (null if omitted).
 func should_record(_execute_result: Variant, _context: HistoryContext) -> bool:
 	return true
 
@@ -149,13 +149,13 @@ func should_record(_execute_result: Variant, _context: HistoryContext) -> bool:
 ## [br]
 ## 该 hook 运行在非重入历史操作内，不得执行、记录、清空、调整容量或恢复历史。
 ## [br]
-## @param _undo_result: 同步返回值，或异步完成 Signal 的规范化 payload；异步最多捕获 16 个参数。
+## @param _undo_result: 同步返回值或本次 Completion.finish() 提交的结果。
 ## [br]
 ## @param _context: 本次历史操作的只读上下文。
 ## [br]
 ## @return 返回 false 时，GFCommandHistoryUtility 会保留原撤销栈位置并报告失败。
 ## [br]
-## @schema _undo_result: Direct undo() result, null for a no-argument completion Signal, one emitted value, or an Array containing the first 2 to 16 emitted values.
+## @schema _undo_result: Direct undo() result, or the value submitted to Completion.finish() (null if omitted).
 func is_undo_successful(_undo_result: Variant, _context: HistoryContext) -> bool:
 	return true
 
@@ -168,13 +168,13 @@ func is_undo_successful(_undo_result: Variant, _context: HistoryContext) -> bool
 ## [br]
 ## 该 hook 运行在非重入历史操作内，不得执行、记录、清空、调整容量或恢复历史。
 ## [br]
-## @param _execute_result: 同步返回值，或异步完成 Signal 的规范化 payload；异步最多捕获 16 个参数。
+## @param _execute_result: 同步返回值或本次 Completion.finish() 提交的结果。
 ## [br]
 ## @param _context: 与重做 execute() 共用的原条目上下文。新捕获仅在重做提交后用于撤销。
 ## [br]
 ## @return 返回 false 或新捕获未就绪时保留原重做栈位置。改用自有撤销数据须调用 mark_custom_undo_ready()。
 ## [br]
-## @schema _execute_result: Direct execute() result, null for a no-argument completion Signal, one emitted value, or an Array containing the first 2 to 16 emitted values.
+## @schema _execute_result: Direct execute() result, or the value submitted to Completion.finish() (null if omitted).
 func is_redo_successful(_execute_result: Variant, _context: HistoryContext) -> bool:
 	return true
 
@@ -419,6 +419,114 @@ func _publish_snapshot(operation: GFUndoSnapshotOperation, capture: _CAPTURE) ->
 
 
 # --- 内部类 ---
+
+## 一次异步执行或撤销的完成凭证。每次调用新建，返回 completed，工作结束时调用 finish。
+## [br]
+## @api public
+## [br]
+## @category protocol
+## [br]
+## @since 13.0.0
+class Completion extends RefCounted:
+
+
+	# --- 信号 ---
+
+	## 框架固定本次结果和撤销依据之后发给业务的通知。
+	## [br]
+	## @api public
+	## [br]
+	## @since 13.0.0
+	## [br]
+	## @param result: 实际结果。共享对象沿用原引用语义。
+	## [br]
+	## @schema result: The result supplied to finish(), including null.
+	signal completed(result: Variant)
+
+	## 只由框架等待，不与业务监听器竞争连接顺序。
+	## [br]
+	## @api private
+	signal _settled(result: Variant)
+
+
+	# --- 常量 ---
+
+	## 使用与普通步骤相同的等待、取消和载荷隔离策略。
+	## [br]
+	## @api private
+	const _WAIT = preload("res://addons/gf/standard/common/gf_async_wait_support.gd")
+
+
+	# --- 私有变量 ---
+
+	## 同一凭证只能接入一个执行入口。
+	## [br]
+	## @api private
+	var _claimed: bool = false
+
+	## 在任何回调前关闭，重复和迟到的完成都不能影响下一次调用。
+	## [br]
+	## @api private
+	var _closed: bool = false
+
+
+	# --- 公共方法 ---
+
+	## 在执行线程提交终态，先交付框架再通知监听器。多个返回值作为一个 Array 传入。
+	## [br]
+	## @api public
+	## [br]
+	## @since 13.0.0
+	## [br]
+	## @param result: 命令的实际结果，省略时为 null。
+	## [br]
+	## @schema result: Command result, including null, an Array or a Dictionary.
+	## [br]
+	## @return 首次完成为 true，重复完成或等待已结束为 false。
+	func finish(result: Variant = null) -> bool:
+		if _closed:
+			return false
+		_closed = true
+		_settled.emit(result)
+		completed.emit(result)
+		return true
+
+
+	# --- 框架内部方法 ---
+
+	## 私有通道在发出公开通知前同步交付。停止等待时关闭旧凭证。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param event: 命令返回的完成通知。
+	## [br]
+	## @param options: 调用方的等待选项。
+	## [br]
+	## @schema options: Options for GFAsyncWaitSupport.await_signal_state().
+	## [br]
+	## @return 统一等待报告。
+	## [br]
+	## @schema return: Signal wait result with completed, status, reason and args.
+	static func wait_for_framework(event: Signal, options: Dictionary) -> Dictionary:
+		var ticket: Completion = event.get_object() as Completion if not event.is_null() else null
+		if (
+			ticket == null
+			or event != ticket.completed
+			or ticket._closed
+			or ticket._claimed
+		):
+			push_error("[GFUndoableCommand][undoable_command.invalid_completion] Return a fresh Completion.completed and call finish() once after returning.")
+			return {
+				"completed": false,
+				"status": &"invalid",
+				"reason": &"invalid_completion",
+				"args": [],
+			}
+		ticket._claimed = true
+		var state: Dictionary = await _WAIT.await_signal_state(ticket._settled, options)
+		ticket._closed = true
+		return state
+
 
 ## 已提交的独立捕获。框架只替换引用，不再改写数据和共享关系。
 ## [br]
