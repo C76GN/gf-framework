@@ -1127,7 +1127,11 @@ func _read_xlsx_package_index(
 			return entry
 		if not GFVariantData.get_option_bool(entry, "exists"):
 			return _xlsx_relationship_failure()
-		if phase != "types" and not _xlsx_part_type_matches(types, path.to_lower(), "relationships"):
+		if phase != "types" and not _xlsx_part_type_matches(
+			types,
+			path.to_lower(),
+			"relationships"
+		):
 			return _xlsx_relationship_failure()
 		var bytes: PackedByteArray = _get_packed_byte_array_value(entry.get("bytes"))
 		var content_types: bool = path == "[Content_Types].xml"
@@ -1813,7 +1817,10 @@ func _parse_xlsx_sheet(
 	for location: Dictionary in parsed.get("row_locations", []):
 		var fields: Dictionary = location.get("fields", {})
 		for field: Dictionary in fields.values():
-			var position: Vector2i = Vector2i(field["line"], field["column_index"])
+			var position: Vector2i = Vector2i(
+				field["line"],
+				field["column_index"]
+			)
 			if cell_types.has(position):
 				field["source_scalar_type"] = cell_types[position]
 	return parsed

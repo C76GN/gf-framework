@@ -442,7 +442,11 @@ func _make_coerce_result(
 func _decimal_boolean(text: String) -> int:
 	if not text.is_valid_float():
 		return -1
-	var parts: PackedStringArray = text.to_lower().split("e", true, 1)
+	var parts: PackedStringArray = text.to_lower().split(
+		"e",
+		true,
+		1
+	)
 	var mantissa: String = parts[0].trim_prefix("+").trim_prefix("-")
 	var digits: String = mantissa.replace(".", "")
 	var significant: String = digits.lstrip("0")
@@ -480,7 +484,10 @@ func _try_coerce_bool(value: Variant, options: Dictionary) -> Dictionary:
 		if native == TYPE_FLOAT:
 			var bit: int = _decimal_boolean(text)
 			if bit >= 0:
-				return _make_coerce_result(true, bit == 1)
+				return _make_coerce_result(
+					true,
+					bit == 1
+				)
 			text = ""
 		elif native == TYPE_NIL:
 			text = ""

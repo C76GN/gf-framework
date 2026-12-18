@@ -1040,10 +1040,7 @@ func _normalize_scalar(
 	var scalar_options: Dictionary = _options
 	if value_type == GFConfigTableColumn.ValueType.BOOL and _options.has("__gf_table_booleans"):
 		var location: Dictionary = _field_location(segments)
-		scalar_options = {
-			"__gf_table_booleans": true,
-			"source_scalar_type": location.get("source_scalar_type", TYPE_STRING),
-		}
+		scalar_options = { "__gf_table_booleans": true, "source_scalar_type": location.get("source_scalar_type", TYPE_STRING), }
 	var report: Dictionary = column.try_coerce_value(value, scalar_options)
 	if not report["ok"]:
 		var message: Variant = GFDiagnosticMessage.get_field(report, "message")
