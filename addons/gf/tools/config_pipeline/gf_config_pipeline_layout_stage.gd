@@ -1488,6 +1488,7 @@ func _parse_xlsx_sheet(
 	var in_cell: bool = false
 	var strict: bool = GFVariantData.get_option_bool(options, "strict")
 	var value_source: String = ""
+	var has_formula: bool = false
 	var seen_rows: Dictionary[int, bool] = {}
 	var seen_sheet_data: bool = false
 	var in_value: bool = false
@@ -1514,11 +1515,10 @@ func _parse_xlsx_sheet(
 			and ignored_depth == 0
 			and not parser.accepts_cell_event(value_source)
 		):
-			return _make_xlsx_parse_failure(
-				GFDiagnosticMessage.create("config_pipeline.validation.invalid_cell_content", "An XLSX cell must have a single compatible value source."),
-				GFVariantData.get_option_string(options, "source"),
-				current_row_number,
-				_xlsx_column_index_from_cell_ref(current_cell_ref) + 1
+			return _invalid_xlsx_cell(
+				options,
+				current_cell_ref,
+				current_row_number
 			)
 		if (
 			strict
@@ -1528,11 +1528,10 @@ func _parse_xlsx_sheet(
 			)
 			and parser.get_node_type() == XMLParser.NODE_ELEMENT
 		):
-			return _make_xlsx_parse_failure(
-				GFDiagnosticMessage.create("config_pipeline.validation.invalid_cell_text", "An XLSX text or value element cannot contain child elements."),
-				GFVariantData.get_option_string(options, "source"),
-				current_row_number,
-				_xlsx_column_index_from_cell_ref(current_cell_ref) + 1
+			return _invalid_xlsx_cell(
+				options,
+				current_cell_ref,
+				current_row_number
 			)
 		ignored_depth = _xlsx_ignored_depth(parser, ignored_depth)
 		if ignored_depth > 0:
@@ -1588,6 +1587,7 @@ func _parse_xlsx_sheet(
 			elif node_name == "c":
 				in_cell = not parser.is_empty()
 				value_source = ""
+				has_formula = false
 				current_cell_ref = _get_xml_attribute(parser, "r")
 				current_cell_type = _get_xml_attribute(parser, "t")
 				current_cell_value = ""
@@ -1645,6 +1645,20 @@ func _parse_xlsx_sheet(
 				# 自闭合单元格没有独立的结束事件，所有布局和模式都走同一个值解析入口。
 				if parser.is_empty():
 					node_type = XMLParser.NODE_ELEMENT_END
+			elif node_name == "f" and in_cell:
+				var invalid_formula: bool = (
+					parser.owner != "c"
+					or has_formula
+					or not value_source.is_empty()
+					or current_cell_type == "inlineStr"
+				)
+				if strict and invalid_formula:
+					return _invalid_xlsx_cell(
+						options,
+						current_cell_ref,
+						current_row_number
+					)
+				has_formula = true
 			elif node_name in ["v", "is"]:
 				# 空节点也占用来源。一次值内的注释、CDATA 和多段文本不产生新来源。
 				if (
@@ -1663,11 +1677,10 @@ func _parse_xlsx_sheet(
 						or (node_name == "is") != (current_cell_type == "inlineStr")
 					)
 				):
-					return _make_xlsx_parse_failure(
-						GFDiagnosticMessage.create("config_pipeline.validation.invalid_cell_content", "An XLSX cell must have a single compatible value source."),
-						GFVariantData.get_option_string(options, "source"),
-						current_row_number,
-						_xlsx_column_index_from_cell_ref(current_cell_ref) + 1
+					return _invalid_xlsx_cell(
+						options,
+						current_cell_ref,
+						current_row_number
 					)
 				value_source = node_name
 				in_value = (
@@ -1686,11 +1699,10 @@ func _parse_xlsx_sheet(
 					and parser.text_belongs_to("is")
 				)
 				if strict and not compatible:
-					return _make_xlsx_parse_failure(
-						GFDiagnosticMessage.create("config_pipeline.validation.invalid_cell_content", "An XLSX cell must have a single compatible value source."),
-						GFVariantData.get_option_string(options, "source"),
-						current_row_number,
-						_xlsx_column_index_from_cell_ref(current_cell_ref) + 1
+					return _invalid_xlsx_cell(
+						options,
+						current_cell_ref,
+						current_row_number
 					)
 				in_inline_text = compatible and not parser.is_empty()
 			elif structured and node_name == "mergeCell":
@@ -1742,6 +1754,15 @@ func _parse_xlsx_sheet(
 						current_row_number,
 						column_index + 1
 					)
+				# 空字符串公式可以明确缓存空文本。其他公式必须有可读取的物理值。
+				if strict and has_formula:
+					var missing: bool = current_cell_type != "str" and current_cell_value.strip_edges().is_empty()
+					if value_source != "v" or missing:
+						return _invalid_xlsx_cell(
+							options,
+							current_cell_ref,
+							current_row_number
+						)
 				var cell_result: Dictionary = _resolve_xlsx_cell_value(
 					current_cell_value,
 					current_cell_type,
@@ -2035,6 +2056,27 @@ func _xlsx_cell_failure(
 	)
 	failure["context"] = { "cell": cell }
 	return failure
+
+
+## 严格导入在物理坐标仍可用时拒绝错误结构或不可读取的公式缓存。
+## [br]
+## @api private
+func _invalid_xlsx_cell(
+	options: Dictionary,
+	cell: String,
+	row: int
+) -> Dictionary:
+	return _xlsx_cell_failure(
+		GFDiagnosticMessage.create(
+			"config_pipeline.validation.xlsx_cell_content",
+			"XLSX %s!%s has an invalid cell structure or a missing formula result.",
+			[GFVariantData.get_option_string(options, "sheet_name"), cell]
+		),
+		options,
+		cell,
+		row,
+		_xlsx_column_index_from_cell_ref(cell) + 1
+	)
 
 
 ## 按日历检查日期部分。纯时间允许小数秒，不把数值序列号猜成日期。
@@ -3318,8 +3360,23 @@ class _XlsxDocument extends XMLParser:
 	## [br]
 	## @return 当前事件是否符合内容规则。
 	func accepts_cell_event(source: String) -> bool:
+		if owner == "f":
+			return get_node_type() != XMLParser.NODE_ELEMENT
 		if owner == "c":
-			return character_data().lstrip(" \t\r\n").is_empty()
+			if not character_data().lstrip(" \t\r\n").is_empty():
+				return false
+			if get_node_type() == XMLParser.NODE_ELEMENT:
+				var tag: String = get_node_name().get_slice(
+					":",
+					get_node_name().get_slice_count(":") - 1
+				)
+				return tag in [
+					"f",
+					"v",
+					"is",
+					"extLst",
+				]
+			return true
 		return source != "is" or accepts_string_event("is")
 
 

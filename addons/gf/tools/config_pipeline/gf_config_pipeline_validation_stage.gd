@@ -581,7 +581,11 @@ func _validate_table_source(
 	# 结构化布局已跳过缺失单元格，记录中的空串来自显式输入。
 	var validation_rows: Array[Dictionary] = records
 	if (not validation_options.has("layout") and source.get_resolved_format() in [GFConfigPipelineTableSource.FORMAT_CSV, GFConfigPipelineTableSource.FORMAT_XLSX]):
-		validation_rows = _rows_for_boolean_validation(records, schema)
+		validation_rows = _rows_for_scalar_validation(
+			records,
+			schema,
+			source.get_resolved_format() == GFConfigPipelineTableSource.FORMAT_XLSX and GFVariantData.get_option_bool(options, "strict")
+		)
 	validation_options["__gf_require_resource_source_file"] = true
 	var table_report: Dictionary = schema.validate_table(validation_rows, validation_options)
 	report_builder.merge_report(
@@ -594,20 +598,30 @@ func _validate_table_source(
 	return report
 
 
-## 只在校验视图中省略平表空布尔格。按需浅复制改动的行，原记录由 coerce_records 决定是否替换。
+## 只在校验视图中省略空布尔格和严格 XLSX 中可使用默认值的空数字格。按需浅复制改动的行，原记录由 coerce_records 决定是否替换。
 ## [br]
 ## @api private
-func _rows_for_boolean_validation(records: Array[Dictionary], schema: GFConfigTableSchema) -> Array[Dictionary]:
+func _rows_for_scalar_validation(
+	records: Array[Dictionary],
+	schema: GFConfigTableSchema,
+	strict_xlsx: bool
+) -> Array[Dictionary]:
 	var result: Array[Dictionary] = records
 	for column: GFConfigTableColumn in schema.columns:
 		if column == null:
 			continue
 		var definition: GFConfigTypeDefinition = column.type_definition
-		if definition != null:
-			if definition.kind != GFConfigTypeDefinition.Kind.SCALAR or definition.scalar_type != GFConfigTableColumn.ValueType.BOOL:
-				continue
-		elif column.value_type != GFConfigTableColumn.ValueType.BOOL:
+		if definition != null and definition.kind != GFConfigTypeDefinition.Kind.SCALAR:
 			continue
+		var kind: int = definition.scalar_type if definition != null else column.value_type
+		if kind != GFConfigTableColumn.ValueType.BOOL:
+			if (
+				not strict_xlsx
+				or column.required
+				or column.default_value == null
+				or kind not in [GFConfigTableColumn.ValueType.INT, GFConfigTableColumn.ValueType.FLOAT]
+			):
+				continue
 		var field: StringName = column.get_field_key()
 		for index: int in records.size():
 			var cell: Variant = records[index].get(field)
