@@ -239,6 +239,8 @@ class Resolver:
 		evaluated: list[list[SourceToken]] | None = None,
 	) -> list[SourceToken]:
 		if any(t.call_open and i and tokens[i - 1].value in ("call", "callv", ")") for i, t in enumerate(tokens)):
+			if not self._source_only:
+				tokens = local_callbacks(tokens, scope, direct=True)
 			tokens = immediate_calls(tokens, lambda target: self._dispatch(target, source_path, scope), scope, evaluated=evaluated)
 		if not self._source_only and any(t.value in ARRAY_CALLBACKS for t in tokens):
 			tokens = local_callbacks(tokens, scope)
@@ -270,7 +272,8 @@ class Resolver:
 			for index, (a, b) in enumerate(choice.sources):
 				argument = tokens[a:b] if index < choice.guaranteed else [SourceToken("opaque", "", line)]
 				invocation = [
-					*operand, SourceToken("punctuation", ".", line), SourceToken("identifier", "call", line),
+					SourceToken("punctuation", "(", line), *operand, SourceToken("punctuation", ")", line),
+					SourceToken("punctuation", ".", line), SourceToken("identifier", "call", line),
 					SourceToken("punctuation", "(", line, call_open=True), *argument, SourceToken("punctuation", ")", line),
 				]
 				yield self._calls(invocation, source_path, scope)

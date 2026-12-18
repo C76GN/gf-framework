@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
-from typing import TypeVar
+from typing import Literal, TypeVar
 
 from . import dependencies
 from .dependencies import SourceToken
@@ -71,7 +71,7 @@ class CapturedMethod:
 
 	name: str
 	receiver: LocalClass | str
-	operations: tuple[tuple[_FrozenArgument, ...] | int | None, ...] = ()
+	operations: tuple[tuple[_FrozenArgument, ...] | int | Literal["callv"] | None, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -887,8 +887,13 @@ def captured_method(
 		method = tokens[end - 1].value
 	if first < comma and method not in NODE_LOOKUPS:
 		receiver = resolve(tokens[first:comma], scope)
-		if method == "call" and isinstance(receiver, CapturedMethod):
-			lookup = receiver
+		if method in ("call", "callv") and isinstance(receiver, CapturedCallback):
+			line = tokens[left].line
+			suffix = [SourceToken("punctuation", ".", line), SourceToken("identifier", method, line)]
+			return _capture_callback([*tokens[start:left], *receiver.tokens, *suffix, *tokens[end:]], 0, scope)
+		if method in ("call", "callv") and isinstance(receiver, CapturedMethod):
+			# Callable.callv unpacks the vector before the wrapped Callable's own binds.
+			lookup = receiver if method == "call" else replace(receiver, operations=("callv", *receiver.operations))
 		elif isinstance(receiver, (LocalClass, str)) and receiver:
 			lookup = CapturedMethod(method, receiver)
 		else:
@@ -941,6 +946,8 @@ def _invocation(
 		# Check the full target first. Even a key named "call" can hold an Object.
 		while left < end:
 			base, stop, _ = _callable_operand(tokens, pairs, groups, left, end)
+			if base < stop and tokens[base].kind == "inline_lambda":
+				return "method"
 			if (base, stop) != (left, end) or _constructor_open(tokens, groups, left, end) is not None:
 				return "method"
 			kind = dispatch(left, end)
@@ -984,7 +991,7 @@ def _invocation(
 		if method == "callv" and args is not None:
 			args = _argument_vector(tokens, groups, args)
 		left, end = receiver, stop_at
-	if left >= end or _receiver_start(tokens, pairs, end) != left:
+	if left >= end or (tokens[left].kind != "inline_lambda" and _receiver_start(tokens, pairs, end) != left):
 		return None
 	return _Invocation(start, (left, end), opening, stop, tuple(inputs), tuple(discarded), args, dispatched, unknown)
 
@@ -1026,26 +1033,59 @@ def object_member(
 	return target
 
 
-def _project_return(callback: CapturedCallback, arguments: list[SourceToken]) -> list[SourceToken]:
-	"""Project a returned value from a local lambda using its frozen lexical inputs."""
-	expr = list(callback.tokens)
-	pairs = _postfix_pairs(expr)
-	groups = {left: end for end, left in pairs.items()}
-	left, end, layers = _callable_operand(expr, pairs, groups, 0, len(expr))
-	body = next(i + 1 for i in range(left, end) if expr[i].value == "return")
-	params = [t.parameter_binding for t in expr[left:body] if t.kind == "parameter"]
-	first, last = ungroup(expr, groups, body, end)
-	if last != first + 1:
+def _callback_defaults(
+	tokens: list[SourceToken], groups: dict[int, int], start: int, supplied: int,
+) -> _Arguments | None:
+	"""Only missing trailing arguments use defaults, after all bind/unbind operations."""
+	close = groups.get(start + 1)
+	if close is None:
+		return None
+	params = argument_spans(tokens, start + 2, close)
+	if supplied > len(params):
+		return None
+	defaults = []
+	for first, last in params[supplied:]:
+		equal = next((i for i in _level(tokens, first) if i < last and punct(tokens, i, "=")), last)
+		if equal + 1 >= last:
+			return None
+		defaults.append((equal + 1, last))
+	return tuple(defaults)
+
+
+def _project_return(
+	expr: list[SourceToken], arguments: list[SourceToken], evaluated: list[list[SourceToken]] | None, limit: int,
+) -> list[SourceToken]:
+	"""The ordinary invocation walk has already applied all argument transforms."""
+	groups = parentheses(expr)
+	body = next((i + 1 for i, t in enumerate(expr) if t.value == "return" and t.kind == "identifier"), 0)
+	if not body:
 		return []
-	values = tuple(arguments[a:b] for a, b in argument_spans(arguments, 0, len(arguments)))
-	for _, _, operation in layers:
-		if isinstance(operation, tuple):
-			operation = tuple(expr[a:b] for a, b in operation)
-		values = _apply_arguments(values, operation, [])
-	if values is None or len(params) != len(values):
+	params = [t.parameter_binding for t in expr[:body] if t.kind == "parameter"]
+	values = [arguments[a:b] for a, b in argument_spans(arguments, 0, len(arguments))]
+	defaults = _callback_defaults(expr, groups, 0, len(values))
+	if defaults is None or len(params) != len(values) + len(defaults):
 		return []
+	values.extend(expr[a:b] for a, b in defaults)
 	slots = dict(zip(params, values, strict=True))
-	return slots.get(expr[first].parameter_binding, [expr[first]])
+	# Preserve the return expression for the ordinary member and selection walk.
+	result = []
+	for token in expr[body:]:
+		if token.kind != "parameter" or token.parameter_binding not in slots:
+			result.append(token)
+			continue
+		value = slots[token.parameter_binding]
+		if len(value) == 1:
+			result.extend(value)
+		else:
+			result.extend((SourceToken("punctuation", "(", token.line), *value, SourceToken("punctuation", ")", token.line)))
+		# Repeated arguments in nested calls must not expand exponentially.
+		# Keep the call for uncertain input selection when it outgrows the source.
+		if len(result) > limit:
+			return []
+	if evaluated is not None:
+		used = {t.parameter_binding for t in expr[body:] if t.kind == "parameter"}
+		evaluated.extend(value for param, value in slots.items() if param not in used)
+	return result
 
 
 def immediate_calls(
@@ -1079,7 +1119,7 @@ def immediate_calls(
 		if not tokens[opening].call_open or not opening:
 			continue
 		# Plain identifier calls already have the canonical shape.
-		if tokens[opening - 1].kind == "identifier" and tokens[opening - 1].value not in ("call", "callv"):
+		if tokens[opening - 1].kind in ("identifier", "inline_lambda") and tokens[opening - 1].value not in ("call", "callv"):
 			continue
 		call = _invocation(tokens, pairs, groups, opening, receiver, scope)
 		if not call:
@@ -1090,7 +1130,12 @@ def immediate_calls(
 		line = tokens[opening].line
 		alias: Binding = ""
 		constructor = _callable_member(tokens, groups, left, end, scope)
-		if constructor:
+		inline = tokens[left].kind == "inline_lambda"
+		if inline:
+			if call.arguments is None:
+				# Retain the original operands for conservative source selection.
+				continue
+		elif constructor:
 			first, comma, method = constructor
 			if forwarded := object_member(tokens, groups, scope, method, call.arguments):
 				method, arguments = forwarded
@@ -1148,7 +1193,17 @@ def immediate_calls(
 		dropped: list[tuple[int, int] | _FrozenArgument] = list(call.discarded)
 		if isinstance(alias, CapturedMethod):
 			for operation in alias.operations:
-				effective = _apply_arguments(effective, operation, dropped)
+				if operation != "callv":
+					effective = _apply_arguments(effective, operation, dropped)
+				elif effective is None or len(effective) != 1:
+					effective = None
+				elif isinstance(effective[0][0], int):
+					effective = _argument_vector(tokens, groups, effective)
+				else:
+					vector = list(effective[0])
+					vector_groups = {a: b for b, a in _postfix_pairs(vector).items()}
+					spans = _argument_vector(vector, vector_groups, ((0, len(vector)),))
+					effective = tuple(tuple(vector[a:b]) for a, b in spans) if spans is not None else None
 			if not alias.name and effective is not None:
 				effective = ((SourceToken("opaque", "", line),), *effective)
 		if effective is not None:
@@ -1187,10 +1242,11 @@ def immediate_calls(
 							unpacked.append(SourceToken("punctuation", ",", line))
 						unpacked.extend(arguments[first:last])
 				arguments = unpacked
-		if isinstance(alias, CapturedCallback) and (body := _project_return(alias, arguments)):
+		if inline:
+			body = _project_return(tokens[left:end], arguments, evaluated, len(tokens))
+			if not body:
+				continue
 			# Keep the entire result grouped for chained accesses.
-			if evaluated is not None:
-				evaluated.extend(arguments[a:b] for a, b in argument_spans(arguments, 0, len(arguments)))
 			omit.update(range(call.start, call.stop))
 			replacements[call.stop] = (
 				SourceToken("punctuation", "(", line), *(replace(t, line=line) for t in body), tokens[call.stop],
@@ -1238,12 +1294,23 @@ def node_result_arrays(tokens: list[SourceToken]) -> list[SourceToken]:
 
 def callback_operand(
 	tokens: list[SourceToken], pairs: dict[int, int], groups: dict[int, int], rule: ArrayCallback, span: tuple[int, int],
-) -> tuple[int, int, tuple[str | tuple[int, int], ...] | None]:
+	*, vector_size: int | None = None,
+) -> tuple[int, int, tuple[str | int | tuple[int, int], ...] | None]:
 	"""Apply the same argument transforms to native item roles and explicit bound values."""
 	left, end, layers = _callable_operand(tokens, pairs, groups, *span)
-	args: tuple[str | tuple[int, int], ...] | None = rule.parameters
-	for _, _, operation in layers:
-		args = _apply_arguments(args, operation, [])
+	args: tuple[str | int | tuple[int, int], ...] | None = rule.parameters
+	while True:
+		for _, _, operation in layers:
+			args = _apply_arguments(args, operation, [])
+		if end < left + 3 or not punct(tokens, end - 2, ".") or tokens[end - 1].value not in ("call", "callv"):
+			break
+		if tokens[end - 1].value == "callv":
+			args = tuple(range(vector_size)) if vector_size is not None and args == ("item",) else None
+		left, end, layers = _callable_operand(tokens, pairs, groups, left, end - 2)
+	if args is not None and left < end and tokens[left].value == "func":
+		defaults = _callback_defaults(tokens, groups, left, len(args))
+		if defaults is not None:
+			args += defaults
 	return left, end, args
 
 
@@ -1261,13 +1328,22 @@ def _callback_sites(
 			yield method, rule, args[rule.argument]
 
 
-def local_callbacks(tokens: list[SourceToken], scope: Scope) -> list[SourceToken]:
-	"""Substitute only callback operands, once. Never expand a nested call graph."""
+def _dispatch_sites(tokens: list[SourceToken], pairs: dict[int, int]) -> Iterator[tuple[int, int]]:
+	for i, token in enumerate(tokens):
+		if token.call_open and i >= 3 and tokens[i - 1].value in ("call", "callv") and punct(tokens, i - 2, "."):
+			yield _receiver_start(tokens, pairs, i - 2), i - 2
+
+
+def local_callbacks(tokens: list[SourceToken], scope: Scope, *, direct: bool = False) -> list[SourceToken]:
+	"""Substitute only invoked callback operands, once. Never expand a nested call graph."""
 	pairs = _postfix_pairs(tokens)
 	groups = {left: end for end, left in pairs.items()}
 	result = tokens
-	for _, _, span in _callback_sites(tokens, groups):
+	sites = _dispatch_sites(tokens, pairs) if direct else (span for _, _, span in _callback_sites(tokens, groups))
+	for span in sorted(sites, reverse=True):
 		left, end, _ = _callable_operand(tokens, pairs, groups, *span)
+		while end >= left + 3 and punct(tokens, end - 2, ".") and tokens[end - 1].value in ("call", "callv"):
+			left, end, _ = _callable_operand(tokens, pairs, groups, left, end - 2)
 		if end != left + 1 or tokens[left].kind != "identifier":
 			continue
 		alias = scope.resolve(tokens[left].value)
@@ -1292,6 +1368,9 @@ def _inline_returns(tokens: list[SourceToken]) -> dict[int, list[SourceToken]]:
 		(method, *callback_operand(tokens, pairs, groups, rule, span))
 		for method, rule, span in _callback_sites(tokens, groups)
 	]
+	for span in _dispatch_sites(tokens, pairs):
+		left, end, _ = _callable_operand(tokens, pairs, groups, *span)
+		operands.append((-1, left, end, None))
 	assignment = assignment_position(tokens)
 	if assignment >= 0:
 		left, end, _ = _callable_operand(tokens, pairs, groups, assignment + 1, len(tokens))
@@ -1305,7 +1384,7 @@ def _inline_returns(tokens: list[SourceToken]) -> dict[int, list[SourceToken]]:
 		returns = [n for n in _level(tokens, colon + 1) if n < end and tokens[n].value == "return"]
 		nested = any(t.kind == "identifier" and t.value == "func" for t in tokens[colon + 2:end])
 		if (
-			(inputs is not None and len(params) != len(inputs)) or any(punct(tokens, n, "=") for n in range(i + 2, close))
+			(inputs is not None and len(params) != len(inputs))
 			or colon + 2 >= end or nested or returns != [colon + 1]
 			or any(punct(tokens, n, ";") for n in range(colon + 2, end))
 		):

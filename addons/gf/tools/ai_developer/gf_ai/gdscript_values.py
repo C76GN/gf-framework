@@ -6,8 +6,8 @@ from dataclasses import dataclass, field, replace
 
 from .dependencies import SourceToken
 from .gdscript_scopes import (
-	ARRAY_CALLBACKS, NO_ELEMENT, ArrayCallback, Scope, _callable_operand, argument_spans, callback_operand,
-	integer_literal, parentheses, punct, receiver_bounds, string_expression, ungroup,
+	ARRAY_CALLBACKS, NO_ELEMENT, ArrayCallback, Scope, _argument_vector, _callable_operand, _dispatch_sites,
+	callback_operand, integer_literal, parentheses, punct, receiver_bounds, string_expression, ungroup,
 )
 
 Span = tuple[int, int]
@@ -182,10 +182,17 @@ def _literal(tokens: list[SourceToken], groups: dict[int, int], scope: Scope, fr
 
 @dataclass(frozen=True)
 class _Callback:
-	parameters: dict[int, str | Span]
+	parameters: dict[int, str | int | Span]
 	body: Span
-	identity: str | Span | None
+	identity: str | int | Span | None
 	returned: frozenset[int]
+	vectors: dict[Slot, tuple[Span, ...]]
+
+	def argument(self, source: str | int | Span, item: Slot) -> Slot:
+		"""A forwarded Callable.callv selects a column of each visited argument vector."""
+		if isinstance(source, int):
+			return self.vectors[item][source]
+		return item if source == "item" else source
 
 
 def _operand(tokens: list[SourceToken], groups: dict[int, int], span: Span) -> Span:
@@ -238,12 +245,28 @@ def _operands(
 
 def _callback(
 	tokens: list[SourceToken], groups: dict[int, int], scope: Scope, rule: ArrayCallback, args: list[Span], probing: bool,
-	operands: dict[int, int],
+	operands: dict[int, int], possible: list[_Container],
 ) -> _Callback | None:
 	if rule.argument >= len(args):
 		return None
-	start, stop, inputs = callback_operand(tokens, operands, operands, rule, args[rule.argument])
-	if start >= stop or tokens[start].kind != "inline_lambda" or inputs is None:
+	span = args[rule.argument]
+	start, stop, inputs = callback_operand(tokens, operands, operands, rule, span)
+	if start >= stop or tokens[start].kind != "inline_lambda":
+		return None
+	vectors = {}
+	if inputs is None and rule.parameters == ("item",) and any(tokens[i].value == "callv" for i in range(stop, span[1])):
+		width = None
+		for view in possible:
+			for item in view.items:
+				if isinstance(item, _Mapped):
+					return None
+				vector = _argument_vector(tokens, operands, (item,))
+				if vector is None or (width is not None and len(vector) != width):
+					return None
+				width = len(vector)
+				vectors[item] = vector
+		start, stop, inputs = callback_operand(tokens, operands, operands, rule, span, vector_size=width)
+	if inputs is None:
 		return None
 	body = next(n + 1 for n in range(start, stop) if tokens[n].value == "return")
 	names = [t.parameter_binding for t in tokens[start:body] if t.kind == "parameter"]
@@ -259,7 +282,7 @@ def _callback(
 			if len(roles) == 1:
 				identity = roles.pop()
 				returned = frozenset(a for a, _ in leaves)
-	return _Callback(params, (body, stop), identity, returned)
+	return _Callback(params, (body, stop), identity, returned, vectors)
 
 
 def _may_be_null(tokens: list[SourceToken], groups: dict[int, int], scope: Scope, span: Span) -> bool:
@@ -342,6 +365,31 @@ def _callback_flow(
 	return origins, result, visits
 
 
+def _vector_items(
+	tokens: list[SourceToken], groups: dict[int, int], scope: Scope, operands: dict[int, int], span: Span,
+) -> list[Span]:
+	items = []
+	for part in _operands(tokens, groups, scope, span):
+		items.extend(_argument_vector(tokens, operands, (part,)) or ())
+	return items
+
+
+def _uncertain_inputs(
+	tokens: list[SourceToken], groups: dict[int, int], scope: Scope, operands: dict[int, int], span: Span,
+) -> list[Span] | None:
+	"""A lost bindv/unbind mapping can still have reachable receiver candidates."""
+	start, stop, layers = _callable_operand(tokens, operands, operands, *span)
+	if start >= stop or tokens[start].kind != "inline_lambda":
+		return None
+	inputs: list[Span] = []
+	for left, right, op in layers:
+		if isinstance(op, tuple):
+			inputs.extend(op)
+		elif op is None and tokens[left - 2].value == "bindv":
+			inputs.extend(_vector_items(tokens, groups, scope, operands, (left, right)))
+	return inputs
+
+
 def _callback_selections(
 	tokens: list[SourceToken], groups: dict[int, int], scope: Scope, method: str, args: list[Span],
 	callback: _Callback | None, possible: list[_Container], reason: str, forwarded: set[int], member: int,
@@ -358,18 +406,13 @@ def _callback_selections(
 		folded.extend(result)
 	if not callback:
 		inputs = [item for spans in sources.values() for item in spans]
-		# Even an unknown bindv/unbind can deliver a known receiver. Keep those
-		# operands only when a visit is possible and the argument map is lost.
 		if inputs and rule.argument < len(args) and operands:
-			start, stop, layers = _callable_operand(tokens, operands, operands, *args[rule.argument])
+			span = args[rule.argument]
+			start, stop, _ = callback_operand(tokens, operands, operands, rule, span)
 			if start < stop and tokens[start].kind == "inline_lambda":
-				for left, right, op in layers:
-					if isinstance(op, tuple):
-						inputs.extend(op)
-					elif op is None and tokens[left - 2].value == "bindv":
-						for a, b in _operands(tokens, groups, scope, (left, right)):
-							if punct(tokens, a, "[") and operands.get(a) == b - 1:
-								inputs.extend(argument_spans(tokens, a + 1, b - 1))
+				if any(tokens[i].value == "callv" for i in range(stop, span[1])):
+					inputs = [part for item in inputs for part in _vector_items(tokens, groups, scope, operands, _span(item))]
+				inputs.extend(_uncertain_inputs(tokens, groups, scope, operands, span) or [])
 		opaque = Selection((member, member + 1), inputs, "dynamic_index")
 		if rule.argument < len(args) and rule.parameters == ("item",):
 			opaque.callback = args[rule.argument]
@@ -383,7 +426,10 @@ def _callback_selections(
 		if pos in callback.returned or param.kind != "parameter" or param.parameter_binding not in params:
 			continue
 		source = params[param.parameter_binding]
-		inputs = sources[source] if isinstance(source, str) else ([source] if any(sources.values()) else [])
+		if isinstance(source, int):
+			inputs = [callback.argument(source, item) for item in sources["item"]]
+		else:
+			inputs = sources[source] if isinstance(source, str) else ([source] if any(sources.values()) else [])
 		if not inputs:
 			continue
 		uncertain = "dynamic_index" if pos in forwarded or visits == "unknown" else reason
@@ -426,10 +472,10 @@ def _transform(
 		if callback:
 			if callback.identity == "item":
 				return value
-			if isinstance(callback.identity, tuple):
-				return _Container([callback.identity] * len(value.items), ordered=value.ordered)
+			if isinstance(callback.identity, (int, tuple)):
+				return _Container([callback.argument(callback.identity, item) for item in value.items], ordered=value.ordered)
 			slots = [
-				_Mapped(callback.body, tuple((p, item if source == "item" else source) for p, source in callback.parameters.items()))
+				_Mapped(callback.body, tuple((p, callback.argument(source, item)) for p, source in callback.parameters.items()))
 				for item in value.items
 			]
 			return _Container(slots, ordered=value.ordered)
@@ -527,7 +573,7 @@ def selections(
 	tokens: list[SourceToken], groups: dict[int, int], scope: Scope, *, probing: bool = False,
 ) -> tuple[list[Selection], dict[Span, tuple[list[_Container], str]]]:
 	"""Close inner values first. A selection can produce a container for the next immediate lookup."""
-	if not any(t.subscript_open or t.value in ("else", "[", "{") for t in tokens):
+	if not any(t.subscript_open or t.kind == "inline_lambda" or t.value in ("else", "[", "{") for t in tokens):
 		return [], {}
 	frames, choices, sums = _structure(tokens)
 	# Passing a callback parameter to an unknown function, including in a literal,
@@ -540,6 +586,20 @@ def selections(
 		for left, frame in frames.items():
 			operands[left] = frame.item - 1
 			operands[frame.item - 1] = left
+		# Known direct applications have already projected their return. Only
+		# the ones with an opaque argument map still carry a lambda receiver.
+		for span in _dispatch_sites(tokens, operands):
+			opening = span[1] + 2
+			if opening not in frames:
+				continue
+			inputs = _uncertain_inputs(tokens, groups, scope, operands, span)
+			if inputs is not None:
+				for item in frames[opening].items:
+					if tokens[opening - 1].value == "callv":
+						inputs.extend(_vector_items(tokens, groups, scope, operands, item))
+					else:
+						inputs.append(item)
+				choices.append(Selection((span[0], frames[opening].item), inputs, "dynamic_index"))
 		pending = [arg for i, frame in frames.items() if tokens[i].call_open for arg in frame.items]
 		while pending:
 			left, right = _operand(tokens, groups, pending.pop())
@@ -688,7 +748,7 @@ def selections(
 			if native is not None:
 				method, stop, args = native
 				rule = ARRAY_CALLBACKS.get(method) if array else None
-				callback = _callback(tokens, groups, scope, rule, args, probing, operands) if rule else None
+				callback = _callback(tokens, groups, scope, rule, args, probing, operands, possible) if rule else None
 				if rule:
 					bindings, folded = _callback_selections(
 						tokens, groups, scope, method, args, callback, possible, reason, forwarded, end + 1, operands,
