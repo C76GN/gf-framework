@@ -6,6 +6,7 @@
 
 ### 🚀 新增特性 (Added)
 
+- [配置表导入](editor/tools/config-pipeline-layout.md#xlsx-sheet-identity)按包关系、工作表身份、坐标与单元格类型严格校验 XLSX。只支持 UTF-8 的严格路径会拒绝有损解码、缓存错误、单元格直属的非空白文本、结构损坏的内联或共享字符串、缺失的共享字符串索引及无效关系，并保留旧产物。导表布尔列支持 y/n 和 on/off，严格导表仅接受数值 0 与 1。普通导表沿用 Schema 的转换失败策略和原生数值规则。XLSX 布尔列按单元格来源区分十进制的 0、1 与文本，特殊字段、映射键和值各取自身来源，同值续行也会逐格校验。类型表头重命名时同步更新结构化来源路径，保留原始格类型和坐标。仅含工作表片段的旧文件需要重新导出为完整 XLSX，普通导入也需迁移。两种模式均要求内容类型清单与部件用途匹配。
 - 为 [GFVersionedDataStore](standard/foundation/data-validation/formula-variant/versioned-snapshots.md#record-layouts) 补充可复跑的批量写入、单行替换、旧版回读和分步回收对照。
 - [整数点行号索引](standard/input-flow/spatial-query.md#point-grid) `GFPointGridIndex2D` 支持整数坐标列同步重建、闭区间候选计数和复用输出缓冲。
 - 新增[项目回归与诊断](overview/best-practices/project-checks.md)工具和[设置与改键示例](overview/best-practices/settings-panel.md)。项目可复核 GUT 结果、文件覆盖、固定版本安装及导出包。新增按操作标记的帧时间轴、日志快照、后台空闲查询、键盘避让、历史按钮绑定、JSON Schema 导出、几何查询和确定性弱网投递计划。
@@ -67,6 +68,8 @@
 - 2D 空间画布可从指定视图计算滚轮缩放目标，供项目累积滚轮输入并驱动缩放动画。
 
 ### 🐛 Bug 修复 (Fixed)
+
+- [严格 XLSX 导入](editor/tools/config-pipeline-layout.md)在原格拒绝错误值标签、无可读缓存的公式和错误缓存，保留真空白与样式空格的默认值语义。
 
 - 创建和校验任务定义时，模式和完成策略可直接传入 `GFQuestDefinition` 常量。持久化记录仍将两者保存为字符串，恢复时会检查包括身份字段在内的所有键类型。[任务定义](extensions/domain/quest-progress.md)
 - JSON 读取器为零字节文件、空字节数组和空文本返回相同的空内容摘要。空文档仍返回解析失败，不产生额外引擎错误。语法、数值和根类型错误优先于重名报告。
@@ -150,6 +153,8 @@
 
 ### 📘 升级指南 (Migration Guide)
 
+- 生成 XLSX 时将原生布尔值写为 `0` 或 `1`。要使用 `YES`、`true` 等文本，请填在普通格中并声明 `bool` 列。
+- `GFConfigAccessGenerator.trace_source_line()` 未发现显式索引时返回 `sheet_index = null`。需要实际页签位置时，请用 `GFConfigPipeline.trace_access_line()`。
 - 从预算读取令牌时，使用 `GFCancellationView` 类型。需要订阅信号的代码请直接保留取消源的 `GFCancellationToken`。传入无效的非空 `cancel_token` 后，预算检查会报告 `invalid_cancel_token`，请改传有效视图或显式传入 `null`。
 - 手工组装任务定义记录时，`quest_id` 和 `metric_id` 的键也必须是 `String`。使用 `to_record()` 生成的记录无需转换。
 - 空间画布完整枚举不保证槽位顺序。需要稳定展示时，收齐后按业务键排序。`read_page()` 的第一项预算限制节点和条目访问总数，将原有 `examined` 统计改为 `nodes_visited + items_examined`。[分页示例](standard/input-flow/spatial-canvas-2d.md#批量替换与分步可见集)

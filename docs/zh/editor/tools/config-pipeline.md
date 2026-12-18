@@ -15,7 +15,7 @@
 3. 运行 `config/examples/read_config.tscn`，应看到 Potion 和 Ether。读取示例使用真实数据库路径，通过 `GFResourceConfigProvider.from_database()` 显式创建 Provider，不要求项目安装全局配置单例。
 4. 修改 CSV 后重新导出。工作台显示旧结果已过期，不自动改写来源或执行导出。
 
-已有 CSV/XLSX 可使用 **新建任务**，填写来源、数据库名、输出目录，再保存 Profile。来源页可选择格式、表名、Sheet 和物理表头行；空 Sheet 名使用 `sheet_index`，默认首表。只读预览显示实际 Sheet、总行数和前 100 行 / 32 列。XLSX 不计算公式，可能读取 Excel 已保存的缓存值；缓存不保证最新。CSV/XLSX 类型声明错误显示真实表头或类型行及原始列，双击问题定位来源文件；JSON 没有真实坐标时不会构造行列号。
+已有 CSV/XLSX 可使用 **新建任务**，填写来源、数据库名、输出目录，再保存 Profile。来源页可选择格式、表名、Sheet 和物理表头行；非空 Sheet 名优先，空名使用 `sheet_index`。未指定名称和索引时读取首张数据表，显式索引必须是范围内的非负 `int`，包括同时指定名称的情况。字符串、浮点数、布尔值和 `null` 均拒绝。只读预览显示实际 Sheet、总行数和前 100 行 / 32 列。XLSX 不计算公式，可能读取 Excel 已保存的缓存值；缓存不保证最新。CSV/XLSX 类型声明错误显示真实表头或类型行及原始列，双击问题定位来源文件；JSON 没有真实坐标时不会构造行列号。
 
 ### 预设、草稿与保存
 
@@ -88,6 +88,12 @@ Windows / Godot 4.7.2 的一次本地整数表测量中，10×100×20 的 Valida
 Profile 选项沿用 `make_build_options()` 的覆盖规则：本次 `build_options.work_limits` 按字段合并 Profile 中的同名限额；直接传入的 `work_limits` 优先级最高，整体替换合成后的限额字典，缺省字段重新采用框架默认值。每层显式提供的非法限额都会被拒绝。单独 `build_profile()` 只准入构建需要的选项；`export_profile()` 才会在复制前准入 `save_options` 和 `access_options`，并与该次构建共享累计额度。
 
 预算选项只能由构建入口声明，`source.parse_options` 和构建的 `parse_options` 中不能放 `work_limits` 或 `work_budget`。Reader 在分配载荷前检查剩余输入额度；文本由 Importer 计入原文 UTF-8 字节，XLSX 计入归档字节及展开后实际单元格文本。Validation 在复制 Layout 数据前再次执行数据图准入，因此自定义 Layout 也必须遵守相同数据合同。原有文件、XLSX 和 `max_validation_cells` 限制继续作为额外约束；`max_validation_cells = -1` 不能关闭工作预算。
+
+严格模式要求 `sheetData` 直接位于 `worksheet` 下且不能重复。只有 `worksheet/sheetData/row/c` 和 `sst/si` 下的合法值、正文或富文本片段参与读取。自定义预览节点不得插入数据行或共享字符串，扩展列表不参与数据读取。合法字符串中的注音正文不参与拼接，严格模式拒绝错位的 `rPh` 及其包裹的数据行。行号与单元格坐标中的行部分限 1 至 1048576 的 ASCII 十进制整数，不允许正号或前导零。普通表和结构化表都可省略 `row@r`。首行缺省为 1，之后按上一逻辑行加一，空行也占位。显式无效行号会失败。行号和单元格坐标必须唯一。每个单元格最多有一个与其类型匹配的值来源。内联字符串使用 `<is>`，其他值使用 `<v>`，空元素也计入总数。值节点和文本节点只读取直接属于自己的字符，注释分段和 CDATA 按顺序合并。共享字符串与内联字符串支持富文本片段。重复来源、混用来源或在 `<v>`、`<t>` 内嵌子元素会使预检和导出失败，已发布的资源保持不变。
+
+工作簿部件中的十进制和十六进制字符引用必须符合 XML 1.0 的字符范围。普通正文不能直接包含 `]]>`，需要写成 `]]&gt;`。合法实体、补充平面字符、注释及 CDATA 仍可使用。严格导入同时校验 XML 声明、标签和属性语法，在解码前把字面 CRLF 和单独的 CR 统一为 LF。内联字符串、共享字符串、公式缓存和 CDATA 都遵循这条规则，字符引用 `&#13;` 仍表示 CR。
+
+严格模式下，文件标为原生布尔格的 `<c t="b">` 只接受值 `0` 或 `1`。例如 `<v>true</v>` 会在预检和写入前报出工作表名和坐标，空的 `<v/>` 保留缺值语义。宽松读取会把其他非空内容原样交给字段转换。策划要填 `YES` 等文本时，使用普通格并把表头声明为 `bool`。
 
 XLSX 的 XML 根元素深度为零；每个已解析的物理单元格都计入输入字节，包括重复引用的共享字符串、被同坐标后续单元格覆盖的值及裁剪前的空白。交给行解析器的最终文本不重复计量。文本构建入口向自定义 Layout 提供包含 BOM 的真实 UTF-8 `size_bytes`；读取成功后的预算失败仍在表结果中保留该次 `source_receipt`，便于追溯实际参与处理的来源。
 
@@ -236,14 +242,9 @@ source.schema_options = {
 
 启用后，表头可以写成 `id:int!`、`name:string`、`power:float`。冒号前是生成后的字段名，冒号后是通用值类型；`!` 表示必填且不允许 `null`，`?` 表示允许空值。支持的类型包括 `any`、`bool`、`int`、`float`、`string`、`string_name`、`vector2`、`vector2i`、`color`、`dictionary` 和 `array`。导入到资源中的记录字段会被清理为 `id`、`name`、`power` 这样的稳定字段名。
 
-如果表格来源更适合把字段名和类型分成两行，可以同时开启 `typed_header_type_row`。第一行保留稳定字段名，第二行写类型声明；类型行只用于生成 schema，不会进入最终记录列表：
+启用字段转换后，`allow_ai:bool` 接受 `true/1/y/yes/on` 和 `false/0/n/no/off`。严格模式只接受数值 0 和 1，普通模式按 Schema 的转换规则处理。普通导表、独立运行时及保留原始记录的行为见[布尔列转换](config-pipeline-layout.md#boolean-column-input)。
 
-```gdscript
-source.schema_options = {
-	"typed_headers": true,
-	"typed_header_type_row": true,
-}
-```
+若字段名和类型分两行填写，在上例的选项中再设置 `source.schema_options["typed_header_type_row"] = true`。第一行写字段名，第二行写类型声明。类型行只用于生成 Schema，最终记录从第三行开始。
 
 ```csv
 id,name,power
@@ -275,19 +276,17 @@ godot --headless --path <project> -s res://addons/gf/tools/config_pipeline/gf_co
 
 CSV 与 XLSX 会复用同一套表格预处理选项：`parse_options.comment_prefixes` 可过滤本地备注行和备注列，`comment_row_prefixes` / `comment_column_prefixes` 可分开控制；`condition_symbols` 配合 `enable_condition_directives` 可保留简单 `#if SYMBOL ...` / `#endif` 块内命中的数据行。`#if` 必须至少声明一个 symbol，裸指令会在对应物理行终止导入。这些选项只处理通用表格结构，不表达业务分端规则，复杂表达式或发布矩阵仍应放在项目流水线层。
 
-XLSX 默认读取 workbook 中的第一个 sheet，也可以通过 `parse_options.sheet_name` 或 `parse_options.sheet_index` 选择工作表，通过 `parse_options.header_row` 指定普通布局的表头行。解析器限制 workbook entry 数量、行数、列数和单元格数量；`sharedStrings.xml`、`workbook.xml`、关系表和 worksheet 任一 XML 非正常结束、根不完整或存在截断尾部都会整表失败。`max_xlsx_file_bytes` 的负值只关闭项目配置的文件预算；共享 ZIP 读取边界仍有框架绝对 archive 与累计解压硬上限。结构化布局支持表头合并及显式多 sheet 合并；公式计算、样式日期语义、数据区合并填充、策划提交流程和分端发布策略由项目处理。
+XLSX 默认读取工作簿中的第一张数据表，显式索引按包含图表页、对话框页的原始顺序计算，也可以通过 `parse_options.sheet_name` 或 `parse_options.sheet_index` 选择工作表，通过 `parse_options.header_row` 指定普通布局的表头行。解析器限制 workbook entry 数量、行数、列数和单元格数量；[关系声明的工作簿、共享字符串、关系表和选中的数据表](config-pipeline-layout.md#xlsx-sheet-identity) 任一 XML 非正常结束、根不完整或存在截断尾部都会整表失败。`max_xlsx_file_bytes` 的负值只关闭项目配置的文件预算；共享 ZIP 读取边界仍有框架绝对 archive 与累计解压硬上限。结构化布局支持表头合并及显式多 sheet 合并；公式计算、样式日期语义、数据区合并填充、策划提交流程和分端发布策略由项目处理。
 
 CSV / JSON / ConfigFile 的 Reader 默认用 `max_source_file_bytes = 64 MiB` 在读取前限制单文件，并与 Layout、Validation 共用本次构建的有限工作预算。文件局部限额不能替代批次累计额度；两者也不能证明原生解析峰值内存或主线程时间具有相同上界。处理不受信来源时，项目仍应收紧输入容量并执行来源级预检，必要时使用独立进程隔离。
 
-XLSX 的共享字符串按原始索引保留空项。`<si/>`、`<si></si>` 和 `<si><t/></si>` 都表示一个空字符串，仍计入 `max_xlsx_shared_strings`；后续单元格引用的索引不会因空项前移。
+选表前先核对[工作表身份与关系](config-pipeline-layout.md#xlsx-sheet-identity)。XLSX 的共享字符串按原始索引保留空项。`<si/>`、`<si></si>` 和 `<si><t/></si>` 都表示一个空字符串，仍计入 `max_xlsx_shared_strings`；后续单元格引用的索引不会因空项前移。
 
 `GFConfigPipelineProfile` 只表达导表任务 manifest。`GFConfigBuildProfile` 仍负责按 groups / tags 裁剪 schema 或记录，两者可以组合使用，但职责不同。
 
 `GFConfigPipelineRunner` 不解释命令行参数，不创建编辑器 UI，也不调用外部进程；`GFConfigPipelineCommand` 负责命令参数适配，同包工作台负责草稿和交互。远程拉取、策划提交流程、分端裁剪、热更新打包和加密压缩仍属于项目流水线策略。
 
 ## 从访问器反查声明
-
-XLSX 按命名空间 URI 识别工作簿、关系、共享字符串和工作表。前缀可更换或在局部重新声明。已使用的元素和工作表关系属性必须绑定到正确的 URI。有工作簿时按关系 ID 选择工作表，缺失、重复或无法解析的关系会导致失败。没有工作簿的旧片段仍支持按文件编号读取。`extLst` 中的扩展节点不参与核心数据提取。读取前的结构、资源预算和深度检查继续生效。
 
 向 `GFConfigPipeline.trace_access_line(profile, exported, error_line)` 传入配置、单目标 `export_profile` 的成功结果和从 1 开始的访问器报错行号。成功后读取 `table`、`field` 和 `source_path`。工作表以构建时的作者 IR 为准，包含配置和调用参数的覆盖结果。单表读取 `sheet_name` 和零基 `sheet_index`。跨表合并按实际读取顺序返回 `sheet_names`，此时 `sheet_index` 为 `null`。工作表无法确认时返回 `unavailable`。有 `declaration` 时再取其 `line` 和 `column`。类型单独占一行时，声明位置仍指向物理表头。
 

@@ -203,7 +203,7 @@ func try_coerce_value(value: Variant, options: Dictionary = {}) -> Dictionary:
 
 	match value_type:
 		ValueType.BOOL:
-			return _try_coerce_bool(value)
+			return _try_coerce_bool(value, options)
 		ValueType.INT:
 			return _try_coerce_int(value)
 		ValueType.FLOAT:
@@ -436,45 +436,75 @@ func _make_coerce_result(
 	return result
 
 
-## 尝试将支持的 Variant 值转换为 bool 结果。
+## 输入已通过原生十进制语法检查。按有效位和指数比较，避免下溢或舍入。
+## [br]
+## @api private
+func _decimal_boolean(text: String) -> int:
+	if text.is_empty():
+		return -1
+	var parts: PackedStringArray = text.to_lower().split(
+		"e",
+		true,
+		1
+	)
+	var mantissa: String = parts[0].trim_prefix("+").trim_prefix("-")
+	var digits: String = mantissa.replace(".", "")
+	var significant: String = digits.lstrip("0")
+	if significant.is_empty():
+		return 0
+	if text.begins_with("-") or significant.rstrip("0") != "1":
+		return -1
+	var exponent: String = parts[1] if parts.size() == 2 else "0"
+	var magnitude: String = exponent.trim_prefix("+").trim_prefix("-").lstrip("0")
+	if magnitude.length() > 10:
+		return -1
+	var offset: int = magnitude.to_int() * (-1 if exponent.begins_with("-") else 1)
+	var point: int = mantissa.find(".") if mantissa.contains(".") else digits.length()
+	return 1 if point + offset == digits.length() - significant.length() + 1 else -1
+
+
+## 导表中数字和文本按来源区别处理。独立运行时沿用原词表和数值规则。
 ## [br]
 ## @api private
 ## [br]
-func _try_coerce_bool(value: Variant) -> Dictionary:
+func _try_coerce_bool(value: Variant, options: Dictionary) -> Dictionary:
+	var policy: StringName = GFVariantData.get_option_string_name(options, "__gf_table_booleans")
 	if value is bool:
-		return _make_coerce_result(
-			true,
-			GFVariantData.to_bool(value)
-		)
+		return _make_coerce_result(true, value)
 	if value is int or value is float:
-		return _make_coerce_result(
-			true,
-			GFVariantData.to_float(value) != 0.0
-		)
-	if value is String or value is StringName:
+		var number: float = GFVariantData.to_float(value)
+		if policy != &"strict" or number in [0.0, 1.0]:
+			return _make_coerce_result(
+				true,
+				number != 0.0
+			)
+	elif value is String or value is StringName:
 		var text: String = GFVariantData.to_text(value).strip_edges().to_lower()
-		if text in [
-			"true",
-			"1",
-			"yes",
-			"on",
-		]:
-			return _make_coerce_result(true, true)
-		if text in [
-			"false",
-			"0",
-			"no",
-			"off",
-		]:
-			return _make_coerce_result(true, false)
-		return _make_coerce_result(
-			false,
-			false,
-			GFDiagnosticMessage.create("config_pipeline.validation.coerce_bool", "值无法转换为 bool。")
-		)
+		var native: int = options.get("source_scalar_type", TYPE_STRING) if policy != &"" else TYPE_STRING
+		if native == TYPE_FLOAT:
+			var bit: int = _decimal_boolean(text)
+			if bit >= 0:
+				return _make_coerce_result(
+					true,
+					bit == 1
+				)
+			text = ""
+		elif native == TYPE_NIL:
+			text = ""
+		if policy != &"" and text in ["y", "n"]:
+			return _make_coerce_result(
+				true,
+				text == "y"
+			)
+		match text:
+			"true", "1", "yes", "on":
+				return _make_coerce_result(true, true)
+			"false", "0", "no", "off":
+				return _make_coerce_result(true, false)
+	var text_input: bool = value is String or value is StringName
 	return _make_coerce_result(
 		false,
-		GFVariantData.to_bool(value),
+		false if policy == &"strict" or text_input else GFVariantData.to_bool(value),
 		GFDiagnosticMessage.create("config_pipeline.validation.coerce_bool", "值无法转换为 bool。")
 	)
 

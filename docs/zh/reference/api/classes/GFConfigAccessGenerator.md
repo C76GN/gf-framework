@@ -348,7 +348,7 @@ static func trace_source_line( report: Dictionary, source: String, line: int, so
 | `line` | 从 1 开始的脚本行号。 |
 | `sources` | 同一构建使用的有效表来源。 |
 
-返回：多表合并时返回候选 sheet_names，单表无名称时使用零基 sheet_index。字段为空表示表级定位。
+返回：仅返回来源中显式配置的工作表选择器。未指定 sheet_index 时该值为 null。实际页签位置由 GFConfigPipeline.trace_access_line() 从构建证据解析。字段为空表示表级定位。
 
 结构：
 

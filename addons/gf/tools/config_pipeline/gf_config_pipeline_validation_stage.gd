@@ -26,7 +26,7 @@ const STAGE_ID: String = "gf.config.validation.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 5
+const IMPLEMENTATION_VERSION: int = 8
 
 
 # --- 公共方法 ---
@@ -565,6 +565,7 @@ func _validate_table_source(
 	if parse_result.has("row_locations"):
 		validation_options["row_locations"] = GFVariantData.get_option_value(parse_result, "row_locations")
 	validation_options["work_budget"] = GFConfigWorkBudget.from_options(options)
+	validation_options["__gf_table_booleans"] = &"strict" if GFVariantData.get_option_bool(options, "strict") else &"regular"
 	for column: GFConfigTableColumn in schema.columns:
 		if column != null and column.type_definition != null:
 			validation_options["__gf_config_type_compiler"] = GFConfigTypeCompiler.new(validation_options)
@@ -577,8 +578,16 @@ func _validate_table_source(
 	if not GFVariantData.get_option_bool(report, "ok"):
 		report_builder.finalize_report(report)
 		return report
+	# 结构化布局已跳过缺失单元格，记录中的空串来自显式输入。
+	var validation_rows: Array[Dictionary] = records
+	if (not validation_options.has("layout") and source.get_resolved_format() in [GFConfigPipelineTableSource.FORMAT_CSV, GFConfigPipelineTableSource.FORMAT_XLSX]):
+		validation_rows = _rows_for_scalar_validation(
+			records,
+			schema,
+			source.get_resolved_format() == GFConfigPipelineTableSource.FORMAT_XLSX and GFVariantData.get_option_bool(options, "strict")
+		)
 	validation_options["__gf_require_resource_source_file"] = true
-	var table_report: Dictionary = schema.validate_table(records, validation_options)
+	var table_report: Dictionary = schema.validate_table(validation_rows, validation_options)
 	report_builder.merge_report(
 		report,
 		table_report,
@@ -587,6 +596,45 @@ func _validate_table_source(
 	report_builder.finalize_report(report)
 	report["data"] = table_report.get("data") if report["ok"] else null
 	return report
+
+
+## 只在校验视图中省略空布尔格和严格 XLSX 中可使用默认值的空数字格。按需浅复制改动的行，原记录由 coerce_records 决定是否替换。
+## [br]
+## @api private
+func _rows_for_scalar_validation(
+	records: Array[Dictionary],
+	schema: GFConfigTableSchema,
+	strict_xlsx: bool
+) -> Array[Dictionary]:
+	var result: Array[Dictionary] = records
+	for column: GFConfigTableColumn in schema.columns:
+		if column == null:
+			continue
+		var definition: GFConfigTypeDefinition = column.type_definition
+		if definition != null and definition.kind != GFConfigTypeDefinition.Kind.SCALAR:
+			continue
+		var kind: int = definition.scalar_type if definition != null else column.value_type
+		if kind != GFConfigTableColumn.ValueType.BOOL:
+			if (
+				not strict_xlsx
+				or column.required
+				or column.default_value == null
+				or kind not in [GFConfigTableColumn.ValueType.INT, GFConfigTableColumn.ValueType.FLOAT]
+			):
+				continue
+		var field: StringName = column.get_field_key()
+		for index: int in records.size():
+			var cell: Variant = records[index].get(field)
+			if cell is String and GFVariantData.to_text(cell).strip_edges().is_empty():
+				if is_same(result, records):
+					result = records.duplicate()
+				if is_same(
+					result[index],
+					records[index]
+				):
+					result[index] = records[index].duplicate()
+				var _removed: bool = result[index].erase(field)
+	return result
 
 
 ## 按开关解析类型化表头并重映射字段；类型行模式先移除其记录和位置，后续失败不会恢复已移除的来源位置，成功后才重映射字段位置。
@@ -641,10 +689,13 @@ func _apply_typed_header_schema(
 	for field_index: int in range(raw_fields.size()):
 		var raw_field_name: StringName = raw_fields[field_index]
 		var location_key: StringName = (header_names[field_index] if field_index < header_names.size() else raw_field_name)
-		var field_location: Dictionary = GFVariantData.get_option_dictionary(
-			GFVariantData.get_option_dictionary(declaration_location, "fields"),
-			location_key
-		)
+		var fields: Dictionary = GFVariantData.get_option_dictionary(declaration_location, "fields")
+		var field_location: Dictionary = GFVariantData.get_option_dictionary(fields, location_key)
+		if field_location.is_empty():
+			field_location = GFVariantData.get_option_dictionary(
+				fields,
+				GFConfigTypeCompiler.format_field_path([String(location_key)])
+			)
 		var header_result: Dictionary = _parse_typed_header_column(raw_field_name)
 		if not GFVariantData.get_option_bool(header_result, "success"):
 			return _locate_header_failure(header_result, field_location)
@@ -682,14 +733,17 @@ func _apply_typed_header_schema(
 		seen_fields[field_name] = true
 		if location_key != raw_field_name:
 			header_keys[field_name] = location_key
-		field_name_map[raw_field_name] = field_name
+		field_name_map[location_key] = field_name
 		schema.columns.append(column)
 	if not header_keys.is_empty():
 		parse_result["header_keys"] = header_keys
-	_remap_parse_result_field_locations(parse_result, field_name_map)
 	return {
 		"success": true,
-		"records": _remap_record_fields(source_records, field_name_map),
+		"records": _remap_record_fields(
+			source_records,
+			field_name_map,
+			parse_result.get("row_locations", [])
+		),
 		"schema": schema,
 	}
 
@@ -1054,68 +1108,61 @@ func _assign_typed_header_value_type(column: GFConfigTableColumn, type_text: Str
 	return true
 
 
-## 逐行新建字典并复制值，键归一为目标 StringName；空目标被跳过，多个原键映射到同一目标时后写覆盖前写。
+## 每行按同一字段映射变换值及各角色的位置。空单元格也有来源，不能只遍历有值的键。
 ## [br]
 ## @api private
-func _remap_record_fields(records: Array[Dictionary], field_name_map: Dictionary) -> Array[Dictionary]:
+func _remap_record_fields(
+	records: Array[Dictionary],
+	field_name_map: Dictionary,
+	locations: Array
+) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	for record: Dictionary in records:
-		var remapped_record: Dictionary = {}
-		for field_key: Variant in record.keys():
-			var raw_field_name: StringName = GFVariantData.to_string_name(field_key)
-			var target_field_name: StringName = GFVariantData.get_option_string_name(
-				field_name_map,
-				raw_field_name,
-				raw_field_name
-			)
-			if target_field_name == &"":
+	for index: int in range(records.size()):
+		var record: Dictionary = records[index]
+		var remapped: Dictionary = {}
+		for field_key: Variant in record:
+			var name: StringName = GFVariantData.to_string_name(field_key)
+			var target: StringName = field_name_map.get(name, name)
+			if target != &"":
+				remapped[target] = GFVariantData.duplicate_graph(record[field_key])
+		result.append(remapped)
+		if index >= locations.size():
+			continue
+		var row: Dictionary = locations[index]
+		for role: String in ["fields", "map_keys"]:
+			if not row.has(role):
 				continue
-			remapped_record[target_field_name] = GFVariantData.duplicate_graph(record[field_key])
-		result.append(remapped_record)
+			var fields: Dictionary = row[role]
+			var sources: Dictionary = {}
+			for key: Variant in fields:
+				var source: Dictionary = fields[key]
+				var path: Array = source.get("field_segments", [])
+				var root: StringName = GFVariantData.to_string_name(key if path.is_empty() else path[0])
+				var target: StringName = field_name_map.get(root, root)
+				if path.is_empty():
+					sources[target] = source
+				else:
+					var renamed: Dictionary = _rename_source_root(source, target)
+					sources[renamed["field_path"]] = renamed
+			row[role] = sources
 	return result
 
 
-## 直接在各行共享 fields 字典中添加规范字段名及文本别名；沿用原位置字典引用并保留旧字段键。
+## 只替换结构化路径的根段，不把含标点的字面字段拆成嵌套键。续行各自保留物理位置和类型。
 ## [br]
 ## @api private
-func _remap_parse_result_field_locations(parse_result: Dictionary, field_name_map: Dictionary) -> void:
-	var raw_locations: Variant = GFVariantData.get_option_value(
-		parse_result,
-		"row_locations",
-		[]
-	)
-	if not (raw_locations is Array):
-		return
-
-	var locations: Array = raw_locations
-	for row_location_value: Variant in locations:
-		if not (row_location_value is Dictionary):
-			continue
-		var row_location: Dictionary = row_location_value
-		var raw_fields: Variant = GFVariantData.get_option_value(
-			row_location,
-			"fields",
-			{}
-		)
-		if not (raw_fields is Dictionary):
-			continue
-		var fields: Dictionary = raw_fields
-		for raw_key_variant: Variant in field_name_map.keys():
-			var raw_field_name: StringName = GFVariantData.to_string_name(raw_key_variant)
-			var target_field_name: StringName = GFVariantData.get_option_string_name(
-				field_name_map,
-				raw_field_name,
-				raw_field_name
-			)
-			var field_location: Variant = GFVariantData.get_option_value(fields, raw_field_name)
-			if not (field_location is Dictionary):
-				field_location = GFVariantData.get_option_value(
-					fields,
-					String(raw_field_name)
-				)
-			if field_location is Dictionary:
-				fields[target_field_name] = field_location
-				fields[String(target_field_name)] = field_location
+func _rename_source_root(source: Dictionary, target: StringName) -> Dictionary:
+	var renamed: Dictionary = source.duplicate()
+	var path: Array = source["field_segments"].duplicate()
+	path[0] = String(target)
+	renamed["field_segments"] = path
+	renamed["field_path"] = GFConfigTypeCompiler.format_field_path(path)
+	if source.has("additional_sources"):
+		var additional: Array = []
+		for entry: Dictionary in source["additional_sources"]:
+			additional.append(_rename_source_root(entry, target))
+		renamed["additional_sources"] = additional
+	return renamed
 
 
 ## 生成类型化表头失败结果，并附带字段名及支持的类型别名列表。

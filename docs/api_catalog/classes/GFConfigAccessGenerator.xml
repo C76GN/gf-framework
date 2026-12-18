@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigAccessGenerator" path="addons/gf/tools/config_pipeline/gf_config_access_generator.gd" module="tools" extends="RefCounted" classDigest="ea23430385d9d4b090c30a443b82ac24cba6e47d95bcab64023d2a8125256127">
+<class name="GFConfigAccessGenerator" path="addons/gf/tools/config_pipeline/gf_config_access_generator.gd" module="tools" extends="RefCounted" classDigest="348a919db50bb16c8c7d6a1e7f2c720b96ec33b2d0cfd443fe1fc0504463bd29">
 	<description>GFConfigAccessGenerator: 生成静态导表访问器脚本。
 默认生成结果只封装 provider 的 `get_record()` / `get_table()` 调用，
 也可按 schema 字段声明生成可选记录包装类；生成器本身不规定项目表结构语义。
@@ -185,7 +185,7 @@ SHA-256 后缀；缺少 table_name/table_key 的输入不会出现在该便利�
 				<tag name="param">source: 出错时的实际脚本文本，使用 LF 换行。</tag>
 				<tag name="param">line: 从 1 开始的脚本行号。</tag>
 				<tag name="param">sources: 同一构建使用的有效表来源。</tag>
-				<tag name="return">多表合并时返回候选 sheet_names，单表无名称时使用零基 sheet_index。字段为空表示表级定位。</tag>
+				<tag name="return">仅返回来源中显式配置的工作表选择器。未指定 sheet_index 时该值为 null。实际页签位置由 GFConfigPipeline.trace_access_line() 从构建证据解析。字段为空表示表级定位。</tag>
 				<tag name="schema">report: Dictionary，含 success、source_map、可选 source_line_offset 和 source 或 source_sha256。行段不含文件头，查询自动应用偏移。</tag>
 				<tag name="schema">sources: Array[GFConfigPipelineTableSource]，含解析工作表所需的 parse_options。</tag>
 				<tag name="schema">return: Dictionary，含 ok、status，成功含 table、field、source_path、sheet_name、sheet_names、sheet_index、header_row。</tag>
