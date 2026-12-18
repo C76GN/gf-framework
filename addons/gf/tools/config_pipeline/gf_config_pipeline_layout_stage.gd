@@ -1818,8 +1818,8 @@ func _parse_xlsx_sheet(
 		var fields: Dictionary = location.get("fields", {})
 		for field: Dictionary in fields.values():
 			var position: Vector2i = Vector2i(
-				field["line"],
-				field["column_index"]
+				GFVariantData.get_option_int(field, "line"),
+				GFVariantData.get_option_int(field, "column_index")
 			)
 			if cell_types.has(position):
 				field["source_scalar_type"] = cell_types[position]

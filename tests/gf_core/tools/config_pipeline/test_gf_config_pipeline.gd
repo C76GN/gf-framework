@@ -2866,19 +2866,29 @@ func test_xlsx_keeps_native_numbers_distinct_from_text_only_for_boolean_conversi
 				)
 				var saved: Dictionary = pipeline.export_profile(profile, options)
 				assert_true(
-					saved["success"],
+					is_same(
+						saved.get("success"),
+						true
+					),
 					str(saved)
 				)
-				if saved["success"]:
+				if is_same(
+					saved.get("success"),
+					true
+				):
 					var record: Dictionary = _load_database_resource(profile.output_path).tables[0].records[0]
 					if raw:
-						assert_eq(
-							record["flag"],
-							"1e0"
+						assert_true(
+							is_same(
+								record.get("flag"),
+								"1e0"
+							)
 						)
-						assert_eq(
-							record["amount"],
-							"2.75"
+						assert_true(
+							is_same(
+								record.get("amount"),
+								"2.75"
+							)
 						)
 					else:
 						assert_true(
@@ -2887,9 +2897,11 @@ func test_xlsx_keeps_native_numbers_distinct_from_text_only_for_boolean_conversi
 								true
 							)
 						)
-						assert_eq(
-							record["amount"],
-							2.75
+						assert_true(
+							is_same(
+								record.get("amount"),
+								2.75
+							)
 						)
 			var digest: String = FileAccess.get_sha256(profile.output_path)
 			for cell: String in [
@@ -2909,8 +2921,11 @@ func test_xlsx_keeps_native_numbers_distinct_from_text_only_for_boolean_conversi
 						profile,
 						options.merged({ "dry_run": dry })
 					)
-					assert_false(
-						result["success"],
+					assert_true(
+						is_same(
+							result.get("success"),
+							false
+						),
 						cell
 					)
 					assert_eq(
