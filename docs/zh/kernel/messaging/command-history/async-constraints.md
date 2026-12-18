@@ -16,20 +16,32 @@ await history.redo_async()
 
 GF 13 的结果钩子均接收两个参数。`should_record(result, context)` 的上下文来自首次执行的终态捕获。`is_undo_successful(result, context)` 和 `is_redo_successful(result, context)` 分别与本次 `undo(context)` 和重做的 `execute(context)` 共用原条目上下文。
 
-第一个参数 `result` 描述实际执行结果。同步命令直接传递返回值。对于返回 `Signal` 的异步命令，历史工具等到完成后再传入以下参数。
+第一个参数 `result` 描述实际执行结果。同步命令直接返回结果。异步执行和撤销每次各建一个 `GFUndoableCommand.Completion`，保留到完成，返回它的 `completed` 信号。任务回调在执行线程调用该次凭证的 `finish(result)`。框架先固定结果和撤销依据，然后才通知 `completed` 监听器。监听器连接顺序不影响本次提交。快照仍按原有规则隔离，结果中的共享对象仍由业务管理。
 
-- Signal 无参数时传入 `null`；
-- 只有一个参数时直接传入该值；
-- 有两个至 16 个参数时传入保持发射顺序的 `Array`；
-- 超过 16 个参数时发出 warning，并只保留前 16 个。
+```gdscript
+extends GFUndoableCommand
 
-**迁移**　覆写钩子时须声明 `context: GFUndoableCommand.HistoryContext`，即使没有读取它。原先在 `should_record` 中检查原始 `Signal` 的命令，应改为检查完成参数。例如只接受布尔成功值时使用 `return result is bool and result`。对外的 `await history.execute_command(command)` 仍返回 `execute()` 原本返回的值，异步时为原始 `Signal`。
+var pending: Completion
 
-需要携带更多字段时，应把它们封装进单个类型化 Result 或 `Dictionary` payload 后再发射，不要依赖超宽 Signal 参数列表。
+func execute(_context: HistoryContext = null) -> Variant:
+	pending = Completion.new()
+	_apply.call_deferred(pending)
+	return pending.completed
+
+func _apply(current: Completion) -> void:
+	var saved := try_set_snapshot_blocking(10)
+	current.finish(saved.ok)
+```
+
+**GF 13 迁移**　历史和序列不能在任意业务信号的第一个监听器之前取得结果。可撤销命令应把原来直接发出信号的调用改为 `finish()`，原信号的监听器改接 `completed(result)`。不传结果时收到 `null`，多个值按顺序打包成一个 `Array`，例如 `finish([true, "done"])`。不要自行发射 `completed`。仍然返回普通信号或复用已提交的凭证时，历史拒绝提交，序列按失败处理。普通序列步骤仍可返回自己的信号。
+
+异步回调必须持有本次凭证。`finish()` 在返回信号后调用一次，重复调用或框架结束等待后迟到的完成返回 `false`，不重复通知。同步完成直接返回结果。取消和超时仍遵循各入口的等待策略，不能替代业务取消实际工作。
+
+覆写钩子时须声明 `context: GFUndoableCommand.HistoryContext`，即使没有读取它。原先在 `should_record` 中检查原始 `Signal` 的命令，应改为检查实际结果，例如 `return result is bool and result`。对外的 `await history.execute_command(command)` 仍返回 `execute()` 原本返回的值，异步时为原始 `Signal`。
 
 例如，重做读入快照 `10`，执行时捕获 `42` 并在完成信号返回后另行捕获 `999`。结果钩子仍读到 `10`。成功后撤销使用 `42`，拒绝时重做栈保留 `10`。`999` 只影响命令当前的 `get_snapshot()`。
 
-`is_undo_successful(result, context)` 或 `is_redo_successful(result, context)` 返回 `true` 后，历史工具才会移动命令并执行容量裁剪；返回 `false` 时，命令回到来源栈原位置，另一侧栈完全不变。默认 hook 返回 `true`，所以无参数 Signal 和未声明失败语义的命令保持默认成功。
+`is_undo_successful(result, context)` 或 `is_redo_successful(result, context)` 返回 `true` 后，历史工具才会移动命令并执行容量裁剪；返回 `false` 时，命令回到来源栈原位置，另一侧栈完全不变。默认 hook 返回 `true`，所以未声明失败语义的命令保持默认成功。
 
 ## 等待与并发限制 {#concurrency}
 

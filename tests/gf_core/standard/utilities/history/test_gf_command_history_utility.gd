@@ -724,7 +724,7 @@ func test_async_notification_init_stops_old_operation_without_waiting_or_recordi
 		result is Signal,
 		"生命周期失效仍保留 execute 的原始结果。"
 	)
-	assert_true(cmd.execute_called)
+	assert_eq(cmd.execute_count, 1)
 	assert_eq(
 		snapshots.size(),
 		3,
@@ -995,25 +995,22 @@ func test_execute_command_can_skip_history_recording() -> void:
 # --- 测试：undo_last ---
 
 class AsyncOutcomeCommand extends GFUndoableCommand:
-	signal finished
-	signal decided(ok: bool)
-	signal detailed(ok: bool, reason: String)
+	var ticket: Completion
 	var mode: String
 	var observed: Array = []
 	var history: GFCommandHistoryUtility
 	var held: bool = true
 
 	func execute(_context: GFUndoableCommand.HistoryContext = null) -> Variant:
+		ticket = Completion.new()
 		match mode:
 			"none":
-				finished.emit.call_deferred()
-				return finished
+				ticket.finish.call_deferred()
 			"many":
-				detailed.emit.call_deferred(true, "done")
-				return detailed
+				ticket.finish.call_deferred([true, "done"])
 			_:
-				decided.emit.call_deferred(mode != "reject")
-				return decided
+				ticket.finish.call_deferred(mode != "reject")
+		return ticket.completed
 
 
 	func should_record(outcome: Variant, _context: GFUndoableCommand.HistoryContext) -> bool:
@@ -2171,6 +2168,55 @@ func _drive_history(operation: GFUndoSnapshotOperation) -> Dictionary:
 	return operation.get_result()
 
 
+func test_cancelled_import_releases_candidates_before_idle_even_inside_builder() -> void:
+	for reentrant: bool in [true, false]:
+		var other: GFCommandHistoryUtility = GFCommandHistoryUtility.new()
+		other.init()
+		var first: GFUndoableCommand = GFUndoableCommand.new()
+		var handle: Array[GFUndoSnapshotOperation] = []
+		var built: Array[int] = []
+		var builder: Callable = func(row: Dictionary) -> GFUndoableCommand:
+			if row.has("first"):
+				built.append(1)
+				return first
+			assert_true(handle[0].cancel())
+			assert_eq(other.undo_count, 1)
+			return GFUndoableCommand.new()
+		var op: GFUndoSnapshotOperation = _history.begin_deserialize_history(
+			GFUndoSnapshotSource.take_exclusive(
+				[
+					{ "first": true },
+					{},
+				]
+			),
+			builder
+		)
+		handle.append(op)
+		var idle: Callable = func(state: Dictionary) -> void:
+			if not GFVariantData.get_option_bool(state, "is_processing_operation"):
+				GF_ASYNC_CALL_SCRIPT.run_detached(
+					other.execute_command,
+					[first]
+				)
+		var _connected: Error = _history.history_changed.connect(idle) as Error
+		for _tick: int in 64:
+			if op.step(GFExecutionBudget.new({ "max_steps": 1 })) != &"pending":
+				break
+			if not reentrant and not built.is_empty():
+				assert_true(op.cancel())
+				break
+		_history.history_changed.disconnect(idle)
+		handle.clear()
+		assert_eq(
+			op.get_status(),
+			&"cancelled"
+		)
+		assert_false(_history.is_processing_operation)
+		assert_eq(_history.undo_count, 0)
+		assert_eq(other.undo_count, 1)
+		other.dispose()
+
+
 func test_history_save_restore_share_cancel_budget_and_alias_rules() -> void:
 	var empty: Dictionary = _history.serialize_history(null)
 	assert_true(GFVariantData.get_option_bool(empty, "ok"))
@@ -3136,7 +3182,7 @@ func test_both_directions_require_a_ready_plan_before_business_callbacks() -> vo
 
 
 class RetainedPayloadCommand extends GFUndoableCommand:
-	signal completed(ok: bool)
+	var ticket: Completion
 	var value: int = 0
 	var deferred: bool = false
 	var replay: bool = false
@@ -3150,7 +3196,8 @@ class RetainedPayloadCommand extends GFUndoableCommand:
 				false,
 				context
 			)
-			return completed
+			ticket = Completion.new()
+			return ticket.completed
 		return _apply(false, context)
 
 
@@ -3161,12 +3208,13 @@ class RetainedPayloadCommand extends GFUndoableCommand:
 				true,
 				context
 			)
-			return completed
+			ticket = Completion.new()
+			return ticket.completed
 		return _apply(true, context)
 
 
 	func _finish(undoing: bool, context: GFUndoableCommand.HistoryContext) -> void:
-		completed.emit(_apply(undoing, context))
+		var _sent: bool = ticket.finish(_apply(undoing, context))
 
 
 	func _apply(undoing: bool, context: GFUndoableCommand.HistoryContext) -> bool:
@@ -3552,7 +3600,7 @@ func test_history_entry_payload_disallows_shared_builders_and_drops_rejected_res
 
 
 class ReadingCommand extends GFUndoableCommand:
-	signal finished(ok: bool)
+	var ticket: Completion
 	var later: bool = false
 	var visit: Callable
 	var seen: Array = []
@@ -3562,7 +3610,8 @@ class ReadingCommand extends GFUndoableCommand:
 		if visit.is_valid():
 			visit.call()
 		if later:
-			return finished
+			ticket = Completion.new()
+			return ticket.completed
 		return true
 
 
@@ -3702,12 +3751,12 @@ func test_history_entry_payload_isolated_for_nested_and_out_of_order_completions
 				right.seen,
 				[20]
 			)
-			left.finished.emit(true)
+			assert_true(left.ticket.finish(true))
 			await get_tree().process_frame
 			await get_tree().process_frame
 			assert_eq(_history.redo_count, 1)
 			assert_true(other.is_processing_operation)
-			right.finished.emit(true)
+			assert_true(right.ticket.finish(true))
 			await get_tree().process_frame
 			await get_tree().process_frame
 		else:
@@ -3729,7 +3778,7 @@ func test_history_entry_payload_isolated_for_nested_and_out_of_order_completions
 
 
 class CaptureAfterSignal extends GFUndoableCommand:
-	signal completed(result: Dictionary)
+	var ticket: Completion
 	var seen: Array = []
 	var fail_capture: bool = false
 	var delayed: bool = true
@@ -3744,12 +3793,13 @@ class CaptureAfterSignal extends GFUndoableCommand:
 		if not delayed:
 			return { "ok": true }
 		_finish.call_deferred()
-		return completed
+		ticket = Completion.new()
+		return ticket.completed
 
 
 	func _finish() -> void:
 		var result: Dictionary = { "ok": true }
-		completed.emit(result)
+		var _sent: bool = ticket.finish(result)
 		result["ok"] = false
 		var _next: Dictionary = try_set_snapshot_blocking(999)
 
@@ -3774,6 +3824,74 @@ class CaptureAfterSignal extends GFUndoableCommand:
 	func undo(context: GFUndoableCommand.HistoryContext) -> Variant:
 		seen.append(context.get_snapshot())
 		return true
+
+
+class ObservedCompletion extends GFUndoableCommand:
+	var ticket: Completion = Completion.new()
+	var observed: Array = []
+
+	func execute(_context: HistoryContext = null) -> Variant:
+		return ticket.completed
+
+
+	func should_record(result: Variant, context: HistoryContext) -> bool:
+		observed.append(context.get_snapshot())
+		return GFVariantData.get_option_bool(
+			GFVariantData.as_dictionary(result),
+			"ok"
+		)
+
+
+	func undo(context: HistoryContext) -> Variant:
+		observed.append(context.get_snapshot())
+		return true
+
+
+	func rewrite(result: Dictionary) -> void:
+		result.clear()
+		var _saved: Dictionary = try_set_snapshot_blocking(999)
+
+
+func test_async_command_commits_before_early_and_late_public_listeners() -> void:
+	for early: bool in [true, false]:
+		_history.clear()
+		var cmd: ObservedCompletion = ObservedCompletion.new()
+		if early:
+			var _early: Error = cmd.ticket.completed.connect(cmd.rewrite) as Error
+		GF_ASYNC_CALL_SCRIPT.run_detached(
+			_history.execute_command,
+			[cmd]
+		)
+		if not early:
+			var _late: Error = cmd.ticket.completed.connect(cmd.rewrite) as Error
+		assert_true(
+			GFVariantData.get_option_bool(
+				cmd.try_set_snapshot_blocking(10),
+				"ok"
+			)
+		)
+		var result: Dictionary = { "ok": true }
+		assert_true(cmd.ticket.finish(result))
+		assert_true(result.is_empty())
+		assert_false(cmd.ticket.finish(false))
+		await get_tree().process_frame
+		await get_tree().process_frame
+		_assert_stored_payloads(
+			[10],
+			[],
+			false
+		)
+		assert_true(_history.undo_last())
+		assert_eq(
+			cmd.observed,
+			[10, 10]
+		)
+		assert_true(
+			is_same(
+				cmd.get_snapshot(),
+				999
+			)
+		)
 
 
 func test_history_entry_payload_is_fixed_inside_the_completion_signal() -> void:
@@ -3845,7 +3963,7 @@ func test_redo_shares_input_with_hook_and_only_commits_accepted_candidate() -> v
 
 
 class DeltaOnReplay extends GFUndoableCommand:
-	signal applied(ok: bool)
+	var ticket: Completion
 	var value: int = 10
 	var saved: int = -1
 	var writes: int = 0
@@ -3860,8 +3978,9 @@ class DeltaOnReplay extends GFUndoableCommand:
 		value += 1
 		if writes > 1:
 			if use_hook:
-				applied.emit.call_deferred(true)
-				return applied
+				ticket = Completion.new()
+				ticket.finish.call_deferred(true)
+				return ticket.completed
 			mark_custom_undo_ready()
 		return true
 
@@ -3968,10 +4087,7 @@ func test_history_and_sequence_allow_only_one_waiter_in_both_orders() -> void:
 		if history_first:
 			GF_ASYNC_CALL_SCRIPT.run_detached(sequence.run, [])
 		_assert_instance_rejected()
-		assert_eq(
-			cmd.completed.get_connections().size(),
-			1
-		)
+		assert_eq(cmd.execute_count, 1)
 		assert_eq(_history.is_processing_operation, history_first)
 		cmd.complete()
 		for _frame: int in 3:
@@ -7574,7 +7690,7 @@ class InjectedDeltaCommand:
 class AsyncCounterCommand:
 	extends GFUndoableCommand
 
-	signal completed
+	var ticket: Completion
 	var undo_hook_called: bool = false
 	var redo_hook_called: bool = false
 	var observed_undo_payload: Variant = "not_called"
@@ -7595,12 +7711,14 @@ class AsyncCounterCommand:
 
 	func execute(_context: GFUndoableCommand.HistoryContext = null) -> Variant:
 		call_deferred("_finish_execute")
-		return completed
+		ticket = Completion.new()
+		return ticket.completed
 
 
 	func undo(_context: GFUndoableCommand.HistoryContext) -> Variant:
 		call_deferred("_finish_undo")
-		return completed
+		ticket = Completion.new()
+		return ticket.completed
 
 
 	func is_undo_successful(undo_result: Variant, context: GFUndoableCommand.HistoryContext) -> bool:
@@ -7617,39 +7735,41 @@ class AsyncCounterCommand:
 
 	func _finish_execute() -> void:
 		_counter.value = _execute_value
-		completed.emit()
+		var _sent: bool = ticket.finish()
 
 
 	func _finish_undo() -> void:
 		_counter.value = _undo_value
-		completed.emit()
+		var _sent: bool = ticket.finish()
 
 
 class ManualAsyncCommand:
 	extends GFUndoableCommand
 
-	signal completed
+	var ticket: Completion
 	var undo_called: bool = false
-	var execute_called: bool = false
+	var execute_count: int = 0
 
 	func execute(_context: GFUndoableCommand.HistoryContext = null) -> Variant:
-		execute_called = true
-		return completed
+		execute_count += 1
+		ticket = Completion.new()
+		return ticket.completed
 
 
 	func undo(_context: GFUndoableCommand.HistoryContext) -> Variant:
 		undo_called = true
-		return completed
+		ticket = Completion.new()
+		return ticket.completed
 
 
 	func complete() -> void:
-		completed.emit()
+		var _sent: bool = ticket.finish()
 
 
 class AsyncUndoOutcomeCommand:
 	extends GFUndoableCommand
 
-	signal undo_completed(success: bool)
+	var ticket: Completion
 	var observed_payload: Variant = null
 	var hook_saw_async_lock: bool = false
 	var dispose_in_hook: bool = false
@@ -7664,7 +7784,8 @@ class AsyncUndoOutcomeCommand:
 
 	func undo(_context: GFUndoableCommand.HistoryContext) -> Variant:
 		call_deferred("_finish_undo")
-		return undo_completed
+		ticket = Completion.new()
+		return ticket.completed
 
 
 	func is_undo_successful(undo_result: Variant, _context: GFUndoableCommand.HistoryContext) -> bool:
@@ -7682,13 +7803,13 @@ class AsyncUndoOutcomeCommand:
 
 
 	func _finish_undo() -> void:
-		undo_completed.emit(_undo_success)
+		var _sent: bool = ticket.finish(_undo_success)
 
 
 class AsyncRedoOutcomeCommand:
 	extends GFUndoableCommand
 
-	signal redo_completed(success: bool, reason: String)
+	var ticket: Completion
 	var observed_payload: Variant = null
 	var hook_saw_async_lock: bool = false
 	var _history_ref: WeakRef
@@ -7707,7 +7828,8 @@ class AsyncRedoOutcomeCommand:
 
 	func execute(_context: GFUndoableCommand.HistoryContext = null) -> Variant:
 		call_deferred("_finish_redo")
-		return redo_completed
+		ticket = Completion.new()
+		return ticket.completed
 
 
 	func undo(_context: GFUndoableCommand.HistoryContext) -> Variant:
@@ -7731,7 +7853,7 @@ class AsyncRedoOutcomeCommand:
 
 
 	func _finish_redo() -> void:
-		redo_completed.emit(_redo_success, _reason)
+		var _sent: bool = ticket.finish([_redo_success, _reason])
 
 
 class ReentrantUndoOutcomeCommand:

@@ -40,6 +40,11 @@ const _ENTRY_LIMITS: Dictionary = {
 ## @api framework_internal
 var restoring: bool = false
 
+## 已交给历史栈或全局恢复凭证的条目由接收方管理。
+## [br]
+## @api framework_internal
+var transferred: bool = false
+
 ## 恢复成功前不对外暴露的撤销栈。
 ## [br]
 ## @api framework_internal
@@ -502,6 +507,9 @@ func _build_entry() -> void:
 	if pending == null:
 		reject("instance_in_history")
 		return
+	# 注入也可能重入取消，必须先让清理逻辑能看到这次预留。
+	var target: Array[Entry] = undo if _stack == 0 else redo
+	target.append(pending)
 	_inject.call(cmd)
 	if not is_current():
 		return
@@ -513,8 +521,6 @@ func _build_entry() -> void:
 		return
 	pending.bind_snapshot()
 	var _added: bool = _versions.append(GFUndoableCommand.snapshot_revision_for_framework(cmd))
-	var target: Array[Entry] = undo if _stack == 0 else redo
-	target.append(pending)
 	_next_entry()
 
 
@@ -650,7 +656,7 @@ class Invocation extends RefCounted:
 	## @api private
 	var _revision: int
 
-	## 信号发射时固定已隔离的数据句柄。
+	## 公开通知前固定已隔离的数据句柄。
 	## [br]
 	## @api private
 	var _payload: GFUndoableCommand.SnapshotData
@@ -679,7 +685,7 @@ class Invocation extends RefCounted:
 
 	# --- 框架内部方法 ---
 
-	## 在同步返回或收到终态信号时固定撤销依据，不等下一帧。
+	## 在同步返回或完成凭证交付时固定撤销依据，不等下一帧。
 	## [br]
 	## @api framework_internal
 	func capture_completion() -> void:

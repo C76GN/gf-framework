@@ -315,6 +315,7 @@ func run(p_steps: Array = []) -> void:
 			var result_signal: Signal = result
 			result = await _await_signal_result_safely(
 				result_signal,
+				step is GFUndoableCommand,
 				_pin_step_context.bind(step_record) if rollback_enabled else Callable()
 			)
 			if _cancel_requested:
@@ -666,7 +667,10 @@ func _rollback_steps(completed_steps: Array[Dictionary]) -> Dictionary:
 			result = step.call("undo")
 		if result is Signal:
 			var result_signal: Signal = result
-			result = await _await_signal_result_safely(result_signal)
+			result = await _await_signal_result_safely(
+				result_signal,
+				step is GFUndoableCommand
+			)
 		_current_rollback_step = null
 		var wait_status: StringName = (_get_last_wait_status() if not _last_wait_result.is_empty() else ROLLBACK_STATUS_COMPLETED)
 		if not _last_wait_result.is_empty() and wait_status == GFAsyncWaitUtility.STATUS_CANCELLED:
@@ -787,19 +791,25 @@ func _pin_step_context(step_record: Dictionary) -> void:
 ## [br]
 ## @api private
 ## [br]
-func _await_signal_result_safely(result_signal: Signal, on_payload: Callable = Callable()) -> Variant:
-	var wait_result: Dictionary = await _GF_ASYNC_WAIT_SUPPORT.await_signal_state(
-		result_signal,
-		{
-			"capture_payload": true,
-			"on_payload": on_payload,
-			"should_continue": _should_continue_waiting,
-			"time_utility": _get_time_utility(),
-			"timeout_seconds": signal_timeout_seconds,
-			"respect_time_scale": signal_timeout_respects_time_scale,
-			"timeout_warning": "[GFCommandSequence][command_sequence.signal_wait_timeout] Signal wait timed out; the sequence marked the current step as failed.",
-		}
-	)
+func _await_signal_result_safely(
+	result_signal: Signal,
+	undoable: bool,
+	on_payload: Callable = Callable()
+) -> Variant:
+	var options: Dictionary = {
+		"capture_payload": true,
+		"on_payload": on_payload,
+		"should_continue": _should_continue_waiting,
+		"time_utility": _get_time_utility(),
+		"timeout_seconds": signal_timeout_seconds,
+		"respect_time_scale": signal_timeout_respects_time_scale,
+		"timeout_warning": "[GFCommandSequence][command_sequence.signal_wait_timeout] Signal wait timed out; the sequence marked the current step as failed.",
+	}
+	var wait_result: Dictionary
+	if undoable:
+		wait_result = await GFUndoableCommand.Completion.wait_for_framework(result_signal, options)
+	else:
+		wait_result = await _GF_ASYNC_WAIT_SUPPORT.await_signal_state(result_signal, options)
 	_last_wait_result = wait_result.duplicate(true)
 	if not GFVariantData.get_option_bool(wait_result, "completed"):
 		return {

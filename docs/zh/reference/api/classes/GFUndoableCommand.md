@@ -78,11 +78,11 @@ func execute(_context: HistoryContext = null) -> Variant:
 |---|---|
 | `_context` | 首次执行时为 null，重做时提供本条目的只读上下文。 |
 
-返回：同步命令返回 null；异步命令可返回 Signal 供外部 await。
+返回：同步命令直接返回结果。异步命令返回本次 Completion.completed 并在返回后调用 finish()。
 
 结构：
 
-- `return`: Variant, null or Signal.
+- `return`: Direct result or a fresh GFUndoableCommand.Completion.completed Signal.
 
 <a id="member-gfundoablecommand-methods-undo"></a>
 
@@ -102,11 +102,11 @@ func undo(_context: HistoryContext) -> Variant:
 |---|---|
 | `_context` | 本次历史操作的只读上下文。 |
 
-返回：同步命令返回 null；异步命令可返回 Signal 供外部 await。
+返回：同步命令直接返回结果。异步命令返回本次 Completion.completed 并在返回后调用 finish()。
 
 结构：
 
-- `return`: Variant, null or Signal.
+- `return`: Direct result or a fresh GFUndoableCommand.Completion.completed Signal.
 
 <a id="member-gfundoablecommand-methods-should_record"></a>
 
@@ -125,14 +125,14 @@ func should_record(_execute_result: Variant, _context: HistoryContext) -> bool:
 
 | 名称 | 说明 |
 |---|---|
-| `_execute_result` | 同步返回值，或异步完成 Signal 的规范化载荷，与 is_redo_successful() 相同。 |
+| `_execute_result` | 同步返回值或本次 Completion.finish() 提交的结果。 |
 | `_context` | 执行完成时的只读快照。 |
 
 返回：返回 false 时不记录。快照未成功时，返回 true 仍需先调用 mark_custom_undo_ready() 确认替代数据。
 
 结构：
 
-- `_execute_result`: Direct execute() result, null for a no-argument completion Signal, one emitted value, or an Array containing the first 2 to 16 emitted values.
+- `_execute_result`: Direct execute() result, or the value submitted to Completion.finish() (null if omitted).
 
 <a id="member-gfundoablecommand-methods-is_undo_successful"></a>
 
@@ -151,14 +151,14 @@ func is_undo_successful(_undo_result: Variant, _context: HistoryContext) -> bool
 
 | 名称 | 说明 |
 |---|---|
-| `_undo_result` | 同步返回值，或异步完成 Signal 的规范化 payload；异步最多捕获 16 个参数。 |
+| `_undo_result` | 同步返回值或本次 Completion.finish() 提交的结果。 |
 | `_context` | 本次历史操作的只读上下文。 |
 
 返回：返回 false 时，GFCommandHistoryUtility 会保留原撤销栈位置并报告失败。
 
 结构：
 
-- `_undo_result`: Direct undo() result, null for a no-argument completion Signal, one emitted value, or an Array containing the first 2 to 16 emitted values.
+- `_undo_result`: Direct undo() result, or the value submitted to Completion.finish() (null if omitted).
 
 <a id="member-gfundoablecommand-methods-is_redo_successful"></a>
 
@@ -177,14 +177,14 @@ func is_redo_successful(_execute_result: Variant, _context: HistoryContext) -> b
 
 | 名称 | 说明 |
 |---|---|
-| `_execute_result` | 同步返回值，或异步完成 Signal 的规范化 payload；异步最多捕获 16 个参数。 |
+| `_execute_result` | 同步返回值或本次 Completion.finish() 提交的结果。 |
 | `_context` | 与重做 execute() 共用的原条目上下文。新捕获仅在重做提交后用于撤销。 |
 
 返回：返回 false 或新捕获未就绪时保留原重做栈位置。改用自有撤销数据须调用 mark_custom_undo_ready()。
 
 结构：
 
-- `_execute_result`: Direct execute() result, null for a no-argument completion Signal, one emitted value, or an Array containing the first 2 to 16 emitted values.
+- `_execute_result`: Direct execute() result, or the value submitted to Completion.finish() (null if omitted).
 
 <a id="member-gfundoablecommand-methods-check_snapshot"></a>
 
@@ -323,9 +323,80 @@ func get_snapshot() -> Variant:
 
 | 内部类 | 类别 | 继承 | 成员 |
 |---|---|---|---:|
+| [`GFUndoableCommand.Completion`](#gfundoablecommandcompletion) | 协议与扩展点 (`protocol`) | `RefCounted` | 2 |
 | [`GFUndoableCommand.HistoryContext`](#gfundoablecommandhistorycontext) | 协议与扩展点 (`protocol`) | `RefCounted` | 1 |
 
 ## 内部类详情
+
+### GFUndoableCommand.Completion
+
+- 路径：`addons/gf/standard/command/gf_undoable_command.gd`
+- 模块：`Standard`
+- 继承：`RefCounted`
+- API：`public`
+- 类别：协议与扩展点 (`protocol`)
+- 首次版本：`13.0.0`
+
+一次异步执行或撤销的完成凭证。每次调用新建，返回 completed，工作结束时调用 finish。
+
+#### 成员概览
+
+| 类型 | 名称 | 签名 |
+|---|---|---|
+| 信号 | [`completed`](#member-gfundoablecommand-completion-signals-completed) | `signal completed(result: Variant)` |
+| 方法 | [`finish`](#member-gfundoablecommand-completion-methods-finish) | `func finish(result: Variant = null) -> bool:` |
+
+#### 信号
+
+<a id="member-gfundoablecommand-completion-signals-completed"></a>
+
+##### `completed`
+
+- API：`public`
+- 首次版本：`13.0.0`
+
+```gdscript
+signal completed(result: Variant)
+```
+
+框架固定本次结果和撤销依据之后发给业务的通知。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `result` | 实际结果。共享对象沿用原引用语义。 |
+
+结构：
+
+- `result`: The result supplied to finish(), including null.
+
+#### 方法
+
+<a id="member-gfundoablecommand-completion-methods-finish"></a>
+
+##### `finish`
+
+- API：`public`
+- 首次版本：`13.0.0`
+
+```gdscript
+func finish(result: Variant = null) -> bool:
+```
+
+在执行线程提交终态，先交付框架再通知监听器。多个返回值作为一个 Array 传入。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `result` | 命令的实际结果，省略时为 null。 |
+
+返回：首次完成为 true，重复完成或等待已结束为 false。
+
+结构：
+
+- `result`: Command result, including null, an Array or a Dictionary.
 
 ### GFUndoableCommand.HistoryContext
 

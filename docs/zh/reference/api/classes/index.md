@@ -7,7 +7,7 @@
 | 模块 | 类 | 成员 | 页面内索引 |
 |---|---:|---:|---|
 | Kernel | 86 | 1187 | [Kernel](#module-kernel) |
-| Standard | 532 | 8037 | [Standard](#module-standard) |
+| Standard | 533 | 8039 | [Standard](#module-standard) |
 | Action Queue | 33 | 338 | [Action Queue](#module-extensions-action_queue) |
 | Extensions / Archive | 1 | 5 | [Extensions / Archive](#module-extensions-archive) |
 | Asset Metadata | 4 | 33 | [Asset Metadata](#module-extensions-asset_metadata) |
@@ -369,6 +369,7 @@
 | [`GFTableRowPredicate`](GFTableRowPredicate.md#gftablerowpredicate) | 协议与扩展点 (`protocol`) | `RefCounted` | 2 | `addons/gf/standard/utilities/ui/gf_table_row_predicate.gd` |
 | [`GFUINavigationResolver`](GFUINavigationResolver.md#gfuinavigationresolver) | 协议与扩展点 (`protocol`) | `RefCounted` | 4 | `addons/gf/standard/utilities/ui/gf_ui_navigation_resolver.gd` |
 | [`GFUndoableCommand`](GFUndoableCommand.md#gfundoablecommand) | 协议与扩展点 (`protocol`) | `GFCommand` | 13 | `addons/gf/standard/command/gf_undoable_command.gd` |
+| [`GFUndoableCommand.Completion`](GFUndoableCommand.md#gfundoablecommandcompletion) | 协议与扩展点 (`protocol`) | `RefCounted` | 2 | `addons/gf/standard/command/gf_undoable_command.gd` |
 | [`GFUndoableCommand.HistoryContext`](GFUndoableCommand.md#gfundoablecommandhistorycontext) | 协议与扩展点 (`protocol`) | `RefCounted` | 1 | `addons/gf/standard/command/gf_undoable_command.gd` |
 | [`GFValidationRule`](GFValidationRule.md#gfvalidationrule) | 协议与扩展点 (`protocol`) | `Resource` | 14 | `addons/gf/standard/foundation/validation/gf_validation_rule.gd` |
 | [`GFAnalyticsConfig`](GFAnalyticsConfig.md#gfanalyticsconfig) | 资源定义 (`resource_definition`) | `Resource` | 19 | `addons/gf/standard/utilities/analytics/gf_analytics_config.gd` |

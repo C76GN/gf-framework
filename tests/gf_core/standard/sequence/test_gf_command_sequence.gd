@@ -854,7 +854,7 @@ func test_sequence_failure_without_stop_does_not_complete_failed_step() -> void:
 
 
 class ReusedMove extends GFUndoableCommand:
-	signal finished(result: Dictionary)
+	var ticket: Completion
 	var position: int = 10
 	var undone: Array[int] = []
 	var verified: Array[int] = []
@@ -880,8 +880,9 @@ class ReusedMove extends GFUndoableCommand:
 			"charge": 12,
 		}
 		if asynchronous:
+			ticket = Completion.new()
 			_finish_and_recapture.call_deferred(reply)
-			return finished
+			return ticket.completed
 		return reply
 
 
@@ -893,7 +894,7 @@ class ReusedMove extends GFUndoableCommand:
 
 
 	func _finish_and_recapture(result: Dictionary) -> void:
-		finished.emit(result)
+		var _sent: bool = ticket.finish(result)
 		result["rollback_required"] = false
 		recapture()
 

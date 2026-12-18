@@ -6068,21 +6068,23 @@ class RejectedValueCommand extends GFUndoableCommand:
 
 
 class PendingDelta extends GFUndoableCommand:
-	signal done(ok: bool)
+	var ticket: Completion
 	var model: ConcurrentRestoreFirstModel
 
 	func execute(_context: GFUndoableCommand.HistoryContext = null) -> Variant:
 		model.value += 3
-		return done
+		ticket = Completion.new()
+		return ticket.completed
 
 
 	func undo(_context: GFUndoableCommand.HistoryContext) -> Variant:
 		model.value -= 3
-		return done
+		ticket = Completion.new()
+		return ticket.completed
 
 
 	func finish() -> void:
-		done.emit(true)
+		var _sent: bool = ticket.finish(true)
 
 
 class ExportOnlyHistory extends RefCounted:
