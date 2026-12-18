@@ -275,7 +275,11 @@ func restore_all_models_state(data: Dictionary) -> Dictionary:
 		return _finish_restore_transaction(restore_generation, plan_result)
 	var entries: Array = plan_result["entries"]
 	var restore_result: Dictionary = _apply_model_restore_plan(entries)
-	return _finish_restore_transaction(restore_generation, restore_result)
+	return _finish_restore_transaction(
+		restore_generation,
+		restore_result,
+		entries
+	)
 
 
 ## 分帧恢复所有已注册 Model 的数据。
@@ -308,7 +312,11 @@ func restore_all_models_state_async(data: Dictionary, options: Dictionary = {}) 
 		return _finish_restore_transaction(restore_generation, plan_result)
 	var entries: Array = plan_result["entries"]
 	var restore_result: Dictionary = await _apply_model_restore_plan_async(entries, options)
-	return _finish_restore_transaction(restore_generation, restore_result)
+	return _finish_restore_transaction(
+		restore_generation,
+		restore_result,
+		entries
+	)
 
 
 ## 获取包含 Model 状态和可选命令历史的全局快照。
@@ -437,7 +445,11 @@ func restore_global_snapshot(data: Dictionary, command_builder: Callable = Calla
 		command_builder,
 		models_result
 	)
-	return _finish_restore_transaction(restore_generation, result)
+	return _finish_restore_transaction(
+		restore_generation,
+		result,
+		model_entries
+	)
 
 
 ## 分帧恢复全局快照中的 Model 状态和可选命令历史。
@@ -481,7 +493,11 @@ func restore_global_snapshot_async(
 		command_builder,
 		models_result
 	)
-	return _finish_restore_transaction(restore_generation, result)
+	return _finish_restore_transaction(
+		restore_generation,
+		result,
+		model_entries
+	)
 
 
 # --- 私有/辅助方法 ---
@@ -1025,7 +1041,11 @@ func _restore_action(key: String) -> Callable:
 ## generation 仍为当前活动事务时清空占用并返回结果，否则返回 commit 失败。
 ## [br]
 ## @api private
-func _finish_restore_transaction(restore_generation: int, result: Dictionary) -> Dictionary:
+func _finish_restore_transaction(
+	restore_generation: int,
+	result: Dictionary,
+	entries: Array = []
+) -> Dictionary:
 	if (restore_generation <= 0 or _active_snapshot_transaction_generation != restore_generation):
 		return _make_restore_failure(&"commit", "The snapshot restore transaction generation became invalid before completion.")
 	var released: bool = true
@@ -1044,6 +1064,12 @@ func _finish_restore_transaction(restore_generation: int, result: Dictionary) ->
 	_active_snapshot_transaction_generation = 0
 	if not released:
 		return _make_restore_failure(&"commit", "Could not release the command history writer.")
+	for entry: Dictionary in entries:
+		if entry.get("rollback_failed", false):
+			result["error"] = (
+				"%s Rollback incomplete for Model: %s."
+				% [result.get("error", ""), entry["key"]]
+			)
 	return result if result.has("ok") else _make_restore_failure(&"validate", "Snapshot restore interrupted.")
 
 
@@ -2008,10 +2034,13 @@ func _model_restore_entries_match_state(entries: Array, state_field: String) -> 
 			return false
 		var expected_state: _Projection = entry[state_field + "_json"]
 		if not current_state.matches(expected_state):
+			if state_field == "before":
+				entry["rollback_failed"] = true
 			return false
 		if state_field == "before" and entry.has("journal"):
 			var journal: _ValueTreeRollback = entry["journal"]
 			if not journal.matches_borrowed(readback):
+				entry["rollback_failed"] = true
 				return false
 	return _are_model_restore_targets_current(entries)
 
@@ -2027,6 +2056,7 @@ func _rollback_model_restore_entries(applied_entries: Array[Dictionary], transac
 		-1
 	):
 		var entry: Dictionary = applied_entries[index]
+		entry["rollback_failed"] = true
 		if not _is_frozen_model_target_current(entry):
 			rolled_back = false
 			continue
@@ -2037,7 +2067,7 @@ func _rollback_model_restore_entries(applied_entries: Array[Dictionary], transac
 		var before: Dictionary = entry["before"]
 		if entry.has("journal"):
 			var journal: _ValueTreeRollback = entry["journal"]
-			journal.restore()
+			before = journal.restore()
 		model.from_dict(before)
 		if not _is_frozen_model_target_current(entry):
 			rolled_back = false
@@ -2052,10 +2082,12 @@ func _rollback_model_restore_entries(applied_entries: Array[Dictionary], transac
 		var expected_state: _Projection = entry["before_json"]
 		if not rolled_back_state.matches(expected_state):
 			rolled_back = false
+		else:
+			var _removed: bool = entry.erase("rollback_failed")
 	var verification_entries: Array = transaction_entries
 	if verification_entries.is_empty():
 		verification_entries = applied_entries
-	return (rolled_back and _model_restore_entries_match_state(verification_entries, "before"))
+	return (_model_restore_entries_match_state(verification_entries, "before") and rolled_back)
 
 
 ## 从 options 读取每帧 Model 数量并限制为非负值，缺失时使用 configure 默认值。
@@ -2225,7 +2257,7 @@ func _get_model_key(script_cls: Script, model: GFModel = null) -> String:
 # --- 内部类 ---
 
 ## 值树恢复的现场日志。每个位置只记原容器和浅副本，父副本中的边仍指向原来的子容器。
-## 共享的容器可能出现多次，逆序重放同一内容即可，无需建立身份索引。
+## 按采样顺序进入、从叶到根修复，保留仍可用的边，无需建立身份索引。
 ## [br]
 ## @api private
 class _ValueTreeRollback:
@@ -2249,7 +2281,12 @@ class _ValueTreeRollback:
 	## @api private
 	var _borrowed: Array[bool] = []
 
-	## 回读校验时下一个待核对的容器位置。
+	## 用独立的标记保留原可写性，不能事后从原引用推断。
+	## [br]
+	## @api private
+	var _read_only: Array[bool] = []
+
+	## 恢复或回读校验时的下一个容器位置。
 	## [br]
 	## @api private
 	var _position: int = 0
@@ -2273,6 +2310,7 @@ class _ValueTreeRollback:
 			return
 		_borrowed.append(is_same(value, observed))
 		_originals.append(value)
+		_read_only.append(_is_read_only(value))
 		_saved.append(
 			_GF_VARIANT_ACCESS_SCRIPT.duplicate_graph(
 				value,
@@ -2297,27 +2335,16 @@ class _ValueTreeRollback:
 				)
 
 
-	## 先恢复孩子，再接回父节点。只读容器本身没有发生写入。
+	## 先修复子容器，再将修复后的边接回原根。
 	## [br]
 	## @api framework_internal
-	func restore() -> void:
-		for i: int in range(
-			_originals.size() - 1,
-			-1,
-			-1
-		):
-			var original: Variant = _originals[i]
-			var saved: Variant = _saved[i]
-			if original is Dictionary:
-				var fields: Dictionary = original
-				if not fields.is_read_only():
-					fields.assign(_GF_VARIANT_ACCESS_SCRIPT.as_dictionary(saved))
-			elif original is Array:
-				var items: Array = original
-				if not items.is_read_only():
-					items.assign(_GF_VARIANT_ACCESS_SCRIPT.as_array(saved))
-			elif original != saved:
-				_restore_packed(original, saved)
+	## [br]
+	## @return 用于恢复 Model 的根字典。
+	## [br]
+	## @schema return: Dictionary with the original model fields and mutability.
+	func restore() -> Dictionary:
+		_position = 0
+		return _restore_container()
 
 
 	## 值校验已经通过，再沿日志中的原始形状确认借出的引用没有被拆散。
@@ -2336,7 +2363,79 @@ class _ValueTreeRollback:
 
 	# --- 私有/辅助方法 ---
 
-	## 按原有键和下标递归复核，确保每个借用位置仍指向原容器。
+	## 已冻结的容器不可解冻。仅在自身或子边必须更换时使用保留类型的浅副本。
+	## [br]
+	## @api private
+	func _restore_container() -> Variant:
+		var i: int = _position
+		_position += 1
+		var original: Variant = _originals[i]
+		var saved: Variant = _saved[i]
+		var replaced: bool = false
+		if original is Dictionary:
+			var fields: Dictionary = saved
+			replaced = _repair_edges(fields, fields)
+			var target: Dictionary = original
+			if not target.is_read_only():
+				target.assign(fields)
+				return original
+			if _read_only[i]:
+				fields.make_read_only()
+		elif original is Array:
+			var items: Array = saved
+			replaced = _repair_edges(
+				items,
+				items.size()
+			)
+			var target: Array = original
+			if not target.is_read_only():
+				target.assign(items)
+				return original
+			if _read_only[i]:
+				items.make_read_only()
+		else:
+			if original != saved:
+				_restore_packed(original, saved)
+			return original
+		if _read_only[i] and not replaced:
+			return original
+		# 借出的根不可替换。子容器更换后复核其类型、内容和可写性。
+		if i > 0:
+			_borrowed[i] = false
+		return saved
+
+
+	## 字典遍历键，数组遍历下标，均与记录时的顺序一致。
+	## [br]
+	## @api private
+	func _repair_edges(saved: Variant, keys: Variant) -> bool:
+		var changed: bool = false
+		for key: Variant in keys:
+			if _is_container(saved[key]):
+				var child: Variant = _restore_container()
+				if not is_same(
+					child,
+					saved[key]
+				):
+					saved[key] = child
+					changed = true
+		return changed
+
+
+	## Packed 数组没有只读标志。
+	## [br]
+	## @api private
+	func _is_read_only(value: Variant) -> bool:
+		if value is Dictionary:
+			var fields: Dictionary = value
+			return fields.is_read_only()
+		if value is Array:
+			var items: Array = value
+			return items.is_read_only()
+		return false
+
+
+	## 按原有键和下标递归复核借用位置、类型和可写性。
 	## [br]
 	## @api private
 	func _match(value: Variant) -> bool:
@@ -2345,6 +2444,8 @@ class _ValueTreeRollback:
 		var i: int = _position
 		_position += 1
 		if i >= _saved.size() or typeof(value) != typeof(_saved[i]):
+			return false
+		if _read_only[i] != _is_read_only(value):
 			return false
 		if _borrowed[i] and not is_same(
 			value,
