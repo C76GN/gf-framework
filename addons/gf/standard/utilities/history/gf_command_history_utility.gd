@@ -283,6 +283,7 @@ func record(cmd: GFUndoableCommand) -> void:
 		return
 	if not _transfer_current(serial, revision) or is_processing_operation:
 		return
+	pending.bind_snapshot()
 	var _retired: Array[Array] = _record_internal(pending)
 	_publish_history_changed()
 
@@ -321,6 +322,7 @@ func execute_command(cmd: GFUndoableCommand) -> Variant:
 		_finish_history_operation(operation_serial, pending)
 		return null
 
+	var action: _TRANSFER.Invocation = _TRANSFER.Invocation.new(pending, true)
 	var result: Variant = cmd.execute()
 	var outcome: Variant = result
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
@@ -332,7 +334,8 @@ func execute_command(cmd: GFUndoableCommand) -> Variant:
 		var wait_state: Dictionary = await _await_command_signal(
 			result_signal,
 			operation_serial,
-			lifecycle_serial
+			lifecycle_serial,
+			action.capture_completion
 		)
 		if not _is_history_operation_current(operation_serial, lifecycle_serial):
 			_finish_history_operation(operation_serial, pending)
@@ -341,15 +344,15 @@ func execute_command(cmd: GFUndoableCommand) -> Variant:
 			_finish_history_operation(operation_serial, pending)
 			return result
 		outcome = _normalize_signal_payload(wait_state)
-	if not cmd.should_record(
-		outcome,
-		cmd.current_context_for_framework()
-	) or not cmd.can_record_snapshot_for_framework():
+	else:
+		action.capture_completion()
+	if not action.accepts(outcome):
 		_finish_history_operation(operation_serial, pending)
 		return result
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
 		_finish_history_operation(operation_serial, pending)
 		return result
+	action.commit(pending)
 	var _retired: Array[Array] = _record_internal(pending)
 	_finish_history_operation(operation_serial)
 	return result
@@ -483,6 +486,7 @@ func redo() -> bool:
 		push_warning("[GFCommandHistoryUtility][command_history_utility.synchronous_redo_async_command] redo() does not support asynchronous commands; use await redo_async().")
 		_finish_history_operation(operation_serial)
 		return false
+	action.capture_completion()
 	return _complete_redo_operation(
 		action,
 		result,
@@ -528,7 +532,8 @@ func redo_async() -> bool:
 		var wait_state: Dictionary = await _await_command_signal(
 			result_signal,
 			operation_serial,
-			lifecycle_serial
+			lifecycle_serial,
+			action.capture_completion
 		)
 		if not _is_history_operation_current(operation_serial, lifecycle_serial):
 			_finish_history_operation(operation_serial)
@@ -537,6 +542,8 @@ func redo_async() -> bool:
 			_finish_history_operation(operation_serial)
 			return false
 		result = _normalize_signal_payload(wait_state)
+	else:
+		action.capture_completion()
 	return _complete_redo_operation(
 		action,
 		result,
@@ -1241,7 +1248,6 @@ func _reject_history_mutation(owner: _RestoreWriter = null) -> bool:
 ## @api private
 ## [br]
 func _record_internal(pending: _TRANSFER.Entry) -> Array[Array]:
-	pending.bind_snapshot()
 	_undo_stack.push_back(pending)
 	return _replace_stacks(_undo_stack, [])
 
@@ -1459,7 +1465,7 @@ func _complete_redo_operation(
 	lifecycle_serial: int
 ) -> bool:
 	var cmd: GFUndoableCommand = action.command
-	var successful: bool = cmd.is_redo_successful(result, action.context) and cmd.can_record_snapshot_for_framework()
+	var successful: bool = action.accepts(result)
 	if not _is_history_operation_current(operation_serial, lifecycle_serial):
 		_finish_history_operation(operation_serial)
 		return false
@@ -1474,8 +1480,7 @@ func _complete_redo_operation(
 	if committed == null:
 		_finish_history_operation(operation_serial)
 		return false
-	if GFUndoableCommand.snapshot_revision_for_framework(cmd) != action.revision:
-		committed.bind_snapshot(true)
+	action.commit(committed)
 	_undo_stack.push_back(committed)
 	var _retired: Array[_TRANSFER.Entry] = _undo_stack
 	_undo_stack = _bounded_stack(_undo_stack)
@@ -1509,9 +1514,12 @@ func _pop_expected_history_top(
 func _await_command_signal(
 	result_signal: Signal,
 	operation_serial: int,
-	lifecycle_serial: int
+	lifecycle_serial: int,
+	on_payload: Callable = Callable()
 ) -> Dictionary:
 	if result_signal.is_null():
+		if on_payload.is_valid():
+			on_payload.call()
 		_publish_history_changed()
 		return { "completed": true, "args": [], }
 
@@ -1529,6 +1537,7 @@ func _await_command_signal(
 			result_signal,
 			{
 				"capture_payload": true,
+				"on_payload": on_payload,
 				"should_continue": should_continue,
 				"timeout_seconds": 0.0,
 			}

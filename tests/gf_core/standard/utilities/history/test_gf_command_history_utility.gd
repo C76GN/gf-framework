@@ -3690,6 +3690,82 @@ func test_history_entry_payload_isolated_for_nested_and_out_of_order_completions
 		other.dispose()
 
 
+class CaptureAfterSignal extends GFUndoableCommand:
+	signal completed(result: Dictionary)
+	var seen: Array = []
+	var fail_capture: bool = false
+
+	func execute(_context: GFUndoableCommand.HistoryContext = null) -> Variant:
+		var _captured: Dictionary = try_set_snapshot_blocking(10)
+		if fail_capture:
+			var _failed: Dictionary = try_set_snapshot_blocking(self)
+		_finish.call_deferred()
+		return completed
+
+
+	func _finish() -> void:
+		var result: Dictionary = { "ok": true }
+		completed.emit(result)
+		result["ok"] = false
+		var _next: Dictionary = try_set_snapshot_blocking(999)
+
+
+	func should_record(result: Variant, context: GFUndoableCommand.HistoryContext) -> bool:
+		seen.append(context.get_snapshot())
+		return GFVariantData.get_option_bool(
+			GFVariantData.as_dictionary(result),
+			"ok"
+		)
+
+
+	func is_redo_successful(result: Variant, context: GFUndoableCommand.HistoryContext) -> bool:
+		return should_record(result, context)
+
+
+	func undo(context: GFUndoableCommand.HistoryContext) -> Variant:
+		seen.append(context.get_snapshot())
+		return true
+
+
+func test_history_entry_payload_is_fixed_inside_the_completion_signal() -> void:
+	var cmd: CaptureAfterSignal = CaptureAfterSignal.new()
+	var _done: Variant = await _history.execute_command(cmd)
+	assert_true(
+		is_same(
+			cmd.get_snapshot(),
+			999
+		)
+	)
+	assert_true(_history.undo_last())
+	cmd.fail_capture = true
+	assert_false(await _history.redo_async())
+	assert_eq(_history.redo_count, 1)
+	cmd.fail_capture = false
+	assert_true(await _history.redo_async())
+	assert_true(_history.undo_last())
+	assert_eq(
+		cmd.seen,
+		[
+			10,
+			10,
+			10,
+			10,
+			10,
+		]
+	)
+	assert_true(
+		is_same(
+			cmd.get_snapshot(),
+			999
+		)
+	)
+	var rejected: CaptureAfterSignal = CaptureAfterSignal.new()
+	rejected.fail_capture = true
+	var _rejected: Variant = await _history.execute_command(rejected)
+	assert_eq(_history.undo_count, 0)
+	assert_eq(_history.redo_count, 1)
+
+
 class DeltaOnReplay extends GFUndoableCommand:
 	signal applied(ok: bool)
 	var value: int = 10
