@@ -31,9 +31,11 @@ version.release()
 
 先看哪些数据会一起读取、替换和释放。编辑器经常单独修改一条记录时，按行存可以把读副本和替换的范围限制在一行。回放通常连续读取同一时间段的事件，可以把同寿命的行组成有界小页，减少同步隔离次数。这里的页是业务编码，存储仍把整页当作一条记录。
 
-在完整源码仓库的根目录依次运行以下命令。首次检出或清除 `.godot` 缓存后，先导入项目以建立全局脚本类缓存。示例只使用 `gf.standard.base` 的公开接口。每种布局各预热一轮，再输出三轮 JSON，每轮都创建新的默认存储。正常结束时共输出九条 JSON 记录。
+首次检出或清除 `.godot` 缓存后，先导入项目以建立全局脚本类缓存。在完整源码仓库根目录选择下方对应的命令。两种写法都会等待导入进程结束。
 
-**Windows PowerShell** 下推荐使用以下完整代码块。某些 Windows 版 `godot.exe` 会让 PowerShell 提前返回。`Out-Host` 让管道等待进程退出，逐次检查退出码可以在失败时立即停止。
+Godot 报告部分导入错误时仍可能返回零。请检查导入日志中是否有错误，并确认基准输出九条 JSON 记录。示例只使用 `gf.standard.base` 的公开接口。每种布局各预热一轮，再输出三轮结果，每轮都创建新的默认存储。
+
+在 **PowerShell** 中，请将下方完整代码块作为同一段脚本执行。自动化工具可将整段文本作为单个参数传给 `-Command`。`Out-Host` 让 PowerShell 等待进程退出。如果导入返回非零退出码，`throw` 会终止这段脚本，基准不会启动。逐条提交命令时（包括通过 `-Command -` 从标准输入逐条执行），宿主仍可能继续运行基准，最后的退出码也可能掩盖导入失败。
 
 ```powershell
 godot --headless --import | Out-Host
@@ -43,7 +45,7 @@ godot --headless --script res://tools/benchmarks/versioned_data_store.gd | Out-H
 if ($LASTEXITCODE -ne 0) { throw "Benchmark failed" }
 ```
 
-在会等待前台进程退出的 POSIX shell 中，用 `&&` 让基准仅在导入成功后运行。
+在 **POSIX shell** 中，`&&` 仅在导入进程返回零时启动基准。
 
 ```shell
 godot --headless --import &&
