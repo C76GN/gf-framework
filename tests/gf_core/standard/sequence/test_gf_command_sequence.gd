@@ -855,6 +855,8 @@ func test_sequence_failure_without_stop_does_not_complete_failed_step() -> void:
 
 class ReusedMove extends GFUndoableCommand:
 	var ticket: Completion
+	var listen_before: bool = false
+	var listen_after: bool = false
 	var position: int = 10
 	var undone: Array[int] = []
 	var verified: Array[int] = []
@@ -881,6 +883,8 @@ class ReusedMove extends GFUndoableCommand:
 		}
 		if asynchronous:
 			ticket = Completion.new()
+			if listen_before:
+				var _connected: Error = ticket.completed.connect(_change_during_notice)
 			_finish_and_recapture.call_deferred(reply)
 			return ticket.completed
 		return reply
@@ -893,7 +897,14 @@ class ReusedMove extends GFUndoableCommand:
 			reply["rollback_required"] = true
 
 
+	func _change_during_notice(result: Dictionary) -> void:
+		result.clear()
+		recapture()
+
+
 	func _finish_and_recapture(result: Dictionary) -> void:
+		if listen_after:
+			var _connected: Error = ticket.completed.connect(_change_during_notice)
 		var _sent: bool = ticket.finish(result)
 		result["rollback_required"] = false
 		recapture()
@@ -919,6 +930,38 @@ class ReusedMove extends GFUndoableCommand:
 				"coordinates": [999],
 			}
 		)
+
+
+func test_completion_is_stable_before_both_early_and_late_observers() -> void:
+	for early: bool in [true, false]:
+		var move: ReusedMove = ReusedMove.new()
+		move.asynchronous = true
+		move.listen_before = early
+		move.listen_after = not early
+		move.fail_at = 20
+		var sequence: GFCommandSequence = GFCommandSequence.new([move]).with_failure_policy(true, true)
+		await sequence.run()
+		assert_eq(
+			sequence.last_run_report["rollback_attempted_count"],
+			1
+		)
+		assert_eq(
+			sequence.last_run_report["rollback_status"],
+			&"completed"
+		)
+		assert_eq(
+			sequence.last_run_report["failed_index"],
+			0
+		)
+		assert_eq(
+			move.undone,
+			[10]
+		)
+		assert_eq(
+			move.verified,
+			[10]
+		)
+		assert_false(move.reply.has("ok"))
 
 
 func test_sequence_pins_each_execution_before_completion_and_failure_listeners() -> void:
@@ -1089,6 +1132,10 @@ func _check_failed_capture(asynchronous: bool) -> void:
 		"snapshot_not_ready"
 	)
 	assert_true(move.undone.is_empty())
+	assert_eq(
+		sequence.last_run_report["rollback_attempted_count"],
+		0
+	)
 
 
 func test_sequence_rollback_on_failure_undoes_completed_steps_reverse_order() -> void:
@@ -1189,6 +1236,10 @@ func test_sequence_rollback_uses_undoable_command_outcome_hook() -> void:
 			"undo_command",
 		],
 		"序列应执行并补偿 GFUndoableCommand。"
+	)
+	assert_eq(
+		sequence.last_run_report["rollback_attempted_count"],
+		1
 	)
 	assert_eq(
 		command.hook_count,

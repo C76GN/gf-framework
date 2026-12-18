@@ -653,7 +653,6 @@ func _rollback_steps(completed_steps: Array[Dictionary]) -> Dictionary:
 				rollback_cancelled = true
 				break
 			continue
-		attempted_count += 1
 		_last_wait_result.clear()
 		var history_context: GFUndoableCommand.HistoryContext = completed_steps[index]["context"]
 		var result: Variant
@@ -662,8 +661,10 @@ func _rollback_steps(completed_steps: Array[Dictionary]) -> Dictionary:
 			if history_context == null:
 				result = { "ok": false, "error": "snapshot_not_ready" }
 			else:
+				attempted_count += 1
 				result = command.undo(history_context)
 		else:
+			attempted_count += 1
 			result = step.call("undo")
 		if result is Signal:
 			var result_signal: Signal = result
