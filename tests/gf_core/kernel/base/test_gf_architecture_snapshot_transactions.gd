@@ -2527,24 +2527,35 @@ func test_rollback_keeps_a_borrowed_root_and_detects_an_equal_but_detached_copy(
 					result = await architecture.restore_global_snapshot_async(snapshot) if asynchronous else architecture.restore_global_snapshot(snapshot)
 				else:
 					result = await architecture.restore_all_models_state_async(models) if asynchronous else architecture.restore_all_models_state(models)
-				assert_false(result["ok"])
-				assert_eq(
-					result["rolled_back"],
-					not detach,
+				assert_true(
+					is_same(
+						result.get("ok"),
+						false
+					)
+				)
+				assert_true(
+					is_same(
+						result.get("rolled_back"),
+						not detach
+					),
 					str(result)
 				)
-				assert_eq(
-					held["coins"],
-					5
+				assert_true(
+					is_same(
+						held.get("coins"),
+						5
+					)
 				)
 				assert_eq(
 					is_same(held, wallet.state),
 					not detach
 				)
 				wallet.state["coins"] = 7
-				assert_eq(
-					held["coins"],
-					5 if detach else 7
+				assert_true(
+					is_same(
+						held.get("coins"),
+						5 if detach else 7
+					)
 				)
 				architecture.dispose()
 
