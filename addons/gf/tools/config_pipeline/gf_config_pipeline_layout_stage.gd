@@ -1126,8 +1126,8 @@ func _read_xlsx_package_index(
 		if not GFVariantData.get_option_bool(entry, "success"):
 			return entry
 		if not GFVariantData.get_option_bool(entry, "exists"):
-			if phase == "types":
-				continue
+			return _xlsx_relationship_failure()
+		if phase != "types" and not _xlsx_part_type_matches(types, path.to_lower(), "relationships"):
 			return _xlsx_relationship_failure()
 		var bytes: PackedByteArray = _get_packed_byte_array_value(entry.get("bytes"))
 		var content_types: bool = path == "[Content_Types].xml"
@@ -1225,7 +1225,7 @@ func _index_xlsx_content_type(
 	return true
 
 
-## 未细分 XML 的旧工作簿按关系类型识别。专用类型必须与关系一致。
+## 显式声明优先。没有覆盖时仅按部件的实际扩展名查找。
 ## [br]
 ## @api private
 func _xlsx_part_type_matches(
@@ -1233,19 +1233,10 @@ func _xlsx_part_type_matches(
 	identity: String,
 	kind: String
 ) -> bool:
-	var content_type: String = types.get(
-		identity,
-		types.get(
-			"*." + identity.get_extension(),
-			""
-		)
-	)
-	if content_type in [
-		"",
-		"application/xml",
-		"text/xml",
-	]:
-		return true
+	var key: String = identity if types.has(identity) else "*." + identity.get_extension()
+	var content_type: String = types.get(key, "")
+	if kind == "relationships":
+		return content_type == "application/vnd.openxmlformats-package.relationships+xml"
 	var subtype: String = "sheet.main" if kind == "officeDocument" else kind.to_lower()
 	return content_type == "application/vnd.openxmlformats-officedocument.spreadsheetml.%s+xml" % subtype
 

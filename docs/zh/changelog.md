@@ -6,7 +6,7 @@
 
 ### 🚀 新增特性 (Added)
 
-- [配置表导入](editor/tools/config-pipeline-layout.md#xlsx-sheet-identity)按包关系、工作表身份、坐标与单元格类型严格校验 XLSX。只支持 UTF-8 的严格路径会拒绝有损解码、缓存错误、缺失的共享字符串索引及无效关系，并保留旧产物。导表布尔列支持 y/n 和 on/off，严格导表只接受数值 0 与 1。仅含工作表片段的旧文件需要重新导出为完整 XLSX，普通导入也需迁移。
+- [配置表导入](editor/tools/config-pipeline-layout.md#xlsx-sheet-identity)按包关系、工作表身份、坐标与单元格类型严格校验 XLSX。只支持 UTF-8 的严格路径会拒绝有损解码、缓存错误、缺失的共享字符串索引及无效关系，并保留旧产物。导表布尔列支持 y/n 和 on/off，严格导表只接受数值 0 与 1。仅含工作表片段的旧文件需要重新导出为完整 XLSX，普通导入也需迁移。两种模式均要求内容类型清单与部件用途匹配。
 - 为 [GFVersionedDataStore](standard/foundation/data-validation/formula-variant/versioned-snapshots.md#record-layouts) 补充可复跑的批量写入、单行替换、旧版回读和分步回收对照。
 - [整数点行号索引](standard/input-flow/spatial-query.md#point-grid) `GFPointGridIndex2D` 支持整数坐标列同步重建、闭区间候选计数和复用输出缓冲。
 - 新增[项目回归与诊断](overview/best-practices/project-checks.md)工具和[设置与改键示例](overview/best-practices/settings-panel.md)。项目可复核 GUT 结果、文件覆盖、固定版本安装及导出包。新增按操作标记的帧时间轴、日志快照、后台空闲查询、键盘避让、历史按钮绑定、JSON Schema 导出、几何查询和确定性弱网投递计划。

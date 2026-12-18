@@ -1045,7 +1045,7 @@ func test_strict_xlsx_checks_index_and_all_relationships_before_writing() -> voi
 		"second_sheet": sheet.replace("apple", "pear"),
 	}
 	var extra: String = _worksheet_relation(3).replace("sheet3.xml", "sheet1.xml").replace('/worksheet"', '/chartsheet"')
-	var types: String = _xlsx_content_types_xml()
+	var types: String = _xlsx_content_types_xml(parts)
 	var package_rels: String = _xlsx_root_relationships_xml()
 	var data_rels: String = rels.replace("sheet1.xml", "sheet1.data")
 	var extra_parts: Dictionary = { "xl/worksheets/sheet1.data": sheet }
@@ -1076,10 +1076,7 @@ func test_strict_xlsx_checks_index_and_all_relationships_before_writing() -> voi
 		{
 			"relationships": data_rels,
 			"extra_parts": extra_parts,
-			"content_types": data_types.replace("application/xml", chart_type).replace(
-				"</Types>",
-				'<Override PartName="/xl/worksheets/sheet2.xml" ContentType="%s"/></Types>' % worksheet_type
-			),
+			"content_types": data_types.replace("application/xml", chart_type),
 		},
 		{ "worksheet": sheet.replace("apple", "ap<?audit a > b ?>ple") },
 		{ "workbook": workbook.replace("<sheets>", '<sheets label="a>b"><?safe?>') },
@@ -1087,7 +1084,7 @@ func test_strict_xlsx_checks_index_and_all_relationships_before_writing() -> voi
 		{ "root_relationships": _xlsx_root_relationships_xml() + "<!-- 结束 -->" },
 		{ "content_types": types + "<?audit > <Override/> ?>\n<!--ok--><?done?>" },
 		{ "content_types": types.replace("</Types>", "</Types >") },
-		{ "content_types": '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types" label="x>y" /><!--ok-->' },
+		{ "content_types": types.replace("<Types ", '<Types label="x>y" ') + "<!--ok-->" },
 		{ "worksheet": sheet.replace("</c>", "</c >").replace("</row>", "</row\t>") },
 		{ "workbook": workbook.replace("rId1", "页_1.a-2"), "relationships": rels.replace("rId1", "页_1.a-2") },
 		{ "index": 0, "second_sheet": "<invalid/>" },
@@ -1151,7 +1148,7 @@ func test_strict_xlsx_checks_index_and_all_relationships_before_writing() -> voi
 				property_type + "</Types>"
 			),
 		},
-		{ "content_types": _xlsx_content_types_xml().replace("spreadsheetml.worksheet+xml", "spreadsheetml.chartsheet+xml") },
+		{ "content_types": types.replace("spreadsheetml.worksheet+xml", "spreadsheetml.chartsheet+xml") },
 		{ "content_types": _xlsx_content_types_xml().replace("/content-types", "/invalid") },
 		{ "root_relationships": _xlsx_root_relationships_xml().replace("/package/2006/relationships", "/invalid") },
 		{ "workbook": workbook.replace('sheetId="1"', 'sheetId="1" sheetId="2"') },
@@ -1290,6 +1287,70 @@ func test_strict_xlsx_checks_index_and_all_relationships_before_writing() -> voi
 				FileAccess.get_sha256(profile.output_path),
 				before
 			)
+
+
+func test_xlsx_requires_matching_part_types_before_publishing_in_both_modes() -> void:
+	var root: String = "user://gf_part_types_" + GFUuid.generate_v4()
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"items"
+	source.schema = _make_item_schema()
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.output_path = _track_path(root + ".tres")
+	profile.sources.append(source)
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var rows: Array[PackedStringArray] = [
+		PackedStringArray(["id", "name", "power"]),
+		PackedStringArray(["1", "apple", "9"]),
+	]
+	var types: String = _xlsx_content_types_xml()
+	var sheet: String = _xlsx_sheet_xml(rows).replace("apple", "pear")
+	var role: String = "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"
+	var data: Dictionary = {
+		"relationships": _xlsx_workbook_relationships_xml().replace("sheet1.xml", "sheet1.data"),
+		"extra_parts": { "xl/worksheets/sheet1.data": sheet },
+	}
+	var defaults: String = types.replace("</Types>", '<Default Extension="DATA" ContentType="%s"/></Types>' % role)
+	var conflict: String = defaults.replace("sheet1.xml", "sheet1.data").replace(
+		'data" ContentType="%s"' % role, 'data" ContentType="text/xml"'
+	)
+	var bad: Array[Dictionary] = [
+		{ "omit_types": true },
+		{ "content_types": '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types" label="x>y" /><!--ok-->' },
+		{ "content_types": types.replace("workbook.xml", "other.xml") },
+		{ "content_types": types.replace("sheet1.xml", "other.xml") },
+		{ "content_types": types.replace("relationships+xml", "invalid+xml") },
+		{ "content_types": types, "shared_strings": '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/>' },
+		data.merged({ "content_types": types.replace("application/xml", role) }),
+		data.merged({ "content_types": conflict }),
+	]
+	var extension: String = '<Relationship Id="custom" Type="urn:example" Target="extra.bin"/>'
+	var good: Array[Dictionary] = [
+		{
+			"relationships": _xlsx_workbook_relationships_xml().replace("</Relationships>", extension + "</Relationships>"),
+			"extra_parts": { "xl/extra.bin": "unused" },
+		},
+		data.merged({ "content_types": defaults }),
+		data.merged({ "content_types": types.replace("sheet1.xml", "sheet1.data") }),
+	]
+	for strict: bool in [false, true]:
+		var options: Dictionary = { "strict": strict, "write_manifest": false }
+		source.source_path = _write_xlsx_with_xml_overrides(root + ".xlsx", "Items", rows, good[0])
+		assert_true(pipeline.export_profile(profile, options)["success"])
+		var digest: String = FileAccess.get_sha256(profile.output_path)
+		assert_false(digest.is_empty())
+		for variant: Dictionary in bad + good:
+			var ok: bool = good.has(variant)
+			source.source_path = _write_xlsx_with_xml_overrides(
+				source.source_path, "Items", rows, variant.merged({ "worksheet": sheet })
+			)
+			var before: String = FileAccess.get_sha256(profile.output_path)
+			assert_eq(pipeline.export_profile(profile, options.merged({ "dry_run": true }))["success"], ok, str(variant))
+			assert_eq(FileAccess.get_sha256(profile.output_path), before)
+			assert_eq(pipeline.export_profile(profile, options)["success"], ok, str(variant))
+			if not ok:
+				assert_eq(FileAccess.get_sha256(profile.output_path), digest)
+			else:
+				assert_eq(_load_database_resource(profile.output_path).tables[0].records[0].name, "pear")
 
 
 func test_strict_xlsx_reads_only_declared_workbook_and_shared_strings() -> void:
@@ -8384,15 +8445,12 @@ func _write_xlsx_with_xml_overrides(
 		OK,
 		"测试应能创建自定义 xlsx zip。"
 	)
-	_zip_pack_text(
-		packer,
-		"[Content_Types].xml",
-		GFVariantData.get_option_value(
-			overrides,
-			"content_types",
-			_xlsx_content_types_xml()
+	if not overrides.get("omit_types", false):
+		_zip_pack_text(
+			packer,
+			"[Content_Types].xml",
+			overrides.get("content_types", _xlsx_content_types_xml(overrides))
 		)
-	)
 	_zip_pack_text(
 		packer,
 		"_rels/.rels",
@@ -8578,8 +8636,20 @@ func _zip_pack_text(
 	)
 
 
-func _xlsx_content_types_xml() -> String:
-	return ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">" + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>" + "<Default Extension=\"xml\" ContentType=\"application/xml\"/>" + ("<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>") + ("<Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>") + "</Types>")
+func _xlsx_content_types_xml(parts: Dictionary = {}) -> String:
+	var types: String = '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+	types += '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+	types += '<Default Extension="xml" ContentType="application/xml"/>'
+	var roles: Dictionary = { "workbook": "sheet.main", "worksheets/sheet1": "worksheet" }
+	if parts.has("second_sheet"):
+		roles["worksheets/sheet2"] = "worksheet"
+	if parts.has("third_sheet"):
+		roles["worksheets/sheet3"] = "worksheet"
+	if parts.has("shared_strings"):
+		roles["sharedStrings"] = "sharedStrings"
+	for part: String in roles:
+		types += '<Override PartName="/xl/%s.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.%s+xml"/>' % [part, roles[part]]
+	return types + "</Types>"
 
 
 func _xlsx_root_relationships_xml() -> String:
