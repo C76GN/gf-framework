@@ -700,6 +700,8 @@ class Invocation extends RefCounted:
 	## [br]
 	## @param result: 本次执行的终态结果。
 	## [br]
+	## @schema result: Variant returned synchronously or normalized from the completion signal payload.
+	## [br]
 	## @return 钩子通过且本次撤销依据已就绪。
 	func accepts(result: Variant) -> bool:
 		var before: int = GFUndoableCommand.snapshot_revision_for_framework(command)
