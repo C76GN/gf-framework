@@ -1628,9 +1628,9 @@ func _parse_xlsx_sheet(
 							coordinate.x,
 							coordinate.y
 						)
-					# XMLParser 不会再为自闭合单元格发出结束事件。
-					if parser.is_empty():
-						node_type = XMLParser.NODE_ELEMENT_END
+				# 自闭合单元格没有独立的结束事件，所有布局和模式都走同一个值解析入口。
+				if parser.is_empty():
+					node_type = XMLParser.NODE_ELEMENT_END
 			elif node_name in ["v", "is"]:
 				# 空节点也占用来源。一次值内的注释、CDATA 和多段文本不产生新来源。
 				if (
