@@ -81,6 +81,11 @@
 
 ### 🐛 Bug 修复 (Fixed)
 
+- [架构读档](kernel/architecture/snapshots-infrastructure.md#model-only-timeline)分帧准备并在同一帧整体提交。自定义 Model 的变更通知请使用 `notify_after_restore()`，或监听 `snapshot_restored`。同域执行与恢复互斥。
+- [仅恢复 Model](kernel/architecture/snapshots-infrastructure.md#model-only-timeline) 时，若目标与本级非空撤销或重做历史冲突，默认在写入前拒绝。可显式传入 `start_new_timeline = true` 让 Model 与空双栈一起提交。自定义本级历史凭证须报告 `has_entries()`，切换非空历史还须支持暂存空栈与检查点。
+
+- [命令执行](kernel/messaging/command-history/index.md)在直接发送、历史和序列间共用实例运行检查。等待超时、取消或历史工具释放后，异步命令仍须在停止写入时调用原凭证的 `finish()`，方可释放运行占用。
+
 - 全局保存拒绝异步执行、撤销或重做尚未完成的历史。即使两次读取内容相同，交付前也复核版本。
 - 创建和校验任务定义时，模式和完成策略可直接传入 `GFQuestDefinition` 常量。持久化记录仍将两者保存为字符串，恢复时会检查包括身份字段在内的所有键类型。[任务定义](extensions/domain/quest-progress.md)
 - JSON 读取器为零字节文件、空字节数组和空文本返回相同的空内容摘要。空文档仍返回解析失败，不产生额外引擎错误。语法、数值和根类型错误优先于重名报告。

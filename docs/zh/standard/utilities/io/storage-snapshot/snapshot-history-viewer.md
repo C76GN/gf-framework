@@ -17,6 +17,8 @@ snapshots.step_back()
 
 首次检出后先运行 `godot --headless --import`，成功退出后再运行 `godot --headless --script res://tools/benchmarks/snapshot_history.gd`，对照字典和数组两种根节点下同值独立记录的读取耗时。基准只计时 `get_current_snapshot()`，分别报告三次读数及中位数。 Windows PowerShell 上请在每条 Godot 命令末尾追加 `| Out-Host`，并在下一条命令前执行 `if ($LASTEXITCODE -ne 0) { throw "Godot failed" }`，确保进程成功退出。
 
+早期记录不含 `command_history` 且本级已有撤销或重做条目时，默认拒绝载入会改变 Model 的记录。要随 Model 一起原子切换到空历史，可用 `configure(Callable(), Callable(), { "start_new_timeline": true })`。仅框架默认恢复路径读取此选项。已含历史的记录仍须提供 `restore_command_builder`。
+
 如果状态不在 `GFArchitecture` 里，使用 `configure(capture_callback, restore_callback, options)` 明确传入捕获和恢复逻辑。
 
 `push_snapshot(data, metadata)` 可把外部已经生成的状态压入历史；`restore_index()` / `restore_snapshot_id()` 可按位置或稳定 ID 恢复；`get_debug_snapshot()` 会报告当前索引、可前进/后退状态和保留的 ID 列表。

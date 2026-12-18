@@ -15,6 +15,7 @@
 
 | 类型 | 名称 | 签名 |
 |---|---|---|
+| 信号 | [`snapshot_restored`](#member-gfmodel-signals-snapshot_restored) | `signal snapshot_restored` |
 | 属性 | [`lifecycle_priority`](#member-gfmodel-properties-lifecycle_priority) | `var lifecycle_priority: int = 0` |
 | 方法 | [`get_required_models`](#member-gfmodel-methods-get_required_models) | `func get_required_models() -> Array[Script]:` |
 | 方法 | [`get_required_systems`](#member-gfmodel-methods-get_required_systems) | `func get_required_systems() -> Array[Script]:` |
@@ -37,6 +38,22 @@
 | 方法 | [`get_utility`](#member-gfmodel-methods-get_utility) | `func get_utility(utility_type: Script, require_ready: bool = false) -> Object:` |
 | 方法 | [`send_event`](#member-gfmodel-methods-send_event) | `func send_event(event_instance: Object) -> void:` |
 | 方法 | [`send_simple_event`](#member-gfmodel-methods-send_simple_event) | `func send_simple_event(event_id: StringName, payload: Variant = null) -> void:` |
+| 方法 | [`notify_after_restore`](#member-gfmodel-methods-notify_after_restore) | `func notify_after_restore(notification: Callable) -> void:` |
+
+## 信号
+
+<a id="member-gfmodel-signals-snapshot_restored"></a>
+
+### `snapshot_restored`
+
+- API：`public`
+- 首次版本：`13.0.0`
+
+```gdscript
+signal snapshot_restored
+```
+
+该 Model 参与的架构恢复已整体提交。此时其他 Model 和命令历史均处于新时间线。
 
 ## 属性
 
@@ -408,3 +425,22 @@ func send_simple_event(event_id: StringName, payload: Variant = null) -> void:
 结构：
 
 - `payload`: {"type": "Variant", "description": "事件附加数据；由事件消费者约定结构。"}
+
+<a id="member-gfmodel-methods-notify_after_restore"></a>
+
+### `notify_after_restore`
+
+- API：`public`
+- 首次版本：`13.0.0`
+
+```gdscript
+func notify_after_restore(notification: Callable) -> void:
+```
+
+发布依赖模型状态的通知。日常修改立即执行，读档期间按调用顺序延至整组提交后执行。回滚时丢弃。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `notification` | 不需要参数的变更回调，可以用 bind 绑定信号参数。 |

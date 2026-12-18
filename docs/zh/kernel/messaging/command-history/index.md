@@ -12,7 +12,9 @@
 
 异步可撤销命令每次返回新建的 `GFUndoableCommand.Completion.completed`。调用 `finish(result)` 时，框架在通知任何监听器前固定结果、就绪状态和当前执行的撤销依据。通知中可开始独立捕获。`get_snapshot()` 可读到最新结果。重做时，`execute(context)` 和 `is_redo_successful(result, context)` 读取同一份原条目。注入依赖期间的独立捕获不会替换条目。只有重做成功才将本次执行确定的候选提交到撤销栈。
 
-每次编辑通过工厂创建新命令。历史操作、双栈条目、导入候选和运行中的命令序列共用准入检查。其他历史或序列占用该实例时，新提交会在注入和业务执行前被拒绝。同一次序列可以串行复用实例，运行结束后释放占用。手动记录不回滚调用前的写入。命令、结果钩子和自定义导出通过 `GFUndoableCommand.HistoryContext` 读取本次条目，详见[迁移示例](../../../standard/input-flow/command-sequence/undo-history.md#custom-undo)。
+每次独立编辑宜通过工厂创建新命令。直接发送、命令历史和命令序列在注入前检查同一实例是否仍在执行。执行未结束时，新提交不会写入业务状态或增加等待者。取消和超时只结束等待，生产者停止写入后仍须调用 `finish()`。
+
+历史操作、双栈条目、导入候选和序列对实例的持有期另行计算。命令完成后，只要仍在撤销栈或重做栈就不能作为新命令提交。同一序列可以串行复用自己的实例。序列结束且实际执行已终止时，其他入口才可以复用。手动记录不回滚调用前的写入。命令、结果钩子和自定义导出通过 `GFUndoableCommand.HistoryContext` 读取本次条目，详见[迁移示例](../../../standard/input-flow/command-sequence/undo-history.md#custom-undo)。
 
 ## 一次用户操作，一条撤销记录
 

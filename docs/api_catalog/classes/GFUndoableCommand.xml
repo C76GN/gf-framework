@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFUndoableCommand" path="addons/gf/standard/command/gf_undoable_command.gd" module="standard" extends="GFCommand" classDigest="8298063bf4361f140d0ca9cb56c1ffca259b9daee8051966817ae86e0a4618de">
+<class name="GFUndoableCommand" path="addons/gf/standard/command/gf_undoable_command.gd" module="standard" extends="GFCommand" classDigest="66915c666a87aa9bf33864b67cb1d192024a67d1bc0bd85310bb5a809088c0f7">
 	<description>GFUndoableCommand: 可撤销命令的抽象基类。
 继承自 GFCommand，在标准命令的基础上新增撤销能力。
 子类可在修改业务数据前同步或分步保存快照，
@@ -189,7 +189,8 @@
 			<methods>
 				<member kind="method" name="finish">
 					<signature>func finish(result: Variant = null) -&gt; bool:</signature>
-					<description>在执行线程提交终态，先交付框架再通知监听器。多个返回值作为一个 Array 传入。</description>
+					<description>在执行线程提交终态，先交付框架再通知监听器。多个返回值作为一个 Array 传入。
+取消或超时后也须在停止写入时调用一次，以释放运行占用。此时不再交付结果。</description>
 					<tags>
 						<tag name="api">public</tag>
 						<tag name="param">result: 命令的实际结果，省略时为 null。</tag>

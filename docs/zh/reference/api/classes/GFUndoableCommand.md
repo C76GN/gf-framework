@@ -384,7 +384,7 @@ signal completed(result: Variant)
 func finish(result: Variant = null) -> bool:
 ```
 
-在执行线程提交终态，先交付框架再通知监听器。多个返回值作为一个 Array 传入。
+在执行线程提交终态，先交付框架再通知监听器。多个返回值作为一个 Array 传入。 取消或超时后也须在停止写入时调用一次，以释放运行占用。此时不再交付结果。
 
 参数：
 

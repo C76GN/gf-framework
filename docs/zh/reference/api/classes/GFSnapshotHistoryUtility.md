@@ -174,11 +174,11 @@ func configure( capture_callback: Callable = Callable(), restore_callback: Calla
 |---|---|
 | `capture_callback` | 可选捕获回调，签名为 func() -> Variant。 |
 | `restore_callback` | 可选恢复回调，签名为 func(data: Variant) -> void。 |
-| `options` | 可选设置，支持 max_history_size、restore_command_builder。 |
+| `options` | 可选设置，支持 max_history_size、restore_command_builder 和 start_new_timeline。后者为 true 时，无历史字段的快照随本级 Model 提交清空本级命令历史。 |
 
 结构：
 
-- `options`: Dictionary with max_history_size: int and restore_command_builder: Callable.
+- `options`: Dictionary with max_history_size: int, restore_command_builder: Callable and start_new_timeline: bool.
 
 <a id="member-gfsnapshothistoryutility-methods-capture"></a>
 

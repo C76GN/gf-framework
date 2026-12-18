@@ -127,6 +127,11 @@ var _restore_callback: Callable = Callable()
 ## [br]
 var _restore_command_builder: Callable = Callable()
 
+## 仅在框架恢复不含命令历史的快照时显式请求切换本级时间线。
+## [br]
+## @api private
+var _start_new_timeline: bool = false
+
 
 # --- GF 生命周期方法 ---
 
@@ -138,6 +143,7 @@ func dispose() -> void:
 	_capture_callback = Callable()
 	_restore_callback = Callable()
 	_restore_command_builder = Callable()
+	_start_new_timeline = false
 
 
 # --- 公共方法 ---
@@ -150,9 +156,9 @@ func dispose() -> void:
 ## [br]
 ## @param restore_callback: 可选恢复回调，签名为 func(data: Variant) -> void。
 ## [br]
-## @param options: 可选设置，支持 max_history_size、restore_command_builder。
+## @param options: 可选设置，支持 max_history_size、restore_command_builder 和 start_new_timeline。后者为 true 时，无历史字段的快照随本级 Model 提交清空本级命令历史。
 ## [br]
-## @schema options: Dictionary with max_history_size: int and restore_command_builder: Callable.
+## @schema options: Dictionary with max_history_size: int, restore_command_builder: Callable and start_new_timeline: bool.
 func configure(
 	capture_callback: Callable = Callable(),
 	restore_callback: Callable = Callable(),
@@ -161,6 +167,10 @@ func configure(
 	_capture_callback = capture_callback
 	_restore_callback = restore_callback
 	_restore_command_builder = _get_callable_option(options, "restore_command_builder")
+	_start_new_timeline = is_same(
+		options.get("start_new_timeline", false),
+		true
+	)
 	if options.has("max_history_size"):
 		max_history_size = GFVariantData.to_int(options["max_history_size"])
 
@@ -475,7 +485,11 @@ func _restore_record(record: Dictionary) -> bool:
 		and data is Dictionary
 	):
 		var snapshot_data: Dictionary = GFVariantData.as_dictionary(data)
-		var restore_result: Dictionary = architecture.restore_global_snapshot(snapshot_data, _restore_command_builder)
+		var restore_result: Dictionary = architecture.restore_global_snapshot(
+			snapshot_data,
+			_restore_command_builder,
+			{ "start_new_timeline": _start_new_timeline }
+		)
 		if GFVariantData.get_option_bool(restore_result, "ok"):
 			return true
 		push_warning(

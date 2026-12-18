@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFCommandHistoryUtility" path="addons/gf/standard/utilities/history/gf_command_history_utility.gd" module="standard" extends="GFUtility" classDigest="8a1f4c8b118524125428e9f47f481df8bc1d9d911ae826713b187936bcda5105">
+<class name="GFCommandHistoryUtility" path="addons/gf/standard/utilities/history/gf_command_history_utility.gd" module="standard" extends="GFUtility" classDigest="88a59db58390dac714d87b82a28290396470abfb58beb778da99ea8bf630216c">
 	<description>GFCommandHistoryUtility: 可撤销命令历史管理器。
 负责维护 `GFUndoableCommand` 的撤销栈与重做栈，
 并提供同步/异步重放与历史序列化能力。</description>
@@ -84,6 +84,16 @@
 			<description>释放命令历史并取消等待中的异步历史操作。</description>
 			<tags>
 				<tag name="api">public</tag>
+			</tags>
+		</member>
+		<member kind="method" name="bind_state_owner">
+			<signature>func bind_state_owner(architecture: GFArchitecture) -&gt; bool:</signature>
+			<description>将独立历史关联到其实际写入的 Model 所属架构。注册为本级工具时自动建立关系。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">architecture: 该历史操作的状态所属架构。应在记录或执行命令前指定。</tag>
+				<tag name="return">历史已有条目、正在执行或架构正在恢复时返回 false。</tag>
+				<tag name="since">13.0.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="record">

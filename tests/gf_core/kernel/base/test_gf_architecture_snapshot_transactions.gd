@@ -1925,7 +1925,10 @@ func _check_restore_history_route(change: String, stepped: bool) -> void:
 	}
 	var key: StringName = GFArchitecture.SERVICE_COMMAND_HISTORY_STORE
 	var move: Callable = func() -> void:
-		if first.value != 10:
+		if stepped:
+			assert_eq(first.value, 0)
+			assert_eq(second.value, 0)
+		elif first.value != 10:
 			return
 		match change:
 			"parent":
@@ -2213,6 +2216,9 @@ func test_model_restore_requires_idle_writer_and_pins_even_an_empty_history_slot
 			delayed.finish.call_deferred()
 	await get_tree().process_frame
 	assert_true(architecture.unregister_service(key))
+	# 服务位空了，仍注册在本架构的旧历史仍拥有当前 Model。
+	assert_false(architecture.restore_all_models_state(models)["ok"])
+	assert_true(await architecture.unregister_utility(GFCommandHistoryUtility))
 	first.on_apply = func() -> void:
 		assert_false(architecture.register_service(key, legacy))
 	assert_true(
@@ -2768,7 +2774,14 @@ func test_packed_snapshot_links_survive_all_capture_paths_and_model_rollback() -
 		var bad: Dictionary = {
 			"linked": { "fail": true },
 		}
-		var failed: Dictionary = architecture.restore_all_models_state(bad) if mode == "sync" else await architecture.restore_all_models_state_async(bad)
+		var denied: Dictionary = architecture.restore_all_models_state(bad)
+		assert_eq(
+			GFVariantData.get_option_string_name(denied, "phase"),
+			&"validate"
+		)
+		assert_true(is_same(model.state, state))
+		var switch: Dictionary = { "start_new_timeline": true }
+		var failed: Dictionary = architecture.restore_all_models_state(bad, switch) if mode == "sync" else await architecture.restore_all_models_state_async(bad, switch)
 		assert_false(GFVariantData.get_option_bool(failed, "ok"))
 		assert_true(GFVariantData.get_option_bool(failed, "rolled_back"))
 		_check_packed_links(model.state)
@@ -2789,7 +2802,7 @@ func test_packed_snapshot_links_survive_all_capture_paths_and_model_rollback() -
 			10
 		)
 		model.break_packed_links = true
-		var loss: Dictionary = architecture.restore_all_models_state(bad)
+		var loss: Dictionary = architecture.restore_all_models_state(bad, switch)
 		assert_false(GFVariantData.get_option_bool(loss, "rolled_back"))
 		architecture.dispose()
 
@@ -4000,8 +4013,8 @@ func test_async_restore_with_two_single_model_batches_yields_once() -> void:
 	)
 	assert_eq(
 		first_model.value,
-		100,
-		"首批 Model 应在第一次让帧前完成应用。"
+		10,
+		"分帧准备期间两个 Model 都必须保持原值。"
 	)
 	assert_eq(
 		second_model.value,
@@ -4328,8 +4341,8 @@ func test_history_store_replacement_during_yield_is_blocked_until_restore_finish
 	)
 	assert_eq(
 		first_model.value,
-		100,
-		"异步测试应在首个分帧等待前完成第一批 Model apply。"
+		10,
+		"历史服务锁定期间不能提前公布第一个 Model。"
 	)
 	assert_eq(
 		second_model.value,

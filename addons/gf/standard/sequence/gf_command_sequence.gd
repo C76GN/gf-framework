@@ -312,9 +312,10 @@ func run(p_steps: Array = []) -> void:
 			var result_signal: Signal = result
 			result = await _await_signal_result_safely(
 				result_signal,
-				step is GFUndoableCommand
+				step is GFUndoableCommand,
+				_accept_step_completion
 			)
-			if _cancel_requested:
+			if _cancel_requested and _current_step != null:
 				break
 		_current_step = null
 		var step_error: String = _get_step_error(result)
@@ -375,7 +376,11 @@ func run(p_steps: Array = []) -> void:
 		rollback_cancelled = GFVariantData.get_option_bool(rollback_report, "cancelled")
 		rollback_timeout = GFVariantData.get_option_bool(rollback_report, "timeout")
 		rollback_attempted_count = GFVariantData.get_option_int(rollback_report, "attempted_count")
-		rolled_back = true
+		var timed_out: bool = not _last_wait_result.is_empty() and _get_last_wait_status() == GFAsyncWaitUtility.STATUS_TIMEOUT
+		if timed_out and rollback_status == ROLLBACK_STATUS_COMPLETED:
+			rollback_status = ROLLBACK_STATUS_TIMEOUT
+			rollback_timeout = true
+		rolled_back = not timed_out
 	reservation.active = false
 	is_running = false
 
@@ -463,16 +468,25 @@ func _execute_step(step: Variant, reservation: GFUndoableCommand.HistoryOwnershi
 		if step_object is GFUndoableCommand:
 			var command: GFUndoableCommand = step_object
 			if not GFUndoableCommand.admit_for_framework(command, reservation):
-				return { "ok": false, "error": "instance_in_history" }
+				var reason: String = "command_running" if GFCommand.is_running_for_framework(command) else "instance_in_history"
+				return { "ok": false, "error": reason }
 		if step_object is GFSequenceStep:
 			if not _inject_step(step_object):
 				return null
 			var sequence_step: GFSequenceStep = step_object
 			return sequence_step.execute(context)
 		if step_object.has_method("execute"):
+			if not GFCommand.begin_run_for_framework(
+				step_object,
+				_get_architecture_or_null()
+			):
+				return { "ok": false, "error": "command_running" }
 			if not _inject_step(step_object):
-				return null
-			return step_object.call("execute")
+				return GFCommand.returned_for_framework(step_object)
+			return GFCommand.returned_for_framework(
+				step_object,
+				step_object.call("execute")
+			)
 		if step_object.has_method("resolve"):
 			if not _inject_step(step_object):
 				return null
@@ -649,28 +663,38 @@ func _rollback_steps(completed_steps: Array) -> Dictionary:
 		var step: Object = _get_valid_step_object(step_value)
 		if step == null or not step.has_method("undo"):
 			continue
-		_current_rollback_step = step_value
-		if not _inject_step(step):
-			if _cancel_requested:
-				rollback_status = ROLLBACK_STATUS_CANCELLED
-				rollback_cancelled = true
-				break
-			continue
-		attempted_count += 1
 		_last_wait_result.clear()
 		var history_context: GFUndoableCommand.HistoryContext
 		var result: Variant
-		if step is GFUndoableCommand:
-			var command: GFUndoableCommand = step
-			history_context = command.current_context_for_framework()
-			result = command.undo(history_context)
+		if not GFCommand.begin_run_for_framework(
+			step,
+			_get_architecture_or_null()
+		):
+			result = { "ok": false, "error": "command_running" }
 		else:
-			result = step.call("undo")
+			_current_rollback_step = step_value
+			if not _inject_step(step):
+				var _released: Variant = GFCommand.returned_for_framework(step)
+				_current_rollback_step = null
+				if _cancel_requested:
+					rollback_status = ROLLBACK_STATUS_CANCELLED
+					rollback_cancelled = true
+					break
+				continue
+			attempted_count += 1
+			if step is GFUndoableCommand:
+				var command: GFUndoableCommand = step
+				history_context = command.current_context_for_framework()
+				result = command.undo(history_context)
+			else:
+				result = step.call("undo")
+			result = GFCommand.returned_for_framework(step, result)
 		if result is Signal:
 			var result_signal: Signal = result
 			result = await _await_signal_result_safely(
 				result_signal,
-				step is GFUndoableCommand
+				step is GFUndoableCommand,
+				_accept_undo_completion
 			)
 		_current_rollback_step = null
 		var wait_status: StringName = (_get_last_wait_status() if not _last_wait_result.is_empty() else ROLLBACK_STATUS_COMPLETED)
@@ -773,13 +797,33 @@ func _get_valid_step_object(step: Variant) -> Object:
 	return _INSTANCE_GUARD._get_live_object(step)
 
 
+## 完成凭证的私有投递先于公开回调。取消先到时继续走原取消路径。
+## [br]
+## @api private
+func _accept_step_completion() -> void:
+	if not _cancel_requested:
+		_current_step = null
+
+
+## 已经交付终态的撤销不能再次收到取消钩子。
+## [br]
+## @api private
+func _accept_undo_completion() -> void:
+	_current_rollback_step = null
+
+
 ## 等待 Signal payload 并应用取消、超时和时钟配置；保存等待报告并规范化完成参数。
 ## [br]
 ## @api private
 ## [br]
-func _await_signal_result_safely(result_signal: Signal, undoable: bool) -> Variant:
+func _await_signal_result_safely(
+	result_signal: Signal,
+	undoable: bool,
+	on_payload: Callable
+) -> Variant:
 	var options: Dictionary = {
 		"capture_payload": true,
+		"on_payload": on_payload if undoable else Callable(),
 		"should_continue": _should_continue_waiting,
 		"time_utility": _get_time_utility(),
 		"timeout_seconds": signal_timeout_seconds,

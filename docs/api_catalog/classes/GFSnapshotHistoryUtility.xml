@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFSnapshotHistoryUtility" path="addons/gf/standard/utilities/history/gf_snapshot_history_utility.gd" module="standard" extends="GFUtility" classDigest="f115ed838416f8583cdc9e7708e1cb25d48114880eb72b1dc9004daaf02b989f">
+<class name="GFSnapshotHistoryUtility" path="addons/gf/standard/utilities/history/gf_snapshot_history_utility.gd" module="standard" extends="GFUtility" classDigest="b0059609559f1d4423cabc8c222df20678acb4bd6c1ce8da9386dcd1d5026ed7">
 	<description>GFSnapshotHistoryUtility: 通用快照历史与回滚工具。
 管理一组有序快照，支持捕获、前后跳转、按 ID 恢复和调试快照。
 默认会解包注入架构的显式捕获 Result，并仅在捕获成功时记录
@@ -82,8 +82,8 @@
 				<tag name="api">public</tag>
 				<tag name="param">capture_callback: 可选捕获回调，签名为 func() -&gt; Variant。</tag>
 				<tag name="param">restore_callback: 可选恢复回调，签名为 func(data: Variant) -&gt; void。</tag>
-				<tag name="param">options: 可选设置，支持 max_history_size、restore_command_builder。</tag>
-				<tag name="schema">options: Dictionary with max_history_size: int and restore_command_builder: Callable.</tag>
+				<tag name="param">options: 可选设置，支持 max_history_size、restore_command_builder 和 start_new_timeline。后者为 true 时，无历史字段的快照随本级 Model 提交清空本级命令历史。</tag>
+				<tag name="schema">options: Dictionary with max_history_size: int, restore_command_builder: Callable and start_new_timeline: bool.</tag>
 			</tags>
 		</member>
 		<member kind="method" name="capture">

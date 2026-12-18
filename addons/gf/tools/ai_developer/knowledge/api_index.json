@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "76c755275a356b6dd9385a9c0dd62eb2a97509c9ef9b6b6637fdc962bb42d03e",
+  "source_digest": "441b08cb74b7f267fbb2dd22cf7a4ff1fc668ea4f2b022a8a8b5b613a889dbe0",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -3091,7 +3091,7 @@
         {
           "kind": "func",
           "name": "restore_all_models_state",
-          "signature": "func restore_all_models_state(data: Dictionary) -> Dictionary",
+          "signature": "func restore_all_models_state(data: Dictionary, options: Dictionary = {}) -> Dictionary",
           "summary": "从状态字典恢复所有已注册 Model 的数据。",
           "visibility": "public"
         },
@@ -3133,7 +3133,7 @@
         {
           "kind": "func",
           "name": "restore_global_snapshot",
-          "signature": "func restore_global_snapshot(data: Dictionary, command_builder: Callable = Callable()) -> Dictionary",
+          "signature": "func restore_global_snapshot( data: Dictionary, command_builder: Callable = Callable(), options: Dictionary = {} ) -> Dictionary",
           "summary": "从全局快照中恢复整个框架的状态，包含 Model 状态以及可选命令历史记录。",
           "visibility": "public"
         },
@@ -18713,6 +18713,13 @@
           "name": "dispose",
           "signature": "func dispose() -> void",
           "summary": "释放命令历史并取消等待中的异步历史操作。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "bind_state_owner",
+          "signature": "func bind_state_owner(architecture: GFArchitecture) -> bool",
+          "summary": "将独立历史关联到其实际写入的 Model 所属架构。注册为本级工具时自动建立关系。",
           "visibility": "public"
         },
         {
@@ -51230,6 +51237,13 @@
       "since": "3.17.0",
       "members": [
         {
+          "kind": "signal",
+          "name": "snapshot_restored",
+          "signature": "signal snapshot_restored",
+          "summary": "该 Model 参与的架构恢复已整体提交。此时其他 Model 和命令历史均处于新时间线。",
+          "visibility": "public"
+        },
+        {
           "kind": "var",
           "name": "lifecycle_priority",
           "signature": "var lifecycle_priority: int = 0",
@@ -51381,6 +51395,13 @@
           "name": "send_simple_event",
           "signature": "func send_simple_event(event_id: StringName, payload: Variant = null) -> void",
           "summary": "发送轻量级 StringName 事件，避免高频 new() 带来的 GC 压力。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "notify_after_restore",
+          "signature": "func notify_after_restore(notification: Callable) -> void",
+          "summary": "发布依赖模型状态的通知。日常修改立即执行，读档期间按调用顺序延至整组提交后执行。回滚时丢弃。",
           "visibility": "public"
         }
       ]

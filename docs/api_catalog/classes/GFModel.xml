@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFModel" path="addons/gf/kernel/base/gf_model.gd" module="kernel" extends="Object" classDigest="05b59cf0a0f66a66cf651ee73fe1cf02e87e5a18a5cfb09b5b484a972a86b389">
+<class name="GFModel" path="addons/gf/kernel/base/gf_model.gd" module="kernel" extends="Object" classDigest="abd70e18b5bf5cd0c5c8b9c758b71246d3bd5ea34b4bed41c76bde6912038c5d">
 	<description>GFModel: 数据层抽象基类。
 负责管理应用数据和业务状态。
 子类可以实现 'init'、'async_init'、'ready'、'begin_activation'、
@@ -16,7 +16,16 @@
 		<tag name="category">protocol</tag>
 		<tag name="since">3.17.0</tag>
 	</tags>
-	<signals />
+	<signals>
+		<member kind="signal" name="snapshot_restored">
+			<signature>signal snapshot_restored</signature>
+			<description>该 Model 参与的架构恢复已整体提交。此时其他 Model 和命令历史均处于新时间线。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">13.0.0</tag>
+			</tags>
+		</member>
+	</signals>
 	<enums />
 	<constants />
 	<properties>
@@ -243,6 +252,15 @@ GFArchitecture.is_accepting_runtime_work() 检查。</description>
 				<tag name="param">payload: 可选的事件附加数据。</tag>
 				<tag name="schema">payload: {"type": "Variant", "description": "事件附加数据；由事件消费者约定结构。"}</tag>
 				<tag name="since">3.17.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="notify_after_restore">
+			<signature>func notify_after_restore(notification: Callable) -&gt; void:</signature>
+			<description>发布依赖模型状态的通知。日常修改立即执行，读档期间按调用顺序延至整组提交后执行。回滚时丢弃。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">notification: 不需要参数的变更回调，可以用 bind 绑定信号参数。</tag>
+				<tag name="since">13.0.0</tag>
 			</tags>
 		</member>
 	</methods>
