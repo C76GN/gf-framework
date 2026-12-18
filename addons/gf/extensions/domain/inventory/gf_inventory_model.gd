@@ -185,10 +185,7 @@ func clear() -> void:
 ## [br]
 ## @schema return: Borrowed snapshot view and monotonic revision.
 func get_snapshot_source() -> Dictionary:
-	return {
-		"revision": _snapshot_revision,
-		"view": _inventory_state(_stacks),
-	}
+	return { "revision": _snapshot_revision, "view": _inventory_state(_stacks), }
 
 
 ## 序列化库存状态。

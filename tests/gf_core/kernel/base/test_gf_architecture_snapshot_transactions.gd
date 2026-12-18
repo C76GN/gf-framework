@@ -2518,7 +2518,9 @@ func test_rollback_keeps_a_borrowed_root_and_detects_an_equal_but_detached_copy(
 				wallet.detach = detach
 				assert_true(await architecture.register_model_instance(wallet))
 				var held: Dictionary = wallet.state
-				var models: Dictionary = { "wallet": { "reject": true } }
+				var models: Dictionary = {
+					"wallet": { "reject": true },
+				}
 				var result: Dictionary
 				if global:
 					var snapshot: Dictionary = { "format_version": 1, "models": models }
@@ -2526,11 +2528,24 @@ func test_rollback_keeps_a_borrowed_root_and_detects_an_equal_but_detached_copy(
 				else:
 					result = await architecture.restore_all_models_state_async(models) if asynchronous else architecture.restore_all_models_state(models)
 				assert_false(result["ok"])
-				assert_eq(result["rolled_back"], not detach, str(result))
-				assert_eq(held["coins"], 5)
-				assert_eq(is_same(held, wallet.state), not detach)
+				assert_eq(
+					result["rolled_back"],
+					not detach,
+					str(result)
+				)
+				assert_eq(
+					held["coins"],
+					5
+				)
+				assert_eq(
+					is_same(held, wallet.state),
+					not detach
+				)
 				wallet.state["coins"] = 7
-				assert_eq(held["coins"], 5 if detach else 7)
+				assert_eq(
+					held["coins"],
+					5 if detach else 7
+				)
 				architecture.dispose()
 
 
