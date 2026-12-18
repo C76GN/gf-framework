@@ -1,0 +1,91 @@
+extends RefCounted
+
+
+class LocalLoader:
+	func load(_path):
+		return 42
+
+
+	func bare():
+		return load("res://addons/gf/kernel/base/gf_command.gd")
+
+
+	func qualified():
+		return self.load("res://addons/gf/kernel/base/gf_command.gd")
+
+
+class Custom:
+	func get_node(_path):
+		return self
+
+
+	func get_architecture():
+		return 42
+
+
+class Setter:
+	var value: int:
+		set(GFCommand):
+			value = GFCommand
+
+
+class LocalReader:
+	func parse_text(_text, _limit):
+		return 42
+
+
+class Forward:
+	func read():
+		return GFJsonDocumentReader.parse_text("{}", 0)
+
+
+	var GFJsonDocumentReader = LocalReader.new()
+
+
+class Values:
+	enum {
+		GFCommand = 42,
+	}
+
+
+	func read():
+		return GFCommand
+
+
+func direct(load):
+	return load("res://addons/gf/kernel/base/gf_command.gd")
+
+
+func explicit(load):
+	return load.call("res://addons/gf/kernel/base/gf_command.gd")
+
+
+func ordinary(ResourceLoader):
+	return ResourceLoader.load("res://addons/gf/kernel/base/gf_command.gd")
+
+
+func run():
+	var loader = LocalLoader.new()
+	var setter = Setter.new()
+	setter.value = 42
+	var values = [1].map(
+		func(_v):
+			var GFJsonDocumentReader = 42
+			return GFJsonDocumentReader
+	)
+	var parsed = GFJsonDocumentReader.parse_text("{}", 0)
+	var dict = { Gf = 42 }
+	return [
+		direct(loader.load).resource_path,
+		loader.bare().resource_path,
+		loader.qualified(),
+		explicit(loader.load),
+		ordinary(loader),
+		values,
+		parsed.ok,
+		Custom.new().get_node("/root/Gf").get_architecture(),
+		setter.value,
+		Forward.new().read(),
+		Values.new().read(),
+		dict[&"Gf"],
+	]

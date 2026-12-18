@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import adapters, catalog, feedback, migration, snapshot
+from . import adapters, catalog, feedback, snapshot
 from .constants import DEFAULT_CONTRACT_PATH, KNOWLEDGE_ROOT, TOOL_VERSION
 from .paths import resolve_project_root, strict_json_loads
 from .schema import validate_schema
@@ -113,7 +113,6 @@ def list_tools() -> list[dict[str, Any]]:
 	return [
 		_tool("gf_project_context", "Return declared intent, observed project facts, drift, and owner-bound GF capability requirements.", {"project_root": project_root, "contract": contract_path}, ["project_root"]),
 		_tool("gf_contract_validate", "Validate the strict project intent contract and observed drift.", {"project_root": project_root, "contract": contract_path}, ["project_root"]),
-		_tool("gf_contract_migration_plan", "Plan a target-bound project contract migration for later interactive CLI approval without writing files.", {"project_root": project_root, "contract": contract_path}, ["project_root"]),
 		_tool("gf_snapshot_create", "Write a generated observed-facts snapshot under .gf/ai/.", {"project_root": project_root, "contract": contract_path}, ["project_root"], read_only=False),
 		_tool("gf_capability_search", "Search provider-neutral GF capabilities before selecting exact APIs.", {"project_root": project_root, "query": {"type": "string", "minLength": 1, "maxLength": 500}, "limit": {"type": "integer", "minimum": 1, "maximum": 30, "default": 10}}, ["project_root", "query"]),
 		_tool("gf_api_search", "Search exact API owners (classes and controlled AutoLoads) and members in the kit catalog for this GF release.", {"project_root": project_root, "query": {"type": "string", "minLength": 1, "maxLength": 500}, "limit": {"type": "integer", "minimum": 1, "maximum": 80, "default": 20}}, ["project_root", "query"]),
@@ -155,8 +154,6 @@ def _call_tool(request_id: Any, params: dict[str, Any]) -> dict[str, Any]:
 			data = snapshot.project_context(project_root, contract_path)
 		elif name == "gf_contract_validate":
 			data = snapshot.inspect_project(project_root, contract_path).validation_result()
-		elif name == "gf_contract_migration_plan":
-			data = migration.plan_contract_migration(project_root, contract_path)
 		elif name == "gf_snapshot_create":
 			data = snapshot.write_snapshot(project_root, contract_path)
 		elif name == "gf_capability_search":
@@ -216,7 +213,6 @@ def list_resources() -> list[dict[str, str]]:
 	return [
 		{"uri": "gf://knowledge/architecture", "name": "GF Architecture Boundaries", "description": "Project, framework, and provider adapter ownership rules.", "mimeType": "text/markdown"},
 		{"uri": "gf://knowledge/workflow", "name": "GF Project Workflow", "description": "Contract-driven implementation and verification workflow.", "mimeType": "text/markdown"},
-		{"uri": "gf://knowledge/migration", "name": "GF Contract Migration", "description": "Target-bound interactive project contract migration and snapshot regeneration rules.", "mimeType": "text/markdown"},
 		{"uri": "gf://knowledge/feedback", "name": "GF Feedback Policy", "description": "Evidence, redaction, approval, and issue submission policy.", "mimeType": "text/markdown"},
 		{"uri": "gf://knowledge/capabilities", "name": "GF Capability Catalog", "description": "Provider-neutral capability selection catalog.", "mimeType": "application/json"},
 		{"uri": "gf://knowledge/recipes", "name": "GF Project Recipes", "description": "Reusable project-side implementation recipes.", "mimeType": "application/json"},
@@ -230,7 +226,6 @@ def _read_resource(request_id: Any, params: dict[str, Any]) -> dict[str, Any]:
 	resources = {
 		"gf://knowledge/architecture": (KNOWLEDGE_ROOT / "architecture.md", "text/markdown"),
 		"gf://knowledge/workflow": (KNOWLEDGE_ROOT / "workflow.md", "text/markdown"),
-		"gf://knowledge/migration": (KNOWLEDGE_ROOT / "migration.md", "text/markdown"),
 		"gf://knowledge/feedback": (KNOWLEDGE_ROOT / "feedback.md", "text/markdown"),
 		"gf://knowledge/capabilities": (KNOWLEDGE_ROOT / "capabilities.json", "application/json"),
 		"gf://knowledge/recipes": (KNOWLEDGE_ROOT / "recipes.json", "application/json"),

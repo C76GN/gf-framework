@@ -15,7 +15,7 @@ from typing import Any
 
 DEFAULT_MAX_JSON_BYTES = 16 * 1024 * 1024
 _UNICODE_SURROGATE_PATTERN = re.compile(r"[\ud800-\udfff]")
-_RESOURCE_PATH_FORBIDDEN_CHARACTERS = frozenset('<>:"|?*[]')
+_RESOURCE_PATH_FORBIDDEN_CHARACTERS = frozenset('<>:"|?*')
 _WINDOWS_RESERVED_PATH_STEMS = frozenset({
 	"aux",
 	"con",
@@ -28,10 +28,6 @@ _WINDOWS_RESERVED_PATH_STEMS = frozenset({
 
 class PathBoundaryError(ValueError):
 	"""Raised when a project-side operation would escape its owned boundary."""
-
-
-class CompareExchangeError(ValueError):
-	"""Raised when a guarded JSON replacement cannot prove its source or target."""
 
 
 def normalize_resource_path(raw_path: str) -> str:
@@ -48,8 +44,8 @@ def normalize_resource_path(raw_path: str) -> str:
 	return "res://" + posixpath.normpath(relative)
 
 
-def normalize_portable_ownership_path(raw_path: str) -> str:
-	"""Return a canonical cross-platform ownership path, or an empty string."""
+def normalize_portable_resource_path(raw_path: str) -> str:
+	"""Validate an exact project file name, including literal square brackets."""
 	if _contains_unicode_surrogate(raw_path) or any(
 		ord(character) < 32 or ord(character) == 127
 		for character in raw_path
@@ -69,11 +65,24 @@ def normalize_portable_ownership_path(raw_path: str) -> str:
 	return normalized
 
 
+def normalize_portable_ownership_path(raw_path: str) -> str:
+	"""Ownership declarations additionally exclude glob character classes."""
+	if "[" in raw_path or "]" in raw_path:
+		return ""
+	return normalize_portable_resource_path(raw_path)
+
+
 def portable_ownership_path_identity(raw_path: str) -> str:
 	"""Return the Unicode-normalized case-folded identity of a portable ownership path."""
-	normalized = normalize_portable_ownership_path(raw_path)
-	if not normalized:
-		return ""
+	return _path_identity(normalize_portable_ownership_path(raw_path))
+
+
+def resource_path_identity(raw_path: str) -> str:
+	"""Compare literal resource paths to ownership roots without imposing root naming rules on leaves."""
+	return _path_identity(normalize_resource_path(raw_path))
+
+
+def _path_identity(normalized: str) -> str:
 	return unicodedata.normalize("NFC", normalized).casefold()
 
 
@@ -277,54 +286,6 @@ def atomic_write_json(path: Path, value: Any) -> None:
 	atomic_write_text(path, text)
 
 
-def atomic_compare_exchange_json(path: Path, expected_sha256: str, value: Any) -> str:
-	"""Atomically replace JSON after cooperative locking and two source comparisons."""
-	if not isinstance(expected_sha256, str) or len(expected_sha256) != 64 or any(
-		character not in "0123456789abcdef" for character in expected_sha256
-	):
-		raise CompareExchangeError("Expected JSON SHA-256 must be 64 lowercase hexadecimal characters.")
-	target_sha256 = sha256_json(value)
-	data = (json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
-	lock_path = path.with_name(f".{path.name}.gf-ai-migration.lock")
-	temporary = path.parent / f".{path.name}.gf-ai-{os.getpid()}-{secrets.token_hex(8)}.tmp"
-	lock_stream = None
-	lock_owned = False
-	_reject_linked_write_path(path)
-	path.parent.mkdir(parents=True, exist_ok=True)
-	_reject_linked_write_path(path)
-	try:
-		_reject_linked_write_path(lock_path)
-		try:
-			lock_stream = lock_path.open("xb")
-		except FileExistsError as exc:
-			raise CompareExchangeError(f"Project contract migration lock already exists: {lock_path}") from exc
-		lock_owned = True
-		lock_stream.write(f"pid={os.getpid()}\n".encode("ascii"))
-		lock_stream.flush()
-		os.fsync(lock_stream.fileno())
-		if _json_sha256_at_path(path) != expected_sha256:
-			raise CompareExchangeError("Project contract changed before compare-exchange started.")
-		with temporary.open("xb") as stream:
-			stream.write(data)
-			stream.flush()
-			os.fsync(stream.fileno())
-		_reject_linked_write_path(path)
-		if _json_sha256_at_path(path) != expected_sha256:
-			raise CompareExchangeError("Project contract changed during compare-exchange.")
-		os.replace(temporary, path)
-		_fsync_parent_directory(path)
-		if _json_sha256_at_path(path) != target_sha256:
-			raise CompareExchangeError("Migrated project contract target hash verification failed.")
-		return target_sha256
-	finally:
-		if lock_stream is not None:
-			lock_stream.close()
-		if temporary.exists():
-			temporary.unlink()
-		if lock_owned and lock_path.exists():
-			lock_path.unlink()
-
-
 def sha256_bytes(value: bytes) -> str:
 	"""Return the lowercase hexadecimal SHA-256 digest of the exact supplied bytes."""
 	import hashlib
@@ -374,10 +335,6 @@ def _same_file_snapshot(left: os.stat_result, right: os.stat_result) -> bool:
 		right.st_size,
 		getattr(right, "st_mtime_ns", None),
 	)
-
-
-def _json_sha256_at_path(path: Path) -> str:
-	return sha256_json(read_json_object(path, max_bytes=1024 * 1024))
 
 
 def _fsync_parent_directory(path: Path) -> None:

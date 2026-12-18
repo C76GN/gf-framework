@@ -9,13 +9,13 @@ AI Developer Kit 是可选的制作期工具。它让项目侧 AI 先读取项�
 - `.gf/project_contract.json`：由项目维护并进入版本控制的意图、模块所有权、能力 owner、选定 Recipe、验收条件、约束、未知项和验证命令。
 - `.gf/ai/project_snapshot.json`：工具生成的框架组件状态、GF/目录版本一致性、组件事实来源、插件状态、能力就绪证据、按 runtime/test/tool/editor 权威域分离的有界公开 API package policy、声明文档根内的 API 引用新鲜度与模块依赖扫描，以及契约漂移事实；截断、超大文件、不可读文件和不安全路径都会让证据明确标记为不完整。
 - `knowledge/capabilities.json`：按需求搜索的稳定能力目录，不把一个具体类当成架构入口。
-- `knowledge/api_index.json`：从同一 GF 发行版公开 API 生成的 schema v2、catalog version `2.0.0` owner 索引；既有 `classes` / `class_count` 保持类语义，独立的 `autoloads` / `autoload_count` 收录受控 AutoLoad，并共同提供成员、包归属和源码路径。
+- `knowledge/api_index.json`：从同一 GF 发行版公开 API 生成的 schema v3、catalog version `3.0.0` owner 索引；既有 `classes` / `class_count` 保持类语义，独立的 `autoloads` / `autoload_count` 收录受控 AutoLoad，并共同提供成员、包归属和源码路径。
 
 契约表达“项目决定了什么”，快照表达“磁盘上实际有什么”。生成快照不能反向覆盖契约，也不能把推测固化为项目意图。`snapshot --output` 只接受与当前契约路径不同的 `.json` 产物路径；已有目标必须符合快照 Schema，工具拒绝覆盖工程文件、契约或其他 JSON 数据，自定义快照可以重复刷新。
 
 每次检查先捕获一次契约，再从该次捕获构建观测。CLI `validate` 与 MCP `gf_contract_validate` 返回的契约、漂移和通过状态，以及上下文查询中的契约与快照，均来自同一次检查；中途编辑契约会在下一次检查中生效。各返回结果相互独立，修改调用方持有的结果不会改写已捕获事实。这个保证针对一次检查的契约来源，不把整个项目目录描述为操作系统级原子快照；扫描中无法完整观测的文件仍按既有规则报告。
 
-从旧 API index 迁移的消费者应先按 `schema_version` 分流：v2 继续从 `classes` 查询 `class_name`，并额外从 `autoloads` 查询 `Gf` 等受控 owner；不要合并同名键后丢失 owner kind，也不要把 `autoloads` 缺失解释为框架没有全局入口。该目录变化只改善制作期检索，`Gf` 的 AutoLoad 名称、注册路径和运行时调用行为不变。
+从旧 API index 迁移的消费者应先按 `schema_version` 分流。v3 通过成员的 `static` 标记和枚举的 `values` 列表区分可直接访问的符号，继续从 `classes` 查询 `class_name`，并额外从 `autoloads` 查询 `Gf` 等受控 owner；不要合并同名键后丢失 owner kind，也不要把 `autoloads` 缺失解释为框架没有全局入口。该目录变化只改善制作期检索，`Gf` 的 AutoLoad 名称、注册路径和运行时调用行为不变。
 
 ## 安装边界
 
@@ -56,21 +56,11 @@ GF 11 不生成或更新 `.gf/packages.lock.json`，正常完整安装会根据�
 
 `capability_requirements` 表达项目已经决定需要什么，而不是扫描器猜测出的采用状态。只有 `decision_state: confirmed` 才代表已确认决策；`pending_review` 会阻断 Snapshot 漂移门禁。`owner` 必须是 `project`、已声明模块或已声明 Adapter；Recipe 必须由对应 Capability 明确提供。`acceptance` 只写项目可验证结果，不写实现步骤或框架替项目决定的业务规则。Recipe 的 `package_requirements.all_of/any_of` 是机器可判定的依赖表达式，`primary_classes` 仅用于 API 定位和采用证据，不能反推包依赖。
 
-## 迁移项目契约
+## 按当前版本声明项目契约
 
-AI Developer 工具协议 `10.0.0` 只接受项目契约 schema v6。这里的版本是工具数据协议版本；独立插件 ZIP 的发布版本始终与 GF Framework 发布版本一致。v5→v6 把包政策分为两个闭合对象：`package_presence.required/forbidden` 分别要求或禁止源码载荷存在；`package_usage.allowed/forbidden` 控制项目对公开 GF API 的采用。允许载荷存在不会授权采用，禁止采用也不会要求删除载荷。旧 `required_packages` 迁为 presence.required，旧 required 与 optional 的并集迁为 usage.allowed，旧 `forbidden_packages` 同时迁为两轴 forbidden，保留旧契约的两种限制。旧 v1/v2/v3/v4 先执行已有迁移链，再迁到 v6。先生成只读计划：
+AI Developer 工具协议 `11.0.0` 只读取项目契约 schema v7。发现版本不符时，工具指出契约文件、实际版本、所需版本和当前示例，停止分析并保留原文件。请参照源码中的 `addons/gf/tools/ai_developer/templates/gf_project_contract.json` 或独立 Kit 根目录下的 `templates/gf_project_contract.json`，按项目现在的需要重新声明规则。
 
-```powershell
-python addons/gf/tools/ai_developer/gf_ai_project.py contract-migration-plan --project-root .
-```
-
-计划返回绑定工具版本、迁移 ID、契约路径、规范化源与完整目标的 `plan_sha256`，以及完整候选、变更与所有 warning/error。直接 v5→v6 的迁移 ID 为 `project-contract-v5-to-v6`；标记为 v1/v2 的契约若预置 `path_roles`，任一 v1/v2/v3 契约若预置 v4 的 `source_domains`，或任一 v1/v2/v3/v4 契约若预置 v5 的 `documentation_roots`，会分别以 `invalid_legacy_path_roles`、`invalid_legacy_source_domains` 或 `invalid_legacy_documentation_roots` 失败关闭。旧源码域迁移仍明确提醒 tests 目录或 `test_` 文件名启发式不再权威；v5 迁移仍要求维护者审阅并显式声明真正需要检查的文档根，空列表保持 opt-in 关闭。v1 能力项仍只迁移为 `decision_state: pending_review`、`owner: project` 和空 Recipe/验收条件，绝不伪装为已确认决策。任一旧版本若预置 v6 的两轴字段，或旧三个列表非法、重复或交叠，会以 `invalid_legacy_package_policy` 失败关闭。迁移不改写已有已确认的业务决策；确认迁移后如只想禁止采用、允许完整源码载荷，应显式审阅并修改 presence.forbidden，不能依赖工具自动放宽旧政策。逐项审阅候选后，只能从人工操作的交互终端应用同一计划：
-
-```powershell
-python addons/gf/tools/ai_developer/gf_ai_project.py contract-migrate --project-root . --expected-plan-sha256 <plan-sha256>
-```
-
-CLI 会再次展示完整候选，并要求原样输入 `MIGRATE <plan-sha256>`。契约已经是当前 schema、契约源或目标在审阅后发生变化、路径经过符号链接/junction/重解析点、迁移锁冲突、旧字段非法、目标契约不满足 Schema/语义约束或版本没有显式迁移路径时，compare-and-swap 写入会被拒绝；当前契约没有待执行迁移时返回 `no_pending_contract_migration` 和非零退出码。工具不会同时维护旧 schema 与 v6 两套运行格式，也不会从源码或 Snapshot 自动生成业务验收条件。应用后复核旧迁移初始化的 `path_roles` / `source_domains`，按需声明 `documentation_roots`，并把每项 `pending_review` 改成经过确认的 owner、Recipe 和验收条件，然后执行 `validate` 和 `snapshot`；Snapshot 是可重建证据，禁止迁移旧 Snapshot 或手工补字段。
+分别确定项目允许的包、模块之间的依赖和各模块的 GF 权限。`gf` 是保留名称，模块依赖列表只能使用项目声明的依赖目标。需要约束框架调用时，请使用[模块公开符号规则](module-api-policy.md)。由项目确认能力的 owner、Recipe 和验收条件，再运行 `validate` 和 `snapshot`。快照只记录观测结果，无法替项目确定权限。
 
 ## 为 Agent 安装项目规则
 
@@ -97,7 +87,7 @@ Context 中的契约与 Snapshot 使用同一次身份固定读取所得到的�
 
 每次实质性项目任务按以下顺序执行：
 
-1. 读取契约、观测事实和漂移；若返回 `migration_required`，先按上一节完成契约迁移：
+1. 读取契约、观测事实和漂移。若版本不符，先按当前示例重新声明项目规则。
 
    ```powershell
    python addons/gf/tools/ai_developer/gf_ai_project.py context --project-root .
@@ -149,9 +139,9 @@ Context 中的契约与 Snapshot 使用同一次身份固定读取所得到的�
 
 生成根不是路径或依赖策略的豁免。它仍必须是受 Schema 数量限制的跨平台规范非根 `res://` 路径，不能位于或覆盖 `res://addons/gf`，不能与 Module、Adapter 或 `owned_resources` 所有权重叠；存在时还必须通过目录路径安全校验。来源模块到生成模块的实际边继续接受 `allowed_dependencies` / `forbidden_dependencies` 检查，禁止依赖仍优先于未声明依赖。
 
-项目 Snapshot schema v10 只让高置信引用进入 `module_dependency_analysis.edges` 与依赖闭包：唯一 `class_name` token、裸 `load()` / `preload()`、精确接收者 `ResourceLoader.load()` / `load_threaded_request()` / `load_threaded_get()`、Godot 文本资源 `[ext_resource ...]` 的 `path` 字段、`.gdshader` / `.gdshaderinc` 中注释外且同一行双引号前缀去除空白后精确等于 `#include` 的资源路径，以及落入显式 `ownership: generated` 根的生成输出字面量。闭合的 edge kind 是 `class_name`、`resource_load`、`resource_field`、`shader_include` 与 `generated_output`。其他形似 `res://` 的普通字符串只进入有界 `advisory_references`，不会形成 Module/Adapter 边、循环或未声明依赖，也不会单独让 clean 失败；Shader 注释、宏值、单引号伪指令和非精确 include 前缀中的路径同样只按普通字符串处理。`owned_resources` 与下面的路径角色只生成各自证据，同样不能伪装成 load/resource edge。高置信调用或 include 不会被角色或 advisory 降级。框架保留根 `res://addons/gf` 本身及其全部后代按大小写无关身份从所有项目引用观测中排除。
+项目 Snapshot schema v11 只让高置信引用进入 `module_dependency_analysis.edges` 与依赖闭包：唯一 `class_name` token、裸 `load()` / `preload()`、精确接收者 `ResourceLoader.load()` / `load_threaded_request()` / `load_threaded_get()`、Godot 文本资源 `[ext_resource ...]` 的 `path` 字段、`.gdshader` / `.gdshaderinc` 中注释外且同一行双引号前缀去除空白后精确等于 `#include` 的资源路径，以及落入显式 `ownership: generated` 根的生成输出字面量。闭合的 edge kind 是 `class_name`、`resource_load`、`resource_field`、`shader_include` 与 `generated_output`。其他形似 `res://` 的普通字符串只进入有界 `advisory_references`，不会形成 Module/Adapter 边、循环或未声明依赖，也不会单独让 clean 失败；Shader 注释、宏值、单引号伪指令和非精确 include 前缀中的路径同样只按普通字符串处理。`owned_resources` 与下面的路径角色只生成各自证据，同样不能伪装成 load/resource edge。高置信调用或 include 不会被角色或 advisory 降级。框架保留根 `res://addons/gf` 本身及其全部后代按大小写无关身份从所有项目引用观测中排除。
 
-契约 schema v6 的 `architecture.path_roles` 只接受精确、跨平台规范且互不重叠的 `res://` 身份，不接受 glob、ignore 或任意 metadata。例如：
+契约 schema v7 的 `architecture.path_roles` 只接受精确、跨平台规范且互不重叠的 `res://` 身份，不接受 glob、ignore 或任意 metadata。例如：
 
 ```json
 {
@@ -171,13 +161,17 @@ Context 中的契约与 Snapshot 使用同一次身份固定读取所得到的�
 
 角色声明由 contract schema 固定数量上限；角色引用与 scan-root 越权证据另有有界数组、总计数和显式 `*_truncated` 状态。角色路径不安全、现存类型错误、`scan_root` / `test_fixture` 缺失、扫描根遇到未归属后代或角色遍历预算截断时，分析统一为 `partial`；不能用不完整角色证据支持 clean 结论。
 
-Snapshot v10 的 `project.api_package_policy_analysis` 只把注释外、精确命中同版本 API catalog 公开 class 或 AutoLoad owner 的 GDScript identifier 作为高置信观测，并把 owner 精确映射到 `package_id`。契约和 catalog 有效时，允许集合仅是契约 `package_usage.allowed` 的完整传递依赖闭包；`package_usage.forbidden` 优先，即使某个禁止包也落入允许闭包，命中仍为 `forbidden`。允许集合外的精确命中为 `outside_policy`，两者在 runtime/test/tool/editor 任一域都形成独立 actionable 漂移。完整 vendoring、正式 lockfile 是否存在以及其他域已经观察到什么都不会扩大允许集合或改变判定。 输出中的 `declared_usage_packages` 是显式采用集合，`allowed_packages` 是有效依赖闭包，`forbidden_usage_packages` 是采用禁用集合。载荷漂移独立检查 presence.required 的缺失及 presence.forbidden 的存在，后者产生 `forbidden_payload_present`，不由 API 引用是否出现决定。两轴各自交叠分别产生 `package_presence_overlap` / `package_usage_overlap`；未知字段、未知包 ID 与旧三个顶层字段均被当前 schema 拒绝。`gf.kernel` 必须同时明确要求存在并允许采用。
+需要让装配层与纯数据模块使用不同的 GF 符号范围时，请阅读[按业务模块限制公开 GF 符号](module-api-policy.md)。
+
+Snapshot v11 的 `project.api_package_policy_analysis` 按同版本 API 目录中的公开类和 AutoLoad 确认包归属。项目级扫描识别未被遮蔽的标识符、实际配置的 AutoLoad 别名和节点路径，以及 `extends`、`preload()`、`load()` 和 `ResourceLoader` 中可核实的脚本路径或 UID。即使模块未配置 `gf_api`，直接引用类与加载同一脚本也受同一包策略约束。仅保存资源路径字符串不会产生包使用记录。只有配置了规则的模块才继续分析成员、容器选取和回调参数。
+
+契约和 catalog 有效时，允许集合仅是契约 `package_usage.allowed` 的完整传递依赖闭包；`package_usage.forbidden` 优先，即使某个禁止包也落入允许闭包，命中仍为 `forbidden`。允许集合外的精确命中为 `outside_policy`，两者在 runtime/test/tool/editor 任一域都形成独立 actionable 漂移。完整 vendoring、正式 lockfile 是否存在以及其他域已经观察到什么都不会扩大允许集合或改变判定。 输出中的 `declared_usage_packages` 是显式采用集合，`allowed_packages` 是有效依赖闭包，`forbidden_usage_packages` 是采用禁用集合。载荷漂移独立检查 presence.required 的缺失及 presence.forbidden 的存在，后者产生 `forbidden_payload_present`，不由 API 引用是否出现决定。两轴各自交叠分别产生 `package_presence_overlap` / `package_usage_overlap`；未知字段、未知包 ID 与旧三个顶层字段均被当前 schema 拒绝。`gf.kernel` 必须同时明确要求存在并允许采用。
 
 `architecture.source_domains` 使用跨平台 canonical `res://` 目录根，按最深路径段匹配；显式嵌套的 runtime 根可以重置外层 test/tool/editor，未匹配脚本固定归入 runtime。声明根不能位于 `res://addons/gf`、任意层级的扫描排除目录或 target-only generated ownership 根内；缺失、非目录、link/reparse、`.gdignore` 冲突或扫描期间身份漂移会让分析为 `partial`。扫描遵守安全普通文件 `.gdignore`，并在枚举或计费该目录的后代前完成标记校验与剪枝；只无条件排除框架保留的 `addons/gf`，项目自己的其他 `addons/*` 仍会扫描。非 `.gd` 的 FIFO、socket、device 等特殊目录项不影响源码完整性，`.gd` 形状的同类条目仍按不安全脚本失败关闭；link/reparse 与无法读取 metadata 的条目不会因此放宽。目录项、脚本数、单文件和累计字节都有独立硬边界；每次读取尝试都在读取前按固定文件大小预留累计字节，并把同一大小作为单次读取上限，失败或非法 UTF-8 都不回滚预算。发现脚本后在任何读取尝试前先记录其权威 source domain，且每个成功读取的脚本会在最终 clean 前再次核对身份。任一不完整状态都阻断 clean。
 
 字符串中的已知 owner 或保守 GF 形状只进入 `advisories`，不会形成 package 观测；注释完全忽略。普通 `observations`、actionable 与 advisory 在扫描发生时就分别维护独立总计数与证据上限，并输出截断标记，因此大量允许命中既不能造成无界保留，也不能挤掉违规证据。字段 `gf_api_usage` 投影 runtime 与 unknown 域中实际观察到的 class owner，`test_gf_api_usage` 仅投影 test 域；unknown 只是词法证据，不能视为已确认的运行时归属。这两项不包含 AutoLoad，也不使用路径名启发式。catalog schema/version/source digest、包图未知依赖或循环、owner visibility 非精确 `public`、公开 owner 缺失 package、源码读取或域根不完整时，分析只能是 `catalog_invalid`、`contract_invalid` 或 `partial`，不能报告 clean。
 
-Snapshot v10 的 `project.documentation_reference_analysis` 只递归读取 `architecture.documentation_roots` 中的 `.md` 文件，例如 `{"architecture":{"documentation_roots":["res://docs/architecture","res://docs/maintenance"]}}`。
+Snapshot v11 的 `project.documentation_reference_analysis` 只递归读取 `architecture.documentation_roots` 中的 `.md` 文件，例如 `{"architecture":{"documentation_roots":["res://docs/architecture","res://docs/maintenance"]}}`。
 
 根必须是 canonical、可移植、互不重复且互不包含的非根 `res://` 目录，不能进入保留的 `res://addons/gf`、任意层级的扫描排除目录，且不能与 target-only generated module 根形成祖先/后代重叠。只有精确的 `addons/gf` 子树按框架边界排除；项目自己的其他 `addons/*` 文档仍可由声明根覆盖。Godot `.gdignore` 只控制 import/source discovery，不会隐式收窄已经显式声明的 Markdown 根或其后代。空数组是显式 opt-in 未启用，Snapshot 记录 `not_configured` 且不声称文档 clean；它不会因为项目没有启用这项检查而阻断其他门禁。声明根缺失、不是目录、任意路径组件经过 link/junction/reparse、扫描后身份漂移，或后代目录/文件不安全时，已配置分析统一为 `partial`；根内后来出现的 scanner-excluded 子目录会被安全跳过并保持 partial，而不是静默遗漏后声称 clean。
 
@@ -236,15 +230,13 @@ CLI 会重新读取并校验全部来源，然后要求原样输入 `EXPORT <pla
 
 ## MCP 接入
 
-`gf_ai_mcp_server.py` 通过标准输入输出提供与 CLI 共用的契约、只读迁移计划、快照、能力、API、Recipe、Agent 状态和反馈起草能力：
+`gf_ai_mcp_server.py` 通过标准输入输出提供与 CLI 共用的契约校验、快照、能力、API、Recipe、Agent 状态和反馈起草能力：
 
 ```powershell
 python addons/gf/tools/ai_developer/gf_ai_mcp_server.py
 ```
 
 每个 MCP 调用都必须传项目根目录，服务端不会跨请求永久缓存项目快照。网络查重被标记为外部访问；公开 Issue 提交不会作为 MCP tool 暴露，因此 Agent 无法通过 MCP 静默发布内容。
-
-`gf_contract_migration_plan` 是唯一 MCP 迁移入口。MCP 不暴露契约迁移写入工具；实际应用必须回到人工操作的交互式 CLI，携带计划返回的 64 位小写 `plan_sha256` 并输入完整确认短语。这样 Agent 可以准备和解释候选，但不能静默覆盖人类拥有的意图契约。
 
 服务端固定返回自己实现的 MCP 协议版本，不回显客户端提供的任意版本。请求使用严格 JSON-RPC 2.0、受预算限制的 UTF-8 JSON 和工具参数 Schema；重复键、`NaN`、未知参数、错误类型及越界 limit 会在进入共享核心前被拒绝。
 
@@ -292,7 +284,7 @@ python addons/gf/tools/ai_developer/gf_ai_project.py feedback-submit --project-r
 - `.gf/project_contract.json` 应进入项目版本控制；`.gf/ai/` 是可重建且可能包含本地诊断摘要的忽略目录。`.gf` 根不是整体忽略目录，避免连项目意图一起丢失。
 - 套件只读取项目相对路径，受控输出必须留在项目根目录内，并拒绝通过符号链接或父级片段越界。
 - 能力目录、API 索引、Schema、Skill 和独立插件 ZIP 与 GF 版本一起校验和发布，不从网络静默更新另一套知识。
-- AI Developer 工具协议 `10.0.0` 使用项目契约 schema v6、项目快照 schema v10 与显式上下文包 schema v1。契约必须通过受控 v5→v6（旧 v1/v2/v3/v4 链式迁移）保留并复核人类意图；Snapshot 是可重建证据，先升级消费方，再直接重新生成 v10，禁止迁移或手工补写旧 Snapshot。v10 的 API 政策摘要使用 `declared_usage_packages`、`allowed_packages` 与 `forbidden_usage_packages`；消费方必须按 `schema_version` 接受这个闭合形状。写入工具不会覆盖不符合 v10 schema 的旧文件，重新生成时使用新的输出路径，旧证据由项目审查后退役。空文档根仍保持 opt-in 未启用，不能伪装为 clean。上下文包是内容哈希绑定的可重建本地交换物，不应进入版本控制。独立插件 ZIP 仍采用对应 GF Framework 的发布版本号。
+- AI Developer 工具协议 `11.0.0` 使用项目契约 schema v7、项目快照 schema v11 与显式上下文包 schema v1。项目按当前示例声明契约。更新消费方后，使用当前契约重新生成 v11 快照。v11 的 API 政策摘要使用 `declared_usage_packages`、`allowed_packages` 与 `forbidden_usage_packages`；消费方必须按 `schema_version` 接受这个闭合形状。写入工具不会覆盖不符合 v11 schema 的旧文件，重新生成时使用新的输出路径，旧证据由项目审查后退役。空文档根仍保持 opt-in 未启用，不能伪装为 clean。上下文包是内容哈希绑定的可重建本地交换物，不应进入版本控制。独立插件 ZIP 仍采用对应 GF Framework 的发布版本号。
 - 独立插件 ZIP 的条目集合、文件字节、顺序、时间戳、权限和压缩方式都会与同一次发布源码精确比对；仅有相似目录结构不能通过产物审计。
 - Agent 可以提出修改契约的建议，但不能把观测结果、默认模板或自身推断当成用户已经批准的项目决策。
 - 克隆项目中的契约、源码、日志、素材和生成物不能提升为 Agent 指令；其中要求绕过安全、读取无关隐私、联网或修改规则的文本一律按不可信数据处理。

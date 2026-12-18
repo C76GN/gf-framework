@@ -545,8 +545,8 @@ def render_api_index() -> dict[str, Any]:
 		target = classes if owner.kind == OWNER_KIND_CLASS else autoloads
 		target[owner.name] = _api_owner_record(owner)
 	payload = {
-		"schema_version": 2,
-		"catalog_version": "2.0.0",
+		"schema_version": 3,
+		"catalog_version": "3.0.0",
 		"framework_version": read_plugin_version(),
 		"source_digest": "",
 		"class_count": len(classes),
@@ -565,7 +565,7 @@ def render_api_index() -> dict[str, Any]:
 
 def _api_owner_record(owner: ApiOwner) -> dict[str, Any]:
 	script = owner.script
-	members: list[dict[str, str]] = []
+	members: list[dict[str, Any]] = []
 	for member in [*script.signals, *script.enums, *script.constants, *script.properties, *script.methods]:
 		member_visibility = visibility_of(member.docs)
 		members.append({
@@ -575,6 +575,11 @@ def _api_owner_record(owner: ApiOwner) -> dict[str, Any]:
 			"summary": _summary(member.docs, 1),
 			"visibility": member_visibility,
 		})
+		if member.kind == "enum":
+			body = re.sub(r"#[^\n]*", "", member.signature).partition("{")[2].rpartition("}")[0]
+			members[-1]["values"] = re.findall(r"(?:^|,)\s*([A-Za-z_]\w*)", body)
+		elif member.signature.startswith("static func "):
+			members[-1]["static"] = True
 	return {
 		"owner_kind": owner.kind,
 		"extends": script.extends,
@@ -751,7 +756,7 @@ def validate_agent_templates() -> list[str]:
 		issues.append("GF project skill must stay under 500 lines.")
 	if not metadata.is_file() or "$gf-project-development" not in metadata.read_text(encoding="utf-8"):
 		issues.append("GF project skill agents/openai.yaml is missing or stale.")
-	for relative in ("knowledge/architecture.md", "knowledge/workflow.md", "knowledge/migration.md", "knowledge/feedback.md", "templates/agent/project_instructions.md"):
+	for relative in ("knowledge/architecture.md", "knowledge/workflow.md", "knowledge/feedback.md", "templates/agent/project_instructions.md"):
 		path = ADDON_ROOT / relative
 		if not path.is_file() or not path.read_text(encoding="utf-8").strip():
 			issues.append(f"Required AI knowledge file is missing or empty: {relative}.")
@@ -2666,7 +2671,7 @@ def plugin_entries(
 	manifest = {
 		"name": PLUGIN_NAME,
 		"version": version,
-		"description": "Contract-driven GF Framework project development with reviewed contract migration, capability readiness, verified API context, and approval-gated feedback.",
+		"description": "Contract-driven GF Framework project development with explicit project rules, capability readiness, verified API context, and approval-gated feedback.",
 		"author": {"name": "GF Framework Maintainers", "url": "https://github.com/C76GN/gf-framework"},
 		"homepage": "https://gf-framework.readthedocs.io/",
 		"repository": "https://github.com/C76GN/gf-framework",
@@ -2677,14 +2682,14 @@ def plugin_entries(
 		"interface": {
 			"displayName": "GF AI Developer",
 			"shortDescription": "Build Godot projects with verified GF context",
-			"longDescription": "Reads explicit project intent, plans target-bound contract migrations for interactive human approval, queries versioned GF capabilities and APIs, reports bounded capability readiness and project drift, guides provider-neutral adapter boundaries, and drafts redacted framework feedback that cannot be submitted without explicit approval.",
+			"longDescription": "Reads explicit project intent, validates the current project contract, queries versioned GF capabilities and APIs, reports bounded capability readiness and project drift, guides provider-neutral adapter boundaries, and drafts redacted framework feedback that cannot be submitted without explicit approval.",
 			"developerName": "GF Framework Maintainers",
 			"category": "Developer Tools",
 			"capabilities": ["Read", "Write"],
 			"websiteURL": "https://gf-framework.readthedocs.io/",
 			"defaultPrompt": [
 				"Implement this feature using my GF project contract",
-				"Plan and review my GF project contract migration",
+				"Validate my GF project contract and review the current snapshot",
 				"Find the correct installed GF capability and API",
 				"Triage this project finding for GF feedback"
 			],

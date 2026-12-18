@@ -1,0 +1,53 @@
+extends RefCounted
+
+
+class Base:
+	const Reader = preload("res://addons/gf/kernel/core/gf_json_document_reader.gd")
+
+
+class Middle extends Base:
+	pass
+
+
+class Child extends Middle:
+	static func inherited():
+		return Reader.parse_text("{}", 0).ok
+
+
+	static func qualified():
+		return Base.Reader.parse_text("{}", 0).ok
+
+
+	static func shadowed(Reader):
+		return Reader.parse_text("{}", 0).ok
+
+
+class Local:
+	static func parse_text(_text, _root):
+		return { "ok": false }
+
+
+func read_capture():
+	var reader = GFJsonDocumentReader
+	var callback = func():
+		return reader
+	callback.call()
+	return reader.parse_text("{}", 0).ok
+
+
+func rebind_capture():
+	var reader = GFJsonDocumentReader
+	var callback = func():
+		reader = null
+	callback.call()
+	return reader.parse_text("{}", 0).ok
+
+
+func run():
+	return [
+		Child.inherited(),
+		Child.qualified(),
+		Child.shadowed(Local),
+		read_capture(),
+		rebind_capture(),
+	]

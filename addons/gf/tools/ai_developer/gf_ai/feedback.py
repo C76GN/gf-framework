@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .constants import DEFAULT_CONTRACT_PATH, DEFAULT_FEEDBACK_ROOT, SCHEMA_ROOT
-from .contract import load_contract
+from .contract import load_contract, require_supported_version
 from .paths import atomic_write_json, atomic_write_text, canonical_json_bytes, read_json_object, resolve_project_path, sha256_bytes
 from .schema import validate_schema_file
 
@@ -37,6 +37,7 @@ def analyze_candidate(
 	"""Evaluate evidence and its eligibility for a framework issue under the project's declared policy."""
 	candidate = _enrich_environment(project_root, deepcopy(candidate))
 	contract_result = load_contract(project_root, contract_relative_path)
+	require_supported_version(contract_result)
 	contract_data = contract_result.get("contract", {})
 	feedback_policy = contract_data.get("feedback", {}) if isinstance(contract_data, dict) else {}
 	issues = [
@@ -105,6 +106,7 @@ def draft_feedback(
 	if not analysis.get("ok") or not analysis.get("eligible_for_official_issue"):
 		return {"ok": False, "analysis": analysis, "path": "", "draft": {}, "issues": analysis.get("issues", [])}
 	contract_result = load_contract(project_root, contract_relative_path)
+	require_supported_version(contract_result)
 	contract_data = contract_result["contract"]
 	feedback_policy = contract_data["feedback"]
 	sanitized = analysis["candidate"]
@@ -154,6 +156,7 @@ def prepare_submission(
 	except ValueError as exc:
 		return {"ok": False, "ready": False, "issues": [str(exc)]}
 	contract_result = load_contract(project_root, contract_relative_path)
+	require_supported_version(contract_result)
 	if not contract_result.get("ok"):
 		return {"ok": False, "ready": False, "issues": ["Project contract is invalid."]}
 	contract_data = contract_result["contract"]

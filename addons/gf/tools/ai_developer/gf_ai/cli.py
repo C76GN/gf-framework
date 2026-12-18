@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import adapters, catalog, context_bundle, feedback, migration, snapshot
+from . import adapters, catalog, context_bundle, feedback, snapshot
 from .constants import DEFAULT_CONTRACT_PATH, DEFAULT_SNAPSHOT_PATH
 from .contract import initialize_contract
 from .paths import read_json_object, resolve_project_path, resolve_project_root, strict_json_loads
@@ -61,13 +61,6 @@ def _make_parser() -> argparse.ArgumentParser:
 		return child
 
 	command("init-contract", "Create a strict project intent contract without overwriting an existing one.")
-	command("contract-migration-plan", "Plan a supported project contract migration without writing files.")
-	contract_migrate = command("contract-migrate", "Atomically apply a reviewed project contract migration.")
-	contract_migrate.add_argument(
-		"--expected-plan-sha256",
-		required=True,
-		help="Exact reviewed plan hash returned by contract-migration-plan.",
-	)
 	command("validate", "Validate the project contract and declared-vs-observed drift.")
 	command("context", "Return compact declared intent, observed facts, GF capabilities, and workflow.")
 	snapshot_parser = command("snapshot", "Write the generated project snapshot under .gf/ai/.")
@@ -129,36 +122,6 @@ def _make_parser() -> argparse.ArgumentParser:
 def _dispatch(args: argparse.Namespace, project_root: Path) -> dict[str, Any]:
 	if args.command == "init-contract":
 		return initialize_contract(project_root, args.contract)
-	if args.command == "contract-migration-plan":
-		return migration.plan_contract_migration(project_root, args.contract)
-	if args.command == "contract-migrate":
-		plan = migration.plan_contract_migration(project_root, args.contract)
-		if not plan.get("ok"):
-			return plan
-		if plan.get("status") != "ready":
-			return migration.apply_contract_migration(
-				project_root,
-				args.expected_plan_sha256,
-				args.contract,
-			)
-		if args.expected_plan_sha256 != plan.get("plan_sha256"):
-			return migration.apply_contract_migration(
-				project_root,
-				args.expected_plan_sha256,
-				args.contract,
-			)
-		if not _confirm_contract_migration(plan, args.expected_plan_sha256):
-			return {
-				"ok": False,
-				"status": "blocked",
-				"issues": [{"code": "human_approval_required", "message": "Interactive human approval was not completed."}],
-			}
-		return migration.apply_contract_migration(
-			project_root,
-			args.expected_plan_sha256,
-			args.contract,
-			human_approved=True,
-		)
 	if args.command == "validate":
 		return snapshot.inspect_project(project_root, args.contract).validation_result()
 	if args.command == "context":
@@ -269,18 +232,6 @@ def _confirm_submission(prepared: dict[str, Any], confirmation_sha256: str) -> b
 	print(f"Repository: {prepared.get('repository', '')}", file=sys.stderr)
 	print(f"Title: {prepared.get('title', '')}", file=sys.stderr)
 	print(str(prepared.get("body", "")), file=sys.stderr)
-	print(f"Type exactly '{expected}' to approve: ", end="", file=sys.stderr, flush=True)
-	return input().strip() == expected
-
-
-def _confirm_contract_migration(plan: dict[str, Any], plan_sha256: str) -> bool:
-	if plan_sha256 != plan.get("plan_sha256"):
-		return False
-	if not sys.stdin.isatty() or not sys.stdout.isatty():
-		raise CLIInteractionError("contract-migrate must run in an interactive human terminal.")
-	expected = f"MIGRATE {plan_sha256}"
-	print("\nThe following project contract migration will be applied:", file=sys.stderr)
-	print(json.dumps(plan.get("candidate", {}), ensure_ascii=False, indent=2, allow_nan=False), file=sys.stderr)
 	print(f"Type exactly '{expected}' to approve: ", end="", file=sys.stderr, flush=True)
 	return input().strip() == expected
 

@@ -1,0 +1,67 @@
+extends Node
+
+
+const CLASS_PATH = "/root/Gf"
+const CLASS_NEXT = CLASS_PATH
+var field = Gf
+var service = Gf:
+	set(value):
+		service = value
+@onready var loaded = get_node(CLASS_NEXT):
+	get:
+		return loaded
+
+
+func local_nodes():
+	return [
+		$Gf,
+		%Gf,
+		get_node("Gf"),
+	]
+
+
+func direct():
+	return [Gf, Gf.has_architecture()]
+
+
+func class_chain():
+	return [get_node(CLASS_NEXT), get_node(CLASS_NEXT).has_architecture()]
+
+
+func local_chain():
+	const PATH = "/root/Gf"
+	const NEXT = PATH
+	return [get_node(NEXT), get_node(NEXT).has_architecture()]
+
+
+func plain_field():
+	return [field, field.has_architecture()]
+
+
+func setter():
+	return [service, service.has_architecture()]
+
+
+func getter():
+	return [loaded, loaded.has_architecture()]
+
+
+func with_comment():
+	var _unused = 1 # C:\
+	var svc = Gf
+	return [svc, svc.has_architecture()]
+
+
+func continued():
+	var svc = \
+		Gf
+	return [svc, svc.has_architecture()]
+
+
+func mapped():
+	return [0].map(
+		func(_index):
+			var _unused = 1 # C:\
+			var svc = Gf
+			return [svc, svc.has_architecture()]
+	)[0]

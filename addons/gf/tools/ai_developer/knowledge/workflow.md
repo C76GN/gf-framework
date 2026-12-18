@@ -1,6 +1,6 @@
 # Contract-Driven GF Project Workflow
 
-1. **Migrate intent**: when context reports an older contract, generate a read-only migration plan, review its complete candidate and target-bound plan hash, then apply it from a human-operated interactive CLI before architecture work.
+1. Check the schema version at the reported contract path. For a different version, use `templates/gf_project_contract.json` in the Kit root as the example and declare the project's current rules.
 2. **Orient**: validate `.gf/project_contract.json` and inspect the generated project context.
 3. **Resolve uncertainty**: ask about blocking unknowns; preserve non-blocking unknowns explicitly.
 4. **Select capability**: query the capability catalog, then inspect the contract's decision state, owner, selected Recipes, explicit Recipe package expression, installed packages, readiness evidence, and exact API signatures.
