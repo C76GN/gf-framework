@@ -1475,6 +1475,7 @@ func _parse_xlsx_sheet(
 		_DEFAULT_MAX_XLSX_COLUMNS
 	)
 	var current_cells: Dictionary = {}
+	var cell_types: Dictionary[Vector2i, int] = {}
 	var current_row_number: int = 0
 	var current_cell_ref: String = ""
 	var current_cell_type: String = ""
@@ -1764,6 +1765,16 @@ func _parse_xlsx_sheet(
 						)
 					resolved_input_bytes += cell_input_bytes
 					current_cells[column_index] = cell_value
+					var position: Vector2i = Vector2i(current_row_number, column_index)
+					match current_cell_type:
+						"", "n":
+							cell_types[position] = TYPE_FLOAT
+						"b":
+							cell_types[position] = TYPE_BOOL if current_cell_value in ["0", "1"] else TYPE_NIL
+						"s", "str", "inlineStr":
+							cell_types[position] = TYPE_STRING
+						_:
+							cell_types[position] = TYPE_NIL
 				in_cell = false
 				in_value = false
 				in_inline_text = false
@@ -1792,12 +1803,20 @@ func _parse_xlsx_sheet(
 			current_row_number,
 			1
 		)
-	return _xlsx_rows_to_parse_result(
+	var parsed: Dictionary = _xlsx_rows_to_parse_result(
 		rows,
 		options,
 		resolved_input_bytes,
 		merged_ranges
 	)
+	# 以同一张表内的物理坐标关联来源，兼容选列、稀疏行、跨行聚合及嵌套字段。
+	for location: Dictionary in parsed.get("row_locations", []):
+		var fields: Dictionary = location.get("fields", {})
+		for field: Dictionary in fields.values():
+			var position: Vector2i = Vector2i(field["line"], field["column_index"])
+			if cell_types.has(position):
+				field["source_scalar_type"] = cell_types[position]
+	return parsed
 
 
 ## 将稀疏单元格展开为行数组，同时传递物理行号；补计被覆盖或裁剪的输入字节，保留文本由通用行导入器计量，避免重复收费。
@@ -2068,7 +2087,15 @@ func _valid_xlsx_cache(cell_type: String, text: String) -> bool:
 		return true
 	match cell_type:
 		"", "n":
-			return _number_pattern.search(text) != null and is_finite(text.to_float())
+			if _number_pattern.search(text) == null:
+				return false
+			# Godot 4.7 在指数绝对值超过 511 时先发出警告再截断。拒绝截断后的缓存值。
+			var marker: int = text.findn("e")
+			if marker >= 0:
+				var magnitude: String = text.substr(marker + 1).trim_prefix("+").trim_prefix("-").lstrip("0")
+				if magnitude.length() > 3 or magnitude.to_int() > 511:
+					return false
+			return is_finite(text.to_float())
 		"d":
 			return _valid_xlsx_date(text)
 	return true

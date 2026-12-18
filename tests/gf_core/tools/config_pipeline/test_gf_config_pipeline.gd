@@ -2638,6 +2638,14 @@ func test_strict_xlsx_boolean_storage_is_checked_before_header_coercion_and_publ
 		{ "cell": 't="b"></c>', "expect": null },
 		{ "cell": 't="b"/>', "expect": null },
 		{ "cell": 't="n"><v>1</v></c>', "expect": true },
+		{ "cell": 't="n"><v>1.0</v></c>', "expect": true },
+		{ "cell": 't="n"><v>0.0</v></c>', "expect": false },
+		{ "cell": 't="n"><v>1e0</v></c>', "expect": true },
+		{ "cell": 't="n"><v>10e-1</v></c>', "expect": true },
+		{ "cell": 't="n"><v>1.00000000000000001</v></c>', "issue": "coerce_failed" },
+		{ "cell": 't="n"><v>1e-324</v></c>', "issue": "coerce_failed" },
+		{ "cell": 't="n"><v>1e-999</v></c>', "issue": "parse_failed" },
+		{ "cell": 't="str"><v>1.0</v></c>', "issue": "coerce_failed" },
 		{ "cell": 't="n"><v>0</v></c>', "expect": false },
 		{ "cell": 't="str"><v> YES </v></c>', "expect": true },
 		{ "cell": 't="inlineStr"><is><t>true</t></is></c>', "expect": true },
@@ -2738,6 +2746,79 @@ func test_strict_xlsx_boolean_storage_is_checked_before_header_coercion_and_publ
 			),
 			cell
 		)
+
+
+func test_xlsx_keeps_native_numbers_distinct_from_text_only_for_boolean_conversion() -> void:
+	var root: String = "user://gf_native_flag_" + GFUuid.generate_v4()
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"flags"
+	var schema: GFConfigTableSchema = GFConfigTableSchema.new()
+	schema.table_name = &"flags"
+	schema.coerce_values = true
+	schema.fail_on_coerce_error = false
+	var flag: GFConfigTableColumn = _make_column(&"flag", GFConfigTableColumn.ValueType.BOOL)
+	schema.columns.append(_make_column(&"id", GFConfigTableColumn.ValueType.INT))
+	schema.columns.append(flag)
+	schema.columns.append(_make_column(&"amount", GFConfigTableColumn.ValueType.FLOAT))
+	source.schema = schema
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"flags"
+	profile.sources.append(source)
+	profile.output_path = _track_path(root + ".tres")
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var rows: Array[PackedStringArray] = [
+		PackedStringArray(["id", "flag", "amount"]),
+		PackedStringArray(["1", "INPUT", "PRICE"]),
+	]
+	var xml: String = _xlsx_sheet_xml(rows).replace(
+		't="inlineStr"><is><t>PRICE</t></is>', 't="n"><v>2.75</v>'
+	)
+	var target: String = 't="inlineStr"><is><t>INPUT</t></is>'
+	for structured: bool in [false, true]:
+		if structured:
+			flag.type_definition = GFConfigTypeDefinition.new()
+			flag.type_definition.scalar_type = GFConfigTableColumn.ValueType.BOOL
+			source.parse_options = {
+				"layout": {
+					"header_rows": [1],
+					"columns": [
+						{ "column": 1, "path": ["id"] },
+						{ "column": 2, "path": ["flag"] },
+						{ "column": 3, "path": ["amount"] },
+					],
+				},
+			}
+		for strict: bool in [false, true]:
+			var options: Dictionary = { "strict": strict, "write_manifest": false }
+			for raw: bool in [true, false]:
+				source.coerce_records = not raw
+				source.source_path = _write_xlsx_with_xml_overrides(
+					root + ".xlsx", "Items", rows, { "worksheet": xml.replace(target, '><v>1e0</v>') }
+				)
+				var saved: Dictionary = pipeline.export_profile(profile, options)
+				assert_true(saved["success"], str(saved))
+				if saved["success"]:
+					var record: Dictionary = _load_database_resource(profile.output_path).tables[0].records[0]
+					if raw:
+						assert_eq(record["flag"], "1e0")
+						assert_eq(record["amount"], "2.75")
+					else:
+						assert_true(is_same(record["flag"], true))
+						assert_eq(record["amount"], 2.75)
+			var digest: String = FileAccess.get_sha256(profile.output_path)
+			for cell: String in [
+				't="n"><v>2</v>',
+				't="n"><v>0.5</v>',
+				't="str"><v>1.0</v>',
+				't="inlineStr"><is><t>1e0</t></is>',
+			]:
+				source.source_path = _write_xlsx_with_xml_overrides(
+					root + ".xlsx", "Items", rows, { "worksheet": xml.replace(target, cell) }
+				)
+				for dry: bool in [true, false]:
+					var result: Dictionary = pipeline.export_profile(profile, options.merged({ "dry_run": dry }))
+					assert_false(result["success"], cell)
+					assert_eq(FileAccess.get_sha256(profile.output_path), digest)
 
 
 func test_structured_boolean_token_stays_explicit_from_cells_to_disk() -> void:
@@ -2952,8 +3033,9 @@ func test_boolean_fields_follow_schema_missing_defaults_and_keep_the_runtime_num
 			)
 			if value != '"unknown"':
 				var ordinary: Dictionary = pipeline.build_table(source)
-				assert_true(
+				assert_eq(
 					GFVariantData.get_option_bool(ordinary, "success"),
+					value in ["0", "1", "true", "false"],
 					value
 				)
 				if ordinary.success:
@@ -2983,7 +3065,7 @@ func test_boolean_fields_follow_schema_missing_defaults_and_keep_the_runtime_num
 			last == 1
 		)
 		var ordinary: Dictionary = pipeline.build_table(source)
-		assert_true(GFVariantData.get_option_bool(ordinary, "success"))
+		assert_eq(GFVariantData.get_option_bool(ordinary, "success"), last == 1)
 		if ordinary.success:
 			var table: GFConfigTableResource = _get_table_from_result(ordinary)
 			assert_eq(
@@ -3000,7 +3082,7 @@ func test_boolean_fields_follow_schema_missing_defaults_and_keep_the_runtime_num
 			)
 
 
-func test_table_boolean_errors_honor_the_ordinary_schema_policy_only() -> void:
+func test_table_boolean_errors_always_block_publication() -> void:
 	var schema: GFConfigTableSchema = GFConfigTableSchema.new()
 	schema.table_name = &"items"
 	schema.coerce_values = true
@@ -3021,18 +3103,7 @@ func test_table_boolean_errors_honor_the_ordinary_schema_policy_only() -> void:
 				source,
 				{ "strict": strict }
 			)
-			assert_eq(
-				GFVariantData.get_option_bool(built, "success"),
-				not strict and not fail_on_error
-			)
-			if built.success:
-				var table: GFConfigTableResource = _get_table_from_result(built)
-				assert_true(
-					is_same(
-						table.records[0].get("flag"),
-						false
-					)
-				)
+			assert_false(GFVariantData.get_option_bool(built, "success"))
 
 
 func test_boolean_validation_keeps_raw_blanks_and_checks_trailing_cell_width() -> void:

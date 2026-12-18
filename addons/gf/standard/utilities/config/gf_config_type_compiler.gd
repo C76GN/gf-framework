@@ -1037,7 +1037,14 @@ func _normalize_scalar(
 			)
 			return null
 		return GFVariantData.duplicate_graph(value)
-	var report: Dictionary = column.try_coerce_value(value, _options)
+	var scalar_options: Dictionary = _options
+	if value_type == GFConfigTableColumn.ValueType.BOOL and _options.has("__gf_table_booleans"):
+		var location: Dictionary = _field_location(segments)
+		scalar_options = {
+			"__gf_table_booleans": true,
+			"source_scalar_type": location.get("source_scalar_type", TYPE_STRING),
+		}
+	var report: Dictionary = column.try_coerce_value(value, scalar_options)
 	if not report["ok"]:
 		var message: Variant = GFDiagnosticMessage.get_field(report, "message")
 		_issue(
@@ -1652,10 +1659,10 @@ func _enrich_report_location(issue: Dictionary, segments: Array) -> void:
 ## 按完整叶路径匹配布局来源，不把嵌套失败错误定位到顶层首列。
 ## [br]
 ## @api private
-func _enrich_location(issue: Dictionary, segments: Array) -> void:
+func _field_location(segments: Array) -> Dictionary:
 	var locations_value: Variant = _options.get("row_locations")
 	if not (locations_value is Array):
-		return
+		return {}
 	var locations: Array = locations_value
 	var row_index: int = GFVariantData.get_option_int(
 		_options,
@@ -1667,16 +1674,23 @@ func _enrich_location(issue: Dictionary, segments: Array) -> void:
 		or row_index >= locations.size()
 		or not (locations[row_index] is Dictionary)
 	):
-		return
+		return {}
 	var row: Dictionary = locations[row_index]
 	var fields_value: Variant = row.get("fields")
 	if not (fields_value is Dictionary):
-		return
+		return {}
 	var fields: Dictionary = fields_value
 	var location_value: Variant = fields.get(_path_text(segments))
 	if not (location_value is Dictionary):
-		return
-	var location: Dictionary = location_value
+		return {}
+	return location_value
+
+
+## 将当前标量的真实来源位置复制到诊断。
+## [br]
+## @api private
+func _enrich_location(issue: Dictionary, segments: Array) -> void:
+	var location: Dictionary = _field_location(segments)
 	for key: String in [
 		"source",
 		"line",

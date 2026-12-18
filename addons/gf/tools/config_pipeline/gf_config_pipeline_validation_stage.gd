@@ -565,7 +565,7 @@ func _validate_table_source(
 	if parse_result.has("row_locations"):
 		validation_options["row_locations"] = GFVariantData.get_option_value(parse_result, "row_locations")
 	validation_options["work_budget"] = GFConfigWorkBudget.from_options(options)
-	validation_options["__gf_table_booleans"] = &"strict" if GFVariantData.get_option_bool(options, "strict") else &"regular"
+	validation_options["__gf_table_booleans"] = true
 	for column: GFConfigTableColumn in schema.columns:
 		if column != null and column.type_definition != null:
 			validation_options["__gf_config_type_compiler"] = GFConfigTypeCompiler.new(validation_options)

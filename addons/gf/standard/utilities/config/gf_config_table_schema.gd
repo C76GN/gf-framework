@@ -1664,8 +1664,8 @@ func _coerce_record_for_validation(
 		if column.type_definition != null:
 			_merge_report(report, coerce_result)
 			continue
-		var strict_boolean: bool = (column.value_type == GFConfigTableColumn.ValueType.BOOL and GFVariantData.get_option_string_name(options, "__gf_table_booleans") == &"strict")
-		var require_success: bool = fail_on_coerce_error or strict_boolean
+		var table_boolean: bool = column.value_type == GFConfigTableColumn.ValueType.BOOL and options.has("__gf_table_booleans")
+		var require_success: bool = fail_on_coerce_error or table_boolean
 		if require_success and not GFVariantData.get_option_bool(coerce_result, "ok"):
 			_add_issue(
 				report,
@@ -2311,6 +2311,7 @@ func _copy_context_fields(target: Dictionary, source: Dictionary) -> void:
 		"source",
 		"field_path",
 		"field_segments",
+		"source_scalar_type",
 		"sheet_name",
 		"sheet_path",
 		"cell",
