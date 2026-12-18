@@ -1772,7 +1772,9 @@ func _parse_xlsx_sheet(
 					var position: Vector2i = Vector2i(current_row_number, column_index)
 					match current_cell_type:
 						"", "n":
-							cell_types[position] = TYPE_FLOAT
+							# 严格模式已在缓存校验中检查整串语法。普通模式把非法原文交给 Schema 决定失败策略。
+							var valid_number: bool = strict or _number_pattern.search(current_cell_value.strip_edges()) != null
+							cell_types[position] = TYPE_FLOAT if valid_number else TYPE_NIL
 						"b":
 							cell_types[position] = TYPE_BOOL if current_cell_value in ["0", "1"] else TYPE_NIL
 						"s", "str", "inlineStr":

@@ -2842,7 +2842,7 @@ func test_xlsx_keeps_native_numbers_distinct_from_text_only_for_boolean_conversi
 	var schema: GFConfigTableSchema = GFConfigTableSchema.new()
 	schema.table_name = &"flags"
 	schema.coerce_values = true
-	schema.fail_on_coerce_error = false
+	schema.fail_on_coerce_error = true
 	var flag: GFConfigTableColumn = _make_column(&"flag", GFConfigTableColumn.ValueType.BOOL)
 	schema.columns.append(_make_column(&"id", GFConfigTableColumn.ValueType.INT))
 	schema.columns.append(flag)
@@ -2943,8 +2943,25 @@ func test_xlsx_keeps_native_numbers_distinct_from_text_only_for_boolean_conversi
 								2.75
 							)
 						)
+			source.source_path = _write_xlsx_with_xml_overrides(
+				root + ".xlsx",
+				"Items",
+				rows,
+				{ "worksheet": xml.replace(target, 't="n"><v>10e-1</v>') }
+			)
+			var exact: Dictionary = pipeline.export_profile(profile, options)
+			assert_true(
+				GFVariantData.get_option_bool(exact, "success"),
+				str(exact)
+			)
 			var digest: String = FileAccess.get_sha256(profile.output_path)
 			for cell: String in [
+				't="n"><v>1e</v>',
+				't="n"><v>1e+</v>',
+				't="n"><v>1e-</v>',
+				't="n"><v>0e+</v>',
+				't="n"><v>1.00000000000000001</v>',
+				't="n"><v>1e-400</v>',
 				't="n"><v>2</v>',
 				't="n"><v>0.5</v>',
 				't="str"><v>1.0</v>',

@@ -436,11 +436,11 @@ func _make_coerce_result(
 	return result
 
 
-## 原生十进制数只接受精确的零和一，避免下溢或舍入把其他值变成布尔开关。
+## 输入已通过原生十进制语法检查。按有效位和指数比较，避免下溢或舍入。
 ## [br]
 ## @api private
 func _decimal_boolean(text: String) -> int:
-	if not text.is_valid_float():
+	if text.is_empty():
 		return -1
 	var parts: PackedStringArray = text.to_lower().split(
 		"e",
