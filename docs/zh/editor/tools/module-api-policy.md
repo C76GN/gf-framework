@@ -78,6 +78,8 @@
 
 项目已配置 `Gf` 时，禁止 `Gf.get_architecture` 会同时拦下 `(Gf).get_architecture()`、`get_node("/root/Gf").get_architecture()` 和 `$"/root/Gf".get_architecture()`。将 `Gf` 赋给局部变量后通过它调用同一成员也会被检查。
 
+字面量容器中选出的 `Callable` 保留接收者和绑定参数。比如 `var lookup = get_node.bind("/root/Gf")` 后，`[lookup][0].call().get_architecture()`、先把选出的函数存到局部变量再调用、以及通过可确定的数组回调取得同一节点，都会命中该规则。若动态索引可能选中受限调用且无法确定实际来源，严格模式阻断，报告模式标记检查不完整。仅调用项目同名方法不会因此触发规则。
+
 字段初始化和局部赋值按相同顺序解析接收者、节点查找、分组和类型转换。例如 `@onready var service = get_tree().root.get_node("Gf") as Node` 的 `service.has_architecture()` 仍是对 `Gf.has_architecture` 的调用。
 
 读取和写入实例字段时使用相同的接收者解析。`self`、原生 `get_node(".")`、`get_node_or_null(".:tag")`、`$"."` 以及可证明的向上转换都保留当前实例身份。setter 和普通赋值共享目标解析，包括 `self[&"active"]` 和 `get_node(".").active`。同类中能定位的单条赋值 setter 按写入表达式和参数追踪存储值。通过动态下标把 GF 引用写入当前实例时，检查器记录 `dynamic_member`。多语句 setter 中可见但无法确定的写入、其他实例上可能已经改变的 GF 来源字段都会保留未决证据。

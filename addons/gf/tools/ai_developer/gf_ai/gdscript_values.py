@@ -39,6 +39,8 @@ class Selection:
 	parameter: bool = False
 	guaranteed: int = 0
 	callback: Span | None = None
+	mapped_span: Span | None = None
+	return_span: Span | None = None
 
 
 @dataclass
@@ -637,12 +639,13 @@ def selections(
 		keys = [(key, member(slot)) for key, slot in view.keys] if view.keys is not None else None
 		return _Container([member(item) for item in view.items], keys, view.ordered)
 
-	def schedule(
-		span: Span, sources: list[Slot], reason: str = "", *, parameter: bool = False, guaranteed: int = 0,
-	) -> Span:
-		bounds = receiver_bounds(tokens, groups, *span)
-		closing.setdefault(bounds[1], []).append(Selection(bounds, sources, reason, parameter, guaranteed))
-		return bounds
+	def enqueue(edge: Selection) -> Span:
+		edge.span = receiver_bounds(tokens, groups, *edge.span)
+		closing.setdefault(edge.span[1], []).append(edge)
+		return edge.span
+
+	def schedule(span: Span, sources: list[Slot], reason: str = "") -> Span:
+		return enqueue(Selection(span, sources, reason))
 
 	for opening, frame in frames.items():
 		if not tokens[opening].subscript_open and tokens[opening].value in ("[", "{"):
@@ -755,8 +758,13 @@ def selections(
 					)
 					for binding in bindings:
 						if binding.parameter:
-							schedule(binding.span, binding.sources, binding.uncertainty, parameter=True, guaranteed=binding.guaranteed)
+							if rule.result == "map" and callback and len(callback.parameters) == 1:
+								binding.mapped_span = (start, stop)
+								binding.return_span = callback.body
+							enqueue(binding)
 						else:
+							if rule.result == "map" and binding.callback:
+								binding.mapped_span = (start, stop)
 							results.append(binding)
 					if rule.result == "fold":
 						if folded:

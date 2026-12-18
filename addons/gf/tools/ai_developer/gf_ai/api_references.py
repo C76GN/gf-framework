@@ -206,7 +206,7 @@ class Resolver:
 		views, _ = containers.get((0, len(base)), ([], ""))
 		return "method" if views and all(view.array for view in views) else ""
 
-	def _dispatch(self, target: list[SourceToken], source_path: str, scope: Scope) -> str:
+	def _dispatch(self, target: list[SourceToken], source_path: str, scope: Scope) -> str | CapturedMethod:
 		"""Resolve the entire receiver before interpreting the first argument as a method name."""
 		if not self._source_only and self._array_method(target, scope):
 			return "method"
@@ -219,7 +219,9 @@ class Resolver:
 				continue
 			value = access.value
 			if access.end == end:
-				if isinstance(value, (CapturedMethod, CapturedCallback)):
+				if isinstance(value, CapturedMethod):
+					return value
+				if isinstance(value, CapturedCallback):
 					return "method"
 				if isinstance(value, LocalClass) or self._origin(value) or value == "ResourceLoader":
 					return "object"
@@ -234,25 +236,114 @@ class Resolver:
 					return "method"
 		return ""
 
+	def _method_value(self, operand: list[SourceToken], source_path: str, scope: Scope) -> Binding:
+		def resolve(expr: list[SourceToken], owner: Scope) -> Binding:
+			return self._initializer(expr, source_path, owner)
+
+		return captured_method(operand, 0, scope, resolve) or resolve(operand, scope)
+
+	def _callback_operands(self, tokens: list[SourceToken], source_path: str, scope: Scope) -> list[SourceToken]:
+		"""Bind method-valued callback inputs and the positions returned by native map."""
+		edits: dict[int, tuple[int, list[SourceToken]]] = {}
+		for edge in selections(tokens, parentheses(tokens), scope)[0]:
+			if edge.parameter and edge.return_span and edge.mapped_span and edge.guaranteed == len(edge.sources):
+				start, stop = edge.mapped_span
+				pos = edge.span[0]
+				body = tokens[slice(*edge.return_span)]
+				# Never multiply large or nested callback bodies. The ordinary join
+				# below still retains possible restricted sources when projection stops.
+				if start in edits or len(body) * len(edge.sources) > stop - start:
+					continue
+				if pos + 2 >= len(tokens) or tokens[pos + 2].value not in ("call", "callv"):
+					continue
+				methods = [self._method_value(tokens[a:b], source_path, scope) for a, b in edge.sources]
+				if not all(isinstance(method, CapturedMethod) for method in methods):
+					continue
+				items = [SourceToken("punctuation", "[", tokens[start].line)]
+				parameter = tokens[pos].parameter_binding
+				for method in methods:
+					if len(items) > 1:
+						items.append(SourceToken("punctuation", ",", tokens[pos].line))
+					items.extend(
+						CapturedName("identifier", t.value, t.line, binding=method)
+						if t.kind == "parameter" and t.parameter_binding == parameter else t for t in body
+					)
+				items.append(SourceToken("punctuation", "]", tokens[stop - 1].line))
+				edits[start] = stop, items
+			elif edge.parameter and not edge.uncertainty and len(edge.sources) == 1:
+				pos = edge.span[0]
+				if pos + 2 >= len(tokens) or tokens[pos + 2].value not in ("call", "callv"):
+					continue
+				a, b = edge.sources[0]
+				method = self._method_value(tokens[a:b], source_path, scope)
+				if isinstance(method, CapturedMethod):
+					edits[pos] = pos + 1, [CapturedName("identifier", tokens[pos].value, tokens[pos].line, binding=method)]
+			elif edge.mapped_span and edge.callback and edge.guaranteed == len(edge.sources):
+				a, b = edge.callback
+				method = self._method_value(tokens[a:b], source_path, scope)
+				if not isinstance(method, CapturedMethod) or method.name not in NODE_LOOKUPS:
+					continue
+				# Only native lookups have a known return model. Retain one ordinary
+				# invocation per input, sharing the captured target rather than its syntax.
+				start, stop = edge.mapped_span
+				line = tokens[start].line
+				items = [SourceToken("punctuation", "[", line)]
+				for left, right in edge.sources:
+					if len(items) > 1:
+						items.append(SourceToken("punctuation", ",", line))
+					items.extend(self._invoke(method, tokens[left:right], line))
+				items.append(SourceToken("punctuation", "]", line))
+				edits[start] = stop, items
+		if not edits:
+			return tokens
+		result: list[SourceToken] = []
+		pos = 0
+		for start in sorted(edits):
+			if start >= pos:
+				result.extend(tokens[pos:start])
+				pos, replacement = edits[start]
+				result.extend(replacement)
+		return result + tokens[pos:]
+
+	@staticmethod
+	def _invoke(method: CapturedMethod, arguments: list[SourceToken], line: int) -> list[SourceToken]:
+		return [
+			CapturedName("identifier", "", line, binding=method),
+			SourceToken("punctuation", ".", line), SourceToken("identifier", "call", line),
+			SourceToken("punctuation", "(", line, call_open=True), *arguments, SourceToken("punctuation", ")", line),
+		]
+
 	def _calls(
 		self, tokens: list[SourceToken], source_path: str, scope: Scope,
 		evaluated: list[list[SourceToken]] | None = None,
 	) -> list[SourceToken]:
+		def dispatch(target: list[SourceToken]) -> str | CapturedMethod:
+			return self._dispatch(target, source_path, scope)
+
+		# Normalize the outer invocation first. Only then do we know which
+		# effective argument is the native callback, including callv and bind.
+		projected = False
 		if any(t.call_open and i and tokens[i - 1].value in ("call", "callv", ")") for i, t in enumerate(tokens)):
 			if not self._source_only:
 				tokens = local_callbacks(tokens, scope, direct=True)
-			tokens = immediate_calls(tokens, lambda target: self._dispatch(target, source_path, scope), scope, evaluated=evaluated)
+			original = tokens
+			tokens = immediate_calls(tokens, dispatch, scope, evaluated=evaluated)
+			projected = any(t.kind == "inline_lambda" for t in original) and not any(t.kind == "inline_lambda" for t in tokens)
 		if not self._source_only and any(t.value in ARRAY_CALLBACKS for t in tokens):
 			tokens = local_callbacks(tokens, scope)
+			if any(t.value in ("map", "call", "callv") for t in tokens):
+				before = tokens
+				tokens = self._callback_operands(tokens, source_path, scope)
+				projected |= tokens is not before
+		if projected:
+			# Substitute proven inputs once, without unfolding a callback graph.
+			tokens = immediate_calls(tokens, dispatch, scope, evaluated=evaluated)
 		return node_result_arrays(tokens)
 
 	def _callback_calls(
 		self, tokens: list[SourceToken], source_path: str, scope: Scope, choices: list[Selection],
 	) -> Iterator[list[SourceToken]]:
 		"""A native Array can invoke a method directly as well as through a lambda."""
-		def resolve(expr: list[SourceToken], owner: Scope) -> Binding:
-			return self._initializer(expr, source_path, owner)
-
 		for choice in choices:
 			if not choice.callback:
 				continue
@@ -260,10 +351,7 @@ class Resolver:
 			operand = tokens[start:end]
 			if any(t.kind == "inline_lambda" for t in operand):
 				continue
-			if len(operand) == 1:
-				method = scope.resolve(operand[0].value)
-			else:
-				method = captured_method(operand, 0, scope, resolve)
+			method = self._method_value(operand, source_path, scope)
 			if not isinstance(method, CapturedMethod) or not self._origin(method.receiver):
 				continue
 			# Use the ordinary Callable path. An unproven visit cannot supply a
@@ -271,12 +359,7 @@ class Resolver:
 			line = tokens[choice.span[0]].line
 			for index, (a, b) in enumerate(choice.sources):
 				argument = tokens[a:b] if index < choice.guaranteed else [SourceToken("opaque", "", line)]
-				invocation = [
-					SourceToken("punctuation", "(", line), *operand, SourceToken("punctuation", ")", line),
-					SourceToken("punctuation", ".", line), SourceToken("identifier", "call", line),
-					SourceToken("punctuation", "(", line, call_open=True), *argument, SourceToken("punctuation", ")", line),
-				]
-				yield self._calls(invocation, source_path, scope)
+				yield self._calls(self._invoke(method, argument, line), source_path, scope)
 				if index >= choice.guaranteed:
 					break
 
@@ -620,6 +703,25 @@ class Resolver:
 		if left == 1 and right == len(tokens) and tokens[0].value == "return":
 			# A bare return does not dereference the value. Audit only the operands.
 			return None
+		# Constructors and bound methods are complete values too. Capture a missing
+		# source using the same rules as a local declaration, before selecting it.
+		for start, end in choice.sources:
+			if (start, end) in values or end <= start:
+				continue
+			prefix = values.get((start, end - 2))
+			if prefix and not prefix.uncertainty and punct(tokens, end - 2, "."):
+				owner, member = self._origin(prefix.value), tokens[end - 1].value
+				if owner and self.names.get(f"{owner}.{member}") == "func":
+					values[start, end] = _Access(start, end, CapturedMethod(member, owner))
+					# The resulting invocation carries the member. The evaluated
+					# operand still contributes the ordinary owner reference.
+					if left == 0 and right == len(tokens):
+						prefix.end = end
+					continue
+			if tokens[end - 1].value in (")", "call", "callv"):
+				method = captured_method(tokens[start:end], 0, scope, lambda expr, owner: self._initializer(expr, source_path, owner))
+				if method:
+					values[start, end] = _Access(start, end, method)
 		arms = [values[key] for key in choice.sources if key in values]
 		if not arms:
 			return None
@@ -638,6 +740,20 @@ class Resolver:
 			return first
 		selected = None
 		for arm in arms:
+			if isinstance(arm.value, CapturedMethod):
+				method = arm.value
+				origin = self._origin(method.receiver)
+				if method.name in NODE_LOOKUPS:
+					invocation = self._invoke(method, [], tokens[left].line)
+					if right + 2 in groups and punct(tokens, right, ".") and tokens[right + 1].value in ("call", "callv"):
+						invocation[1:] = tokens[right:groups[right + 2] + 1]
+					elif not method.operations:
+						continue
+					candidate = self._initializer(invocation, source_path, scope)
+					origin = self._origin(candidate) if candidate is not None else method.name
+				if origin:
+					return _Access(left, right, origin, uncertainty="ambiguous_alias")
+				continue
 			if not arm.uncertainty:
 				if not (origin := self._origin(arm.value)):
 					continue
@@ -704,7 +820,7 @@ class Resolver:
 				projected = self._selected_receiver(tokens, groups, choice, values, source_path, scope)
 				if projected:
 					remember(projected)
-					if choice.parameter:
+					if choice.parameter or isinstance(projected.value, CapturedMethod) or projected.uncertainty == "ambiguous_alias":
 						results.append((tokens[choice.span[0]], projected))
 			if i == len(tokens):
 				break
@@ -1024,6 +1140,9 @@ class Resolver:
 		name = f"{owner}.{member}"
 		if self.names.get(name) == "enum_value":
 			return Reference(line, name)
+		if member in ("call", "callv") and not punct(tokens, pos + 2, "("):
+			# Referencing a forwarding method does not consume a target name yet.
+			return Reference(line, owner)
 		if member in _DYNAMIC:
 			return Reference(line, name, "dynamic_member", owner)
 		if name not in self.names:

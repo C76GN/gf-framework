@@ -3065,6 +3065,20 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		header = 'extends Node\nfunc has_architecture(): return "local"\n'
 		member = "Gf.has_architecture"
 		denied = (
+			'var f = func(x,y): return y\nvar g = f.bindv([Gf])\n([self].map).callv([g])[0].has_architecture()',
+			'[get_node][0].call("/root/Gf").has_architecture()',
+			'var lookup = get_node.bind("/root/Gf")\n[lookup][0].call().has_architecture()',
+			'var lookup = get_node.bind("/root/Gf")\n[lookup].front().call().has_architecture()',
+			'var lookup = get_node.bind("/root/Gf")\nvar cb = [lookup][0]\ncb.call().has_architecture()',
+			'var cb = [get_node][0].bind("/root/Gf")\ncb.call().has_architecture()',
+			'[Callable(Gf, "has_architecture")][0].call()',
+			'[Gf.has_architecture][0].call()',
+			'[Gf.call][0].callv(["has_architecture"])',
+			'[get_node.bindv(["/root/Gf"])].front().callv([]).has_architecture()',
+			'[get_node.bind("/root/Gf")].map(func(f): return f.call())[0].has_architecture()',
+			'[".", "/root/Gf"].map([get_node][0])[1].has_architecture()',
+			'(func(f): return f.call().has_architecture()).call([get_node.bind("/root/Gf")][0])',
+			'(func(): return [get_node.bind("/root/Gf")][0]).call().call().has_architecture()',
 			'Gf.call("has_architecture")',
 			'Callable(Gf, "call").call("has_architecture")',
 			'var f = Callable(Gf, "call")\nf.call("has_architecture")',
@@ -3106,6 +3120,9 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			'var obj = Gf\nvar f = (func(x,y): return y).bind(obj)\nobj = self\n[self].map(f)[0].has_architecture()',
 		)
 		pending = (
+			'[get_node.bind("/root/Gf"),get_node.bind(".")][n].call().has_architecture()',
+			'[get_node][0].call(method).has_architecture()',
+			'[Callable(Gf,method)][0].call()',
 			'Gf.call(method)',
 			'var f = Callable(Gf, "call")\nvar g = f.callv\ng.call([method])',
 			'var f = (func(x,y): return y).bindv([Gf] if choice else [self])\nf.call(self).has_architecture()',
@@ -3118,6 +3135,11 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			'[self].map((func(x): return x).bind(Gf).unbind(n))[0].has_architecture()',
 		)
 		local = (
+			'[get_node.bind(".")].front().call().has_architecture()',
+			'[Callable(self,method)][n].call()',
+			'[get_node.bind("."), get_node.bind("/root/Gf")][0].call().has_architecture()',
+			'[".", "/root/Gf"].map([get_node][0])[0].has_architecture()',
+			'[get_node.bind(".")].map(func(f): return f.call().has_architecture())[0]',
 			'var f = Callable(self, "call").bind("has_architecture")\nf.call()',
 			'var f = Callable(self, "call")\nvar g = Callable.create(f, "callv")\ng.call(["has_architecture"])',
 			'var f = (func(x,y): return y.has_architecture()).bind(self)\nf.call(Gf)',

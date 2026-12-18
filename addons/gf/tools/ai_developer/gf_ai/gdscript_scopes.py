@@ -775,7 +775,7 @@ class _Invocation:
 	unknown: bool
 
 
-_Dispatch = Callable[[list[SourceToken]], str]
+_Dispatch = Callable[[list[SourceToken]], str | CapturedMethod]
 
 
 def _constructor_open(tokens: list[SourceToken], groups: dict[int, int], left: int, end: int) -> int | None:
@@ -905,7 +905,7 @@ def captured_method(
 			SourceToken("punctuation", ".", line), SourceToken("identifier", method, line),
 		]
 		lookup = resolve(target, scope)
-	elif method in NODE_LOOKUPS or (end == left + 1 and isinstance(scope.resolve(tokens[left].value), CapturedMethod)):
+	elif method in NODE_LOOKUPS or layers or (end == left + 1 and isinstance(scope.resolve(tokens[left].value), CapturedMethod)):
 		lookup = resolve(tokens[left:end], scope)
 	else:
 		return None
@@ -939,7 +939,7 @@ def captured_method(
 
 def _invocation(
 	tokens: list[SourceToken], pairs: dict[int, int], groups: dict[int, int], opening: int,
-	dispatch: Callable[[int, int], str], scope: Scope,
+	dispatch: Callable[[int, int], str | CapturedMethod], scope: Scope,
 ) -> _Invocation | None:
 	"""Peel one complete Callable operation at a time, from the invocation to its target."""
 	def receiver_kind(left: int, end: int) -> str:
@@ -951,6 +951,8 @@ def _invocation(
 			if (base, stop) != (left, end) or _constructor_open(tokens, groups, left, end) is not None:
 				return "method"
 			kind = dispatch(left, end)
+			if isinstance(kind, CapturedMethod):
+				return "method"
 			if kind:
 				return kind
 			if end < left + 3 or not punct(tokens, end - 2, ".") or tokens[end - 1].value not in ("call", "callv"):
@@ -1110,10 +1112,15 @@ def immediate_calls(
 				result.extend(item if isinstance(item, tuple) else (item,))
 		return result
 
-	def receiver(start: int, end: int) -> str:
+	resolved: dict[tuple[int, int], str | CapturedMethod] = {}
+
+	def receiver(start: int, end: int) -> str | CapturedMethod:
 		# Closing delimiters arrive inside out. Resolve against completed inner
 		# calls, keeping all replacement spans in the original coordinate system.
-		return dispatch(render(start, end))
+		span = start, end
+		if span not in resolved:
+			resolved[span] = dispatch(render(start, end))
+		return resolved[span]
 
 	for opening in groups:
 		if not tokens[opening].call_open or not opening:
@@ -1172,20 +1179,26 @@ def immediate_calls(
 			else:
 				replacements[end - 1] = target
 			call = replace(call, arguments=arguments)
-		elif tokens[end - 1].kind == "identifier":
-			if call.unknown:
+		elif call.unknown:
+			continue
+		elif call.dispatch:
+			dispatched = "call" if call.arguments is not None else "callv"
+			alias = receiver(left, end)
+			if isinstance(alias, CapturedMethod):
+				# Treat a selected method exactly like a local alias. Its receiver and binds
+				# belong to the capture site, while other evaluated operands still count.
+				if evaluated is not None and end > left + 1:
+					evaluated.append(render(left, end))
+				binding = CapturedName("identifier", tokens[left].value, line, binding=alias)
+				target = SourceToken("identifier", alias.name or "call", line, dispatch=dispatched)
+				replacements[left] = (binding, SourceToken("punctuation", ".", line), target)
+				omit.discard(left)  # The operand may itself be a projected return.
+				omit.update(range(left + 1, end))
+			elif tokens[end - 1].kind == "identifier":
+				replacements[end - 1] = replace(tokens[end - 1], dispatch=dispatched)
+			else:
 				continue
-			if call.dispatch:
-				target = replace(tokens[end - 1], dispatch="call" if call.arguments is not None else "callv")
-				alias = scope.resolve(target.value) if end == left + 1 else ""
-				if isinstance(alias, CapturedMethod):
-					# Keep the alias as the receiver so resolution can use its captured instance.
-					replacements[left] = (
-						tokens[left], SourceToken("punctuation", ".", line), replace(target, value=alias.name or "call"),
-					)
-				else:
-					replacements[end - 1] = target
-		else:
+		elif tokens[end - 1].kind != "identifier":
 			continue
 		# Materialize before omitting the bind wrappers that contain these spans.
 		arguments: list[SourceToken] = []
@@ -1231,7 +1244,7 @@ def immediate_calls(
 			if forwarded := object_member(arguments, arg_groups, scope, alias.name, spans):
 				name, forwarded_args = forwarded
 				replacements[left] = (
-					tokens[left], SourceToken("punctuation", ".", line), replace(target, value=name),
+					binding, SourceToken("punctuation", ".", line), replace(target, value=name),
 				)
 				unpacked: list[SourceToken] = []
 				if forwarded_args is None:
