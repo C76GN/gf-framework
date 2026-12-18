@@ -1062,7 +1062,14 @@ func _begin_model_capture(schedule: Dictionary) -> Dictionary:
 		var model: GFModel = _get_model_from_snapshot_entry(entry)
 		if model == null:
 			return _make_capture_failure("Model changed before capture.", &"source_changed")
-		var source: Dictionary = model.get_snapshot_source()
+		# 只在取得视图时核对具体脚本，不在每一步版本复核中重复反射。
+		var script: Script = model.get_script()
+		var declared: bool = (
+			script != null
+			and _GF_VARIANT_ACCESS_SCRIPT.count_script_methods(script, &"get_snapshot_source")
+			> _GF_VARIANT_ACCESS_SCRIPT.count_script_methods(script.get_base_script(), &"get_snapshot_source")
+		)
+		var source: Dictionary = model.get_snapshot_source() if declared else {}
 		var revision: Variant = source.get("revision")
 		var immutable: bool = is_same(
 			source.get("immutable"),
@@ -1806,7 +1813,7 @@ func _build_model_restore_plan(data: Dictionary) -> Dictionary:
 			var journal: _ValueTreeRollback = _ValueTreeRollback.new()
 			journal.remember(before, observed)
 			restore_entry["journal"] = journal
-			restore_entry["before"] = before.duplicate(false)
+			restore_entry["before"] = before
 			restore_entry["target"] = _GF_VARIANT_ACCESS_SCRIPT.copy_snapshot_tree(target)
 		else:
 			restore_entry["before"] = _GF_VARIANT_ACCESS_SCRIPT.copy_snapshot(before)
@@ -2261,7 +2268,7 @@ class _ValueTreeRollback:
 	func remember(value: Variant, observed: Variant) -> void:
 		if not _is_container(value):
 			return
-		_borrowed.append(not _originals.is_empty() and is_same(value, observed))
+		_borrowed.append(is_same(value, observed))
 		_originals.append(value)
 		_saved.append(
 			_GF_VARIANT_ACCESS_SCRIPT.duplicate_graph(

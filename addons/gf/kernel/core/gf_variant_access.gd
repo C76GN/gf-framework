@@ -259,6 +259,23 @@ static func to_json_compatible(
 	return _convert_json(value, state)
 
 
+## 统计同名方法，包括 GDScript 保留的每一层继承声明。
+## [br]
+## @api framework_internal
+## [br]
+## @param script: 要检查的脚本，空脚本计为零。
+## [br]
+## @param method_name: 目标方法名。
+## [br]
+## @return 脚本方法表中同名声明的数目。
+static func count_script_methods(script: Script, method_name: StringName) -> int:
+	var count: int = 0
+	if script != null:
+		for method: Dictionary in script.get_script_method_list():
+			if method.get("name") == method_name:
+				count += 1
+	return count
+
 ## 判断调用是否符合可见的方法签名。处理默认参数、可变参数以及 bind 和 unbind。
 ## [br]
 ## @api framework_internal

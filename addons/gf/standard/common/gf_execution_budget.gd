@@ -780,15 +780,17 @@ class OperationAllowance extends RefCounted:
 	## [br]
 	## @param budget: 对应的帧预算或整次预算。
 	## [br]
-	## @return 已计费步数仍在当前上限以内时返回 true。
-	func within_steps(budget: GFExecutionBudget) -> bool:
+	## @param needs_step: 暂停前需确认还能继续执行，不实际预留或计费。
+	## [br]
+	## @return 已计费步数及所需步骤仍在上限以内时返回 true。
+	func within_steps(budget: GFExecutionBudget, needs_step: bool = false) -> bool:
 		var proposed: int = _charged + int(_reserved)
-		var exhausted: bool = _reserved and steps_exhausted()
+		var exhausted: bool = (_reserved or needs_step) and steps_exhausted()
 		var used: int = maxi(
 			proposed,
 			budget.get_steps()
 		)
-		var allowed: bool = budget.max_steps <= 0 or used <= budget.max_steps
+		var allowed: bool = budget.max_steps <= 0 or used <= budget.max_steps - int(needs_step)
 		if not exhausted and allowed:
 			return true
 		budget._mark_violation(

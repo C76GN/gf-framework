@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFModel" path="addons/gf/kernel/base/gf_model.gd" module="kernel" extends="Object" classDigest="b164ae897284ac83b87e77d81dd49354f2ef5ab1845d3e024c976b23d078c210">
+<class name="GFModel" path="addons/gf/kernel/base/gf_model.gd" module="kernel" extends="Object" classDigest="05b59cf0a0f66a66cf651ee73fe1cf02e87e5a18a5cfb09b5b484a972a86b389">
 	<description>GFModel: 数据层抽象基类。
 负责管理应用数据和业务状态。
 子类可以实现 'init'、'async_init'、'ready'、'begin_activation'、
@@ -155,6 +155,7 @@ Godot 4 支持在 void 函数内部使用 await，框架的 Gf.init() 会串行�
 		<member kind="method" name="get_snapshot_source">
 			<signature>func get_snapshot_source() -&gt; Dictionary:</signature>
 			<description>为有帧预算的捕获取得常数成本的只读视图。默认不支持，不调用 to_dict()。
+每个具体脚本须显式覆写此方法。仅增加行为的子类可以转调父类。
 项目须保证视图与 to_dict() 的持久化字段一致。不可变视图在整个捕获期间保持不变。
 可变视图的单调版本必须覆盖全部相关写入，包括嵌套原地修改和改后改回。此回调不得复制整棵树。</description>
 			<tags>

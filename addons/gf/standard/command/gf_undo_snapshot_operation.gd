@@ -510,7 +510,11 @@ func _check_boundary(
 ) -> bool:
 	# 帧预留失败也必须先确认整次期限，避免把已超时的操作和历史锁留给下一帧。
 	if not publish and _total != null:
-		if not _total.check_time_for_framework() or not _allowance.within_time(_total):
+		if (
+			not _total.check_time_for_framework()
+			or not _allowance.within_time(_total)
+			or not _allowance.within_steps(_total, true)
+		):
 			_interrupt(_total)
 			return false
 	return _admit(

@@ -2863,6 +2863,32 @@ class ReentrantHistoryCommand extends GFUndoableCommand:
 		return true
 
 
+func test_history_restore_exhausted_total_fails_on_the_last_useful_frame() -> void:
+	for frame_cap: int in [1, 2, 3]:
+		var history: GFCommandHistoryUtility = GFCommandHistoryUtility.new()
+		var original: GFUndoableCommand = GFUndoableCommand.new()
+		history.record(original)
+		var total: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 2 })
+		var builder: Callable = func(_row: Dictionary) -> GFUndoableCommand:
+			return GFUndoableCommand.new()
+		var operation: GFUndoSnapshotOperation = history.begin_deserialize_history(
+			GFUndoSnapshotSource.take_exclusive([{ "value": 200 }]),
+			builder,
+			false,
+			total
+		)
+		if frame_cap == 1:
+			assert_eq(operation.step(GFExecutionBudget.new({ "max_steps": 1 })), &"pending")
+			assert_true(history.is_processing_operation)
+		var status: StringName = operation.step(GFExecutionBudget.new({ "max_steps": frame_cap }))
+		assert_eq(status, &"failed")
+		assert_eq(total.get_steps(), 2)
+		assert_eq(total.get_violation_reason(), &"step_limit_exceeded")
+		assert_false(history.is_processing_operation)
+		assert_eq(history.get_undo_history(), [original])
+		history.dispose()
+
+
 func test_restore_freezes_whole_budget_before_busy_notification() -> void:
 	for mode: String in [
 		"early",
@@ -5245,14 +5271,13 @@ func test_snapshot_total_allowance_survives_reset_reconfiguration_and_clock_repl
 			GFUndoSnapshotSource.take_exclusive("new"),
 			total
 		)
+		# 保留至少一个总步骤，以便在两个有效切片之间改动预算。
+		var first: int = limit - 1
 		assert_eq(
-			op.step(GFExecutionBudget.new({ "max_steps": 3 })),
+			op.step(GFExecutionBudget.new({ "max_steps": first })),
 			&"pending"
 		)
-		assert_eq(
-			total.get_steps(),
-			3
-		)
+		assert_eq(total.get_steps(), first)
 		if timed:
 			clock.now = 100
 		match mode:

@@ -113,7 +113,16 @@ if not configured:
 
 内置的 `GFInventoryModel`、`GFLevelProgressModel` 和 `GFSlotInventoryModel` 可以单独或混合注册，直接使用默认异步保存。前两者借出已有字段，用单调修订号覆盖数量、进度和嵌套结果的写入。槽位库存把序列化的槽位行留到下一次更新，普通操作与跨库存转移都在通知前只替换变化的行。这样会多保留一份槽位数据，换来取得视图时无需遍历槽位。视图及其子容器供框架只读借用，业务要取得可修改副本时使用 `to_dict()` 或各 Model 的普通查询方法。
 
-局内调用 `get_global_snapshot_async()` 或 `get_all_models_state_async()` 时，每个 Model 都须实现 `get_snapshot_source()`，在可控的固定时间内交出与 `to_dict()` 字段一致的视图。框架在同一帧取得全部视图，之后逐个投影。只实现 `to_dict()` 的 Model 会收到 `phase = &"model_source_required"`，其同步序列化器不会被调用。加载界面等可阻塞的场景可用同步入口，或显式传入 `{"allow_blocking_model_capture": true}`，先同步隔离和复核普通 Model。该选项不能与三个 Model 工作预算同时指定。
+局内调用 `get_global_snapshot_async()` 或 `get_all_models_state_async()` 时，每个具体 Model 脚本都须亲自声明 `get_snapshot_source()`，在可控的固定时间内交出与 `to_dict()` 字段一致的视图。框架在同一帧取得全部视图，之后逐个投影。只实现 `to_dict()` 的 Model 会收到 `phase = &"model_source_required"`，其同步序列化器不会被调用。加载界面等可阻塞的场景可用同步入口，或显式传入 `{"allow_blocking_model_capture": true}`，先同步隔离和复核普通 Model。该选项不能与三个 Model 工作预算同时指定。
+
+继承父类的实现不会自动取得分帧资格。仅改变行为的子类可以显式复用父类定义。若重写了持久化字段或其辅助方法，须让同步副本与只读视图使用同一份字段定义，且版本号覆盖新增状态的每一次写入。
+
+```gdscript
+extends GFInventoryModel
+
+func get_snapshot_source() -> Dictionary:
+	return super.get_snapshot_source()
+```
 
 - 已经持有不可变版本的 Model 可返回 `{"immutable": true, "view": pinned}`。在捕获完成之前，视图及其全部后代都须保持不变。仅将外层字典设为只读不足以保证嵌套数据稳定。
 - 借出活跃数据时返回视图与单调版本。每次写入，包括嵌套数组、字典及 Packed 数组的原地修改，都要推进版本。改回原值也不得复用旧版本。版本和视图必须一起发布，禁止在半笔业务操作中让帧。框架在恢复遍历前和交付时复核版本，任何变化使本轮失败。
@@ -142,7 +151,7 @@ func transfer_all() -> void:
 
 模型默认保留进程内、单模型内的容器共享。若项目只关心值，可覆盖 `uses_snapshot_value_tree() -> bool` 返回 `true`。同步捕获、分帧捕获、恢复目标和恢复校验都按值处理。共享字段会展开成独立副本，传给恢复入口的原始类型和容器类型约束会保留，深度和总量限制不变。项目要在一次事务中保持策略不变。
 
-恢复前会两次读取值树 Model 的现场，识别同一位置借出的容器。框架逐位置保留原引用及浅副本，失败时先还原内容再交回 Model，最后复核值和借出的引用。如果项目在回滚回调中自行拆散这些引用，结果为 `rolled_back=false`。恢复期间的 `to_dict()` 必须只读。日志和目标都按展开后的节点数占用空间，不查图身份桶。完成首次导入后，用 `godot --headless --script res://tools/benchmarks/model_projection.gd -- restore` 运行同内容独立容器的恢复基准。单 Model 恢复仍可能占用完整一帧。
+恢复前会两次读取值树 Model 的现场，识别同一位置借出的容器。两次均返回同一根字典时，回滚须把修复后的原根交回 Model，原持有者仍可读取它。`from_dict()` 须允许输入和当前根为同一对象。框架沿日志复核原值和已识别的借用位置，不承诺任意深层容器的身份。如果项目在回滚回调中自行拆散这些引用，结果为 `rolled_back=false`。恢复期间的 `to_dict()` 必须只读。日志和目标都按展开后的节点数占用空间，不查图身份桶。完成首次导入后，用 `godot --headless --script res://tools/benchmarks/model_projection.gd -- restore` 运行同内容独立容器的恢复基准。单 Model 恢复仍可能占用完整一帧。
 
 | 选项 | 默认值 | 含义 |
 | --- | ---: | --- |
@@ -196,6 +205,8 @@ var snapshot: Dictionary = result.snapshot
 自定义服务选择支持分帧保存时提供 `begin_global_history_capture()`，返回包含 `step` 和 `matches` 的字典。`step(steps)` 每次接收正整数，未完成时返回 `{"ok": false, "error_kind": "pending"}`，成功时交出独占、可跨帧读取的 `data` 字典。服务检测到来源变化时返回 `error_kind="source_changed"`。只读的 `matches()` 返回布尔值，覆盖所有会改变序列化结果的状态。缺少协议时该模式直接失败。
 
 全局快照载荷固定包含精确整数 `format_version: 1` 与 `models: Dictionary`，可选包含 `command_history: Dictionary`。restore 会拒绝缺少版本、bool/float/字符串形式的版本 `1`、旧式命令历史 Array、非字符串 Model key 或其他畸形载荷；本次变更不提供旧格式兼容层。迁移时应重新捕获存档，或由项目层先把旧数据转换成版本 `1` 且 Model key 集合完整的载荷，再调用 GF restore。
+
+需要保留整数类型的本地存档可以用 `FileAccess.store_var()` 和 `get_var()` 往返。使用 JSON 文本时，Godot 解析数字会得到浮点数。项目解码器须先验证并还原整数类型的 `format_version`。
 
 快照内容会先转换为 JSON 兼容数据，避免 `NaN`、对象引用、资源或不可表示类型在后续 `JSON.stringify()` 时才暴露问题。GF 只保证成功 Result 中的 `snapshot` 适合交给项目存储层继续处理；压缩、加密、签名和后续格式迁移仍属于项目策略。
 

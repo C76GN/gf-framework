@@ -187,7 +187,7 @@ func clear() -> void:
 func get_snapshot_source() -> Dictionary:
 	return {
 		"revision": _snapshot_revision,
-		"view": { "items": _stacks },
+		"view": _inventory_state(_stacks),
 	}
 
 
@@ -202,7 +202,14 @@ func to_dict() -> Dictionary:
 	var serialized: Dictionary = {}
 	for item_id: StringName in _stacks:
 		serialized[String(item_id)] = _get_stack_record(item_id).duplicate(true)
-	return { "items": serialized }
+	return _inventory_state(serialized)
+
+
+## 同步副本与只读视图共用持久化字段。
+## [br]
+## @api private
+func _inventory_state(items: Dictionary) -> Dictionary:
+	return { "items": items }
 
 
 ## 从字典恢复库存状态。

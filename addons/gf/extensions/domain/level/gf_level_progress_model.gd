@@ -231,11 +231,18 @@ func clear_progress() -> void:
 func get_snapshot_source() -> Dictionary:
 	return {
 		"revision": _snapshot_revision,
-		"view": {
-			"unlocked_levels": _unlocked_levels,
-			"completed_levels": _completed_levels,
-			"level_results": _level_results,
-		},
+		"view": _level_state(false),
+	}
+
+
+## 同步保存仅在字段边界把键转为文本并隔离数据，分帧捕获借出原字典。
+## [br]
+## @api private
+func _level_state(copy_fields: bool) -> Dictionary:
+	return {
+		"unlocked_levels": _stringify_key_dictionary(_unlocked_levels) if copy_fields else _unlocked_levels,
+		"completed_levels": _stringify_key_dictionary(_completed_levels) if copy_fields else _completed_levels,
+		"level_results": _stringify_key_dictionary(_level_results) if copy_fields else _level_results,
 	}
 
 
@@ -247,11 +254,7 @@ func get_snapshot_source() -> Dictionary:
 ## [br]
 ## @schema return: Dictionary，包含 unlocked_levels、completed_levels 与 level_results 三个 String 键字典。
 func to_dict() -> Dictionary:
-	return {
-		"unlocked_levels": _stringify_key_dictionary(_unlocked_levels),
-		"completed_levels": _stringify_key_dictionary(_completed_levels),
-		"level_results": _stringify_key_dictionary(_level_results),
-	}
+	return _level_state(true)
 
 
 ## 反序列化进度。

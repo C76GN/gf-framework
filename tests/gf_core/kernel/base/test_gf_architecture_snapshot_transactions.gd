@@ -2484,6 +2484,56 @@ func test_value_tree_restore_detaches_typed_targets_and_restores_borrowed_edges_
 		architecture.dispose()
 
 
+class BorrowedWallet extends GFModel:
+	var state: Dictionary = { "coins": 5 }
+	var detach: bool = false
+
+
+	func get_save_key() -> StringName:
+		return &"wallet"
+
+
+	func uses_snapshot_value_tree() -> bool:
+		return true
+
+
+	func to_dict() -> Dictionary:
+		return state
+
+
+	func from_dict(data: Dictionary) -> void:
+		if data.has("reject"):
+			state.clear()
+			state = { "coins": -1 }
+			return
+		state = data.duplicate() if detach else data
+
+
+func test_rollback_keeps_a_borrowed_root_and_detects_an_equal_but_detached_copy() -> void:
+	for asynchronous: bool in [false, true]:
+		for global: bool in [false, true]:
+			for detach: bool in [false, true]:
+				var architecture: GFArchitecture = GFArchitecture.new()
+				var wallet: BorrowedWallet = BorrowedWallet.new()
+				wallet.detach = detach
+				assert_true(await architecture.register_model_instance(wallet))
+				var held: Dictionary = wallet.state
+				var models: Dictionary = { "wallet": { "reject": true } }
+				var result: Dictionary
+				if global:
+					var snapshot: Dictionary = { "format_version": 1, "models": models }
+					result = await architecture.restore_global_snapshot_async(snapshot) if asynchronous else architecture.restore_global_snapshot(snapshot)
+				else:
+					result = await architecture.restore_all_models_state_async(models) if asynchronous else architecture.restore_all_models_state(models)
+				assert_false(result["ok"])
+				assert_eq(result["rolled_back"], not detach, str(result))
+				assert_eq(held["coins"], 5)
+				assert_eq(is_same(held, wallet.state), not detach)
+				wallet.state["coins"] = 7
+				assert_eq(held["coins"], 5 if detach else 7)
+				architecture.dispose()
+
+
 func test_value_tree_restore_rejects_over_limit_or_cyclic_inputs_before_from_dict() -> void:
 	var architecture: GFArchitecture = GFArchitecture.new()
 	var model: TreeRestoreModel = TreeRestoreModel.new()
