@@ -764,13 +764,14 @@ func _read_xlsx_shared_strings(
 			break
 		if (
 			strict
-			and in_text
-			and parser.get_node_type() == XMLParser.NODE_ELEMENT
+			and in_shared_string
+			and ignored_depth == 0
+			and not parser.accepts_string_event("si")
 		):
 			return _make_xlsx_shared_strings_result(
 				false,
 				result,
-				GFDiagnosticMessage.create("config_pipeline.validation.invalid_cell_text", "An XLSX text or value element cannot contain child elements.")
+				GFDiagnosticMessage.create("config_pipeline.validation.invalid_cell_content", "An XLSX shared string must contain plain text or rich text runs.")
 			)
 		ignored_depth = _xlsx_ignored_depth(parser, ignored_depth)
 		if ignored_depth > 0:
@@ -1511,8 +1512,7 @@ func _parse_xlsx_sheet(
 			strict
 			and in_cell
 			and ignored_depth == 0
-			and parser.owner == "c"
-			and not parser.character_data().lstrip(" \t\r\n").is_empty()
+			and not parser.accepts_cell_event(value_source)
 		):
 			return _make_xlsx_parse_failure(
 				GFDiagnosticMessage.create("config_pipeline.validation.invalid_cell_content", "An XLSX cell must have a single compatible value source."),
@@ -3190,6 +3190,16 @@ class _XlsxDocument extends XMLParser:
 	## @api private
 	var _container: String = ""
 
+	## 每个字符串独立选择普通文本或一组富文本段。
+	## [br]
+	## @api private
+	var _text_kind: String = ""
+
+	## 富文本段必须有一个 t，可在之前声明格式。
+	## [br]
+	## @api private
+	var _run_child: String = ""
+
 
 	# --- 框架内部方法 ---
 
@@ -3298,6 +3308,72 @@ class _XlsxDocument extends XMLParser:
 			if _path[index] != expected[index]:
 				return false
 		return true
+
+
+	## 检查单元格直属的字符和内联正文，保留公式与缓存值各自的规则。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param source: 当前单元格的取值标签。
+	## [br]
+	## @return 当前事件是否符合内容规则。
+	func accepts_cell_event(source: String) -> bool:
+		if owner == "c":
+			return character_data().lstrip(" \t\r\n").is_empty()
+		return source != "is" or accepts_string_event("is")
+
+
+	## is 与 si 使用相同的正文规则。先查上一段字符的归属，再接收当前标签。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param root: 内联或共享字符串节点。
+	## [br]
+	## @return 字符和正文结构是否有效。
+	func accepts_string_event(root: String) -> bool:
+		var run: bool = owner == "r" and _container == root
+		if owner != root and not run:
+			return owner != "t" or get_node_type() != XMLParser.NODE_ELEMENT
+		if not character_data().lstrip(" \t\r\n").is_empty():
+			return false
+		if get_node_type() == XMLParser.NODE_ELEMENT_END:
+			if run:
+				return _run_child == "t"
+			_text_kind = ""
+			return true
+		if get_node_type() != XMLParser.NODE_ELEMENT:
+			return true
+		var tag: String = get_node_name().get_slice(
+			":",
+			get_node_name().get_slice_count(":") - 1
+		)
+		if run:
+			if tag == "rPr" and not _run_child.is_empty():
+				return false
+			if tag != "t" and tag != "rPr":
+				return false
+			if _run_child == "t":
+				return false
+			_run_child = tag
+			return true
+		if tag in [
+			"phoneticPr",
+			"rPh",
+			"extLst",
+		]:
+			return true
+		if (
+			tag == "r"
+			and _text_kind != "t"
+			and not is_empty()
+		):
+			_text_kind = tag
+			_run_child = ""
+			return true
+		if tag == "t" and _text_kind.is_empty():
+			_text_kind = tag
+			return true
+		return false
 
 
 	## 只有直接文本和富文本片段可以提供字符串内容。
