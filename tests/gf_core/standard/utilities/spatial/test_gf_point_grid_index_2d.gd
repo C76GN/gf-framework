@@ -445,14 +445,58 @@ func test_grid_exact_external_filter_matches_linear_scan() -> void:
 
 func test_full_width_query_starts_at_requested_cell_row_and_keeps_output_tail() -> void:
 	var grid: GFPointGridIndex2D = GFPointGridIndex2D.new()
-	# 前一格行有三个点。目标格行从格号 2 开始，对应行号列的偏移 3。
+	var xs: PackedInt32Array = PackedInt32Array(
+		[
+			0,
+			0,
+			0,
+		]
+	)
+	var ys: PackedInt32Array = PackedInt32Array(
+		[
+			0,
+			10,
+			20,
+		]
+	)
+	var center: Vector2i = Vector2i(0, 10)
+	var output: PackedInt32Array = PackedInt32Array([77, 88])
+	assert_eq(
+		grid.rebuild(
+			xs,
+			ys,
+			10
+		),
+		OK
+	)
+	assert_eq(
+		grid.count_candidates(center, 0),
+		1
+	)
+	assert_eq(
+		grid.query_into(
+			center,
+			0,
+			output
+		),
+		1
+	)
+	assert_eq(
+		output,
+		PackedInt32Array([1, 88])
+	)
+
+
+func test_full_width_query_distinguishes_grid_row_cell_offset_and_input_row() -> void:
+	var grid: GFPointGridIndex2D = GFPointGridIndex2D.new()
+	# 格行 1 从格号 2 开始。偏移 3 对应原行 4，查询按格顺序返回原行 4、3。
 	var xs: PackedInt32Array = PackedInt32Array(
 		[
 			0,
 			10,
 			11,
-			9,
 			10,
+			9,
 			0,
 		]
 	)
@@ -498,8 +542,8 @@ func test_full_width_query_starts_at_requested_cell_row_and_keeps_output_tail() 
 		output,
 		PackedInt32Array(
 			[
-				3,
 				4,
+				3,
 				99,
 			]
 		)
@@ -516,7 +560,7 @@ func test_full_width_query_starts_at_requested_cell_row_and_keeps_output_tail() 
 	)
 	assert_eq(
 		exact,
-		PackedInt32Array([3, 4])
+		PackedInt32Array([4, 3])
 	)
 	var short_buffer: PackedInt32Array = PackedInt32Array([77])
 	assert_eq(
@@ -550,8 +594,8 @@ func test_full_width_query_starts_at_requested_cell_row_and_keeps_output_tail() 
 		output,
 		PackedInt32Array(
 			[
-				3,
 				4,
+				3,
 				5,
 			]
 		)
@@ -560,11 +604,13 @@ func test_full_width_query_starts_at_requested_cell_row_and_keeps_output_tail() 
 
 func test_indexed_members_can_lose_and_regain_eligibility_without_rebuild() -> void:
 	var grid: GFPointGridIndex2D = GFPointGridIndex2D.new()
+	# (11, 1) 在闭方框内、圆外。(19, 0) 在方框外，仍是同格候选。
 	var xs: PackedInt32Array = PackedInt32Array(
 		[
 			11,
 			9,
 			10,
+			11,
 			19,
 		]
 	)
@@ -573,6 +619,7 @@ func test_indexed_members_can_lose_and_regain_eligibility_without_rebuild() -> v
 			0,
 			0,
 			0,
+			1,
 			0,
 		]
 	)
@@ -582,6 +629,7 @@ func test_indexed_members_can_lose_and_regain_eligibility_without_rebuild() -> v
 			1,
 			2,
 			3,
+			4,
 		]
 	)
 	var flags: PackedByteArray = PackedByteArray(
@@ -589,6 +637,7 @@ func test_indexed_members_can_lose_and_regain_eligibility_without_rebuild() -> v
 			1,
 			1,
 			0,
+			1,
 			1,
 		]
 	)
@@ -651,7 +700,7 @@ func test_omitted_member_requires_updated_input_and_original_row_mapping() -> vo
 		[
 			0,
 			0,
-			0,
+			2,
 		]
 	)
 	assert_eq(
