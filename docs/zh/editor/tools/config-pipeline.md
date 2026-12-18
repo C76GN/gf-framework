@@ -242,7 +242,7 @@ source.schema_options = {
 
 启用后，表头可以写成 `id:int!`、`name:string`、`power:float`。冒号前是生成后的字段名，冒号后是通用值类型；`!` 表示必填且不允许 `null`，`?` 表示允许空值。支持的类型包括 `any`、`bool`、`int`、`float`、`string`、`string_name`、`vector2`、`vector2i`、`color`、`dictionary` 和 `array`。导入到资源中的记录字段会被清理为 `id`、`name`、`power` 这样的稳定字段名。
 
-启用字段转换后，`allow_ai:bool` 接受 `true/1/y/yes/on` 和 `false/0/n/no/off`。普通与严格导表均只接受数值 0 和 1。普通导表、独立运行时及保留原始记录的行为见[布尔列转换](config-pipeline-layout.md#boolean-column-input)。
+启用字段转换后，`allow_ai:bool` 接受 `true/1/y/yes/on` 和 `false/0/n/no/off`。严格模式只接受数值 0 和 1，普通模式按 Schema 的转换规则处理。普通导表、独立运行时及保留原始记录的行为见[布尔列转换](config-pipeline-layout.md#boolean-column-input)。
 
 若字段名和类型分两行填写，在上例的选项中再设置 `source.schema_options["typed_header_type_row"] = true`。第一行写字段名，第二行写类型声明。类型行只用于生成 Schema，最终记录从第三行开始。
 

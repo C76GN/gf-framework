@@ -468,19 +468,19 @@ func _decimal_boolean(text: String) -> int:
 ## @api private
 ## [br]
 func _try_coerce_bool(value: Variant, options: Dictionary) -> Dictionary:
-	var table: bool = options.has("__gf_table_booleans")
+	var policy: StringName = GFVariantData.get_option_string_name(options, "__gf_table_booleans")
 	if value is bool:
 		return _make_coerce_result(true, value)
 	if value is int or value is float:
 		var number: float = GFVariantData.to_float(value)
-		if not table or number in [0.0, 1.0]:
+		if policy != &"strict" or number in [0.0, 1.0]:
 			return _make_coerce_result(
 				true,
 				number != 0.0
 			)
 	elif value is String or value is StringName:
 		var text: String = GFVariantData.to_text(value).strip_edges().to_lower()
-		var native: int = options.get("source_scalar_type", TYPE_STRING) if table else TYPE_STRING
+		var native: int = options.get("source_scalar_type", TYPE_STRING) if policy != &"" else TYPE_STRING
 		if native == TYPE_FLOAT:
 			var bit: int = _decimal_boolean(text)
 			if bit >= 0:
@@ -491,7 +491,7 @@ func _try_coerce_bool(value: Variant, options: Dictionary) -> Dictionary:
 			text = ""
 		elif native == TYPE_NIL:
 			text = ""
-		if table and text in ["y", "n"]:
+		if policy != &"" and text in ["y", "n"]:
 			return _make_coerce_result(
 				true,
 				text == "y"
@@ -504,7 +504,7 @@ func _try_coerce_bool(value: Variant, options: Dictionary) -> Dictionary:
 	var text_input: bool = value is String or value is StringName
 	return _make_coerce_result(
 		false,
-		false if table or text_input else GFVariantData.to_bool(value),
+		false if policy == &"strict" or text_input else GFVariantData.to_bool(value),
 		GFDiagnosticMessage.create("config_pipeline.validation.coerce_bool", "值无法转换为 bool。")
 	)
 

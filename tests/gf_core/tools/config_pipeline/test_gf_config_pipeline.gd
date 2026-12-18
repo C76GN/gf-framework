@@ -2854,10 +2854,10 @@ func test_xlsx_sparse_projection_keeps_types_with_each_physical_row() -> void:
 	]
 	var path: String = "user://gf_flag_rows_" + GFUuid.generate_v4() + ".xlsx"
 	var sheet: String = _xlsx_sheet_xml(rows)
-	for duplicate: bool in [false, true]:
+	for repeated_row: bool in [false, true]:
 		for text_first: bool in [false, true]:
 			var first: String = '<row r="2"><c r="A2"><v>8</v></c><c r="C2" t="%s"><v>1.0</v></c></row>' % ("str" if text_first else "n")
-			var n: int = 2 if duplicate else 3
+			var n: int = 2 if repeated_row else 3
 			var second: String = (
 				'<row r="%d"><c r="A%d"><v>9</v></c><c r="C%d" %s</c></row>'
 				% [
@@ -2883,7 +2883,7 @@ func test_xlsx_sparse_projection_keeps_types_with_each_physical_row() -> void:
 					{ "strict": strict }
 				)
 				var valid: bool = not text_first
-				if strict and duplicate:
+				if strict and repeated_row:
 					valid = false
 				assert_eq(
 					GFVariantData.get_option_bool(result, "success"),
@@ -3064,6 +3064,29 @@ func test_xlsx_keeps_native_numbers_distinct_from_text_only_for_boolean_conversi
 						FileAccess.get_sha256(profile.output_path),
 						digest
 					)
+
+			if not structured:
+				schema.fail_on_coerce_error = false
+				source.source_path = _write_xlsx_with_xml_overrides(
+					root + ".xlsx",
+					"Items",
+					rows,
+					{ "worksheet": xml.replace(target, 't="n"><v>1e+</v>') }
+				)
+				var fallback: Dictionary = pipeline.build_table(source, options)
+				assert_eq(
+					GFVariantData.get_option_bool(fallback, "success"),
+					not strict
+				)
+				if fallback.success:
+					var table: GFConfigTableResource = _get_table_from_result(fallback)
+					assert_true(
+						is_same(
+							table.records[0].get("flag"),
+							false
+						)
+					)
+				schema.fail_on_coerce_error = true
 
 
 func test_structured_boolean_token_stays_explicit_from_cells_to_disk() -> void:
@@ -3278,14 +3301,8 @@ func test_boolean_fields_follow_schema_missing_defaults_and_keep_the_runtime_num
 			)
 			if value != '"unknown"':
 				var ordinary: Dictionary = pipeline.build_table(source)
-				assert_eq(
+				assert_true(
 					GFVariantData.get_option_bool(ordinary, "success"),
-					value in [
-						"0",
-						"1",
-						"true",
-						"false",
-					],
 					value
 				)
 				if ordinary.success:
@@ -3315,10 +3332,7 @@ func test_boolean_fields_follow_schema_missing_defaults_and_keep_the_runtime_num
 			last == 1
 		)
 		var ordinary: Dictionary = pipeline.build_table(source)
-		assert_eq(
-			GFVariantData.get_option_bool(ordinary, "success"),
-			last == 1
-		)
+		assert_true(GFVariantData.get_option_bool(ordinary, "success"))
 		if ordinary.success:
 			var table: GFConfigTableResource = _get_table_from_result(ordinary)
 			assert_eq(
@@ -3335,7 +3349,7 @@ func test_boolean_fields_follow_schema_missing_defaults_and_keep_the_runtime_num
 			)
 
 
-func test_table_boolean_errors_always_block_publication() -> void:
+func test_table_boolean_errors_honor_the_ordinary_schema_policy_only() -> void:
 	var schema: GFConfigTableSchema = GFConfigTableSchema.new()
 	schema.table_name = &"items"
 	schema.coerce_values = true
@@ -3352,11 +3366,32 @@ func test_table_boolean_errors_always_block_publication() -> void:
 	for strict: bool in [false, true]:
 		for fail_on_error: bool in [false, true]:
 			schema.fail_on_coerce_error = fail_on_error
-			var built: Dictionary = pipeline.build_table(
-				source,
-				{ "strict": strict }
-			)
-			assert_false(GFVariantData.get_option_bool(built, "success"))
+			for raw: bool in [false, true]:
+				source.coerce_records = not raw
+				var built: Dictionary = pipeline.build_table(
+					source,
+					{ "strict": strict }
+				)
+				assert_eq(
+					GFVariantData.get_option_bool(built, "success"),
+					not strict and not fail_on_error
+				)
+				if built.success:
+					var table: GFConfigTableResource = _get_table_from_result(built)
+					if raw:
+						assert_true(
+							is_same(
+								table.records[0].get("flag"),
+								"perhaps"
+							)
+						)
+					else:
+						assert_true(
+							is_same(
+								table.records[0].get("flag"),
+								false
+							)
+						)
 
 
 func test_boolean_validation_keeps_raw_blanks_and_checks_trailing_cell_width() -> void:
