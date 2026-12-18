@@ -1039,7 +1039,9 @@ func _normalize_scalar(
 		return GFVariantData.duplicate_graph(value)
 	var scalar_options: Dictionary = _options
 	if value_type == GFConfigTableColumn.ValueType.BOOL and _options.has("__gf_table_booleans"):
-		var location: Dictionary = _field_location(segments)
+		# Schema 已为当前字段选择了输入或默认值。嵌套标量仍按自身路径取类型。
+		var use_field_type: bool = _options.has("source_scalar_type") and segments == _segments(_options)
+		var location: Dictionary = _options if use_field_type else _field_location(segments)
 		scalar_options = { "__gf_table_booleans": _options["__gf_table_booleans"], "source_scalar_type": location.get("source_scalar_type", TYPE_STRING), }
 	var report: Dictionary = column.try_coerce_value(value, scalar_options)
 	if not report["ok"]:

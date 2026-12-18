@@ -2918,6 +2918,125 @@ func test_xlsx_sparse_projection_keeps_types_with_each_physical_row() -> void:
 					)
 
 
+func test_xlsx_blank_boolean_defaults_use_schema_types_in_flat_mapped_and_structured_rows() -> void:
+	var root: String = "user://gf_default_flag_" + GFUuid.generate_v4()
+	var rows: Array[PackedStringArray] = [
+		PackedStringArray(
+			[
+				"id",
+				"#skip",
+				"flag",
+			]
+		),
+	]
+	var cells: Array[String] = [
+		'<c r="C2"/>',
+		'<c r="C3" t="n"><v/></c>',
+		'<c r="C4" t="b"><v/></c>',
+		'<c r="C5" t="inlineStr"><is><t/></is></c>',
+		'<c r="C6"><v>0.0</v></c>',
+		'<c r="C7"><v>1e0</v></c>',
+	]
+	var body: String = ""
+	for index: int in cells.size():
+		var n: int = index + 2
+		body += (
+			'<row r="%d"><c r="A%d"><v>%d</v></c><c r="B%d"/>%s</row>'
+			% [
+				n,
+				n,
+				n,
+				n,
+				cells[index],
+			]
+		)
+	var sheet: String = _xlsx_sheet_xml(rows).replace(
+		"</sheetData>",
+		body + "</sheetData>"
+	)
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.source_path = _write_xlsx_with_xml_overrides(
+		root + ".xlsx",
+		"Items",
+		rows,
+		{ "worksheet": sheet }
+	)
+	source.table_name = &"flags"
+	var schema: GFConfigTableSchema = GFConfigTableSchema.new()
+	schema.table_name = &"flags"
+	schema.coerce_values = true
+	schema.fail_on_coerce_error = false
+	var flag: GFConfigTableColumn = _make_column(&"flag", GFConfigTableColumn.ValueType.BOOL)
+	flag.required = false
+	flag.default_value = "true"
+	schema.columns.append(_make_column(&"id", GFConfigTableColumn.ValueType.INT))
+	schema.columns.append(flag)
+	source.schema = schema
+	source.coerce_records = true
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"flags"
+	profile.sources.append(source)
+	profile.output_path = _track_path(root + ".tres")
+	source.parse_options = {
+		"comment_column_prefixes": ["#"],
+	}
+	_check_default_flags(profile)
+	flag.type_definition = GFConfigTypeDefinition.new()
+	flag.type_definition.scalar_type = GFConfigTableColumn.ValueType.BOOL
+	_check_default_flags(profile)
+	source.parse_options = {
+		"layout": {
+			"header_rows": [1],
+			"columns": [
+				{
+					"column": 1,
+					"path": ["id"],
+				},
+				{
+					"column": 3,
+					"path": ["flag"],
+				},
+			],
+		},
+	}
+	_check_default_flags(profile)
+
+
+func _check_default_flags(profile: GFConfigPipelineProfile) -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	for strict: bool in [false, true]:
+		var options: Dictionary = { "strict": strict, "write_manifest": false }
+		var dry: Dictionary = pipeline.export_profile(
+			profile,
+			options.merged({ "dry_run": true })
+		)
+		assert_true(
+			GFVariantData.get_option_bool(dry, "success"),
+			str(dry).left(700)
+		)
+		var saved: Dictionary = pipeline.export_profile(profile, options)
+		assert_true(
+			GFVariantData.get_option_bool(saved, "success"),
+			str(saved).left(700)
+		)
+		if not GFVariantData.get_option_bool(saved, "success"):
+			continue
+		var flags: Array = []
+		for record: Dictionary in _load_database_resource(profile.output_path).tables[0].records:
+			flags.append(record.get("flag"))
+		assert_eq(
+			flags,
+			[
+				true,
+				true,
+				true,
+				true,
+				false,
+				true,
+			]
+		)
+
+
 func test_xlsx_keeps_native_numbers_distinct_from_text_only_for_boolean_conversion() -> void:
 	var root: String = "user://gf_native_flag_" + GFUuid.generate_v4()
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()

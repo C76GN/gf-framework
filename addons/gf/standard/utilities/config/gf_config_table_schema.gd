@@ -1659,6 +1659,9 @@ func _coerce_record_for_validation(
 			),
 			true
 		)
+		if not has_value:
+			# 保留原单元格位置供诊断。类型只描述实际参与转换的默认值。
+			coerce_options["source_scalar_type"] = typeof(source_value)
 		var coerce_result: Dictionary = column.try_coerce_value(source_value, coerce_options)
 		result[field_key] = GFVariantData.get_option_value(coerce_result, "value")
 		if column.type_definition != null:
