@@ -2864,7 +2864,11 @@ class ReentrantHistoryCommand extends GFUndoableCommand:
 
 
 func test_history_restore_exhausted_total_fails_on_the_last_useful_frame() -> void:
-	for frame_cap: int in [1, 2, 3]:
+	for frame_cap: int in [
+		1,
+		2,
+		3,
+	]:
 		var history: GFCommandHistoryUtility = GFCommandHistoryUtility.new()
 		var original: GFUndoableCommand = GFUndoableCommand.new()
 		history.record(original)
@@ -2872,20 +2876,36 @@ func test_history_restore_exhausted_total_fails_on_the_last_useful_frame() -> vo
 		var builder: Callable = func(_row: Dictionary) -> GFUndoableCommand:
 			return GFUndoableCommand.new()
 		var operation: GFUndoSnapshotOperation = history.begin_deserialize_history(
-			GFUndoSnapshotSource.take_exclusive([{ "value": 200 }]),
+			GFUndoSnapshotSource.take_exclusive(
+				[
+					{ "value": 200 },
+				]
+			),
 			builder,
 			false,
 			total
 		)
 		if frame_cap == 1:
-			assert_eq(operation.step(GFExecutionBudget.new({ "max_steps": 1 })), &"pending")
+			assert_eq(
+				operation.step(GFExecutionBudget.new({ "max_steps": 1 })),
+				&"pending"
+			)
 			assert_true(history.is_processing_operation)
 		var status: StringName = operation.step(GFExecutionBudget.new({ "max_steps": frame_cap }))
 		assert_eq(status, &"failed")
-		assert_eq(total.get_steps(), 2)
-		assert_eq(total.get_violation_reason(), &"step_limit_exceeded")
+		assert_eq(
+			total.get_steps(),
+			2
+		)
+		assert_eq(
+			total.get_violation_reason(),
+			&"step_limit_exceeded"
+		)
 		assert_false(history.is_processing_operation)
-		assert_eq(history.get_undo_history(), [original])
+		assert_eq(
+			history.get_undo_history(),
+			[original]
+		)
 		history.dispose()
 
 
@@ -5277,7 +5297,10 @@ func test_snapshot_total_allowance_survives_reset_reconfiguration_and_clock_repl
 			op.step(GFExecutionBudget.new({ "max_steps": first })),
 			&"pending"
 		)
-		assert_eq(total.get_steps(), first)
+		assert_eq(
+			total.get_steps(),
+			first
+		)
 		if timed:
 			clock.now = 100
 		match mode:

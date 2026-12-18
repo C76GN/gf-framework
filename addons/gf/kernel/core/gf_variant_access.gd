@@ -276,6 +276,7 @@ static func count_script_methods(script: Script, method_name: StringName) -> int
 				count += 1
 	return count
 
+
 ## 判断调用是否符合可见的方法签名。处理默认参数、可变参数以及 bind 和 unbind。
 ## [br]
 ## @api framework_internal

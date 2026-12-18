@@ -229,10 +229,7 @@ func clear_progress() -> void:
 ## [br]
 ## @schema return: Borrowed snapshot view and monotonic revision.
 func get_snapshot_source() -> Dictionary:
-	return {
-		"revision": _snapshot_revision,
-		"view": _level_state(false),
-	}
+	return { "revision": _snapshot_revision, "view": _level_state(false), }
 
 
 ## 同步保存仅在字段边界把键转为文本并隔离数据，分帧捕获借出原字典。

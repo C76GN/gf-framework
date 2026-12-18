@@ -1067,7 +1067,10 @@ func _begin_model_capture(schedule: Dictionary) -> Dictionary:
 		var declared: bool = (
 			script != null
 			and _GF_VARIANT_ACCESS_SCRIPT.count_script_methods(script, &"get_snapshot_source")
-			> _GF_VARIANT_ACCESS_SCRIPT.count_script_methods(script.get_base_script(), &"get_snapshot_source")
+			> _GF_VARIANT_ACCESS_SCRIPT.count_script_methods(
+				script.get_base_script(),
+				&"get_snapshot_source"
+			)
 		)
 		var source: Dictionary = model.get_snapshot_source() if declared else {}
 		var revision: Variant = source.get("revision")

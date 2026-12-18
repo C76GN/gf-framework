@@ -164,7 +164,11 @@ class ImplicitBag extends SortingBag:
 
 
 func test_concrete_snapshot_sources_round_trip_the_same_fields_as_sync_saves() -> void:
-	for bag: GFInventoryModel in [GFInventoryModel.new(), SortingBag.new(), DeclaredBag.new()]:
+	for bag: GFInventoryModel in [
+		GFInventoryModel.new(),
+		SortingBag.new(),
+		DeclaredBag.new(),
+	]:
 		var architecture: GFArchitecture = GFArchitecture.new()
 		assert_true(await architecture.register_model_instance(bag))
 		bag.add_item(&"apple", 7)
@@ -174,8 +178,14 @@ func test_concrete_snapshot_sources_round_trip_the_same_fields_as_sync_saves() -
 		var saved: Dictionary = await architecture.get_global_snapshot_async(options)
 		assert_true(local["ok"])
 		assert_true(saved["ok"])
-		assert_eq(local.get("snapshot"), sync["models"])
-		assert_eq(saved.get("snapshot"), sync)
+		assert_eq(
+			local.get("snapshot"),
+			sync["models"]
+		)
+		assert_eq(
+			saved.get("snapshot"),
+			sync
+		)
 		var path: String = "user://gf_model_round_trip_%d.bin" % bag.get_instance_id()
 		var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
 		file.store_var(saved["snapshot"])
@@ -186,11 +196,23 @@ func test_concrete_snapshot_sources_round_trip_the_same_fields_as_sync_saves() -
 		file = FileAccess.open(path, FileAccess.READ)
 		var disk: Dictionary = file.get_var()
 		file.close()
-		assert_eq(DirAccess.remove_absolute(ProjectSettings.globalize_path(path)), OK)
+		assert_eq(
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path)),
+			OK
+		)
 		var restored: Dictionary = await architecture.restore_global_snapshot_async(disk)
-		assert_true(restored["ok"], str(restored))
-		assert_eq(architecture.get_global_snapshot()["snapshot"], sync)
-		assert_eq(bag.get_item_amount(&"apple"), 7)
+		assert_true(
+			restored["ok"],
+			str(restored)
+		)
+		assert_eq(
+			architecture.get_global_snapshot()["snapshot"],
+			sync
+		)
+		assert_eq(
+			bag.get_item_amount(&"apple"),
+			7
+		)
 		if bag is DeclaredBag:
 			assert_eq(bag.gold, 42)
 		architecture.dispose()
@@ -200,16 +222,19 @@ func test_inherited_view_requires_an_explicit_declaration_even_for_helper_overri
 	for bag: GFInventoryModel in [ImplicitBag.new(), ExtendedBag.new()]:
 		var architecture: GFArchitecture = GFArchitecture.new()
 		assert_true(await architecture.register_model_instance(bag))
-		for result: Dictionary in [
-			await architecture.get_all_models_state_async(),
-			await architecture.get_global_snapshot_async(),
-		]:
-			assert_eq(result["phase"], &"model_source_required")
+		for result: Dictionary in [await architecture.get_all_models_state_async(), await architecture.get_global_snapshot_async(),]:
+			assert_eq(
+				result["phase"],
+				&"model_source_required"
+			)
 			assert_false(result.has("snapshot"))
 		var sync: Dictionary = architecture.get_global_snapshot()
 		assert_true(sync["ok"])
 		if bag is ExtendedBag:
-			assert_eq(sync["snapshot"]["models"]["bag"]["gold"], 42)
+			assert_eq(
+				sync["snapshot"]["models"]["bag"]["gold"],
+				42
+			)
 		architecture.dispose()
 
 
