@@ -876,26 +876,34 @@ def local_container(tokens: list[SourceToken], start: int, scope: Scope) -> Capt
 	"""Share a literal's source spans, never expand calls that constructed its elements."""
 	if start >= len(tokens) or tokens[start].value not in ("[", "{") or tokens[-1].value not in ("]", "}"):
 		return None
-	if _postfix_pairs(tokens).get(len(tokens) - 1) != start or any(t.call_open for t in tokens[start:]):
+	if _postfix_pairs(tokens).get(len(tokens) - 1) != start or any(
+		tokens[i].call_open and tokens[i - 1].value not in ("bind", "bindv", "unbind", "Callable")
+		for i in range(start + 1, len(tokens))
+	):
 		return None
 	return CapturedContainer(tuple(_capture_names(tokens, start, scope)))
 
 
 def container_reads(tokens: list[SourceToken], scope: Scope) -> list[SourceToken]:
 	"""Feed reads back to the ordinary selection rules. Do not assume a mutable alias stays constant."""
-	if scope.class_body or not any(t.value in ("[", ".") for t in tokens):
+	if scope.class_body:
 		return tokens
 	result: list[SourceToken] = []
 	last = 0
-	assignment = assignment_position(tokens)
+	assignment = None
 	for i, token in enumerate(tokens[:-1]):
-		if token.kind != "identifier" or punct(tokens, i - 1, ".") or not scope.has_local(token.value):
+		if token.kind != "identifier":
+			continue
+		vector = i >= 2 and tokens[i - 1].call_open and tokens[i - 2].value in ("callv", "bindv")
+		if not vector and tokens[i + 1].value not in (".", "["):
+			continue
+		if punct(tokens, i - 1, ".") or not scope.has_local(token.value):
 			continue
 		binding = token.binding if isinstance(token, CapturedName) else scope.resolve(token.value)
 		if not isinstance(binding, CapturedContainer) or not binding.known:
 			continue
-		if not (punct(tokens, i + 1, ".") or punct(tokens, i + 1, "[")):
-			continue
+		if assignment is None:
+			assignment = assignment_position(tokens)
 		if i < assignment or (
 			punct(tokens, i + 1, ".") and punct(tokens, i + 3, "(")
 			and tokens[i + 2].value not in ("get", "front", "back", "pick_random", "duplicate", "slice", "values")

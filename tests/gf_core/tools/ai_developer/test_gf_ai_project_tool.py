@@ -3067,10 +3067,15 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			'[run].front().callv([Gf])', '[run].front().bind(Gf).call()',
 			'var invoke = [run][0]\ninvoke.call(Gf)', 'var invoke = [run][0].bind(Gf)\ninvoke.call()',
 			'[run.bind(Gf)][0].call()', 'var callbacks = [run]\ncallbacks.front().call(Gf)',
+			'var callbacks = [run.bind(Gf)]\ncallbacks.front().call()',
+			'var vector = [Gf]\n[run].front().callv(vector)',
 			'var services = {"gf": Gf}\n[run].back().call(services.gf)',
 			'var take = func(x): return x\n[take][0].call(run).call(Gf)',
 		)
 		unknown = (
+			'[run,other][i].bind(Gf).call()', '[run.bind(Gf),run.bind(self)][i].call()',
+			'var entries = [self]\nentries[0] = Gf\nentries.front().has_architecture()',
+			'var services = [Gf]\nopaque(services)', 'opaque(run.bind(Gf)).call()',
 			'[run,other][i].call(Gf)', 'opaque(run).call(Gf)', 'opaque(Gf).has_architecture()',
 			'opaque(Gf.has_architecture).call()', 'var obj = Gf\nopaque(obj)',
 			'var callbacks = [run]\ncallbacks[0] = other\ncallbacks[0].call(Gf)',
@@ -3081,6 +3086,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		)
 		for group, violations, pending in ((denied, len(denied), 0), (unknown, 0, len(unknown)), (local, 0, 0)):
 			source = 'extends Node\nfunc has_architecture(): return "local"\n'
+			source += 'var dispatch: Callable\nfunc opaque(value): return dispatch.call(value)\n'
 			for i, expression in enumerate(group):
 				*setup, final = expression.splitlines()
 				source += f"func sample_{i}(i):\n\tvar run = func(service): return service.has_architecture()\n"

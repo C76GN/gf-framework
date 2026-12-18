@@ -163,8 +163,18 @@ def _opaque_inputs(tokens: list[SourceToken], pairs: dict[int, int], scope: Scop
 			continue
 		callee = tokens[opening - 1].value
 		if callee in ARRAY_CALLBACKS or callee in (
-			"bind", "bindv", "unbind", "Callable", "create", "get", "set", "set_indexed", "get_indexed",
+			"unbind", "Callable", "create", "get", "set", "set_indexed", "get_indexed",
 			"print", "typeof", "is_instance_valid", "is_same",
+		):
+			continue
+		if callee in ("bind", "bindv") and (
+			end == len(tokens) - 1 or not any(
+				t.call_open and (
+					(i > end and tokens[i - 1].value in ("call", "callv"))
+					or (i < opening < pairs.get(i, i) and tokens[i - 1].value not in ARRAY_CALLBACKS)
+				)
+				for i, t in enumerate(tokens)
+			)
 		):
 			continue
 		unused = scope.owner.unused_inputs.get(callee, ()) if not punct(tokens, opening - 2, ".") else ()
@@ -172,7 +182,11 @@ def _opaque_inputs(tokens: list[SourceToken], pairs: dict[int, int], scope: Scop
 			if index in unused:
 				continue
 			left, right = ungroup(tokens, pairs, left, right)
-			if callee == "callv" and punct(tokens, left, "[") and punct(tokens, right - 1, "]"):
+			if (
+				(callee in ("callv", "bindv") or not punct(tokens, opening - 2, "."))
+				and callee not in ("Array", "Dictionary")
+				and punct(tokens, left, "[") and punct(tokens, right - 1, "]")
+			):
 				inputs.update(argument_spans(tokens, left + 1, right - 1))
 			inputs.add((left, right))
 	return inputs
@@ -977,6 +991,9 @@ class Resolver:
 			skip = declarations | ignored
 			if target:
 				skip.update(range(assignment))
+			# Indexed writes invalidate a mutable container's precise contents. The
+			# assigned receiver is still evidence, even if a later read cannot be resolved.
+			indexed_write = not target and assignment > 0 and punct(tokens, assignment - 1, "]")
 			choices = [] if self._source_only else selections(tokens, groups, read_scope)[0]
 			if choices:
 				evaluated.extend(self._callback_calls(tokens, source_path, read_scope, choices))
@@ -985,7 +1002,7 @@ class Resolver:
 			for expression in (*evaluated, tokens):
 				main = expression is tokens
 				pairs = groups if main else parentheses(expression)
-				opaque = _opaque_inputs(expression, pairs, read_scope) if main and not self._source_only else set()
+				opaque: set[tuple[int, int]] | None = None
 				for token, access in self._accesses(
 					expression, pairs, source_path, read_scope, skip if main else set(), choices if main else None,
 				):
@@ -994,10 +1011,19 @@ class Resolver:
 							yield Reference(token.line, token.value, "string_literal")
 						continue
 					owner = access.value
-					if opaque and not access.uncertainty:
+					if main and (pairs or indexed_write) and owner and not access.uncertainty and not self._source_only:
+						if opaque is None:
+							opaque = _opaque_inputs(expression, pairs, read_scope)
+							if indexed_write:
+								opaque.add((assignment + 1, len(expression)))
 						if (access.start, access.end) in opaque:
 							if isinstance(owner, CapturedContainer):
 								owner.known = False
+							if isinstance(owner, (CapturedContainer, CapturedCallback)):
+								frozen = list(owner.tokens)
+								for _, item in self._accesses(frozen, parentheses(frozen), source_path, read_scope, set()):
+									if item and (origin := self._origin(item.value)):
+										yield Reference(token.line, origin, "dynamic_member", origin)
 							origin = self._origin(owner.receiver if isinstance(owner, CapturedMethod) else owner)
 							if origin and (not isinstance(owner, LocalClass) or origin in self.autoloads):
 								yield Reference(token.line, origin, "dynamic_member", origin)
