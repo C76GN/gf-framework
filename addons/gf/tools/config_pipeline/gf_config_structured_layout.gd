@@ -956,7 +956,8 @@ func _append_collection(
 		_record_location(
 			location,
 			path,
-			_cell_location(row_number, key_column)
+			_cell_location(row_number, key_column),
+			"map_keys"
 		)
 	return _apply_columns(
 		record,
@@ -1062,25 +1063,29 @@ func _get_path(root: Dictionary, path: Array) -> Variant:
 	return value
 
 
-## 保存首个赋值位置；同值续行不会把原始定义位置改成最后一行。
+## 保留首个赋值位置和等文本的每次续行。映射键与对应值各有独立的物理来源。
 ## [br]
 ## @api private
 func _record_location(
 	location: Dictionary,
 	path: Array,
-	physical: Dictionary
+	physical: Dictionary,
+	role: String = "fields"
 ) -> void:
-	var fields: Dictionary = location["fields"]
+	var fields: Dictionary = location.get(role, {})
 	var field_path: String = GFConfigTypeCompiler.format_field_path(path)
-	if fields.has(field_path):
-		return
 	var field_location: Dictionary = physical.duplicate()
 	field_location["field_path"] = field_path
 	field_location["field_segments"] = path.duplicate()
 	if not _budget.admit_value(field_location, "layout.structured.field_location"):
 		return
-	fields[field_path] = field_location
-	location["fields"] = fields
+	if fields.has(field_path):
+		var first: Dictionary = fields[field_path]
+		var additional: Array = first.get_or_add("additional_sources", [])
+		additional.append(field_location)
+	else:
+		fields[field_path] = field_location
+		location[role] = fields
 
 
 ## 构造表头位置时保留合并区域锚点；显式路径不改变物理来源。

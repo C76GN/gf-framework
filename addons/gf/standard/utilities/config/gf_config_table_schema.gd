@@ -1655,14 +1655,20 @@ func _coerce_record_for_validation(
 			_make_field_context(
 				row_key,
 				field_key,
-				options
+				options,
+				has_value
 			),
 			true
 		)
 		if not has_value:
 			# 保留原单元格位置供诊断。类型只描述实际参与转换的默认值。
 			coerce_options["source_scalar_type"] = typeof(source_value)
-		var coerce_result: Dictionary = column.try_coerce_value(source_value, coerce_options)
+		var coerce_result: Dictionary = GFConfigTypeCompiler.coerce_declarations(
+			column,
+			source_value,
+			coerce_options,
+			coerce_options.get("additional_sources", [])
+		)
 		result[field_key] = GFVariantData.get_option_value(coerce_result, "value")
 		if column.type_definition != null:
 			_merge_report(report, coerce_result)
@@ -1670,6 +1676,18 @@ func _coerce_record_for_validation(
 		var strict_boolean: bool = (column.value_type == GFConfigTableColumn.ValueType.BOOL and GFVariantData.get_option_string_name(options, "__gf_table_booleans") == &"strict")
 		var require_success: bool = fail_on_coerce_error or strict_boolean
 		if require_success and not GFVariantData.get_option_bool(coerce_result, "ok"):
+			var failure_context: Dictionary = _make_value_context(
+				row_key,
+				field_key,
+				options,
+				source_value,
+				_value_type_to_name(column.value_type)
+			)
+			if coerce_result.has("failed_source"):
+				_copy_context_fields(
+					failure_context,
+					coerce_result["failed_source"]
+				)
 			_add_issue(
 				report,
 				"error",
@@ -1681,13 +1699,7 @@ func _coerce_record_for_validation(
 					"字段类型转换失败：%s。",
 					[str(field_key)]
 				),
-				_make_value_context(
-					row_key,
-					field_key,
-					options,
-					source_value,
-					_value_type_to_name(column.value_type)
-				)
+				failure_context
 			)
 	return result
 
@@ -2248,7 +2260,8 @@ func _make_record_context(row_key: Variant, options: Dictionary) -> Dictionary:
 func _make_field_context(
 	row_key: Variant,
 	field_name: StringName,
-	options: Dictionary
+	options: Dictionary,
+	for_coercion: bool = false
 ) -> Dictionary:
 	var context: Dictionary = {
 		"table_name": table_name,
@@ -2261,7 +2274,8 @@ func _make_field_context(
 	_apply_row_location(
 		context,
 		field_name,
-		options
+		options,
+		for_coercion
 	)
 	return context
 
@@ -2341,7 +2355,8 @@ func _copy_context_fields(target: Dictionary, source: Dictionary) -> void:
 func _apply_row_location(
 	context: Dictionary,
 	field_name: StringName,
-	options: Dictionary
+	options: Dictionary,
+	for_coercion: bool = false
 ) -> void:
 	var row_index: int = GFVariantData.get_option_int(
 		options,
@@ -2381,6 +2396,8 @@ func _apply_row_location(
 			location = structured
 	if not location.is_empty():
 		_copy_context_fields(context, location)
+		if for_coercion and location.has("additional_sources"):
+			context["additional_sources"] = location["additional_sources"]
 
 
 ## 把字段值追加到 field_name 对应的收集数组。

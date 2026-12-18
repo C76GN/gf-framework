@@ -98,6 +98,55 @@ func _init(options: Dictionary = {}) -> void:
 
 # --- 框架内部方法 ---
 
+## 布局只会把文本相同的续行交给同一路径。按各自来源转换，再提交一致的值。
+## [br]
+## @api framework_internal
+## [br]
+## @param column: 标量列或包含类型定义的入口列。
+## [br]
+## @param value: 各次声明共享的原始投影。
+## [br]
+## @schema value: Original field value before conversion.
+## [br]
+## @param options: 首次声明的转换选项。
+## [br]
+## @schema options: Column coercion options with source_scalar_type and table policy.
+## [br]
+## @param additional: 续行独立来源，嵌套类型由叶节点消费。
+## [br]
+## @schema additional: Array of per-cell location dictionaries.
+## [br]
+## @return 转换结果，失败时保留实际失败的续行位置。
+## [br]
+## @schema return: Coercion report with ok, value and optional failed_source.
+static func coerce_declarations(
+	column: GFConfigTableColumn,
+	value: Variant,
+	options: Dictionary,
+	additional: Array
+) -> Dictionary:
+	var first: Dictionary = column.try_coerce_value(value, options)
+	if column.type_definition != null or not first["ok"]:
+		return first
+	for source: Dictionary in additional:
+		var next_options: Dictionary = options.duplicate(false)
+		next_options["source_scalar_type"] = source.get("source_scalar_type", TYPE_STRING)
+		var next: Dictionary = column.try_coerce_value(value, next_options)
+		if not next["ok"]:
+			next["failed_source"] = source
+			return next
+		if next["value"] != first["value"]:
+			next["ok"] = false
+			next["failed_source"] = source
+			GFDiagnosticMessage.set_field(
+				next,
+				"message",
+				GFDiagnosticMessage.create("config_pipeline.layout.continuation_rows_disagree_on_a_scalar_field", "Continuation rows disagree on a scalar field.")
+			)
+			return next
+	return first
+
+
 ## 布局、Schema 与类型编译共用字段位置键。特殊字段名按一个 JSON 字符串片段编码。
 ## [br]
 ## @api framework_internal
@@ -1047,16 +1096,19 @@ func _normalize_scalar(
 	value_type: int,
 	value: Variant,
 	segments: Array,
-	coerce: bool
+	coerce: bool,
+	map_key: bool = false
 ) -> Variant:
 	var column: GFConfigTableColumn = GFConfigTableColumn.new()
 	column.value_type = value_type as GFConfigTableColumn.ValueType
+	var physical: Dictionary = _field_location(segments, map_key)
 	if not coerce:
 		if not column.is_value_valid(value):
 			_issue(
 				"invalid_type",
 				GFDiagnosticMessage.create("config_pipeline.validation.invalid_scalar_value", "值不符合声明的标量类型。"),
-				segments
+				segments,
+				physical
 			)
 			return null
 		return GFVariantData.duplicate_graph(value)
@@ -1064,15 +1116,21 @@ func _normalize_scalar(
 	if value_type == GFConfigTableColumn.ValueType.BOOL and _options.has("__gf_table_booleans"):
 		# Schema 已为当前字段选择了输入或默认值。嵌套标量仍按自身路径取类型。
 		var use_field_type: bool = _options.has("source_scalar_type") and segments == _segments(_options)
-		var location: Dictionary = _options if use_field_type else _field_location(segments)
+		var location: Dictionary = _options if use_field_type else physical
 		scalar_options = { "__gf_table_booleans": _options["__gf_table_booleans"], "source_scalar_type": location.get("source_scalar_type", TYPE_STRING), }
-	var report: Dictionary = column.try_coerce_value(value, scalar_options)
+	var report: Dictionary = coerce_declarations(
+		column,
+		value,
+		scalar_options,
+		physical.get("additional_sources", [])
+	)
 	if not report["ok"]:
 		var message: Variant = GFDiagnosticMessage.get_field(report, "message")
 		_issue(
 			"coerce_failed",
 			message,
-			segments
+			segments,
+			report.get("failed_source", physical)
 		)
 		return null
 	return report["value"]
@@ -1192,7 +1250,8 @@ func _normalize_map(
 			map_key_type,
 			key,
 			child_segments,
-			coerce
+			coerce,
+			true
 		)
 		if _has_errors(start):
 			continue
@@ -1200,7 +1259,8 @@ func _normalize_map(
 			_issue(
 				"duplicate_map_key",
 				GFDiagnosticMessage.create("config_pipeline.validation.duplicate_map_key", "转换后出现重复的映射键。"),
-				child_segments
+				child_segments,
+				_field_location(child_segments, true)
 			)
 			continue
 		var map_value_type: Dictionary = node["map_value_type"]
@@ -1608,7 +1668,8 @@ func _record_budget_failure(segments: Array) -> void:
 func _issue(
 	kind: String,
 	message: Variant,
-	segments: Array
+	segments: Array,
+	physical: Dictionary = {}
 ) -> void:
 	var issue: Dictionary = {
 		"severity": "error",
@@ -1636,7 +1697,11 @@ func _issue(
 	]:
 		if _options.has(key):
 			issue[key] = _options[key]
-	_enrich_location(issue, segments)
+	_enrich_location(
+		issue,
+		segments,
+		physical
+	)
 	_issues.append(_sanitize_issue(issue))
 
 
@@ -1681,7 +1746,7 @@ func _enrich_report_location(issue: Dictionary, segments: Array) -> void:
 ## 按完整叶路径匹配布局来源，不把嵌套失败错误定位到顶层首列。
 ## [br]
 ## @api private
-func _field_location(segments: Array) -> Dictionary:
+func _field_location(segments: Array, map_key: bool = false) -> Dictionary:
 	var locations_value: Variant = _options.get("row_locations")
 	if not (locations_value is Array):
 		return {}
@@ -1698,7 +1763,7 @@ func _field_location(segments: Array) -> Dictionary:
 	):
 		return {}
 	var row: Dictionary = locations[row_index]
-	var fields_value: Variant = row.get("fields")
+	var fields_value: Variant = row.get("map_keys" if map_key else "fields")
 	if not (fields_value is Dictionary):
 		return {}
 	var fields: Dictionary = fields_value
@@ -1711,8 +1776,12 @@ func _field_location(segments: Array) -> Dictionary:
 ## 将当前标量的真实来源位置复制到诊断。
 ## [br]
 ## @api private
-func _enrich_location(issue: Dictionary, segments: Array) -> void:
-	var location: Dictionary = _field_location(segments)
+func _enrich_location(
+	issue: Dictionary,
+	segments: Array,
+	physical: Dictionary = {}
+) -> void:
+	var location: Dictionary = _field_location(segments) if physical.is_empty() else physical
 	for key: String in [
 		"source",
 		"line",
