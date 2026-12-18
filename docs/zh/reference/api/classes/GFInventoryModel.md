@@ -23,6 +23,7 @@
 | 方法 | [`get_item_metadata`](#member-gfinventorymodel-methods-get_item_metadata) | `func get_item_metadata(item_id: StringName) -> Dictionary:` |
 | 方法 | [`get_items`](#member-gfinventorymodel-methods-get_items) | `func get_items() -> Dictionary:` |
 | 方法 | [`clear`](#member-gfinventorymodel-methods-clear) | `func clear() -> void:` |
+| 方法 | [`get_snapshot_source`](#member-gfinventorymodel-methods-get_snapshot_source) | `func get_snapshot_source() -> Dictionary:` |
 | 方法 | [`to_dict`](#member-gfinventorymodel-methods-to_dict) | `func to_dict() -> Dictionary:` |
 | 方法 | [`from_dict`](#member-gfinventorymodel-methods-from_dict) | `func from_dict(data: Dictionary) -> void:` |
 
@@ -187,6 +188,25 @@ func clear() -> void:
 ```
 
 清空库存。
+
+<a id="member-gfinventorymodel-methods-get_snapshot_source"></a>
+
+### `get_snapshot_source`
+
+- API：`public`
+- 首次版本：`13.0.0`
+
+```gdscript
+func get_snapshot_source() -> Dictionary:
+```
+
+供预算捕获借用的只读视图。调用方不得写入嵌套数据，普通读取请使用 to_dict()。
+
+返回：现有持久化字段的视图和覆盖其全部写入的版本。
+
+结构：
+
+- `return`: Borrowed snapshot view and monotonic revision.
 
 <a id="member-gfinventorymodel-methods-to_dict"></a>
 

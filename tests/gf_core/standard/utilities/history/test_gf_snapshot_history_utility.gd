@@ -314,6 +314,174 @@ func test_default_capture_uses_injected_architecture_snapshot() -> void:
 	arch.dispose()
 
 
+func test_snapshot_timeline_keeps_architecture_links_and_detaches_public_reads() -> void:
+	var arch: GFArchitecture = GFArchitecture.new()
+	var model: LinkedSnapshotModel = LinkedSnapshotModel.new()
+	var commands: GFCommandHistoryUtility = GFCommandHistoryUtility.new()
+	var timeline: GFSnapshotHistoryUtility = GFSnapshotHistoryUtility.new()
+	assert_true(await arch.register_model_instance(model))
+	assert_true(await arch.register_utility_instance(commands))
+	assert_true(await arch.register_utility_instance(timeline))
+	timeline.configure(
+		Callable(),
+		Callable(),
+		{ "restore_command_builder": _make_linked_command }
+	)
+	var source: Dictionary = { "hp": 9 }
+	model.state = {
+		"pair": [
+			source,
+			source,
+			source.duplicate(),
+		],
+	}
+	commands.record(_make_linked_command({ "snapshot": model.state }))
+	assert_eq(
+		timeline.capture(),
+		1
+	)
+	var view: Dictionary = timeline.get_current_snapshot()["data"]
+	var pair: Array = view["models"]["linked"]["pair"]
+	assert_true(
+		is_same(
+			pair[0],
+			pair[1]
+		)
+	)
+	assert_false(
+		is_same(
+			pair[0],
+			pair[2]
+		)
+	)
+	pair[0]["hp"] = 0
+	assert_true(
+		is_same(
+			source["hp"],
+			9
+		)
+	)
+	source["hp"] = 42
+	model.state = {}
+	commands.clear()
+	assert_eq(
+		timeline.capture(),
+		2
+	)
+	assert_true(timeline.step_back())
+	var command: GFUndoableCommand = commands.get_undo_history()[0]
+	for state: Dictionary in [model.state, command.get_snapshot()]:
+		var restored: Array = state["pair"]
+		assert_true(
+			is_same(
+				restored[0]["hp"],
+				9
+			)
+		)
+		assert_true(
+			is_same(
+				restored[0],
+				restored[1]
+			)
+		)
+		assert_false(
+			is_same(
+				restored[0],
+				restored[2]
+			)
+		)
+		restored[0]["hp"] = 0
+	var public_record: Dictionary = timeline.get_history()[0]
+	assert_false(public_record.has("from_architecture"))
+	var stored: Array = public_record["data"]["command_history"]["undo"][0]["snapshot"]["pair"]
+	assert_true(
+		is_same(
+			stored[0],
+			stored[1]
+		)
+	)
+	assert_true(
+		is_same(
+			stored[1]["hp"],
+			9
+		)
+	)
+	assert_true(timeline.step_forward())
+	assert_eq(commands.undo_count, 0)
+	assert_eq(model.state, {})
+	var manual: Dictionary = {
+		"models": {
+			"linked": {
+				"pair": [source, source],
+			},
+		},
+	}
+	assert_eq(
+		timeline.push_snapshot(manual, manual),
+		3
+	)
+	var observed: Array[bool] = []
+	timeline.configure(
+		Callable(),
+		func(payload: Dictionary) -> bool:
+			var items: Array = payload["models"]["linked"]["pair"]
+			observed.append(
+				is_same(
+					items[0],
+					items[1]
+				)
+			)
+			return true
+	)
+	assert_true(timeline.restore_index(0))
+	assert_true(timeline.restore_index(2))
+	assert_eq(
+		observed,
+		[true, false]
+	)
+	var metadata: Array = timeline.get_current_snapshot()["metadata"]["models"]["linked"]["pair"]
+	assert_false(
+		is_same(
+			metadata[0],
+			metadata[1]
+		)
+	)
+	arch.dispose()
+
+
+func test_external_tree_inputs_still_expand_shared_containers() -> void:
+	var timeline: GFSnapshotHistoryUtility = GFSnapshotHistoryUtility.new()
+	var item: Dictionary = { "value": 1 }
+	var data: Dictionary = { "a": item, "b": item }
+	timeline.configure(
+		func() -> Dictionary:
+			return data
+	)
+	assert_eq(
+		timeline.push_snapshot(data),
+		1
+	)
+	assert_eq(
+		timeline.capture(),
+		2
+	)
+	for record: Dictionary in timeline.get_history():
+		var stored: Dictionary = record["data"]
+		assert_false(
+			is_same(
+				stored["a"],
+				stored["b"]
+			)
+		)
+		assert_false(
+			is_same(
+				stored["a"],
+				item
+			)
+		)
+	timeline.dispose()
+
+
 func test_default_capture_does_not_record_failed_architecture_result() -> void:
 	var arch: GFArchitecture = GFArchitecture.new()
 	var first_model: DuplicateSnapshotModel = DuplicateSnapshotModel.new()
@@ -391,6 +559,12 @@ func test_default_restore_failure_does_not_move_current_index() -> void:
 
 # --- 私有/辅助方法 ---
 
+func _make_linked_command(row: Dictionary) -> GFUndoableCommand:
+	var command: GFUndoableCommand = GFUndoableCommand.new()
+	var result: Dictionary = command.try_set_snapshot_blocking(row["snapshot"])
+	return command if result["ok"] else null
+
+
 func _snapshot_ids(history: GFSnapshotHistoryUtility) -> Array[int]:
 	var debug_snapshot: Dictionary = history.get_debug_snapshot()
 	return GFVariantData.to_int_array(GFVariantData.get_option_value(debug_snapshot, "ids"))
@@ -431,6 +605,23 @@ class SnapshotModel:
 			"value",
 			0
 		)
+
+
+class LinkedSnapshotModel:
+	extends GFModel
+
+	var state: Dictionary = {}
+
+	func get_save_key() -> StringName:
+		return &"linked"
+
+
+	func to_dict() -> Dictionary:
+		return state
+
+
+	func from_dict(data: Dictionary) -> void:
+		state = data
 
 
 class DuplicateSnapshotModel:

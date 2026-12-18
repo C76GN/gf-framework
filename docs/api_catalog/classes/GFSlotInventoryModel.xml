@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFSlotInventoryModel" path="addons/gf/extensions/domain/inventory/gf_slot_inventory_model.gd" module="extensions/domain" extends="GFModel" classDigest="aa1cce809264658d228d8195056ddb06c7122d3f724e276f057361c3ad22b4c9">
+<class name="GFSlotInventoryModel" path="addons/gf/extensions/domain/inventory/gf_slot_inventory_model.gd" module="extensions/domain" extends="GFModel" classDigest="f452e4e23867d657244549804741fef352d23422e032796b9da70b85cd97bc83">
 	<description>GFSlotInventoryModel: 通用可序列化槽位库存模型。
 管理固定或可增长槽位中的 `GFInventoryStack`，支持槽位接收规则、
 堆叠容量、最大堆叠数量、实例数据兼容性、移动、交换和序列化。</description>
@@ -452,6 +452,16 @@
 				<tag name="api">public</tag>
 				<tag name="return">调试快照字典。</tag>
 				<tag name="schema">return: Dictionary，包含 slot_count、occupied_slot_count、empty_slot_count、allow_growth、items 与 index。</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_snapshot_source">
+			<signature>func get_snapshot_source() -&gt; Dictionary:</signature>
+			<description>供预算捕获借用的只读视图。调用方不得写入嵌套数据，普通读取请使用 to_dict()。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">现有持久化字段的视图和覆盖其全部写入的版本。</tag>
+				<tag name="schema">return: Borrowed snapshot view and revision, empty during an uncommitted mutation.</tag>
+				<tag name="since">13.0.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="to_dict">

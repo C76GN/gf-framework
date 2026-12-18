@@ -15,6 +15,16 @@ class_name GFCommand
 
 # --- 常量 ---
 
+## 不阻塞发送方，独立观察执行终态。
+## [br]
+## @api private
+const _ASYNC = preload("res://addons/gf/kernel/core/gf_async_call.gd")
+
+## 未继承 GFCommand 的 execute 对象只在运行时带有标记。
+## [br]
+## @api private
+const _RUNNING_META: StringName = &"_gf_running_command"
+
 ## 提供本类依赖作用域的创建、绑定、查询与释放实现。
 ## [br]
 ## @api private
@@ -32,6 +42,11 @@ var _dependency_scope: Dictionary = _DEPENDENCY_SCOPE_SUPPORT._make_scope()
 ## [br]
 ## @api private
 var _execution_started: bool = false
+
+## 只覆盖执行本身。直接发送的一次性作用域和历史栈的所有权各自管理。
+## [br]
+## @api private
+var _running: _Run
 
 
 # --- 公共方法 ---
@@ -163,6 +178,109 @@ func inject_dependencies(architecture: GFArchitecture) -> void:
 	_gf_set_dependency_scope(architecture)
 
 
+## 统一检查直接发送、序列和历史正在执行的命令，独立于历史条目的持有期。
+## [br]
+## @api framework_internal
+## [br]
+## @param command: 即将执行或记录的对象。
+## [br]
+## @return 是否尚未确认上一次执行终止。
+static func is_running_for_framework(command: Object) -> bool:
+	return _current_run(command) != null
+
+
+## 登记已完成操作、构建导入候选和新的执行共用同一运行检查。
+## [br]
+## @api framework_internal
+## [br]
+## @param command: 即将接管的命令。
+## [br]
+## @return 正在运行时报告拒绝。
+static func check_idle_for_framework(command: Object) -> bool:
+	if not is_running_for_framework(command):
+		return true
+	push_error("[GFCommand][command.running] This command instance is still running.")
+	return false
+
+
+## 在任何注入和业务回调之前取得本次运行资格。
+## [br]
+## @api framework_internal
+## [br]
+## @param command: 将要执行的实例。
+## [br]
+## @param owner: 本次写入的状态所属架构。没有显式入口时沿用该命令已绑定的作用域。
+## [br]
+## @return 同一实例运行中或所属架构正恢复时拒绝提交。
+static func begin_run_for_framework(command: Object, owner: GFArchitecture) -> bool:
+	if not is_instance_valid(command) or not check_idle_for_framework(command):
+		return false
+	var typed: GFCommand
+	if command is GFCommand:
+		typed = command
+	if owner == null and typed != null:
+		owner = typed._get_architecture_or_null()
+	var run: _Run = _Run.new()
+	if owner != null:
+		if not owner.begin_command_write_for_framework():
+			return false
+		run._owner = weakref(owner)
+	run._command = weakref(command)
+	if typed != null:
+		typed._running = run
+	else:
+		command.set_meta(_RUNNING_META, run)
+	return true
+
+
+## 业务调用返回时交还同步占用或把释放交给实际终态。未进入业务时传 null。
+## [br]
+## @api framework_internal
+## [br]
+## @param command: 持有运行资格的实例。
+## [br]
+## @param result: 执行或撤销的原始返回值。
+## [br]
+## @schema result: Original command result, including a completion signal or null.
+## [br]
+## @return 原样返回结果，使直接发送仍可由调用者等待。
+## [br]
+## @schema return: Unmodified result of the invocation.
+static func returned_for_framework(command: Object, result: Variant = null) -> Variant:
+	var run: _Run = _current_run(command)
+	if run == null:
+		return result
+	if result is Signal:
+		var event: Signal = result
+		if not event.is_null():
+			var done: Callable = _release_run.bind(run)
+			if command is GFCommand:
+				var typed: GFCommand = command
+				typed._gf_track_completion(event, done)
+			else:
+				_ASYNC.run_detached(
+					_watch_signal,
+					[event, done]
+				)
+			return result
+	_release_run(run)
+	return result
+
+
+## 普通信号由独立的终态观察者持有释放动作，不依赖等待方是否超时。
+## [br]
+## @api framework_internal
+## [br]
+## @param event: 业务返回的终态信号。
+## [br]
+## @param done: 仅可在实际完成后调用一次的释放动作。
+func _gf_track_completion(event: Signal, done: Callable) -> void:
+	_ASYNC.run_detached(
+		_watch_signal,
+		[event, done]
+	)
+
+
 ## 由架构在执行前占用一次性执行资格；资格一经占用不因作用域释放而恢复。
 ## [br]
 ## @api framework_internal
@@ -223,3 +341,70 @@ func _get_architecture_or_null() -> GFArchitecture:
 	if raw_architecture is GFArchitecture:
 		return raw_architecture
 	return null
+
+
+## 异步入口只保留实例弱引用。停止等待不等价于执行结束。
+## [br]
+## @api private
+static func _watch_signal(event: Signal, done: Callable) -> void:
+	await event
+	done.call()
+
+
+## 对普通 Object 也验证标记所属实例，资源副本不能继承运行权。
+## [br]
+## @api private
+static func _current_run(command: Object) -> _Run:
+	if not is_instance_valid(command):
+		return null
+	if command is GFCommand:
+		var typed: GFCommand = command
+		return typed._running
+	if not command.has_meta(_RUNNING_META):
+		return null
+	var metadata: Variant = command.get_meta(_RUNNING_META)
+	if not metadata is _Run:
+		return null
+	var run: _Run = metadata
+	return run if run != null and run._command.get_ref() == command else null
+
+
+## 只交还本次取得的令牌。晚到的旧信号不能撤掉下一轮的占用。
+## [br]
+## @api private
+static func _release_run(run: _Run) -> void:
+	if run._command == null:
+		return
+	var command: Object = run._command.get_ref()
+	if _current_run(command) == run:
+		if command is GFCommand:
+			var typed: GFCommand = command
+			typed._running = null
+		else:
+			command.remove_meta(_RUNNING_META)
+	run._command = null
+	if run._owner != null:
+		var owner: GFArchitecture = run._owner.get_ref()
+		if owner != null:
+			owner.end_command_write_for_framework()
+
+
+# --- 内部类 ---
+
+## 每次执行的身份独立于等待方和历史栈。弱引用避免延长命令或架构的生命周期。
+## [br]
+## @api private
+class _Run extends RefCounted:
+
+
+	# --- 私有变量 ---
+
+	## 本次执行的命令，释放前复查占用身份。
+	## [br]
+	## @api private
+	var _command: WeakRef
+
+	## 仅在本次执行登记了架构写入时赋值。
+	## [br]
+	## @api private
+	var _owner: WeakRef

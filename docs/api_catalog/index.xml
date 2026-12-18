@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="38eef9266ed6f6a4bb582133e8f178fe3d599c24269f9a73a71d502d70b83b45" classCount="993" methodCount="8642" autoloadCount="1" autoloadMethodCount="65">
-	<module id="kernel" label="Kernel" classCount="86" methodCount="874" autoloadCount="1" autoloadMethodCount="65">
+<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="810ebd96d352e2442a4520a2fb3291f6dcf120f950028768bf8bf6a54bed80c2" classCount="997" methodCount="8667" autoloadCount="1" autoloadMethodCount="65">
+	<module id="kernel" label="Kernel" classCount="86" methodCount="879" autoloadCount="1" autoloadMethodCount="65">
 		<class name="GFAccessGenerator" path="classes/GFAccessGenerator.xml" sourcePath="addons/gf/kernel/editor/gf_access_generator.gd" extends="RefCounted" />
 		<class name="GFArchitecture" path="classes/GFArchitecture.xml" sourcePath="addons/gf/kernel/core/gf_architecture.gd" extends="Object" />
 		<class name="GFArchitectureShutdownResult" path="classes/GFArchitectureShutdownResult.xml" sourcePath="addons/gf/kernel/core/gf_architecture_shutdown_result.gd" extends="RefCounted" />
@@ -89,7 +89,7 @@
 		<class name="GFWeakMethodInvocation" path="classes/GFWeakMethodInvocation.xml" sourcePath="addons/gf/kernel/core/gf_weak_method_invocation.gd" extends="RefCounted" />
 		<autoload name="Gf" path="autoloads/Gf.xml" sourcePath="addons/gf/kernel/core/gf.gd" extends="Node" packageId="gf.kernel" />
 	</module>
-	<module id="standard" label="Standard" classCount="529" methodCount="5196" autoloadCount="0" autoloadMethodCount="0">
+	<module id="standard" label="Standard" classCount="533" methodCount="5213" autoloadCount="0" autoloadMethodCount="0">
 		<class name="GFActivationTransaction" path="classes/GFActivationTransaction.xml" sourcePath="addons/gf/standard/foundation/policy/gf_activation_transaction.gd" extends="RefCounted" />
 		<class name="GFAnalyticsConfig" path="classes/GFAnalyticsConfig.xml" sourcePath="addons/gf/standard/utilities/analytics/gf_analytics_config.gd" extends="Resource" />
 		<class name="GFAnalyticsEventSchema" path="classes/GFAnalyticsEventSchema.xml" sourcePath="addons/gf/standard/utilities/analytics/gf_analytics_event_schema.gd" extends="Resource" />
@@ -585,7 +585,11 @@
 		<class name="GFUIRouteResult" path="classes/GFUIRouteResult.xml" sourcePath="addons/gf/standard/utilities/ui/gf_ui_route_result.gd" extends="RefCounted" />
 		<class name="GFUIRouterUtility" path="classes/GFUIRouterUtility.xml" sourcePath="addons/gf/standard/utilities/ui/gf_ui_router_utility.gd" extends="GFUtility" />
 		<class name="GFUIUtility" path="classes/GFUIUtility.xml" sourcePath="addons/gf/standard/utilities/ui/gf_ui_utility.gd" extends="GFUtility" />
+		<class name="GFUndoSnapshotOperation" path="classes/GFUndoSnapshotOperation.xml" sourcePath="addons/gf/standard/command/gf_undo_snapshot_operation.gd" extends="RefCounted" />
+		<class name="GFUndoSnapshotSource" path="classes/GFUndoSnapshotSource.xml" sourcePath="addons/gf/standard/command/gf_undo_snapshot_source.gd" extends="RefCounted" />
 		<class name="GFUndoableCommand" path="classes/GFUndoableCommand.xml" sourcePath="addons/gf/standard/command/gf_undoable_command.gd" extends="GFCommand" />
+		<class name="GFUndoableCommand.Completion" path="classes/GFUndoableCommand.xml" sourcePath="addons/gf/standard/command/gf_undoable_command.gd" extends="RefCounted" />
+		<class name="GFUndoableCommand.HistoryContext" path="classes/GFUndoableCommand.xml" sourcePath="addons/gf/standard/command/gf_undoable_command.gd" extends="RefCounted" />
 		<class name="GFUuid" path="classes/GFUuid.xml" sourcePath="addons/gf/standard/foundation/identity/gf_uuid.gd" extends="RefCounted" />
 		<class name="GFValidationConstraintRule" path="classes/GFValidationConstraintRule.xml" sourcePath="addons/gf/standard/foundation/validation/gf_validation_constraint_rule.gd" extends="GFValidationRule" />
 		<class name="GFValidationDiagnosticAdapter" path="classes/GFValidationDiagnosticAdapter.xml" sourcePath="addons/gf/standard/foundation/validation/gf_validation_diagnostic_adapter.gd" extends="RefCounted" />
@@ -828,7 +832,7 @@
 		<class name="GFDialogueResponse" path="classes/GFDialogueResponse.xml" sourcePath="addons/gf/extensions/dialogue/resources/gf_dialogue_response.gd" extends="Resource" />
 		<class name="GFDialogueRunner" path="classes/GFDialogueRunner.xml" sourcePath="addons/gf/extensions/dialogue/runtime/gf_dialogue_runner.gd" extends="RefCounted" />
 	</module>
-	<module id="extensions/domain" label="Domain" classCount="23" methodCount="243" autoloadCount="0" autoloadMethodCount="0">
+	<module id="extensions/domain" label="Domain" classCount="23" methodCount="246" autoloadCount="0" autoloadMethodCount="0">
 		<class name="GFAttributeSet" path="classes/GFAttributeSet.xml" sourcePath="addons/gf/extensions/domain/attributes/gf_attribute_set.gd" extends="Resource" />
 		<class name="GFDerivedAttributeRule" path="classes/GFDerivedAttributeRule.xml" sourcePath="addons/gf/extensions/domain/attributes/gf_derived_attribute_rule.gd" extends="Resource" />
 		<class name="GFEquipmentSet" path="classes/GFEquipmentSet.xml" sourcePath="addons/gf/extensions/domain/equipment/gf_equipment_set.gd" extends="Resource" />

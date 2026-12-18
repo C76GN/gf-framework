@@ -47,6 +47,14 @@ signal snapshot_restored(snapshot_id: int, index: int)
 signal history_changed(snapshot: Dictionary)
 
 
+# --- 常量 ---
+
+## 已验证快照的容器复制工具。
+## [br]
+## @api private
+const _ACCESS = preload("res://addons/gf/kernel/core/gf_variant_access.gd")
+
+
 # --- 公共变量 ---
 
 ## 最多保留的快照数量；为 0 时不限制。裁剪当前快照时会恢复到新的当前快照。
@@ -119,6 +127,11 @@ var _restore_callback: Callable = Callable()
 ## [br]
 var _restore_command_builder: Callable = Callable()
 
+## 仅在框架恢复不含命令历史的快照时显式请求切换本级时间线。
+## [br]
+## @api private
+var _start_new_timeline: bool = false
+
 
 # --- GF 生命周期方法 ---
 
@@ -130,6 +143,7 @@ func dispose() -> void:
 	_capture_callback = Callable()
 	_restore_callback = Callable()
 	_restore_command_builder = Callable()
+	_start_new_timeline = false
 
 
 # --- 公共方法 ---
@@ -142,9 +156,9 @@ func dispose() -> void:
 ## [br]
 ## @param restore_callback: 可选恢复回调，签名为 func(data: Variant) -> void。
 ## [br]
-## @param options: 可选设置，支持 max_history_size、restore_command_builder。
+## @param options: 可选设置，支持 max_history_size、restore_command_builder 和 start_new_timeline。后者为 true 时，无历史字段的快照随本级 Model 提交清空本级命令历史。
 ## [br]
-## @schema options: Dictionary with max_history_size: int and restore_command_builder: Callable.
+## @schema options: Dictionary with max_history_size: int, restore_command_builder: Callable and start_new_timeline: bool.
 func configure(
 	capture_callback: Callable = Callable(),
 	restore_callback: Callable = Callable(),
@@ -153,13 +167,20 @@ func configure(
 	_capture_callback = capture_callback
 	_restore_callback = restore_callback
 	_restore_command_builder = _get_callable_option(options, "restore_command_builder")
+	_start_new_timeline = is_same(
+		options.get("start_new_timeline", false),
+		true
+	)
 	if options.has("max_history_size"):
 		max_history_size = GFVariantData.to_int(options["max_history_size"])
 
 
 ## 捕获当前状态并写入历史。
+## 默认架构捕获保留单个 Model 或命令条目内的共享容器。自定义捕获回调沿用 push_snapshot 的值树语义。
 ## [br]
 ## @api public
+## [br]
+## @since 2.2.0
 ## [br]
 ## @param metadata: 快照元数据。
 ## [br]
@@ -167,10 +188,15 @@ func configure(
 ## [br]
 ## @return 快照 ID；捕获失败时返回 0。
 func capture(metadata: Dictionary = {}) -> int:
-	var data: Variant = _capture_data()
+	var from_architecture: bool = not _capture_callback.is_valid()
+	var data: Variant = _capture_architecture_snapshot() if from_architecture else _capture_callback.call()
 	if data == null:
 		return 0
-	return push_snapshot(data, metadata)
+	return _push_snapshot(
+		data,
+		metadata,
+		from_architecture
+	)
 
 
 ## 推入一份外部快照数据。
@@ -189,38 +215,11 @@ func capture(metadata: Dictionary = {}) -> int:
 ## [br]
 ## @return 快照 ID。
 func push_snapshot(data: Variant, metadata: Dictionary = {}) -> int:
-	var captured_data: Dictionary = GFVariantData.copy_value(data)
-	if not captured_data["ok"]:
-		push_error("[GFSnapshotHistoryUtility][snapshot_history_utility.snapshot_references_unsupported] Cannot push_snapshot: snapshot data must be a bounded pure value tree.")
-		return 0
-	var captured_metadata: Dictionary = GFVariantData.copy_value(metadata)
-	if not captured_metadata["ok"]:
-		push_error("[GFSnapshotHistoryUtility][snapshot_history_utility.metadata_references_unsupported] Cannot push_snapshot: snapshot metadata must be a bounded pure value tree.")
-		return 0
-
-	if _current_index < _snapshots.size() - 1:
-		_snapshots = _snapshots.slice(
-			0,
-			_current_index + 1
-		)
-
-	var snapshot_id: int = _next_snapshot_id
-	_next_snapshot_id += 1
-	var owned_metadata: Dictionary = captured_metadata["value"]
-	var record: Dictionary = _make_record(
-		snapshot_id,
-		captured_data["value"],
-		owned_metadata
+	return _push_snapshot(
+		data,
+		metadata,
+		false
 	)
-	_snapshots.append(record)
-	_current_index = _snapshots.size() - 1
-	var _trim_history_result_162: Variant = _trim_history()
-	snapshot_recorded.emit(
-		snapshot_id,
-		GFVariantData.as_dictionary(_duplicate_snapshot_payload(record["metadata"]))
-	)
-	_emit_history_changed()
-	return snapshot_id
 
 
 ## 按相对偏移恢复快照。
@@ -266,7 +265,7 @@ func restore_index(index: int) -> bool:
 		return false
 
 	var record: Dictionary = _snapshots[index]
-	if not _restore_data(_get_record_data(record)):
+	if not _restore_record(record):
 		return false
 	if index >= _snapshots.size() or not is_same(
 		_snapshots[index],
@@ -372,6 +371,49 @@ func get_debug_snapshot() -> Dictionary:
 
 # --- 私有/辅助方法 ---
 
+## 所有入口按同一值树预算准入。架构已交付独立快照，保留其容器共享关系。
+## [br]
+## @api private
+func _push_snapshot(
+	data: Variant,
+	metadata: Dictionary,
+	from_architecture: bool
+) -> int:
+	var captured_data: Dictionary = GFVariantData.copy_value(data)
+	if not captured_data["ok"]:
+		push_error("[GFSnapshotHistoryUtility][snapshot_history_utility.snapshot_references_unsupported] Cannot push_snapshot: snapshot data must be a bounded pure value tree.")
+		return 0
+	var captured_metadata: Dictionary = GFVariantData.copy_value(metadata)
+	if not captured_metadata["ok"]:
+		push_error("[GFSnapshotHistoryUtility][snapshot_history_utility.metadata_references_unsupported] Cannot push_snapshot: snapshot metadata must be a bounded pure value tree.")
+		return 0
+
+	if _current_index < _snapshots.size() - 1:
+		_snapshots = _snapshots.slice(
+			0,
+			_current_index + 1
+		)
+
+	var snapshot_id: int = _next_snapshot_id
+	_next_snapshot_id += 1
+	var owned_metadata: Dictionary = captured_metadata["value"]
+	var record: Dictionary = _make_record(
+		snapshot_id,
+		data if from_architecture else captured_data["value"],
+		owned_metadata,
+		from_architecture
+	)
+	_snapshots.append(record)
+	_current_index = _snapshots.size() - 1
+	var _trim_history_result_162: Variant = _trim_history()
+	snapshot_recorded.emit(
+		snapshot_id,
+		GFVariantData.as_dictionary(GFVariantData.duplicate_variant(owned_metadata))
+	)
+	_emit_history_changed()
+	return snapshot_id
+
+
 ## 更新非负容量；裁剪改变当前快照身份时尝试恢复新的当前位置。
 ## [br]
 ## @api private
@@ -385,19 +427,16 @@ func _set_max_history_size(value: int) -> void:
 		_emit_history_changed()
 
 
-## 优先调用有效自定义捕获回调，否则读取架构成功 Result 中的 snapshot。
+## 读取架构成功 Result 中已隔离的 snapshot。
 ## [br]
 ## @api private
 ## [br]
-func _capture_data() -> Variant:
-	if _capture_callback.is_valid():
-		return _capture_callback.call()
-
+func _capture_architecture_snapshot() -> Variant:
 	var architecture: GFArchitecture = _get_architecture_or_null()
 	if architecture != null and architecture.has_method("get_global_snapshot"):
 		var capture_result: Dictionary = architecture.get_global_snapshot()
 		if GFVariantData.get_option_bool(capture_result, "ok"):
-			return GFVariantData.get_option_dictionary(capture_result, "snapshot")
+			return capture_result.get("snapshot")
 		push_warning(
 			"[GFSnapshotHistoryUtility][snapshot_history_utility.capture_failed] capture() failed: %s."
 			% (
@@ -433,11 +472,12 @@ func _get_callable_option(options: Dictionary, key: String) -> Callable:
 ## [br]
 ## @api private
 ## [br]
-func _restore_data(data: Variant) -> bool:
+func _restore_record(record: Dictionary) -> bool:
 	if _restore_callback.is_valid():
-		var result: Variant = _restore_callback.call(_duplicate_snapshot_payload(data))
+		var result: Variant = _restore_callback.call(_duplicate_snapshot_payload(record))
 		return result != false
 
+	var data: Variant = _get_record_data(record)
 	var architecture: GFArchitecture = _get_architecture_or_null()
 	if (
 		architecture != null
@@ -445,7 +485,11 @@ func _restore_data(data: Variant) -> bool:
 		and data is Dictionary
 	):
 		var snapshot_data: Dictionary = GFVariantData.as_dictionary(data)
-		var restore_result: Dictionary = architecture.restore_global_snapshot(snapshot_data, _restore_command_builder)
+		var restore_result: Dictionary = architecture.restore_global_snapshot(
+			snapshot_data,
+			_restore_command_builder,
+			{ "start_new_timeline": _start_new_timeline }
+		)
 		if GFVariantData.get_option_bool(restore_result, "ok"):
 			return true
 		push_warning(
@@ -471,13 +515,15 @@ func _restore_data(data: Variant) -> bool:
 func _make_record(
 	snapshot_id: int,
 	data: Variant,
-	metadata: Dictionary
+	metadata: Dictionary,
+	from_architecture: bool
 ) -> Dictionary:
 	return {
 		"id": snapshot_id,
 		"created_at_unix": int(Time.get_unix_time_from_system()),
 		"metadata": metadata,
 		"data": data,
+		"from_architecture": from_architecture,
 	}
 
 
@@ -489,16 +535,20 @@ func _duplicate_record(record: Dictionary) -> Dictionary:
 	return {
 		"id": _get_record_id(record),
 		"created_at_unix": _get_record_created_at_unix(record),
-		"metadata": _duplicate_snapshot_payload(_get_record_metadata(record)),
-		"data": _duplicate_snapshot_payload(_get_record_data(record)),
+		"metadata": GFVariantData.duplicate_variant(_get_record_metadata(record)),
+		"data": _duplicate_snapshot_payload(record),
 	}
 
 
-## 统一委托 GFVariantData 复制快照载荷。
+## 按写入时的契约复制数据。手工和回调快照已展开为值树，换回调不改变历史记录的复制方式。
 ## [br]
 ## @api private
 ## [br]
-func _duplicate_snapshot_payload(value: Variant) -> Variant:
+func _duplicate_snapshot_payload(record: Dictionary) -> Variant:
+	var value: Variant = _get_record_data(record)
+	if record["from_architecture"]:
+		var payload: Dictionary = value
+		return _ACCESS.copy_snapshot(payload)
 	return GFVariantData.duplicate_variant(value)
 
 
@@ -541,7 +591,7 @@ func _restore_current_snapshot_after_trim() -> void:
 	var data: Variant = _get_record_data(record)
 	if not _has_restore_target(data):
 		return
-	var restored: bool = _restore_data(data)
+	var restored: bool = _restore_record(record)
 	if (
 		_current_index != expected_index
 		or expected_index >= _snapshots.size()

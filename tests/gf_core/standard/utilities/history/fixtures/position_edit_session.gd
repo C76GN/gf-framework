@@ -92,11 +92,11 @@ class MovePositionCommand:
 		action_name = "move_item"
 
 
-	func execute() -> Variant:
+	func execute(_context: GFUndoableCommand.HistoryContext = null) -> Variant:
 		_model.position = _final_position
 		return true
 
 
-	func undo() -> Variant:
+	func undo(_context: GFUndoableCommand.HistoryContext) -> Variant:
 		_model.position = _initial_position
 		return true
