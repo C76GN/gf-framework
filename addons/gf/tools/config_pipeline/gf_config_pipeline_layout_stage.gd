@@ -1507,6 +1507,20 @@ func _parse_xlsx_sheet(
 		read_error = parser.read_content()
 		if read_error != OK:
 			break
+		# 字符在下一标签到达时交付，进入忽略子树或离开当前单元格前先核对归属。
+		if (
+			strict
+			and in_cell
+			and ignored_depth == 0
+			and parser.owner == "c"
+			and not parser.character_data().lstrip(" \t\r\n").is_empty()
+		):
+			return _make_xlsx_parse_failure(
+				GFDiagnosticMessage.create("config_pipeline.validation.invalid_cell_content", "An XLSX cell must have a single compatible value source."),
+				GFVariantData.get_option_string(options, "source"),
+				current_row_number,
+				_xlsx_column_index_from_cell_ref(current_cell_ref) + 1
+			)
 		if (
 			strict
 			and (

@@ -2227,7 +2227,17 @@ func test_strict_xlsx_export_rejects_ambiguous_sources_and_keeps_the_last_good_r
 	var wrapped: String = sheet.replace('<row r="2">', '<rPh><row r="2">').replace("</row></sheetData>", "</row></rPh></sheetData>")
 	var fixtures: Array[String] = [
 		sheet,
-		sheet.replace("<v>9</v>", "<v>9<!--split--><![CDATA[0]]></v>"),
+		sheet.replace("<v>9</v>", " \t\n<f>9*10</f>\r\n<v>9<!--split--><![CDATA[0]]></v> "),
+		sheet.replace('t="n"><v>9</v>', 't="b">2'),
+		sheet.replace('t="n"><v>9</v>', 't="b">1<v>0</v>'),
+		sheet.replace('t="n"><v>9</v>', 't="b"><v>1</v>0'),
+		sheet.replace("<v>9</v>", "<![CDATA[2]]>"),
+		sheet.replace("<v>9</v>", "&#xA0;<v>9</v>"),
+		sheet.replace("<v>9</v>", "2<extLst/>"),
+		sheet.replace(
+			plain,
+			plain + "0"
+		),
 		wrapped,
 		wrapped.replace('t="n"><v>9</v>', 't="s"><v>99</v>'),
 		sheet.replace(plain, '<is><rPh><row r="3"/></rPh></is>'),
