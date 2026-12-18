@@ -3166,6 +3166,56 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 					self.assertEqual(stats["violation_count"], int(body in positive))
 					self.assertEqual(stats["unresolved_count"], int(body in uncertain))
 
+	def test_module_api_callable_copies_and_ordered_unbind_match_engine_dispatch(self) -> None:
+		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
+			stream.write('\n[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n')
+		header = 'extends Node\nfunc has_architecture(): return "local"\n'
+		cases = {
+			"denied": (
+				'Callable(get_node).call("/root/Gf").has_architecture()',
+				'get_node.unbind(1).call("/root/Gf", 1).has_architecture()',
+				'Callable(self, &"get_node").unbind(1).callv(["/root/Gf", 1]).has_architecture()',
+				'get_node.bind("/root/Gf").unbind(1).call(".").has_architecture()',
+				'var svc = get_node\nCallable(svc).call("/root/Gf").has_architecture()',
+				'var svc = Callable(get_node)\nsvc.call("/root/Gf").has_architecture()',
+				'var svc = self.get_node\nsvc.bindv(["/root/Gf"]).unbind(1).callv(["."]).has_architecture()',
+				'get_node.unbind(1).call(".", Gf.has_architecture()).has_architecture()',
+			),
+			"local": (
+				'Callable(get_node).call(".").has_architecture()',
+				'get_node.unbind(1).bind("/root/Gf").call(".").has_architecture()',
+				'Callable(self, &"get_node").unbind(1).call(".", 1).has_architecture()',
+				'var svc = get_node\nsvc.call(".").has_architecture()',
+				'get_node.unbind(0).call(".").has_architecture()',
+			),
+			"unresolved": (
+				'get_node.unbind(n).call("/root/Gf", 1).has_architecture()',
+				'var svc = get_node\nsvc.callv(n).has_architecture()',
+			),
+		}
+		for mode in ("strict", "report"):
+			rule = {"default": "allow", "deny": ["Gf.has_architecture"], "mode": mode}
+			for kind, bodies in cases.items():
+				with self.subTest(mode=mode, kind=kind):
+					source = header + "".join(
+						f"func run{i}(n):\n\t" + body.replace("\n", "\n\t") + "\n" for i, body in enumerate(bodies)
+					)
+					self._audit_fixture(source, rule)
+					output = io.StringIO()
+					with contextlib.redirect_stdout(output):
+						code = cli.main(["validate", "--project-root", str(self.project_root)])
+					result = json.loads(output.getvalue())
+					response = mcp.handle_message({
+						"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+						"params": {"name": "gf_contract_validate", "arguments": {"project_root": str(self.project_root)}},
+					})
+					self.assertEqual(response["result"]["structuredContent"], result)
+					stats = result["module_api_analysis"]["modules"][0]
+					self.assertEqual(code, int(kind == "denied" or (kind == "unresolved" and mode == "strict")))
+					self.assertEqual(stats["complete"], kind != "unresolved")
+					self.assertEqual(stats["violation_count"], len(bodies) if kind == "denied" else 0, stats)
+					self.assertEqual(stats["unresolved_count"], len(bodies) if kind == "unresolved" else 0, stats)
+
 	def test_module_api_project_autoload_shadows_catalog_default_for_symbols_and_paths(self) -> None:
 		with (self.project_root / "project.godot").open("a", encoding="utf-8") as stream:
 			stream.write('\n[autoload]\nGf="*res://local.gd"\nService="*res://addons/gf/kernel/core/gf.gd"\n')

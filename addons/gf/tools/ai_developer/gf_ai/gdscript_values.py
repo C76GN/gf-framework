@@ -6,7 +6,7 @@ from dataclasses import dataclass, field, replace
 
 from .dependencies import SourceToken
 from .gdscript_scopes import (
-	ARRAY_CALLBACKS, NO_ELEMENT, ArrayCallback, Scope, parentheses, punct, receiver_bounds, string_expression, ungroup,
+	ARRAY_CALLBACKS, NO_ELEMENT, ArrayCallback, Scope, integer_literal, parentheses, punct, receiver_bounds, string_expression, ungroup,
 )
 
 Span = tuple[int, int]
@@ -114,18 +114,8 @@ def _key(tokens: list[SourceToken], groups: dict[int, int], scope: Scope, span: 
 	start, end = ungroup(tokens, groups, *span)
 	if start >= end:
 		return None
-	negative = punct(tokens, start, "-")
-	number = start + int(negative or punct(tokens, start, "+"))
-	if number + 1 == end and tokens[number].kind == "integer":
-		text = tokens[number].value.replace("_", "").lower()
-		if punct(tokens, start, "+") and text.startswith(("0x", "0b")):
-			return None
-		if len(text) <= 66:
-			value = int(text, 0 if text.startswith(("0x", "0b")) else 10)
-			value = -value if negative else value
-			if -(1 << 63) <= value < (1 << 63):
-				return "int", value
-		return None
+	if (number := integer_literal(tokens, start, end)) is not None:
+		return "int", number
 	if start + 1 == end and tokens[start].kind == "identifier" and tokens[start].value in ("true", "false", "null"):
 		return "constant", tokens[start].value
 	atom = string_expression(tokens, groups, start, scope.resolve)

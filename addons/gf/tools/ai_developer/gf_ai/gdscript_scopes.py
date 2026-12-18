@@ -61,8 +61,15 @@ class ParameterDefault:
 	origin: str
 
 
+@dataclass(frozen=True)
+class NodeMethod:
+	"""A verified native lookup captured from the current instance."""
+
+	name: str
+
+
 # Only immutable string constants retain their token. A string-valued variable can change between calls.
-Binding = str | LocalClass | SourceToken | ParameterDefault | None
+Binding = str | LocalClass | SourceToken | ParameterDefault | NodeMethod | None
 NODE = LocalClass(node=True)
 # Sorted Godot 4.7 ClassDB Node hierarchy, including built-in editor nodes. Verified in the engine suite.
 NODE_TYPES = frozenset(Path(__file__).with_name("native_nodes.txt").read_text(encoding="utf-8").splitlines())
@@ -710,6 +717,22 @@ def argument_spans(tokens: list[SourceToken], left: int, end: int) -> _Arguments
 	return tuple(items)
 
 
+def integer_literal(tokens: list[SourceToken], start: int, end: int) -> int | None:
+	"""The same bounded integer literal is valid for a collection key or an argument count."""
+	negative = punct(tokens, start, "-")
+	number = start + int(negative or punct(tokens, start, "+"))
+	if number + 1 == end and tokens[number].kind == "integer":
+		text = tokens[number].value.replace("_", "").lower()
+		if punct(tokens, start, "+") and text.startswith(("0x", "0b")):
+			return None
+		if len(text) <= 66:
+			value = int(text, 0 if text.startswith(("0x", "0b")) else 10)
+			value = -value if negative else value
+			if -(1 << 63) <= value < (1 << 63):
+				return value
+	return None
+
+
 def _argument_vector(
 	tokens: list[SourceToken], groups: dict[int, int], args: _Arguments,
 ) -> _Arguments | None:
@@ -733,6 +756,7 @@ class _Invocation:
 	opening: int
 	stop: int
 	inputs: tuple[tuple[int, int], ...]
+	discarded: _Arguments
 	arguments: _Arguments | None
 	dispatch: bool
 	unknown: bool
@@ -742,13 +766,26 @@ _Dispatch = Callable[[list[SourceToken]], str]
 
 
 def _constructor_open(tokens: list[SourceToken], groups: dict[int, int], left: int, end: int) -> int | None:
-	"""Both Callable constructors take the receiver and method in the same positions."""
+	"""Find a complete Callable(...) or Callable.create(...) receiver."""
 	if left >= end or tokens[left].value != "Callable":
 		return None
 	opening = left + 1
 	if punct(tokens, opening, ".") and opening + 1 < end and tokens[opening + 1].value == "create":
 		opening += 2
 	return opening if punct(tokens, opening, "(") and groups.get(opening) == end - 1 else None
+
+
+def callable_operand(
+	tokens: list[SourceToken], groups: dict[int, int], left: int, end: int,
+) -> tuple[int, int]:
+	"""Strip grouping and only the one-argument copy constructor, preserving the receiver."""
+	left, end = ungroup(tokens, groups, left, end)
+	while _constructor_open(tokens, groups, left, end) == left + 1:
+		operands = argument_spans(tokens, left + 2, end - 1)
+		if len(operands) != 1:
+			break
+		left, end = ungroup(tokens, groups, *operands[0])
+	return left, end
 
 
 def _invocation(
@@ -761,7 +798,7 @@ def _invocation(
 
 	def bound_at(left: int, end: int) -> int | None:
 		bound = pairs.get(end - 1, -1)
-		if bound >= left + 3 and punct(tokens, bound - 2, ".") and tokens[bound - 1].value in ("bind", "bindv"):
+		if bound >= left + 3 and punct(tokens, bound - 2, ".") and tokens[bound - 1].value in ("bind", "bindv", "unbind"):
 			return bound
 		return None
 
@@ -786,19 +823,33 @@ def _invocation(
 	stop = groups[opening]
 	inputs = [(opening + 1, stop)]
 	args: _Arguments | None = argument_spans(tokens, opening + 1, stop)
+	discarded: list[tuple[int, int]] = []
 	dispatched = unknown = False
 	while left < end:
 		if callable_cast(left, end):
 			left, end = ungroup(tokens, groups, left, end - 2)
 			continue
 		if (bound := bound_at(left, end)) is not None:
-			# Godot appends the outer bind first, after all immediate arguments.
+			# Walk from the call site inwards. Each wrapper acts on the vector left
+			# by the previous one, so removing an argument need not cancel a bind.
 			inputs.append((bound + 1, end - 1))
-			extra = argument_spans(tokens, bound + 1, end - 1)
-			if tokens[bound - 1].value == "bindv":
-				extra = _argument_vector(tokens, groups, extra)
-			args = args + extra if args is not None and extra is not None else None
+			operands = argument_spans(tokens, bound + 1, end - 1)
+			operation = tokens[bound - 1].value
+			if operation == "unbind":
+				count = integer_literal(tokens, *ungroup(tokens, groups, *operands[0])) if len(operands) == 1 else None
+				if args is None or count is None or not 0 <= count <= len(args):
+					args = None
+				elif count:
+					discarded.extend(args[-count:])
+					args = args[:-count]
+			else:
+				extra = _argument_vector(tokens, groups, operands) if operation == "bindv" else operands
+				args = args + extra if args is not None and extra is not None else None
 			left, end = ungroup(tokens, groups, left, bound - 2)
+			continue
+		operand = callable_operand(tokens, groups, left, end)
+		if operand != (left, end):
+			left, end = operand
 			continue
 		constructor = _callable_member(tokens, groups, left, end, scope)
 		if constructor is not None:
@@ -821,7 +872,7 @@ def _invocation(
 		left, end = receiver, stop_at
 	if left >= end or _receiver_start(tokens, pairs, end) != left:
 		return None
-	return _Invocation(start, (left, end), opening, stop, tuple(inputs), args, dispatched, unknown)
+	return _Invocation(start, (left, end), opening, stop, tuple(inputs), tuple(discarded), args, dispatched, unknown)
 
 
 def _callable_member(
@@ -863,6 +914,7 @@ def object_member(
 
 def immediate_calls(
 	tokens: list[SourceToken], dispatch: _Dispatch, scope: Scope, *, callbacks_only: bool = False,
+	evaluated: list[list[SourceToken]] | None = None,
 ) -> list[SourceToken]:
 	"""Emit one ordinary call shape for node, member and collection resolution.
 
@@ -942,12 +994,23 @@ def immediate_calls(
 			if call.unknown:
 				continue
 			if call.dispatch:
-				replacements[end - 1] = replace(tokens[end - 1], dispatch="call" if call.arguments is not None else "callv")
+				target = replace(tokens[end - 1], dispatch="call" if call.arguments is not None else "callv")
+				alias = scope.resolve(target.value) if end == left + 1 else ""
+				if isinstance(alias, NodeMethod):
+					replacements[left] = (
+						SourceToken("identifier", "self", line), SourceToken("punctuation", ".", line),
+						replace(target, value=alias.name),
+					)
+				else:
+					replacements[end - 1] = target
 		else:
 			continue
 		# Materialize before omitting the bind wrappers that contain these spans.
 		arguments: list[SourceToken] = []
 		if call.arguments is not None:
+			# Dropped arguments still execute, including any independent API calls.
+			if evaluated is not None:
+				evaluated.extend(render(first, last) for first, last in call.discarded)
 			for first, last in call.arguments:
 				if arguments:
 					arguments.append(SourceToken("punctuation", ",", tokens[first].line))

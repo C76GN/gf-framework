@@ -100,7 +100,7 @@ AutoLoad 的项目名称可以与目录中的所有者不同。若 `Service` 绑
 
 `get_node_and_resource(path)` 返回的三个位置分别是节点、资源和剩余路径。只有第一个位置沿用节点查找规则。例如 `get_tree().root.get_node_and_resource(^"Gf").front()` 可以定位到已配置的 AutoLoad。数组的 `map` 按单个返回表达式判断新元素的来源，`[self].map(func(x): return Gf)` 产生 `Gf`，`[Gf].map(func(x): return x)` 保留输入。
 
-立即调用把调用点的参数放在前面，再从外向内追加各次 `bind` 或 `bindv` 的参数。`callv` 每次只展开一层确定的参数数组。把同一组实参拆到绑定和调用两处，不改变检查结果。
+立即调用从调用点向内依次处理每层参数变换。`bind` 和 `bindv` 追加参数，`unbind(n)` 从当时的参数末尾移除 n 项，`callv` 只展开一层确定的参数数组。因此 `f.bind(A).unbind(1).call(X)` 转发 A，`f.unbind(1).bind(A).call(X)` 转发 X。被移除的参数本身仍会求值，其中的 API 调用照常检查。`Callable(f)` 复制和可确认的本地节点查询方法别名保留原调用目标。参数无法确认时，涉及受限 API 的引用进入未决报告。
 
 循环体回写的外层别名和实例字段会影响下一轮入口、`while` 条件和循环后的读取。`continue` 保留跳转前的来源，`break` 的来源只参与退出判断。字面数组和整数可限定迭代次数。检查器按被回写的变量数限制传播轮数，来源稳定时提前停止，不按大整数或数组长度展开。若迭代次数或赋值路径不确定，合并来源后仍有风险的引用标为未决。`strict` 阻断，`report` 告警并返回 `complete=false`。
 

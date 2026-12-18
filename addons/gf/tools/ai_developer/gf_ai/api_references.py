@@ -14,8 +14,8 @@ from typing import Any
 
 from .dependencies import SourceToken
 from .gdscript_scopes import (
-	NODE, NODE_LOOKUPS, NODE_TYPES, Binding, LocalClass, NodePath, ParameterDefault, Scope, Statement,
-	argument_spans, assignment_position, assignment_target, bindings, constant_type, grouping, immediate_calls,
+	NODE, NODE_LOOKUPS, NODE_TYPES, Binding, LocalClass, NodeMethod, NodePath, ParameterDefault, Scope, Statement,
+	argument_spans, assignment_position, assignment_target, bindings, callable_operand, constant_type, grouping, immediate_calls,
 	index_key, join_bindings, node_result_arrays, object_member, parameter_default, parentheses,
 	property_name, property_write, punct, receiver_bounds, statements, string_constant, string_expression, ungroup,
 )
@@ -212,6 +212,8 @@ class Resolver:
 			return "method"
 		end = len(target)
 		name = target[-1].value
+		if end == 1 and isinstance(scope.resolve(name), NodeMethod):
+			return "method"
 		if end == 1 and name in (NODE_LOOKUPS | {"call", "callv", "get_tree"}) and scope.resolve(name) == name:
 			return "method"
 		for _, access in self._accesses(target, parentheses(target), source_path, scope, set()):
@@ -232,9 +234,12 @@ class Resolver:
 					return "method"
 		return ""
 
-	def _calls(self, tokens: list[SourceToken], source_path: str, scope: Scope) -> list[SourceToken]:
+	def _calls(
+		self, tokens: list[SourceToken], source_path: str, scope: Scope,
+		evaluated: list[list[SourceToken]] | None = None,
+	) -> list[SourceToken]:
 		if any(t.call_open and i and tokens[i - 1].value in ("call", "callv", ")") for i, t in enumerate(tokens)):
-			tokens = immediate_calls(tokens, lambda target: self._dispatch(target, source_path, scope), scope)
+			tokens = immediate_calls(tokens, lambda target: self._dispatch(target, source_path, scope), scope, evaluated=evaluated)
 		return node_result_arrays(tokens)
 
 	def _initializer(self, tokens: list[SourceToken], source_path: str, scope: Scope) -> Binding:
@@ -534,6 +539,12 @@ class Resolver:
 			if name in NODE_LOOKUPS and isinstance(receiver, LocalClass) and isinstance(receiver.declaring_class(name), LocalClass):
 				access.value = ""
 				return access
+			if (
+				name in NODE_LOOKUPS and receiver is scope.owner.self_value and self._native_node(receiver)
+				and not punct(tokens, i + 1, "(")
+			):
+				access.value = NodeMethod(name)
+				return access
 			if self._resolve_path(tokens, method, groups, source_path, loader, receiver, scope, access):
 				return access
 		if isinstance(value, str) and value not in self.names and not loader:
@@ -706,7 +717,8 @@ class Resolver:
 				scope.locals.update(pending)
 				scope.types.update((name, value) for name, value in pending.items() if isinstance(value, LocalClass))
 			previous = scope
-			tokens = self._calls(stmt.tokens, source_path, scope)
+			evaluated: list[list[SourceToken]] = []
+			tokens = self._calls(stmt.tokens, source_path, scope, evaluated)
 			if tokens is not stmt.tokens:
 				stmt = replace(stmt, tokens=tokens)
 			groups = parentheses(tokens)
@@ -764,37 +776,46 @@ class Resolver:
 			if not declarations and assignment > 0:
 				target = assignment_target(tokens[:assignment], scope, lookup)
 			alias: Binding = ""
+			operand = callable_operand(tokens, groups, assignment + 1, len(tokens)) if assignment >= 0 else None
 			skip = declarations | ignored
 			if target:
 				skip.update(range(assignment))
-			for token, access in self._accesses(tokens, groups, source_path, read_scope, skip):
-				if access is None:
-					if token.value in self.names or GF_NAME.fullmatch(token.value):
-						yield Reference(token.line, token.value, "string_literal")
-					continue
-				owner = access.value
-				if access.referenced_owner:
-					yield Reference(token.line, access.referenced_owner)
-				if access.uncertainty:
-					symbol = owner if isinstance(owner, str) and owner else token.value
-					yield Reference(token.line, symbol, access.uncertainty)
-					if assignment >= 0 and access.start == assignment + 1:
-						alias = None
-					continue
-				if (
-					tokens[0].kind == "mapped_return" and access.start == 1
-					and (access.end == len(tokens) or tokens[access.end].value == "if")
-				):
-					if origin := self._origin(owner):
-						yield Reference(token.line, origin, "dynamic_index")
+			# Arguments dropped by unbind still execute. Scan them under the same rules,
+			# without letting an operand supply the enclosing assignment's binding.
+			for expression in (*evaluated, tokens):
+				main = expression is tokens
+				pairs = groups if main else parentheses(expression)
+				for token, access in self._accesses(expression, pairs, source_path, read_scope, skip if main else set()):
+					if access is None:
+						if token.value in self.names or GF_NAME.fullmatch(token.value):
+							yield Reference(token.line, token.value, "string_literal")
 						continue
-				if assignment >= 0 and access.start == assignment + 1 and access.end == len(tokens):
-					alias = owner
-				if isinstance(owner, str) and owner and owner != "ResourceLoader":
-					if self._source_only:
-						yield Reference(token.line, owner.partition(".")[0])
-					else:
-						yield self._member(tokens, groups, scope, token.line, owner, access.end)
+					owner = access.value
+					if access.referenced_owner:
+						yield Reference(token.line, access.referenced_owner)
+					if access.uncertainty:
+						symbol = owner if isinstance(owner, str) and owner else token.value
+						yield Reference(token.line, symbol, access.uncertainty)
+						if main and assignment >= 0 and access.start == assignment + 1:
+							alias = None
+						continue
+					if (
+						expression[0].kind == "mapped_return" and access.start == 1
+						and (access.end == len(expression) or expression[access.end].value == "if")
+					):
+						if origin := self._origin(owner):
+							yield Reference(token.line, origin, "dynamic_index")
+							continue
+					if main and assignment >= 0:
+						if (access.start, access.end) == (assignment + 1, len(expression)):
+							alias = owner
+						elif isinstance(owner, NodeMethod) and operand == (access.start, access.end):
+							alias = owner
+					if isinstance(owner, str) and owner and owner != "ResourceLoader":
+						if self._source_only:
+							yield Reference(token.line, owner.partition(".")[0])
+						else:
+							yield self._member(expression, pairs, scope, token.line, owner, access.end)
 
 			if scope.class_body:
 				return
