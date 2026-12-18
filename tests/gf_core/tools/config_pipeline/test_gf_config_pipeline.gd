@@ -1359,7 +1359,12 @@ func test_xlsx_requires_matching_part_types_before_publishing_in_both_modes() ->
 			rows,
 			good[0]
 		)
-		assert_true(pipeline.export_profile(profile, options)["success"])
+		assert_true(
+			is_same(
+				pipeline.export_profile(profile, options).get("success"),
+				true
+			)
+		)
 		var digest: String = FileAccess.get_sha256(profile.output_path)
 		assert_false(digest.is_empty())
 		for variant: Dictionary in bad + good:
@@ -1371,21 +1376,27 @@ func test_xlsx_requires_matching_part_types_before_publishing_in_both_modes() ->
 				variant.merged({ "worksheet": sheet })
 			)
 			var before: String = FileAccess.get_sha256(profile.output_path)
-			assert_eq(
-				pipeline.export_profile(
-					profile,
-					options.merged({ "dry_run": true })
-				)["success"],
-				ok,
+			var preview: Dictionary = pipeline.export_profile(
+				profile,
+				options.merged({ "dry_run": true })
+			)
+			assert_true(
+				is_same(
+					preview.get("success"),
+					ok
+				),
 				str(variant)
 			)
 			assert_eq(
 				FileAccess.get_sha256(profile.output_path),
 				before
 			)
-			assert_eq(
-				pipeline.export_profile(profile, options)["success"],
-				ok,
+			var published: Dictionary = pipeline.export_profile(profile, options)
+			assert_true(
+				is_same(
+					published.get("success"),
+					ok
+				),
 				str(variant)
 			)
 			if not ok:
@@ -1394,9 +1405,12 @@ func test_xlsx_requires_matching_part_types_before_publishing_in_both_modes() ->
 					digest
 				)
 			else:
-				assert_eq(
-					_load_database_resource(profile.output_path).tables[0].records[0].name,
-					"pear"
+				var record: Dictionary = _load_database_resource(profile.output_path).tables[0].records[0]
+				assert_true(
+					is_same(
+						record.get("name"),
+						"pear"
+					)
 				)
 
 
