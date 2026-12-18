@@ -176,23 +176,34 @@ func test_concrete_snapshot_sources_round_trip_the_same_fields_as_sync_saves() -
 		var options: Dictionary = { "model_steps_per_frame": 2 }
 		var local: Dictionary = await architecture.get_all_models_state_async(options)
 		var saved: Dictionary = await architecture.get_global_snapshot_async(options)
-		assert_true(local["ok"])
-		assert_true(saved["ok"])
-		assert_eq(
-			local.get("snapshot"),
-			sync["models"]
+		assert_true(
+			is_same(
+				local.get("ok"),
+				true
+			)
+		)
+		assert_true(
+			is_same(
+				saved.get("ok"),
+				true
+			)
 		)
 		assert_eq(
-			saved.get("snapshot"),
+			GFVariantData.get_option_dictionary(local, "snapshot"),
+			GFVariantData.get_option_dictionary(sync, "models")
+		)
+		assert_eq(
+			GFVariantData.get_option_dictionary(saved, "snapshot"),
 			sync
 		)
 		var path: String = "user://gf_model_round_trip_%d.bin" % bag.get_instance_id()
 		var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
-		file.store_var(saved["snapshot"])
+		assert_true(file.store_var(saved["snapshot"]))
 		file.close()
 		bag.clear()
-		if bag is DeclaredBag:
-			bag.gold = 95
+		var extended: DeclaredBag = bag as DeclaredBag
+		if extended != null:
+			extended.gold = 95
 		file = FileAccess.open(path, FileAccess.READ)
 		var disk: Dictionary = file.get_var()
 		file.close()
@@ -202,19 +213,25 @@ func test_concrete_snapshot_sources_round_trip_the_same_fields_as_sync_saves() -
 		)
 		var restored: Dictionary = await architecture.restore_global_snapshot_async(disk)
 		assert_true(
-			restored["ok"],
+			is_same(
+				restored.get("ok"),
+				true
+			),
 			str(restored)
 		)
 		assert_eq(
-			architecture.get_global_snapshot()["snapshot"],
+			GFVariantData.get_option_dictionary(
+				architecture.get_global_snapshot(),
+				"snapshot"
+			),
 			sync
 		)
 		assert_eq(
 			bag.get_item_amount(&"apple"),
 			7
 		)
-		if bag is DeclaredBag:
-			assert_eq(bag.gold, 42)
+		if extended != null:
+			assert_eq(extended.gold, 42)
 		architecture.dispose()
 
 
@@ -224,16 +241,23 @@ func test_inherited_view_requires_an_explicit_declaration_even_for_helper_overri
 		assert_true(await architecture.register_model_instance(bag))
 		for result: Dictionary in [await architecture.get_all_models_state_async(), await architecture.get_global_snapshot_async(),]:
 			assert_eq(
-				result["phase"],
+				GFVariantData.get_option_string_name(result, "phase"),
 				&"model_source_required"
 			)
 			assert_false(result.has("snapshot"))
 		var sync: Dictionary = architecture.get_global_snapshot()
-		assert_true(sync["ok"])
+		assert_true(
+			is_same(
+				sync.get("ok"),
+				true
+			)
+		)
 		if bag is ExtendedBag:
-			assert_eq(
-				sync["snapshot"]["models"]["bag"]["gold"],
-				42
+			assert_true(
+				is_same(
+					sync["snapshot"]["models"]["bag"]["gold"],
+					42
+				)
 			)
 		architecture.dispose()
 
