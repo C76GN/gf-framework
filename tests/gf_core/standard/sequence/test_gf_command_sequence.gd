@@ -907,11 +907,17 @@ func test_sequence_pins_each_execution_before_completion_and_failure_listeners()
 		move.asynchronous = asynchronous
 		move.fail_at = 30
 		var sequence: GFCommandSequence = GFCommandSequence.new([move, move]).with_failure_policy(true, true)
-		var _completed: Error = sequence.step_completed.connect(move.recapture.unbind(2))
-		var _failed: Error = sequence.step_failed.connect(move.recapture.unbind(3))
+		assert_eq(
+			sequence.step_completed.connect(move.recapture.unbind(2)),
+			OK
+		)
+		assert_eq(
+			sequence.step_failed.connect(move.recapture.unbind(3)),
+			OK
+		)
 		await sequence.run()
 		assert_eq(
-			sequence.last_run_report["rollback_status"],
+			GFVariantData.get_option_string_name(sequence.last_run_report, "rollback_status"),
 			&"completed"
 		)
 		assert_eq(
@@ -923,9 +929,11 @@ func test_sequence_pins_each_execution_before_completion_and_failure_listeners()
 			[20, 10]
 		)
 		assert_eq(move.position, 10)
-		assert_eq(
-			move.get_snapshot()["coordinates"][0],
-			999
+		assert_true(
+			is_same(
+				move.get_snapshot()["coordinates"][0],
+				999
+			)
 		)
 
 
@@ -936,11 +944,12 @@ func test_sequence_never_reuses_the_last_good_snapshot_after_failed_capture() ->
 	var sequence: GFCommandSequence = GFCommandSequence.new([move]).with_failure_policy(true, true)
 	await sequence.run()
 	assert_eq(
-		sequence.last_run_report["rollback_status"],
+		GFVariantData.get_option_string_name(sequence.last_run_report, "rollback_status"),
 		&"failed"
 	)
+	var failure: Dictionary = sequence.last_run_report["rollback_errors"][0]
 	assert_eq(
-		sequence.last_run_report["rollback_errors"][0]["error"],
+		GFVariantData.get_option_string(failure, "error"),
 		"snapshot_not_ready"
 	)
 	assert_true(move.undone.is_empty())
