@@ -587,13 +587,11 @@ class Entry extends GFUndoableCommand.HistoryOwnership:
 		return Entry.new(cmd)
 
 
-	## 允许后续构建器为尚无快照的条目补齐数据。成功重做产生新依据时整体替换。
+	## 手动记录和构建器在提交时绑定快照，后续检查只补齐空载荷。
 	## [br]
 	## @api framework_internal
-	## [br]
-	## @param replace_plan: 包括切换到自定义差量时清空旧载荷。
-	func bind_snapshot(replace_plan: bool = false) -> void:
-		if replace_plan or _payload == null:
+	func bind_snapshot() -> void:
+		if _payload == null:
 			_payload = command._snapshot
 
 
@@ -644,15 +642,28 @@ class Invocation extends RefCounted:
 	## @api framework_internal
 	var command: GFUndoableCommand
 
-	## 传给命令及其终态钩子的同一只读上下文。
+	## 执行从条目读取，终态钩子读取本次选定的撤销依据。
 	## [br]
 	## @api framework_internal
 	var context: GFUndoableCommand.HistoryContext
 
-	## 注入前的版本，成功重做时用于判定是否更换撤销依据。
+
+	# --- 私有变量 ---
+
+	## 首次执行直接取终态，重做未重新捕获时沿用条目。
 	## [br]
-	## @api framework_internal
-	var revision: int
+	## @api private
+	var _revision: int
+
+	## 信号发射时固定已隔离的数据句柄。
+	## [br]
+	## @api private
+	var _payload: GFUndoableCommand.SnapshotData
+
+	## 不允许后续捕获补救本次失败。
+	## [br]
+	## @api private
+	var _ready: bool = false
 
 
 	# --- Godot 生命周期方法 ---
@@ -662,7 +673,47 @@ class Invocation extends RefCounted:
 	## @api framework_internal
 	## [br]
 	## @param entry: 当前栈顶条目。
-	func _init(entry: Entry) -> void:
+	## [br]
+	## @param first_execution: 首次提交还没有已存条目。
+	func _init(entry: Entry, first_execution: bool = false) -> void:
 		command = entry.command
 		context = entry.context()
-		revision = GFUndoableCommand.snapshot_revision_for_framework(command)
+		_payload = entry._payload
+		_revision = -1 if first_execution else GFUndoableCommand.snapshot_revision_for_framework(command)
+
+
+	# --- 框架内部方法 ---
+
+	## 在同步返回或收到终态信号时固定撤销依据，不等下一帧。
+	## [br]
+	## @api framework_internal
+	func capture_completion() -> void:
+		_ready = GFUndoableCommand.snapshot_ready_for_framework(command)
+		if _revision != GFUndoableCommand.snapshot_revision_for_framework(command):
+			_payload = command._snapshot
+			context = GFUndoableCommand.HistoryContext.new(_payload)
+
+
+	## 仅钩子自身明确切换到自定义撤销时允许替换已固定的方案。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param result: 本次执行的终态结果。
+	## [br]
+	## @return 钩子通过且本次撤销依据已就绪。
+	func accepts(result: Variant) -> bool:
+		var before: int = GFUndoableCommand.snapshot_revision_for_framework(command)
+		var accepted: bool = command.should_record(result, context) if _revision < 0 else command.is_redo_successful(result, context)
+		if before != GFUndoableCommand.snapshot_revision_for_framework(command) and command._snapshot == null:
+			_payload = null
+			_ready = true
+		return accepted and _ready
+
+
+	## 在操作和栈顶复核通过后提交已固定的方案。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param entry: 该命令独占的历史条目。
+	func commit(entry: Entry) -> void:
+		entry._payload = _payload

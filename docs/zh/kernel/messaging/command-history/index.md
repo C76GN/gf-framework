@@ -10,6 +10,8 @@
 
 二者应按提交方式择一使用：让历史工具执行时，不要先修改模型或调用 `command.execute()`，也不要随后再次 `record()`；由其他入口执行完成后补记历史时，调用方先确认成功，再调用一次 `record()`。重复应用可能重复发出事件、扣除资源或覆盖撤销所需的初值。
 
+异步命令发出完成信号时，框架同步固定结果、就绪状态和当前执行的撤销依据。信号返回后可开始独立捕获。`get_snapshot()` 可读到最新结果，历史条目和结果钩子仍使用本次终态固定的数据。
+
 每次编辑通过工厂创建新命令。任一服务的撤销、重做或导入候选条目仍持有该实例时，新提交会在业务执行前被拒绝。手动记录不回滚调用前的写入。命令、结果钩子和自定义导出通过 `GFUndoableCommand.HistoryContext` 读取本次条目，详见[迁移示例](../../../standard/input-flow/command-sequence/undo-history.md#custom-undo)。
 
 ## 一次用户操作，一条撤销记录
@@ -176,7 +178,7 @@ func demonstrate_edit() -> void:
 
 `GFCommandHistoryUtility` 只管理历史栈和调用顺序。每个命令如何执行、撤销、保存快照和恢复状态，仍由命令类自己负责。
 
-`undo()` 或重做阶段的 `execute()` 进入终态，并不一定代表业务状态已经成功变更。命令可以覆盖 `is_undo_successful(result)` 与 `is_redo_successful(result)` 报告终态结果；只有 hook 返回 `true`，历史工具才会把命令原子地移动到另一侧栈。返回 `false` 时，历史 API 同样返回 `false`，命令保持在来源栈原位置，另一侧栈的身份、顺序与容量均不改变。
+`undo()` 或重做阶段的 `execute()` 进入终态，并不一定代表业务状态已经成功变更。命令可以覆盖 `is_undo_successful(result, context)` 与 `is_redo_successful(result, context)` 报告终态结果；只有 hook 返回 `true`，历史工具才会把命令原子地移动到另一侧栈。返回 `false` 时，历史 API 同样返回 `false`，命令保持在来源栈原位置，另一侧栈的身份、顺序与容量均不改变。
 
 ```gdscript
 ## 将恢复结果显式反馈给历史工具，避免失败恢复仍移动历史栈。
