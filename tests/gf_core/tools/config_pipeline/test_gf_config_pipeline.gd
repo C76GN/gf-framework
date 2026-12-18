@@ -2620,6 +2620,102 @@ func test_xlsx_implicit_row_follows_the_previous_logical_position() -> void:
 					)
 
 
+func test_strict_xlsx_late_table_rejects_bad_formula_without_publishing_earlier_edits() -> void:
+	var root: String = "user://gf_late_formula_" + GFUuid.generate_v4()
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"late"
+	profile.output_path = _track_path(root + ".tres")
+	var rows: Array[PackedStringArray] = [
+		PackedStringArray(
+			[
+				"id",
+				"name",
+				"power",
+			]
+		),
+		PackedStringArray(
+			[
+				"1",
+				"before",
+				"9",
+			]
+		),
+	]
+	var base: String = _xlsx_sheet_xml(rows)
+	var needle: String = '<c r="C2" t="inlineStr"><is><t>9</t></is></c>'
+	assert_true(base.contains(needle))
+	for key: StringName in [&"first", &"last"]:
+		var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+		source.table_name = key
+		source.schema = _make_item_schema()
+		source.schema.table_name = key
+		source.schema.columns[2].required = false
+		source.schema.columns[2].allow_null = true
+		source.schema.columns[2].default_value = 7.0
+		source.source_path = _write_xlsx_with_xml_overrides(
+			root + String(key) + ".xlsx",
+			"Items",
+			rows,
+			{ "worksheet": base }
+		)
+		profile.sources.append(source)
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var options: Dictionary = { "strict": true, "write_manifest": false }
+	for valid: String in ['<c r="C2" s="3"/>', '<c r="C2"><f>3*3</f><v>9</v></c>']:
+		var _written: String = _write_xlsx_with_xml_overrides(
+			profile.sources[1].source_path,
+			"Items",
+			rows,
+			{ "worksheet": base.replace(needle, valid) }
+		)
+		var exported: Dictionary = pipeline.export_profile(profile, options)
+		assert_true(
+			exported["success"],
+			str(exported)
+		)
+		if not exported["success"]:
+			return
+		var db: GFConfigDatabaseResource = _load_database_resource(profile.output_path)
+		assert_eq(
+			db.tables[1].records[0]["power"],
+			9.0 if valid.contains("<f>") else 7.0
+		)
+	var digest: String = FileAccess.get_sha256(profile.output_path)
+	var _edited: String = _write_xlsx_with_xml_overrides(
+		profile.sources[0].source_path,
+		"Items",
+		rows,
+		{ "worksheet": base.replace("before", "after") }
+	)
+	var _broken: String = _write_xlsx_with_xml_overrides(
+		profile.sources[1].source_path,
+		"Items",
+		rows,
+		{ "worksheet": base.replace(needle, '<c r="C2"><f>3*3</f></c>') }
+	)
+	for dry: bool in [true, false]:
+		options["dry_run"] = dry
+		var rejected: Dictionary = pipeline.export_profile(profile, options)
+		assert_false(rejected["success"])
+		assert_eq(
+			rejected["report"]["issues"][0]["cell"],
+			"C2"
+		)
+		assert_eq(
+			FileAccess.get_sha256(profile.output_path),
+			digest
+		)
+		var db: GFConfigDatabaseResource = _load_database_resource(profile.output_path)
+		assert_eq(
+			db.tables[0].records[0]["name"],
+			"before"
+		)
+		assert_eq(
+			db.tables[1].records[0]["power"],
+			9.0
+		)
+
+
 func test_strict_xlsx_rejects_error_and_unknown_cell_types_before_losing_their_origin() -> void:
 	var root: String = "user://gf_native_cells_" + GFUuid.generate_v4()
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
@@ -2651,6 +2747,17 @@ func test_strict_xlsx_rejects_error_and_unknown_cell_types_before_losing_their_o
 	var fixtures: Array = controls.keys()
 	fixtures.append_array(
 		[
+			't="n"><value>1</value></c>',
+			't="n"><V>1</V></c>',
+			't="inlineStr"><text>true</text></c>',
+			't="n"><f>1+0</f></c>',
+			't="n"><f>1</f><v/></c>',
+			't="b"><f>TRUE()</f><v> </v></c>',
+			't="str"><f>""</f></c>',
+			't="n"><f>1</f><f>0</f><v>1</v></c>',
+			't="n"><v>1</v><f>1</f></c>',
+			't="n"><f><fake/></f><v>1</v></c>',
+			't="n"><f>1</f><v>#REF!</v></c>',
 			't="e"><f>1/0</f><v>#DIV/0!</v></c>',
 			't="e"><v>#N/A</v></c>',
 			't="e"></c>',
@@ -3073,6 +3180,41 @@ func _check_default_flags(profile: GFConfigPipelineProfile) -> void:
 				true,
 			]
 		)
+
+
+func test_structured_typed_header_keeps_numeric_cell_and_location_through_rename() -> void:
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"flags"
+	source.schema_options = { "typed_headers": true }
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"flags"
+	profile.sources.append(source)
+	profile.output_path = _track_path("user://gf_typed_source_" + GFUuid.generate_v4() + ".tres")
+	var rows: Array[PackedStringArray] = [
+		PackedStringArray(["id:int", "flag:bool"]),
+		PackedStringArray(["1", "INPUT"]),
+	]
+	var cases: Dictionary = {
+		't="n"><v>1e0</v>': "",
+		't="n"><v>10e-1</v>': "",
+		't="str"><v>1e0</v>': "B2",
+		't="n"><v>2</v>': "B2",
+	}
+	for structured: bool in [false, true]:
+		source.parse_options = {
+			"layout": {
+				"header_rows": [1],
+			},
+		} if structured else {}
+		for cell: String in cases:
+			var sheet: String = _xlsx_sheet_xml(rows).replace('t="inlineStr"><is><t>INPUT</t></is>', cell)
+			_check_structured_flag(
+				profile,
+				rows,
+				sheet,
+				cases[cell],
+				true
+			)
 
 
 func test_xlsx_structured_boolean_uses_its_own_location_with_literal_field_names() -> void:

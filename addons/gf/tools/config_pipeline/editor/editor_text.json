@@ -2313,9 +2313,9 @@
     "en": "Structured XLSX requires unique cells with exact row and column references.",
     "zh_CN": "结构化 XLSX 单元格必须唯一，并具有确切的行列引用。"
   },
-  "config_pipeline.validation.invalid_cell_text": {
-    "en": "An XLSX text or value element cannot contain child elements.",
-    "zh_CN": "XLSX 文本或值节点内不能嵌套子元素。"
+  "config_pipeline.validation.xlsx_cell_content": {
+    "en": "XLSX %s!%s has an invalid cell structure or a missing formula result.",
+    "zh_CN": "XLSX 工作表 %s!%s 的单元格结构损坏或缺少可用的公式缓存。"
   },
   "config_pipeline.validation.invalid_element": {
     "en": "An element must be a single value. Collections, objects and executable references are unsupported.",

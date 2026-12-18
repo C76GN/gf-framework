@@ -721,7 +721,7 @@ static func export_csv_table(
 ## [br]
 ## @param source_rows: 与 rows 顺序相同的来源行，无类型信息时为空。
 ## [br]
-## @schema source_rows: Array of dictionaries with optional cell_types keyed by original column index.
+## @schema source_rows: Array of dictionaries with optional cell_types and cell_refs keyed by original column index.
 ## [br]
 ## @return 表格解析结果及字段位置。
 ## [br]
@@ -1056,12 +1056,7 @@ static func _parse_rows_table(
 			var source_column_index: int = selected_column_indices[column_index]
 			record[key] = row[source_column_index] if source_column_index < row.size() else ""
 		records.append(record)
-		var cell_types: Dictionary = {}
-		if row_array_index < source_rows.size():
-			cell_types = GFVariantData.get_option_dictionary(
-				source_rows[row_array_index],
-				"cell_types"
-			)
+		var physical: Dictionary = source_rows[row_array_index] if row_array_index < source_rows.size() else {}
 		row_locations.append(
 			_make_tabular_row_location(
 				source,
@@ -1069,7 +1064,7 @@ static func _parse_rows_table(
 				records.size() - 1,
 				header,
 				selected_column_indices,
-				cell_types
+				physical
 			)
 		)
 
@@ -1711,8 +1706,10 @@ static func _make_tabular_row_location(
 	row_index: int,
 	header: PackedStringArray,
 	column_indices: PackedInt32Array,
-	cell_types: Dictionary = {}
+	physical: Dictionary = {}
 ) -> Dictionary:
+	var cell_types: Dictionary = GFVariantData.get_option_dictionary(physical, "cell_types")
+	var cell_refs: Dictionary = GFVariantData.get_option_dictionary(physical, "cell_refs")
 	var fields: Dictionary = {}
 	for column_index: int in range(header.size()):
 		var key: StringName = StringName(header[column_index])
@@ -1726,6 +1723,8 @@ static func _make_tabular_row_location(
 		}
 		if cell_types.has(source_column_index):
 			field_location["source_scalar_type"] = cell_types[source_column_index]
+		if cell_refs.has(source_column_index):
+			field_location["cell"] = cell_refs[source_column_index]
 		if not source.is_empty():
 			field_location["source"] = source
 		fields[key] = field_location
