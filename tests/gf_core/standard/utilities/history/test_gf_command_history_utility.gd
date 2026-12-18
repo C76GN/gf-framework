@@ -3694,11 +3694,17 @@ class CaptureAfterSignal extends GFUndoableCommand:
 	signal completed(result: Dictionary)
 	var seen: Array = []
 	var fail_capture: bool = false
+	var delayed: bool = true
+	var accept: bool = true
+	var original: GFUndoableCommand.HistoryContext
 
-	func execute(_context: GFUndoableCommand.HistoryContext = null) -> Variant:
-		var _captured: Dictionary = try_set_snapshot_blocking(10)
+	func execute(context: GFUndoableCommand.HistoryContext = null) -> Variant:
+		original = context
+		var _captured: Dictionary = try_set_snapshot_blocking(10 if context == null else 42)
 		if fail_capture:
 			var _failed: Dictionary = try_set_snapshot_blocking(self)
+		if not delayed:
+			return { "ok": true }
 		_finish.call_deferred()
 		return completed
 
@@ -3719,7 +3725,12 @@ class CaptureAfterSignal extends GFUndoableCommand:
 
 
 	func is_redo_successful(result: Variant, context: GFUndoableCommand.HistoryContext) -> bool:
-		return should_record(result, context)
+		var accepted: bool = should_record(result, context) and accept
+		var input_matches: bool = is_same(context, original) and is_same(
+			context.get_snapshot(),
+			10
+		)
+		return accepted and input_matches
 
 
 	func undo(context: GFUndoableCommand.HistoryContext) -> Variant:
@@ -3750,7 +3761,7 @@ func test_history_entry_payload_is_fixed_inside_the_completion_signal() -> void:
 			10,
 			10,
 			10,
-			10,
+			42,
 		]
 	)
 	assert_true(
@@ -3766,15 +3777,46 @@ func test_history_entry_payload_is_fixed_inside_the_completion_signal() -> void:
 	assert_eq(_history.redo_count, 1)
 
 
+func test_redo_shares_input_with_hook_and_only_commits_accepted_candidate() -> void:
+	for delayed: bool in [false, true]:
+		_history.clear()
+		var cmd: CaptureAfterSignal = CaptureAfterSignal.new()
+		cmd.delayed = delayed
+		var _done: Variant = await _history.execute_command(cmd)
+		assert_true(_history.undo_last())
+		cmd.accept = false
+		assert_false(await _history.redo_async() if delayed else _history.redo())
+		_assert_stored_payloads(
+			[],
+			[10],
+			false
+		)
+		cmd.accept = true
+		assert_true(await _history.redo_async() if delayed else _history.redo())
+		_assert_stored_payloads(
+			[42],
+			[],
+			false
+		)
+		assert_true(
+			is_same(
+				cmd.get_snapshot(),
+				999 if delayed else 42
+			)
+		)
+
+
 class DeltaOnReplay extends GFUndoableCommand:
 	signal applied(ok: bool)
 	var value: int = 10
 	var saved: int = -1
 	var writes: int = 0
 	var use_hook: bool = false
+	var original: GFUndoableCommand.HistoryContext
 	var accept: bool = true
 
-	func execute(_context: GFUndoableCommand.HistoryContext = null) -> Variant:
+	func execute(context: GFUndoableCommand.HistoryContext = null) -> Variant:
+		original = context
 		saved = value
 		writes += 1
 		value += 1
@@ -3786,10 +3828,15 @@ class DeltaOnReplay extends GFUndoableCommand:
 		return true
 
 
-	func is_redo_successful(_result: Variant, _context: GFUndoableCommand.HistoryContext) -> bool:
+	func is_redo_successful(result: Variant, context: GFUndoableCommand.HistoryContext) -> bool:
 		if use_hook:
 			mark_custom_undo_ready()
-		return accept
+		var accepted: bool = accept and is_same(result, true)
+		var input_matches: bool = is_same(context, original) and is_same(
+			context.get_snapshot(),
+			10
+		)
+		return accepted and input_matches
 
 
 	func undo(context: GFUndoableCommand.HistoryContext) -> Variant:

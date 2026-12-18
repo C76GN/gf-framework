@@ -642,7 +642,7 @@ class Invocation extends RefCounted:
 	## @api framework_internal
 	var command: GFUndoableCommand
 
-	## 执行从条目读取，终态钩子读取本次选定的撤销依据。
+	## 首次记录读取终态捕获。重做执行和结果钩子共用原条目的上下文。
 	## [br]
 	## @api framework_internal
 	var context: GFUndoableCommand.HistoryContext
@@ -677,7 +677,7 @@ class Invocation extends RefCounted:
 	## @param first_execution: 首次提交还没有已存条目。
 	func _init(entry: Entry, first_execution: bool = false) -> void:
 		command = entry.command
-		context = entry.context()
+		context = null if first_execution else entry.context()
 		_payload = entry._payload
 		_revision = -1 if first_execution else GFUndoableCommand.snapshot_revision_for_framework(command)
 
@@ -691,6 +691,7 @@ class Invocation extends RefCounted:
 		_ready = GFUndoableCommand.snapshot_ready_for_framework(command)
 		if _revision != GFUndoableCommand.snapshot_revision_for_framework(command):
 			_payload = command._snapshot
+		if _revision < 0:
 			context = GFUndoableCommand.HistoryContext.new(_payload)
 
 
