@@ -4,11 +4,15 @@
 extends RefCounted
 
 
-# --- 私有/辅助方法 ---
+# --- 框架内部方法 ---
 
 ## 按路径逐段拒绝链接与平台别名，允许尚未建立的项目子目录。
 ## [br]
-## @api private
+## @api framework_internal
+## [br]
+## @param path: 待检查的项目资源绝对路径。
+## [br]
+## @return 路径可在项目业务目录中使用且无已知链接或别名风险时为 true。
 static func safe_path(path: String) -> bool:
 	if not path.begins_with("res://") or path.length() > 240:
 		return false
@@ -35,6 +39,65 @@ static func safe_path(path: String) -> bool:
 		parent = parent.path_join(part)
 	return true
 
+
+## 不回删已公开的路径，部分失败时交还准确的文件与暂存物清单。
+## [br]
+## @api framework_internal
+## [br]
+## @param files: 本次计划要新增的文件。
+## [br]
+## @schema files: Dictionary，键为 res:// 路径 String，值为渲染后的 UTF-8 文本 String。
+## [br]
+## @param hook: 每次发布前接收目标路径 String 的可选测试回调。生产调用留空。
+## [br]
+## @return 本次发布的结果。失败时保留已成功创建的内容。
+## [br]
+## @schema return: Dictionary，含 ok:bool、status:String、path:String、written:Array 和 retained:Array。后两项列出已发布及尚未清理的路径。
+static func publish(files: Dictionary, hook: Callable = Callable()) -> Dictionary:
+	var written: Array[String] = []
+	var retained: Array[String] = []
+	var report: Dictionary = {
+		"ok": false,
+		"status": "write_failed",
+		"written": written,
+		"retained": retained,
+		"path": "",
+	}
+	var tool: String = _link_tool()
+	if tool.is_empty() or not FileAccess.file_exists(tool):
+		report["status"] = "unsupported"
+		return report
+	for path: String in files:
+		report["path"] = path
+		if not safe_path(path):
+			return report
+		var folder: String = path.get_base_dir()
+		if DirAccess.make_dir_recursive_absolute(folder) != OK or not safe_path(path):
+			return report
+		var temp: String = folder.path_join(".gf-stage-" + Crypto.new().generate_random_bytes(16).hex_encode())
+		if DirAccess.make_dir_absolute(temp) != OK:
+			return report
+		var staged: String = temp.path_join("payload")
+		var result: Error = _install(
+			path,
+			str(files[path]),
+			staged,
+			hook
+		)
+		if FileAccess.file_exists(staged) and DirAccess.remove_absolute(staged) != OK:
+			retained.append(staged)
+		if DirAccess.remove_absolute(temp) != OK:
+			retained.append(temp)
+		if result != OK:
+			return report
+		written.append(path)
+	report["ok"] = true
+	report["path"] = ""
+	report["status"] = "published"
+	return report
+
+
+# --- 私有/辅助方法 ---
 
 ## 返回系统的单目标链接命令。缺失时拒绝发布，不降级到重命名。
 ## [br]
@@ -98,50 +161,3 @@ static func _install(
 	if _publish_link(args) != 0:
 		return ERR_CANT_CREATE
 	return OK
-
-
-## 不回删已公开的路径，部分失败时交还准确的文件与暂存物清单。
-## [br]
-## @api private
-static func publish(files: Dictionary, hook: Callable = Callable()) -> Dictionary:
-	var written: Array[String] = []
-	var retained: Array[String] = []
-	var report: Dictionary = {
-		"ok": false,
-		"status": "write_failed",
-		"written": written,
-		"retained": retained,
-		"path": "",
-	}
-	var tool: String = _link_tool()
-	if tool.is_empty() or not FileAccess.file_exists(tool):
-		report["status"] = "unsupported"
-		return report
-	for path: String in files:
-		report["path"] = path
-		if not safe_path(path):
-			return report
-		var folder: String = path.get_base_dir()
-		if DirAccess.make_dir_recursive_absolute(folder) != OK or not safe_path(path):
-			return report
-		var temp: String = folder.path_join(".gf-stage-" + Crypto.new().generate_random_bytes(16).hex_encode())
-		if DirAccess.make_dir_absolute(temp) != OK:
-			return report
-		var staged: String = temp.path_join("payload")
-		var result: Error = _install(
-			path,
-			str(files[path]),
-			staged,
-			hook
-		)
-		if FileAccess.file_exists(staged) and DirAccess.remove_absolute(staged) != OK:
-			retained.append(staged)
-		if DirAccess.remove_absolute(temp) != OK:
-			retained.append(temp)
-		if result != OK:
-			return report
-		written.append(path)
-	report["ok"] = true
-	report["path"] = ""
-	report["status"] = "published"
-	return report

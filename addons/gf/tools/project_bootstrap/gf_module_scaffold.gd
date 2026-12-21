@@ -55,10 +55,10 @@ const _TEMPLATES: String = "res://addons/gf/tools/project_bootstrap/templates/"
 ## [br]
 ## @api private
 const _REVIEWED: Dictionary = {
-	"modules/action.gd.txt": "37d7f0a13ad01db508d1be68aed4ac926a6c2e478d1d0cabc17332ecdde46087",
+	"modules/action.gd.txt": "081aa9f4cd96cec8ad883db92f7ae3eede055a667301b1ba4c39076e8be5f18f",
 	"modules/action.tscn.txt": "43afbebf96cf9be96531ad2b091aca192ef382180f6dae3afd9335b3c7a7afb8",
 	"modules/compose.tscn.txt": "ddaeead4bdafc0518867f0bed29a97714436615435d7bcc9a05f9dee220b4c70",
-	"modules/provider.gd.txt": "50ac6c534fed0213b09a555079b511472ae49865aa6dacd0f4401a803e51a1ad",
+	"modules/provider.gd.txt": "de263e8ddd58a3576673f4134489b19630df2e12fd031a12af675db613a9fecd",
 	"empty_project/boot.gd.txt": "5f25242bae614b1f8b1e8a78cfdc53445a83612b0e7488252446059e773e1197",
 	"empty_project/boot.tscn.txt": "ad148e3259a47d5be95b4df461a4c72ae77456abdca0af245ab58a69f6e16235",
 }
@@ -70,6 +70,101 @@ const _REVIEWED: Dictionary = {
 ## [br]
 ## @api private
 static var _busy: bool = false
+
+
+# --- 框架内部方法 ---
+
+## 返回绑定渲染结果、配置、入口和主场景状态的只读计划。
+## [br]
+## @api framework_internal
+## [br]
+## @param request: 当前向导提交的生成选项。
+## [br]
+## @schema request: Dictionary，mode 为 declare、start、action 或 wire。可选 grant:bool 仅用于声明。root、id 和 entry 均为 String，依次表示接收模块根、文件名和本次确认的入口。
+## [br]
+## @return 校验失败的原因或可以交给 apply 的完整预览。
+## [br]
+## @schema return: Dictionary，含 ok:bool、status:String。失败时可含 path:String。成功时提供 request:Dictionary、files:Dictionary、edges:Array、main_scene:String 与 signature:String。
+static func preview(request: Dictionary) -> Dictionary:
+	if not Thread.is_main_thread() or not request.get("mode") in [
+		"declare",
+		"start",
+		"action",
+		"wire",
+	]:
+		return _reject("request")
+	for key: String in [
+		"root",
+		"id",
+		"entry",
+	]:
+		if not request.get(key, "") is String:
+			return _reject("request")
+	var files: Dictionary = {}
+	var observed: Dictionary = { "res://project.godot": FileAccess.get_sha256("res://project.godot") }
+	if FileAccess.file_exists(_PROFILE):
+		observed[_PROFILE] = FileAccess.get_sha256(_PROFILE)
+	var report: Dictionary = _render(
+		request,
+		files,
+		observed
+	)
+	if report["ok"] != true:
+		return report
+	for path: String in observed:
+		if path.begins_with(_TEMPLATES) and path.ends_with(".txt"):
+			var template: String = FileAccess.get_file_as_string(path)
+			var digest: String = template.replace("\r\n", "\n").sha256_text()
+			if observed[path] != template.sha256_text() or _REVIEWED.get(path.trim_prefix(_TEMPLATES)) != digest:
+				return _reject("template", path)
+		if path.begins_with("res://") and _edited(path):
+			return _reject("unsaved", path)
+	for path: String in files:
+		if not _PUBLISHER.safe_path(path):
+			return _reject("conflict", path)
+		if _edited(path):
+			return _reject("unsaved", path)
+		if FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(path):
+			return _reject("conflict", path)
+		if files[path] == "":
+			return _reject("template", path)
+	var setting: String = "res://app/boot/boot.tscn" if request["mode"] == "start" else ""
+	report["main_scene"] = setting
+	report["status"] = "preview"
+	report["files"] = files
+	report["request"] = request.duplicate(true)
+	report["signature"] = var_to_str(
+		[
+			request,
+			files,
+			report["edges"],
+			observed,
+			setting,
+		]
+	).sha256_text()
+	return report
+
+
+## 主线程提交，hook 仅用于模拟最后一刻出现同名文件的测试。
+## [br]
+## @api framework_internal
+## [br]
+## @param plan: 上次预览返回的完整计划，提交前会重新渲染并比较。
+## [br]
+## @schema plan: Dictionary，含 ok:bool、status:String、request:Dictionary、files:Dictionary、edges:Array、main_scene:String 和 signature:String。
+## [br]
+## @param hook: 可选测试回调，在每个最终文件名发布前接收目标路径 String。生产调用留空。
+## [br]
+## @return 写入、设置保存或资源加载的结果。
+## [br]
+## @schema return: Dictionary，含 ok:bool 和 status:String。按阶段可含 path:String、written:Array 和 retained:Array，分别指示问题路径、已发布文件与暂存残留。
+static func apply(plan: Dictionary, hook: Callable = Callable()) -> Dictionary:
+	if not Thread.is_main_thread() or _busy:
+		return _reject("busy")
+	_busy = true
+	var report: Dictionary = _commit(plan, hook)
+	_busy = false
+	return report
 
 
 # --- 私有/辅助方法 ---
@@ -346,69 +441,6 @@ static func _edited(path: String) -> bool:
 	return false
 
 
-## 返回绑定渲染结果、配置、入口和主场景状态的只读计划。
-## [br]
-## @api private
-static func preview(request: Dictionary) -> Dictionary:
-	if not Thread.is_main_thread() or not request.get("mode") in [
-		"declare",
-		"start",
-		"action",
-		"wire",
-	]:
-		return _reject("request")
-	for key: String in [
-		"root",
-		"id",
-		"entry",
-	]:
-		if not request.get(key, "") is String:
-			return _reject("request")
-	var files: Dictionary = {}
-	var observed: Dictionary = { "res://project.godot": FileAccess.get_sha256("res://project.godot") }
-	if FileAccess.file_exists(_PROFILE):
-		observed[_PROFILE] = FileAccess.get_sha256(_PROFILE)
-	var report: Dictionary = _render(
-		request,
-		files,
-		observed
-	)
-	if report["ok"] != true:
-		return report
-	for path: String in observed:
-		if path.begins_with(_TEMPLATES) and path.ends_with(".txt"):
-			var template: String = FileAccess.get_file_as_string(path)
-			var digest: String = template.replace("\r\n", "\n").sha256_text()
-			if observed[path] != template.sha256_text() or _REVIEWED.get(path.trim_prefix(_TEMPLATES)) != digest:
-				return _reject("template", path)
-		if path.begins_with("res://") and _edited(path):
-			return _reject("unsaved", path)
-	for path: String in files:
-		if not _PUBLISHER.safe_path(path):
-			return _reject("conflict", path)
-		if _edited(path):
-			return _reject("unsaved", path)
-		if FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(path):
-			return _reject("conflict", path)
-		if files[path] == "":
-			return _reject("template", path)
-	var setting: String = "res://app/boot/boot.tscn" if request["mode"] == "start" else ""
-	report["main_scene"] = setting
-	report["status"] = "preview"
-	report["files"] = files
-	report["request"] = request.duplicate(true)
-	report["signature"] = var_to_str(
-		[
-			request,
-			files,
-			report["edges"],
-			observed,
-			setting,
-		]
-	).sha256_text()
-	return report
-
-
 ## 设置只在文件全部创建后保存。保存失败保留文件，恢复内存并让调用方检查磁盘。
 ## [br]
 ## @api private
@@ -489,16 +521,4 @@ static func _commit(plan: Dictionary, hook: Callable) -> Dictionary:
 		report["path"] = problem
 		return report
 	report["status"] = "created"
-	return report
-
-
-## 主线程提交，hook 仅用于模拟最后一刻出现同名文件的测试。
-## [br]
-## @api private
-static func apply(plan: Dictionary, hook: Callable = Callable()) -> Dictionary:
-	if not Thread.is_main_thread() or _busy:
-		return _reject("busy")
-	_busy = true
-	var report: Dictionary = _commit(plan, hook)
-	_busy = false
 	return report

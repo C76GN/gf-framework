@@ -5,5 +5,5 @@ extends RefCounted
 
 ## 项目选定的入口。由调用方决定何时创建、使用和释放对象。
 ## [br]
-## @api private
+## @api framework_internal
 const ENTRY = preload("__ENTRY__")
