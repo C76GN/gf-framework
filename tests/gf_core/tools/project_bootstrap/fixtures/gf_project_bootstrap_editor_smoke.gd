@@ -8,6 +8,7 @@ extends EditorPlugin
 
 const _GENERATOR_SCRIPT = preload("res://addons/gf/tools/project_bootstrap/gf_project_bootstrap_generator.gd")
 const _DOCK_SCRIPT = preload("res://addons/gf/tools/project_bootstrap/editor/gf_project_bootstrap_dock.gd")
+const _SCAFFOLD = preload("res://addons/gf/tools/project_bootstrap/gf_module_scaffold.gd")
 const _EXISTING_OPTIONS: Dictionary = { "mode": "existing_project" }
 
 
@@ -210,6 +211,7 @@ func _run() -> void:
 		not EditorInterface.get_resource_filesystem().is_scanning(),
 		"The editor scan must settle within its bounded deadline."
 	)
+	await _exercise_unsaved_entry()
 	if not _failed:
 		print(
 			"GF_PROJECT_BOOTSTRAP_EDITOR_SMOKE_OK "
@@ -218,6 +220,7 @@ func _run() -> void:
 					{
 						"assertions": _assertions,
 						"native_private_directories_verified": true,
+						"unsaved_entry_rejected": true,
 						"new_project_default_created": true,
 						"existing_preserves_main_and_installers": true,
 						"refreshed_existing_main_is_current": true,
@@ -240,6 +243,32 @@ func _run() -> void:
 	get_tree().call_deferred(
 		&"quit",
 		1 if _failed else 0
+	)
+
+
+func _exercise_unsaved_entry() -> void:
+	var path: String = "res://existing.tscn"
+	var previous: String = FileAccess.get_sha256(path)
+	EditorInterface.open_scene_from_path(path)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var scene: Node = EditorInterface.get_edited_scene_root()
+	if scene == null or scene.scene_file_path != path:
+		_check(false, "The existing entry must be editable.")
+		return
+	_check(
+		not _SCAFFOLD._edited(path),
+		"Opening a scene must not dirty it."
+	)
+	EditorInterface.mark_scene_as_unsaved()
+	await get_tree().process_frame
+	_check(
+		_SCAFFOLD._edited(path),
+		"Do not accept a dirty entry from the disk."
+	)
+	_check(
+		FileAccess.get_sha256(path) == previous,
+		"The probe must not save the entry."
 	)
 
 

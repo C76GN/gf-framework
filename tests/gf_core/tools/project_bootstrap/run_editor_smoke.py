@@ -125,6 +125,10 @@ def run_phase(
 	if any(token in combined for token in ("GF_PROJECT_BOOTSTRAP_EDITOR_SMOKE_FAILED", "GF_PROJECT_BOOTSTRAP_RUNTIME_SMOKE_FAILED")):
 		issues.append("A fixture assertion failed.")
 	fixture: dict[str, object] = {}
+	if name == "scaffold":
+		for evidence in (result.stdout, log_text):
+			if evidence.count("GF_MODULE_SCAFFOLD_OK ") != 1:
+				issues.append("Missing interactive scaffold evidence.")
 	if marker:
 		try:
 			if result.stdout.count(marker) != 1 or log_text.count(marker) != 1:
@@ -144,7 +148,7 @@ def run_phase(
 					"guidance_only_no_writes", "readme_only_no_settings_save", "settings_failure_compensated",
 					"create_only_and_preview_stale", "retired_callbacks_rejected", "recovery_ui_preserved",
 					"legacy_sample_preserved", "canonical_autoload_guarded", "plugin_autoload_ownership_verified",
-					"failed_retained_sidecar_scan_requested", "failed_creation_does_not_open_scene",
+					"failed_retained_sidecar_scan_requested", "failed_creation_does_not_open_scene", "unsaved_entry_rejected",
 				)
 			elif name == "runtime_empty":
 				keys = (
@@ -273,6 +277,10 @@ def main() -> int:
 	report: dict[str, object] = {"ok": False, "phases": phases, "log_directory": str(logs)}
 	try:
 		gf_hashes = capture.inventory(ROOT / "addons/gf")
+		for canonical in ("tools/ai_developer/templates/gf_project_contract.json", "tools/project_layout/profiles/feature_cohesive_v2.json"):
+			bundled = "tools/project_bootstrap/templates/modules/" + Path(canonical).name
+			if gf_hashes.get(canonical) != gf_hashes.get(bundled):
+				raise ValueError(f"Refresh the project bootstrap template from {canonical}.")
 		fixture_hashes = capture.inventory(ROOT / FIXTURES)
 		source_payload = json.dumps({"gf": gf_hashes, "fixtures": fixture_hashes}, sort_keys=True)
 		report["source_snapshot_sha256"] = hashlib.sha256(source_payload.encode("utf-8")).hexdigest()
@@ -309,6 +317,18 @@ def main() -> int:
 					# 引擎选项（包括 log-file）必须放在用户参数分隔符之前。
 					empty_runtime = [*runtime, "--", "--empty-project"]
 					phases.append(run_phase("runtime_empty", empty_runtime, project, environment, logs, RUNTIME_SUCCESS))
+			if len(phases) == 5 and phases[-1]["ok"]:
+				# A fresh, separate project permits deliberate contract and template drift.
+				disposable = base / "module-smoke"
+				capture.copy_inventory(ROOT / "addons/gf", disposable / "addons/gf", gf_hashes)
+				capture.copy_inventory(ROOT / FIXTURES, disposable / FIXTURES, fixture_hashes)
+				write_project(disposable, False)
+				scaffold_env = dict(environment, GF_SCAFFOLD_DISPOSABLE_ROOT=disposable.resolve().as_posix())
+				base_command = [godot, "--headless", "--path", str(disposable), "--audio-driver", "Dummy"]
+				phases.append(run_phase("scaffold_import", [*base_command, "--import"], disposable, scaffold_env, logs))
+				if phases[-1]["ok"]:
+					script = "res://" + (FIXTURES / "gf_module_scaffold_smoke.gd").as_posix()
+					phases.append(run_phase("scaffold", [*base_command, "-s", script], disposable, scaffold_env, logs))
 			report["source_fixtures_unchanged"] = capture.inventory(ROOT / FIXTURES) == fixture_hashes
 			report["gf_sources_unchanged"] = capture.inventory(ROOT / "addons/gf") == gf_hashes
 			report["copied_sources_unchanged"] = all(
@@ -317,7 +337,7 @@ def main() -> int:
 				for name, digest in hashes.items()
 			)
 			report["ok"] = (
-				len(phases) == 5
+				len(phases) == 7
 				and all(phase["ok"] for phase in phases)
 				and report.get("generated_readability", {}).get("ok") is True
 				and all(report[key] for key in (

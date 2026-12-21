@@ -1,0 +1,324 @@
+# 只在专用临时工程运行的模块骨架端到端测试。
+extends SceneTree
+
+
+# --- 常量 ---
+
+const _PLANNER = preload("res://addons/gf/tools/project_bootstrap/gf_module_scaffold.gd")
+const _CONTRACT: String = "res://.gf/project_contract.json"
+const _TEMPLATE: String = "res://addons/gf/tools/project_bootstrap/templates/modules/compose.tscn.txt"
+const _ENTRY: String = "res://features/game/scenes/game.tscn"
+const _START: Dictionary = { "mode": "start" }
+
+
+# --- 私有变量 ---
+
+var _checks: int = 0
+var _failed: bool = false
+
+
+# --- Godot 回调方法 ---
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+# --- 私有/辅助方法 ---
+
+func _check(value: bool, message: String) -> void:
+	_checks += 1
+	if not value:
+		_failed = true
+		push_error(message)
+
+
+func _write(path: String, content: String) -> void:
+	var stream: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	_check(
+		stream != null,
+		path
+	)
+	if stream != null:
+		_check(
+			stream.store_string(content),
+			path
+		)
+		stream.close()
+
+
+func _compete(path: String) -> void:
+	_write(path, "# owned by concurrent writer")
+
+
+func _replace_after_publish(path: String) -> void:
+	if path.ends_with(".tscn"):
+		_write("res://features/game/scripts/drift.gd", "# later project edit")
+
+
+func _run() -> void:
+	var location: String = ProjectSettings.globalize_path("res://").simplify_path().trim_suffix("/")
+	if OS.get_environment("GF_SCAFFOLD_DISPOSABLE_ROOT") != location or FileAccess.file_exists(_CONTRACT):
+		quit(4)
+		return
+	var declare: Dictionary = _PLANNER.preview({ "mode": "declare" })
+	var draft_text: String = declare["files"][_CONTRACT]
+	var draft: Dictionary = JSON.parse_string(draft_text)
+	var allowed: Array = draft["architecture"]["modules"][0]["allowed_dependencies"]
+	_check(
+		allowed.is_empty(),
+		"Implicit permission"
+	)
+	_check(
+		not FileAccess.file_exists(_CONTRACT),
+		"Preview wrote the contract"
+	)
+	var result: Dictionary = _PLANNER.apply(_PLANNER.preview({ "mode": "declare", "grant": true }))
+	_check(
+		is_same(
+			result["ok"],
+			true
+		),
+		"Save initial declaration"
+	)
+	var saved: String = FileAccess.get_file_as_string(_CONTRACT)
+	var startup: Dictionary = _PLANNER.preview(_START)
+	_check(
+		is_same(
+			startup["ok"],
+			true
+		),
+		"Start preview"
+	)
+	_write(
+		_CONTRACT,
+		JSON.stringify(draft)
+	)
+	_check(
+		is_same(
+			_PLANNER.apply(startup)["status"],
+			"denied"
+		),
+		"Revoked app → game"
+	)
+	_write(_CONTRACT, saved)
+	var content: String = FileAccess.get_file_as_string(_TEMPLATE)
+	var contract: Dictionary = JSON.parse_string(saved)
+	var modules: Array = contract["architecture"]["modules"]
+	modules.append(
+		{
+			"id": "shared",
+			"roots": ["res://shared"],
+			"ownership": "project",
+			"allowed_dependencies": [],
+			"forbidden_dependencies": [],
+		}
+	)
+	modules[1]["allowed_dependencies"] = ["shared"]
+	_write(
+		_CONTRACT,
+		JSON.stringify(contract)
+	)
+	_write(
+		_TEMPLATE,
+		content + '\n[ext_resource type="Theme" path="res://shared/theme.tres" id="2"]\n'
+	)
+	_check(
+		is_same(
+			_PLANNER.preview(_START)["status"],
+			"denied"
+		),
+		"Transitive theme reference"
+	)
+	_check(
+		is_same(
+			_PLANNER.apply(startup)["ok"],
+			false
+		),
+		"Stale template"
+	)
+	_check(
+		not DirAccess.dir_exists_absolute("res://app"),
+		"Rejected plan created app"
+	)
+	_check(
+		not DirAccess.dir_exists_absolute("res://features"),
+		"Rejected plan created features"
+	)
+	_write(_TEMPLATE, content)
+	_write(_CONTRACT, saved)
+	var launched: Dictionary = _PLANNER.apply(_PLANNER.preview(_START))
+	_check(
+		is_same(
+			launched["ok"],
+			true
+		),
+		"Apply the playable project"
+	)
+	_check(
+		is_same(
+			_PLANNER.preview(_START)["ok"],
+			false
+		),
+		"Running again must not reassemble"
+	)
+	var extra: Dictionary = {
+		"mode": "action",
+		"root": "res://features/game",
+		"id": "score",
+	}
+	_check(
+		is_same(
+			_PLANNER.apply(_PLANNER.preview(extra))["ok"],
+			true
+		),
+		"Feature in the same module"
+	)
+	_check(
+		FileAccess.get_file_as_string(_CONTRACT) == saved,
+		"Contract changed during generation"
+	)
+	var local: String = "res://features/game/scripts/score.gd"
+	_write(
+		local,
+		FileAccess.get_file_as_string(local) + "\n# project\n"
+	)
+	_check(
+		is_same(
+			_PLANNER.preview(extra)["ok"],
+			false
+		),
+		"Handwritten file"
+	)
+	_check(
+		FileAccess.get_file_as_string(local).ends_with("# project\n"),
+		"Handwritten content lost"
+	)
+	var wire: Dictionary = {
+		"mode": "wire",
+		"root": "res://app",
+		"id": "switch_game",
+		"entry": _ENTRY,
+	}
+	var confirmed: Dictionary = _PLANNER.preview(wire)
+	_check(
+		is_same(
+			confirmed["ok"],
+			true
+		),
+		"Confirm a public scene"
+	)
+	var original: String = FileAccess.get_file_as_string(_ENTRY)
+	_write(
+		_ENTRY,
+		original + "\n"
+	)
+	_check(
+		is_same(
+			_PLANNER.apply(confirmed)["status"],
+			"stale"
+		),
+		"Changed entry"
+	)
+	_write(_ENTRY, original)
+	var target: String = "res://app/scenes/switch_game.tscn"
+	var made: Error = DirAccess.make_dir_recursive_absolute(target.get_base_dir())
+	_check(
+		made == OK,
+		"Prepare a conflicting destination"
+	)
+	_write(target, "project file")
+	_check(
+		is_same(
+			_PLANNER.apply(confirmed)["status"],
+			"conflict"
+		),
+		"Conflict after preview"
+	)
+	_check(
+		FileAccess.get_file_as_string(target) == "project file",
+		"Existing scene replaced"
+	)
+	wire["entry"] = ""
+	_check(
+		is_same(
+			_PLANNER.preview(wire)["status"],
+			"manual"
+		),
+		"No guessed entry"
+	)
+	extra["id"] = "race"
+	var race: Dictionary = _PLANNER.apply(
+		_PLANNER.preview(extra),
+		_compete
+	)
+	_check(
+		is_same(
+			race["status"],
+			"write_failed"
+		),
+		"Last moment conflict"
+	)
+	var collision: String = "res://features/game/scripts/race.gd"
+	_check(
+		FileAccess.get_file_as_string(collision) == "# owned by concurrent writer",
+		"Overwritten concurrent file"
+	)
+	_check(
+		not FileAccess.file_exists("res://features/game/scenes/race.tscn"),
+		"Published after conflict"
+	)
+	extra["id"] = "drift"
+	var drift: Dictionary = _PLANNER.apply(
+		_PLANNER.preview(extra),
+		_replace_after_publish
+	)
+	var written: Array = drift["written"]
+	_check(
+		is_same(
+			drift["status"],
+			"import_failed"
+		),
+		"Changed content must block verification"
+	)
+	_check(
+		written.size() == 2,
+		"Report the published files"
+	)
+	_check(
+		FileAccess.get_file_as_string("res://features/game/scripts/drift.gd") == "# later project edit",
+		"No rollback over a concurrent edit"
+	)
+	if _failed:
+		quit(5)
+		return
+	var scene: String = ProjectSettings.get_setting("application/run/main_scene")
+	_check(
+		change_scene_to_file(scene) == OK,
+		"Boot scene"
+	)
+	for index: int in 300:
+		await process_frame
+		if current_scene == null or not current_scene.has_node("Feature"):
+			continue
+		var button: Button = current_scene.get_node("Feature") as Button
+		_check(
+			button != null and button.text == "0",
+			"Initial interaction"
+		)
+		button.grab_focus()
+		for pressed: bool in [true, false]:
+			var event: InputEventAction = InputEventAction.new()
+			event.action = &"ui_accept"
+			event.pressed = pressed
+			root.push_input(event, true)
+			await process_frame
+		_check(
+			button.text == "1",
+			"0 to 1"
+		)
+		if not _failed:
+			print("GF_MODULE_SCAFFOLD_OK ", _checks)
+			quit()
+			return
+		break
+	quit(6)

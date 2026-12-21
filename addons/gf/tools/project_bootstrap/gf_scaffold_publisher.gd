@@ -1,0 +1,147 @@
+@tool
+
+# 只发布新文件。由文件系统的硬链接创建操作排他占用最终名称。
+extends RefCounted
+
+
+# --- 私有/辅助方法 ---
+
+## 按路径逐段拒绝链接与平台别名，允许尚未建立的项目子目录。
+## [br]
+## @api private
+static func safe_path(path: String) -> bool:
+	if not path.begins_with("res://") or path.length() > 240:
+		return false
+	var parts: PackedStringArray = path.trim_prefix("res://").split("/")
+	if parts[0].to_lower() in [
+		"addons",
+		".godot",
+		".git",
+	]:
+		return false
+	var parent: String = "res://"
+	for part: String in parts:
+		if (
+			not part.is_valid_filename()
+			or part in [".", ".."]
+			or part != part.strip_edges()
+			or part.ends_with(".")
+			or part.contains("'")
+		):
+			return false
+		var folder: DirAccess = DirAccess.open(parent)
+		if folder != null and folder.is_link(part):
+			return false
+		parent = parent.path_join(part)
+	return true
+
+
+## 返回系统的单目标链接命令。缺失时拒绝发布，不降级到重命名。
+## [br]
+## @api private
+static func _link_tool() -> String:
+	if not OS.has_feature("editor"):
+		return ""
+	if OS.get_name() == "Windows":
+		var system: String = OS.get_environment("SystemRoot").replace("\\", "/")
+		if system.to_lower() == "c:/windows":
+			return "C:/Windows/System32/fsutil.exe"
+	elif OS.get_name() == "Linux":
+		return "/usr/bin/link"
+	return ""
+
+
+## 使用绝对路径和独立参数，不搜索 PATH，不经过 shell。只允许上一步确认的宿主命令。
+## [br]
+## @api private
+static func _publish_link(args: PackedStringArray) -> int:
+	match _link_tool():
+		"C:/Windows/System32/fsutil.exe":
+			return OS.execute("C:/Windows/System32/fsutil.exe", args)
+		"/usr/bin/link":
+			return OS.execute("/usr/bin/link", args)
+	return -1
+
+
+## 在独占的同卷暂存目录内写入，最终名称只传给拒绝覆盖的链接操作。
+## [br]
+## @api private
+static func _install(
+	path: String,
+	content: String,
+	staged: String,
+	hook: Callable
+) -> Error:
+	var stream: FileAccess = FileAccess.open(staged, FileAccess.WRITE)
+	if stream == null:
+		return FileAccess.get_open_error()
+	var stored: bool = stream.store_buffer(content.to_utf8_buffer())
+	stream.close()
+	if not stored or FileAccess.get_sha256(staged) != content.sha256_text():
+		return ERR_FILE_CANT_WRITE
+	var target: String = ProjectSettings.globalize_path(path)
+	var source: String = ProjectSettings.globalize_path(staged)
+	var args: PackedStringArray = PackedStringArray([source, target])
+	if OS.get_name() == "Windows":
+		args = PackedStringArray(
+			[
+				"hardlink",
+				"create",
+				target,
+				source,
+			]
+		)
+	if not safe_path(path):
+		return ERR_INVALID_PARAMETER
+	if hook.is_valid():
+		hook.call(path)
+	if _publish_link(args) != 0:
+		return ERR_CANT_CREATE
+	return OK
+
+
+## 不回删已公开的路径，部分失败时交还准确的文件与暂存物清单。
+## [br]
+## @api private
+static func publish(files: Dictionary, hook: Callable = Callable()) -> Dictionary:
+	var written: Array[String] = []
+	var retained: Array[String] = []
+	var report: Dictionary = {
+		"ok": false,
+		"status": "write_failed",
+		"written": written,
+		"retained": retained,
+		"path": "",
+	}
+	var tool: String = _link_tool()
+	if tool.is_empty() or not FileAccess.file_exists(tool):
+		report["status"] = "unsupported"
+		return report
+	for path: String in files:
+		report["path"] = path
+		if not safe_path(path):
+			return report
+		var folder: String = path.get_base_dir()
+		if DirAccess.make_dir_recursive_absolute(folder) != OK or not safe_path(path):
+			return report
+		var temp: String = folder.path_join(".gf-stage-" + Crypto.new().generate_random_bytes(16).hex_encode())
+		if DirAccess.make_dir_absolute(temp) != OK:
+			return report
+		var staged: String = temp.path_join("payload")
+		var result: Error = _install(
+			path,
+			str(files[path]),
+			staged,
+			hook
+		)
+		if FileAccess.file_exists(staged) and DirAccess.remove_absolute(staged) != OK:
+			retained.append(staged)
+		if DirAccess.remove_absolute(temp) != OK:
+			retained.append(temp)
+		if result != OK:
+			return report
+		written.append(path)
+	report["ok"] = true
+	report["path"] = ""
+	report["status"] = "published"
+	return report

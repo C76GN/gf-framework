@@ -5,13 +5,13 @@
   },
   "project_bootstrap.another_operation_changed_project_settings_during_save_the": {
     "en": "Another operation changed project settings during save. The created files were kept. Check the installers and main scene.",
-    "zh_CN": "保存期间项目设置被其他操作改变；保留已创建文件，请检查 Installer 和主场景。",
-    "source": "保存期间项目设置被其他操作改变；保留已创建文件，请检查 Installer 和主场景。"
+    "source": "保存期间项目设置被其他操作改变；保留已创建文件，请检查 Installer 和主场景。",
+    "zh_CN": "保存期间项目设置被其他操作改变；保留已创建文件，请检查 Installer 和主场景。"
   },
   "project_bootstrap.another_operation_modified_a_file_all_generated_files": {
     "en": "Another operation modified a file. All generated files were kept: %s",
-    "zh_CN": "文件已被其他操作修改，保留全部生成文件：%s",
-    "source": "文件已被其他操作修改，保留全部生成文件：%s"
+    "source": "文件已被其他操作修改，保留全部生成文件：%s",
+    "zh_CN": "文件已被其他操作修改，保留全部生成文件：%s"
   },
   "project_bootstrap.append_installer": {
     "en": "Append installer: ",
@@ -35,8 +35,8 @@
   },
   "project_bootstrap.choose_a_project_directory_under_res_outside_addons": {
     "en": "Choose a project directory under res:// outside addons and .godot, without parent path components, quotes, or backslashes.",
-    "zh_CN": "输出目录须为 res:// 下的项目目录，不能包含父路径、引号、反斜杠或指向 addons/.godot。",
-    "source": "输出目录须为 res:// 下的项目目录，不能包含父路径、引号、反斜杠或指向 addons/.godot。"
+    "source": "输出目录须为 res:// 下的项目目录，不能包含父路径、引号、反斜杠或指向 addons/.godot。",
+    "zh_CN": "输出目录须为 res:// 下的项目目录，不能包含父路径、引号、反斜杠或指向 addons/.godot。"
   },
   "project_bootstrap.choose_the_project_installer_and_instructions_file_your": {
     "en": "Choose the project installer and instructions file. Your selections are retained when this section is collapsed.",
@@ -56,13 +56,13 @@
   },
   "project_bootstrap.could_not_read_the_current_contents_of_project": {
     "en": "Could not read the current contents of project.godot.",
-    "zh_CN": "无法读取 project.godot 的当前内容。",
-    "source": "无法读取 project.godot 的当前内容。"
+    "source": "无法读取 project.godot 的当前内容。",
+    "zh_CN": "无法读取 project.godot 的当前内容。"
   },
   "project_bootstrap.could_not_save_project_settings": {
     "en": "Could not save project settings: %s",
-    "zh_CN": "项目设置保存失败：%s",
-    "source": "项目设置保存失败：%s"
+    "source": "项目设置保存失败：%s",
+    "zh_CN": "项目设置保存失败：%s"
   },
   "project_bootstrap.create": {
     "en": "Create: ",
@@ -94,8 +94,8 @@
   },
   "project_bootstrap.enable_the_gf_autoload_for_the_gf_core": {
     "en": "Enable the Gf autoload for the GF core script first. Name conflicts and disabled entries must be resolved in project settings.",
-    "zh_CN": "请先启用指向 GF 核心脚本的 Gf AutoLoad 单例；同名冲突或未启用的配置不会被自动修改。",
-    "source": "请先启用指向 GF 核心脚本的 Gf AutoLoad 单例；同名冲突或未启用的配置不会被自动修改。"
+    "source": "请先启用指向 GF 核心脚本的 Gf AutoLoad 单例；同名冲突或未启用的配置不会被自动修改。",
+    "zh_CN": "请先启用指向 GF 核心脚本的 Gf AutoLoad 单例；同名冲突或未启用的配置不会被自动修改。"
   },
   "project_bootstrap.existing_files_are_preserved_editor_undo_is_unavailable": {
     "en": "Existing files are preserved. Editor Undo is unavailable.",
@@ -107,8 +107,8 @@
   },
   "project_bootstrap.gf_project_installers_is_not_a_valid_path": {
     "en": "gf/project/installers is not a valid path array. Correct it in project settings first.",
-    "zh_CN": "gf/project/installers 不是有效的路径数组；请先修复项目设置。",
-    "source": "gf/project/installers 不是有效的路径数组；请先修复项目设置。"
+    "source": "gf/project/installers 不是有效的路径数组；请先修复项目设置。",
+    "zh_CN": "gf/project/installers 不是有效的路径数组；请先修复项目设置。"
   },
   "project_bootstrap.include_project_setup_instructions_in_readme_md": {
     "en": "Include project setup instructions in README.md",
@@ -132,8 +132,8 @@
   },
   "project_bootstrap.integration.instructions_missing": {
     "en": "The integration instructions are missing or unreadable. Check the GF tool files.",
-    "zh_CN": "初始化接入说明缺失或无法读取；请检查 GF 工具文件。",
-    "source": "初始化接入说明缺失或无法读取；请检查 GF 工具文件。"
+    "source": "初始化接入说明缺失或无法读取；请检查 GF 工具文件。",
+    "zh_CN": "初始化接入说明缺失或无法读取；请检查 GF 工具文件。"
   },
   "project_bootstrap.integration.instructions_only": {
     "en": "\nOnly integration instructions are available. Copy the snippet or open the existing main scene. No files or settings will be written.",
@@ -157,13 +157,93 @@
   },
   "project_bootstrap.mode_must_be_new_project_or_existing_project": {
     "en": "mode must be new_project or existing_project.",
-    "zh_CN": "mode 只接受 new_project 或 existing_project。",
-    "source": "mode 只接受 new_project 或 existing_project。"
+    "source": "mode 只接受 new_project 或 existing_project。",
+    "zh_CN": "mode 只接受 new_project 或 existing_project。"
+  },
+  "project_bootstrap.module_action": {
+    "en": "Add an interaction to an existing module",
+    "zh_CN": "在已有模块添加交互"
+  },
+  "project_bootstrap.module_apply": {
+    "en": "Apply this preview",
+    "zh_CN": "应用本次预览"
+  },
+  "project_bootstrap.module_created": {
+    "en": "Created. The project owns startup, order and release. Run its import and validation checks.",
+    "zh_CN": "已创建。项目负责启动、业务顺序与释放。请执行项目导入和验收。"
+  },
+  "project_bootstrap.module_declare": {
+    "en": "1. Create app and game declarations",
+    "zh_CN": "1. 创建 app 与 game 声明"
+  },
+  "project_bootstrap.module_entry": {
+    "en": "Confirmed public entry, res://… (.tscn, .gd or .tres)",
+    "zh_CN": "本次确认的公开入口 res://…（.tscn、.gd 或 .tres）"
+  },
+  "project_bootstrap.module_grant": {
+    "en": "Allow app → game in the initial contract",
+    "zh_CN": "在初始契约中允许 app → game"
+  },
+  "project_bootstrap.module_help": {
+    "en": "First save the declaration. For existing projects use a declared module root. Edit permissions in the project contract. Save or discard pending edits before previewing.",
+    "zh_CN": "新工程先单独保存声明。已有工程填写已声明的模块根目录，依赖许可由项目修改契约。请先保存或放弃未保存的编辑。"
+  },
+  "project_bootstrap.module_import_failed": {
+    "en": "Could not load a generated resource. Files and saved settings remain. Fix the reported path and reimport.",
+    "zh_CN": "生成资源加载失败，文件和已保存设置保留。请修复所示路径并重新导入。"
+  },
+  "project_bootstrap.module_manual": {
+    "en": "Confirm the public entry with the owner. Wire it manually in project startup after initialization if it cannot be confirmed here.",
+    "zh_CN": "请向模块所有者确认公开入口。无法确认时由项目在初始化完成后手工接入，向导不会写入文件。"
+  },
+  "project_bootstrap.module_name": {
+    "en": "New file name without extension, such as score",
+    "zh_CN": "新文件名，不含扩展名，例如 score"
+  },
+  "project_bootstrap.module_preview": {
+    "en": "Preview files",
+    "zh_CN": "预览文件"
+  },
+  "project_bootstrap.module_rejected": {
+    "en": "Cannot apply. Check the path, direct permission, entry and conflicts, then preview again.",
+    "zh_CN": "无法应用。请检查路径、直接许可、入口和文件冲突后重新预览。"
+  },
+  "project_bootstrap.module_review": {
+    "en": "Review paths, direct references and file contents. Only new files will be created.",
+    "zh_CN": "请核对路径、直接引用与文件内容。仅创建新文件。"
+  },
+  "project_bootstrap.module_root": {
+    "en": "Declared module root, such as res://app",
+    "zh_CN": "契约中的模块根目录，例如 res://app"
+  },
+  "project_bootstrap.module_save_failed": {
+    "en": "Files were kept. Check project.godot and the main scene before continuing.",
+    "zh_CN": "文件已保留。请核对 project.godot 和主场景设置后继续。"
+  },
+  "project_bootstrap.module_start": {
+    "en": "2. Create the first playable screen",
+    "zh_CN": "2. 创建首个可交互画面"
+  },
+  "project_bootstrap.module_title": {
+    "en": "Module scaffolding",
+    "zh_CN": "按模块生成骨架"
+  },
+  "project_bootstrap.module_unsaved": {
+    "en": "Save or discard edits to this file and preview again.",
+    "zh_CN": "请先保存或放弃该文件的编辑，再重新预览。"
+  },
+  "project_bootstrap.module_wire": {
+    "en": "Connect one confirmed public entry",
+    "zh_CN": "接入一个已确认的公开入口"
+  },
+  "project_bootstrap.module_write_failed": {
+    "en": "Creation stopped. Check hard link support and the written and retained files before retrying.",
+    "zh_CN": "创建已停止。请检查硬链接支持，核对 written 中已创建的文件和 retained 中的暂存项。"
   },
   "project_bootstrap.must_be_a_bool": {
     "en": "%s must be a bool.",
-    "zh_CN": "%s 必须是 bool。",
-    "source": "%s 必须是 bool。"
+    "source": "%s 必须是 bool。",
+    "zh_CN": "%s 必须是 bool。"
   },
   "project_bootstrap.ncould_not_locate_scene": {
     "en": "\nCould not locate scene: ",
@@ -219,18 +299,18 @@
   },
   "project_bootstrap.project_settings_changed_while_files_were_being_created": {
     "en": "Project settings changed while files were being created. Settings were not saved.",
-    "zh_CN": "创建文件期间项目设置发生变化；未保存设置。",
-    "source": "创建文件期间项目设置发生变化；未保存设置。"
+    "source": "创建文件期间项目设置发生变化；未保存设置。",
+    "zh_CN": "创建文件期间项目设置发生变化；未保存设置。"
   },
   "project_bootstrap.project_settings_may_still_reference_the_generated_files": {
     "en": "Project settings may still reference the generated files. The files were kept for inspection.",
-    "zh_CN": "当前项目设置仍可能引用生成文件，保留文件供检查。",
-    "source": "当前项目设置仍可能引用生成文件，保留文件供检查。"
+    "source": "当前项目设置仍可能引用生成文件，保留文件供检查。",
+    "zh_CN": "当前项目设置仍可能引用生成文件，保留文件供检查。"
   },
   "project_bootstrap.project_setup_is_already_running_or_was_called": {
     "en": "Project setup is already running or was called from outside the main thread.",
-    "zh_CN": "项目初始化正在执行，或调用不在主线程。",
-    "source": "项目初始化正在执行，或调用不在主线程。"
+    "source": "项目初始化正在执行，或调用不在主线程。",
+    "zh_CN": "项目初始化正在执行，或调用不在主线程。"
   },
   "project_bootstrap.project_setup_opened_review_the_proposed_changes_before": {
     "en": "Project setup opened. Review the proposed changes before applying them.",
@@ -258,8 +338,8 @@
   },
   "project_bootstrap.setting_up_a_new_project_requires_an_empty": {
     "en": "Setting up a new project requires an empty main scene setting and installer list. For existing projects, choose Connect an existing project.",
-    "zh_CN": "新项目初始化要求主场景与项目 Installer 均为空；已有项目请选择“接入已有项目”。",
-    "source": "新项目初始化要求主场景与项目 Installer 均为空；已有项目请选择“接入已有项目”。"
+    "source": "新项目初始化要求主场景与项目 Installer 均为空；已有项目请选择“接入已有项目”。",
+    "zh_CN": "新项目初始化要求主场景与项目 Installer 均为空；已有项目请选择“接入已有项目”。"
   },
   "project_bootstrap.task.create.description": {
     "en": "Create a startup entry point for a new project, or prepare an installer and initialization snippet for an existing project. Review the changes before applying them.",
@@ -295,23 +375,23 @@
   },
   "project_bootstrap.templates_project_settings_or_files_have_changed_preview": {
     "en": "Templates, project settings, or files have changed. Preview the setup plan again.",
-    "zh_CN": "模板、项目设置或文件已变化，请重新预览初始化计划。",
-    "source": "模板、项目设置或文件已变化，请重新预览初始化计划。"
+    "source": "模板、项目设置或文件已变化，请重新预览初始化计划。",
+    "zh_CN": "模板、项目设置或文件已变化，请重新预览初始化计划。"
   },
   "project_bootstrap.the_destination_already_exists_and_will_not_be": {
     "en": "The destination already exists and will not be overwritten: %s",
-    "zh_CN": "目标已存在，不会覆盖：%s",
-    "source": "目标已存在，不会覆盖：%s"
+    "source": "目标已存在，不会覆盖：%s",
+    "zh_CN": "目标已存在，不会覆盖：%s"
   },
   "project_bootstrap.the_empty_project_template_is_missing_or_unreadable": {
     "en": "The empty project template is missing or unreadable. Check the GF tool files.",
-    "zh_CN": "空项目模板缺失或无法读取；请检查 GF 工具文件。",
-    "source": "空项目模板缺失或无法读取；请检查 GF 工具文件。"
+    "source": "空项目模板缺失或无法读取；请检查 GF 工具文件。",
+    "zh_CN": "空项目模板缺失或无法读取；请检查 GF 工具文件。"
   },
   "project_bootstrap.the_main_scene_setting_is_not_a_valid": {
     "en": "The main scene setting is not a valid string. Correct it in project settings first.",
-    "zh_CN": "项目主场景设置不是有效的字符串；请先修复项目设置。",
-    "source": "项目主场景设置不是有效的字符串；请先修复项目设置。"
+    "source": "项目主场景设置不是有效的字符串；请先修复项目设置。",
+    "zh_CN": "项目主场景设置不是有效的字符串；请先修复项目设置。"
   },
   "project_bootstrap.the_project_setup_page_is_currently_unavailable": {
     "en": "The project setup page is currently unavailable.",
@@ -319,13 +399,13 @@
   },
   "project_bootstrap.the_settings_or_their_ownership_changed_the_new": {
     "en": "The settings or their ownership changed. The new files were kept. Check project.godot and the installer list.",
-    "zh_CN": "设置内容或所有权已变化，保留新文件，请检查 project.godot 与 Installer 列表。",
-    "source": "设置内容或所有权已变化，保留新文件，请检查 project.godot 与 Installer 列表。"
+    "source": "设置内容或所有权已变化，保留新文件，请检查 project.godot 与 Installer 列表。",
+    "zh_CN": "设置内容或所有权已变化，保留新文件，请检查 project.godot 与 Installer 列表。"
   },
   "project_bootstrap.this_installer_path_is_already_registered_choose_a": {
     "en": "This installer path is already registered. Choose a different output directory.",
-    "zh_CN": "该 Installer 路径已登记，请选择新的输出目录。",
-    "source": "该 Installer 路径已登记，请选择新的输出目录。"
+    "source": "该 Installer 路径已登记，请选择新的输出目录。",
+    "zh_CN": "该 Installer 路径已登记，请选择新的输出目录。"
   },
   "project_bootstrap.this_setup_creates_files_without_saving_project_settings": {
     "en": "This setup creates files without saving project settings.",
@@ -333,8 +413,8 @@
   },
   "project_bootstrap.unknown_project_setup_option": {
     "en": "Unknown project setup option: %s",
-    "zh_CN": "初始化选项包含未知字段：%s",
-    "source": "初始化选项包含未知字段：%s"
+    "source": "初始化选项包含未知字段：%s",
+    "zh_CN": "初始化选项包含未知字段：%s"
   },
   "project_bootstrap.unrecognized_project_setup_task": {
     "en": "Unrecognized project setup task.",

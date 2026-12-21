@@ -8659,6 +8659,19 @@ def _maintenance_self_test_body() -> dict[str, Any]:
 		),
 		f"package git process calls should be warnings: {package_git_command_issues}",
 	)
+	publisher = "addons/gf/tools/project_bootstrap/gf_scaffold_publisher.gd"
+	link_issues = audit_package_external_command_source(
+		'OS.execute("/usr/bin/link", args)\nOS.execute("C:/Windows/System32/fsutil.exe", args)\n'
+		'OS.execute("link", args)\nOS.execute(program, args)\nOS.create_process("/usr/bin/link", args)',
+		publisher, "gf.tool.project_bootstrap",
+	)
+	record_result(
+		"bootstrap_only_uses_fixed_publish_commands",
+		len(link_issues) == 3 and bool(audit_package_external_command_source(
+			'OS.execute("/usr/bin/link", args)', "addons/gf/tools/project_bootstrap/other.gd", "gf.tool.project_bootstrap",
+		)),
+		f"Only the editor publisher may call the two absolute hard-link tools: {link_issues}",
+	)
 	package_editor_shell_open_issues = audit_package_external_command_source(
 		"func open(url: String) -> void:\n\tOS.shell_open(url)",
 		"addons/gf/kernel/editor/gf_editor_workspace_dock.gd",

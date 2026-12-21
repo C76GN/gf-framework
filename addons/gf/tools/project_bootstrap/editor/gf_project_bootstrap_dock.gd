@@ -16,6 +16,11 @@ const _GENERATOR_SCRIPT = preload("res://addons/gf/tools/project_bootstrap/gf_pr
 ## @api private
 const _WORKSPACE_UI = preload("res://addons/gf/kernel/editor/gf_editor_workspace_ui.gd")
 
+## 模块声明与接线使用独立的预览和提交路径。
+## [br]
+## @api private
+const _MODULE_PANEL = preload("res://addons/gf/tools/project_bootstrap/editor/gf_module_scaffold_panel.gd")
+
 
 # --- 私有变量 ---
 
@@ -113,6 +118,14 @@ var _context: GFEditorToolContext = null
 func _ready() -> void:
 	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_WORKSPACE_UI.apply_page_root(self)
+	var modules: VBoxContainer = _MODULE_PANEL.new()
+	modules.set("_active", _is_context_active)
+	modules.visible = false
+	var toggle: CheckButton = CheckButton.new()
+	toggle.text = GFEditorText.text("project_bootstrap.module_title")
+	var _connected: int = toggle.toggled.connect(modules.set_visible)
+	add_child(toggle)
+	add_child(modules)
 	add_child(_WORKSPACE_UI.make_summary_label(GFEditorText.text("project_bootstrap.set_up_a_startup_entry_point_or_prepare")))
 	_mode = OptionButton.new()
 	_mode.name = "InitializationMode"

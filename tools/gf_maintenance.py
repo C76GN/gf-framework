@@ -556,6 +556,20 @@ PACKAGE_EXTERNAL_COMMAND_AUDIT_REFLECTIVE_PROCESS_RE = re.compile(
 PACKAGE_EXTERNAL_COMMAND_AUDIT_SOURCE_EXTENSIONS = {".gd"}
 PACKAGE_EXTERNAL_COMMAND_AUDIT_ALLOWED_CALLS = (
 	{
+		"path": "addons/gf/tools/project_bootstrap/gf_scaffold_publisher.gd",
+		"package_id": "gf.tool.project_bootstrap",
+		"api": "execute",
+		"command": "C:/Windows/System32/fsutil.exe",
+		"reason": "Editor-only Windows hardlink create publishes a staged file without replacing an existing name.",
+	},
+	{
+		"path": "addons/gf/tools/project_bootstrap/gf_scaffold_publisher.gd",
+		"package_id": "gf.tool.project_bootstrap",
+		"api": "execute",
+		"command": "/usr/bin/link",
+		"reason": "Editor-only Linux link(2) publication fails if another writer already owns the name.",
+	},
+	{
 		"path": "addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd",
 		"package_id": "gf.tool.config_pipeline",
 		"api": "create_process",
