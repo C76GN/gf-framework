@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'native/gf_analyzer/**'
+      - 'tests/gf_core/tools/project_bootstrap/fixtures/v6_module_ownership.json'
       - 'addons/gf/tools/ai_developer/gf_ai/**'
       - 'addons/gf/tools/ai_developer/schemas/**'
       - '.github/workflows/module-analyzer.yml'

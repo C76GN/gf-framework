@@ -237,6 +237,76 @@ class AggregateTest(unittest.TestCase):
                 self.assertFalse(report["project"]["module_dependency_analysis"]["complete"])
                 self.assertIn("module_analyzer_unavailable", [i["code"] for i in report["drift"]["issues"]])
 
+    def test_shared_scaffold_ownership_and_direct_permission(self):
+        shared = REPO / "tests/gf_core/tools/project_bootstrap/fixtures/v6_module_ownership.json"
+        self.game["roots"] = ["res://features/game"]
+        self.put("features/game/entry.gd", "extends RefCounted\n")
+        self.put("app/view.gd", 'const Entry = preload("res://features/game/entry.gd")\n')
+        rows = json.loads(shared.read_bytes())
+        self.assertGreaterEqual(len(rows), 11)
+        for row in rows:
+            with self.subTest(name=row["name"]):
+                self.app["allowed_dependencies"] = ["game"] if row["allow"] else []
+                self.arch["owned_resources"] = row["owned"]
+                self.arch["modules"] = [self.app, self.game] + [
+                    dict(module(f"extra_{i}"), roots=[root], ownership="generated")
+                    for i, root in enumerate(row["roots"], 2)
+                ]
+                self.save()
+                expected = row["issue"]
+                run = subprocess.run([EXE, "check-modules", "--project-root", self.root,
+                                      "--contract", self.path, "--json"], capture_output=True, check=False)
+                cli = json.loads(run.stdout)
+                self.assertEqual(run.returncode, int(bool(expected)), cli)
+                result = self.inspect().validation_result()
+                self.assertEqual(result["ok"], not expected, result)
+                if expected:
+                    self.assertIn(expected, [i["code"] for i in cli["issues"]])
+                    issues = result["contract"]["issues"] + result["drift"]["issues"]
+                    self.assertIn(expected, [i["code"] for i in issues])
+
+    def test_authorization_checks_entire_path_arguments_and_resource_fields(self):
+        self.game["roots"] = ["res://features/game"]
+        self.put("features/game/entry.gd", "extends RefCounted\n")
+        self.put("features/game/scenes/game.tscn", '[gd_scene format=3]\n[node name="Game" type="Node"]\n')
+        self.put("features/game_ui/entry.gd", "extends RefCounted\n")
+        self.arch["modules"].append(dict(module("ui"), roots=["res://features/game_ui"]))
+        self.put("app/view.gd", "extends Node\n")
+        for raw in ("res://features/game", "res://app/../features/game", "../../features/game"):
+            for arg in ('"{}"', '"{}",', '(("{}"))'):
+                with self.subTest(raw=raw, arg=arg):
+                    path = arg.format(raw + "/entry.gd")
+                    self.put("app/boot/boot.gd", f"const Entry = preload({path})\n")
+                    self.put("app/boot/main.tscn",
+                             f'[ext_resource type="PackedScene" path="{raw}/scenes/game.tscn" id="1"]\n')
+                    for allowed in (True, False):
+                        self.app["allowed_dependencies"] = ["game"] if allowed else []
+                        self.save()
+                        inspection = self.inspect()
+                        check = inspection.validation_result()
+                        self.assertEqual(check["ok"], allowed, check)
+                        if not allowed:
+                            self.assertIn("undeclared_module_dependency", [i["code"] for i in check["drift"]["issues"]])
+                        graph = inspection.snapshot_result()["project"]["module_dependency_analysis"]
+                        self.assertEqual(graph["edges"][0]["reference_count"], 2)
+                        self.assertEqual({e["target_path"] for e in graph["edges"][0]["evidence"]},
+                                         {"res://features/game/entry.gd", "res://features/game/scenes/game.tscn"})
+        self.app.update(allowed_dependencies=["ui"], forbidden_dependencies=["game"])
+        self.save()
+        self.put("app/boot/main.tscn", "[gd_scene format=3]\n")
+        self.put("app/boot/boot.gd", 'var suffix = "_ui/entry.gd"\nvar item = load("res://features/game" + suffix)\n'
+                 'const Ui = preload("res://features/game" + "_ui/entry.gd")\n')
+        inspection = self.inspect()
+        self.assertTrue(inspection.validation_result()["ok"])
+        graph = inspection.snapshot_result()["project"]["module_dependency_analysis"]
+        self.assertEqual(graph["edges"], [])
+        self.assertEqual(graph["advisory_reference_count"], 2)
+        self.put("app/boot/boot.gd", 'const Ui = preload("res://features/game_ui/entry.gd")\n')
+        inspection = self.inspect()
+        self.assertTrue(inspection.validation_result()["ok"])
+        graph = inspection.snapshot_result()["project"]["module_dependency_analysis"]
+        self.assertEqual(graph["edges"][0]["target_module"], "ui")
+
     def test_host_contract_path_and_relative_preload(self):
         self.path = ".gf/intent[pc].json"
         self.compare()

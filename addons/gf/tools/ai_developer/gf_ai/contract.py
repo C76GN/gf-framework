@@ -838,7 +838,8 @@ def _ownership_roots(
 
 
 def _root_parts(raw_path: str) -> tuple[str, ...]:
-	return tuple(part.casefold() for part in raw_path.removeprefix("res://").split("/") if part)
+	identity = portable_ownership_path_identity(raw_path)
+	return tuple(identity.removeprefix("res://").split("/")) if identity else ()
 
 
 def _parts_overlap(left: tuple[str, ...], right: tuple[str, ...]) -> bool:

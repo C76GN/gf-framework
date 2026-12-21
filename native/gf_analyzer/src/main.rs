@@ -91,7 +91,7 @@ fn execute(input: Input) -> std::result::Result<(Value, u8), Failure> {
             .map_err(|e| Failure("scan_failed", e))?;
     }
     let report = graph::analyze(&plan, &inventory, invalid, &mut issues)
-        .map_err(|e| Failure("scan_failed", e))?;
+        .map_err(|e| Failure("scan_changed", e))?;
     if read_contract(&root, &path)? != bytes {
         return Err(Failure(
             "contract_changed",

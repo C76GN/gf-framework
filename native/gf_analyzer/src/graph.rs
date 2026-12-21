@@ -3,7 +3,7 @@ use crate::{
     contract::{identity, normal, portable, reserved, under, Owner, Plan},
     files::{Inventory, Source, EXTENSIONS, MAX_FILES},
     json,
-    tokens::{confidence, lex, Kind},
+    tokens::{lex, usages, Kind, Usage},
     Result, Value,
 };
 use std::collections::{BTreeMap as Map, BTreeSet as Set};
@@ -84,7 +84,7 @@ struct Observations {
     roles: Sample,
     violations: Sample,
 }
-fn resolve_literal(source: &str, raw: &str) -> Option<String> {
+fn resolve_literal(source: Option<&str>, raw: &str) -> Option<String> {
     let absolute = raw.starts_with("res://");
     let raw = raw.strip_prefix("res://").unwrap_or(raw);
     if raw.contains(':') {
@@ -93,12 +93,12 @@ fn resolve_literal(source: &str, raw: &str) -> Option<String> {
     if raw.is_empty() || raw.trim() != raw || raw.contains('\\') || raw.starts_with('/') {
         return None;
     }
-    let mut parts: Vec<_> = if absolute {
-        vec![]
-    } else {
+    let mut parts: Vec<_> = if let Some(source) = source.filter(|_| !absolute) {
         let mut parts: Vec<_> = source.strip_prefix("res://")?.split('/').collect();
         parts.pop();
         parts
+    } else {
+        vec![]
     };
     for p in raw.split('/') {
         match p {
@@ -146,32 +146,37 @@ impl Observations {
         file: &Source,
         raw: &str,
         line: usize,
-        kind: Option<&'static str>,
+        usage: Usage,
     ) {
-        let resolved =
-            if matches!(kind, Some("shader_include" | "preload")) && normal(raw).is_none() {
-                resolve_literal(&file.path, raw)
-            } else {
-                None
-            };
-        let Some(path) = resolved.or_else(|| normal(raw)) else {
+        let kind = match usage {
+            Usage::Preload | Usage::Load => Some("resource_load"),
+            Usage::ExternalResource => Some("resource_field"),
+            Usage::Include => Some("shader_include"),
+            Usage::String | Usage::Fragment => None,
+        };
+        let Some(path) = normal(raw).or_else(|| match usage {
+            Usage::Include | Usage::Preload | Usage::ExternalResource => {
+                resolve_literal(Some(&file.path), raw)
+            }
+            // Runtime ResourceLoader resolves relative paths from the project root.
+            Usage::Load => resolve_literal(None, raw),
+            _ => None,
+        }) else {
             return;
         };
-        let raw = if kind == Some("shader_include") {
-            &path
-        } else {
-            raw
-        };
-        let kind = if kind == Some("preload") {
-            Some("resource_load")
-        } else {
-            kind
-        };
+        let raw = if usage == Usage::Include { &path } else { raw };
         if reserved(&path) {
             return;
         }
-        let owner = plan.owner(&path);
         let mut evidence = json!({"source_path":file.path,"target_path":path,"line":line});
+        if usage == Usage::Fragment {
+            // Even if this fragment happens to equal a generated output or a
+            // scan root, the expression is not evidence of accessing that path.
+            evidence["source_domain"] = json!(file.domain());
+            self.advisory.record(evidence);
+            return;
+        }
+        let owner = plan.owner(&path);
         if let Some(kind) = kind {
             if let Some(r) = owner {
                 self.edge(file, &r.id, &path, kind, raw, line)
@@ -264,13 +269,19 @@ pub fn analyze(
     let mut symbols: Map<&str, Set<String>> = Map::new();
     let mut count = 0;
     let mut truncated = inv.truncated;
+    // The class index must be complete before the first cross-file lookup.
+    // The second pass below also serves as the content verification pass.
+    let mut sources = Vec::with_capacity(inv.files.len());
     for file in &inv.files {
         *files.entry(&file.owner).or_default() += 1;
+        let Ok(text) = inv.read_source(file) else {
+            continue;
+        };
+        sources.push((file, crate::sha(text.as_bytes())));
         if file.ext != ".gd" {
             continue;
         }
-        let Some(text) = &file.text else { continue };
-        let tokens = lex(text, ".gd");
+        let tokens = lex(&text, ".gd");
         let mut seen = Set::new();
         for w in tokens.windows(2) {
             if w[0].kind == Kind::Name
@@ -295,11 +306,14 @@ pub fn analyze(
         }
     }
     let mut obs = Observations::default();
-    for file in inv.files.iter().filter(|f| f.module) {
-        let Some(text) = &file.text else { continue };
-        let ts = lex(text, &file.ext);
-        let lines: Vec<_> = text.lines().collect();
-        for (i, t) in ts.iter().enumerate() {
+    let unreadable = inv.files.len() - sources.len();
+    for (file, digest) in sources {
+        let text = inv.verified_source(file, &digest)?;
+        if !file.module {
+            continue;
+        }
+        let ts = lex(&text, &file.ext);
+        for (t, usage) in ts.iter().zip(usages(&ts, &file.ext)) {
             match t.kind {
                 Kind::Name if file.ext == ".gd" => {
                     if let Some([target]) = definitions.get(&t.value).map(Vec::as_slice) {
@@ -313,14 +327,9 @@ pub fn analyze(
                         );
                     }
                 }
-                Kind::Text | Kind::Raw | Kind::Include => obs.literal(
-                    plan,
-                    inv,
-                    file,
-                    &t.value,
-                    t.line,
-                    confidence(&file.ext, &ts[..i], t, ts.get(i + 1), &lines),
-                ),
+                Kind::Text | Kind::Raw | Kind::Include => {
+                    obs.literal(plan, inv, file, &t.value, t.line, usage)
+                }
                 _ => (),
             }
         }
@@ -342,7 +351,6 @@ pub fn analyze(
         "class_name_count":symbols.get(m.as_str()).map_or(0,Set::len)})
         })
         .collect();
-    let unreadable = inv.files.iter().filter(|f| f.text.is_none()).count();
     let missing = inv
         .resources
         .iter()

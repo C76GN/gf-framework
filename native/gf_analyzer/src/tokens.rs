@@ -109,7 +109,10 @@ pub fn lex(data: &str, ext: &str) -> Vec<Token> {
                 value: data[offset..end].to_owned(),
                 line,
             });
-        } else if !shader && "().,=+%".contains(c) {
+        } else if gd && (tail.starts_with("\\\n") || tail.starts_with("\\\r\n")) {
+            // Preserve the physical line count; a continuation is whitespace.
+            continue;
+        } else if (gd && !c.is_whitespace()) || (!shader && "[]=".contains(c)) {
             out.push(Token {
                 kind: Kind::Punct,
                 value: c.to_string(),
@@ -128,44 +131,142 @@ fn is(tokens: &[Token], offset: usize, kind: Kind, value: &str) -> bool {
         .checked_sub(offset)
         .is_some_and(|i| tokens[i].kind == kind && tokens[i].value == value)
 }
-pub fn confidence(
-    ext: &str,
-    before: &[Token],
-    token: &Token,
-    next: Option<&Token>,
-    lines: &[&str],
-) -> Option<&'static str> {
-    if token.kind == Kind::Include {
-        return Some("shader_include");
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum Usage {
+    String,
+    Fragment,
+    Preload,
+    Load,
+    ExternalResource,
+    Include,
+}
+
+fn loader(before: &[Token]) -> Option<Usage> {
+    let name = before
+        .last()
+        .filter(|t| t.kind == Kind::Name)?
+        .value
+        .as_str();
+    if is(before, 2, Kind::Punct, ".") {
+        return (is(before, 3, Kind::Name, "ResourceLoader")
+            && !is(before, 4, Kind::Punct, ".")
+            && matches!(name, "load" | "load_threaded_request" | "load_threaded_get"))
+        .then_some(Usage::Load);
     }
-    if ext != ".gd" {
-        return (is(before, 1, Kind::Punct, "=")
-            && is(before, 2, Kind::Name, "path")
-            && lines
-                .get(token.line - 1)
-                .is_some_and(|l| l.trim_start().starts_with("[ext_resource")))
-        .then_some("resource_field");
+    match name {
+        "preload" => Some(Usage::Preload),
+        "load" => Some(Usage::Load),
+        _ => None,
     }
-    let skip = usize::from(token.kind == Kind::Raw && is(before, 1, Kind::Name, "r"));
-    let t = &before[..before.len() - skip];
-    if t.len() < 2 || !is(t, 1, Kind::Punct, "(") || t[t.len() - 2].kind != Kind::Name {
-        return None;
-    }
-    let name = t[t.len() - 2].value.as_str();
-    if name == "preload"
-        && !is(t, 3, Kind::Punct, ".")
-        && next.is_some_and(|n| n.kind == Kind::Punct && n.value == ")")
+}
+
+// Accept one complete literal, with any number of grouping parentheses.
+// Never evaluate expressions, or upgrade a prefix to a confirmed dependency.
+fn single_literal(ts: &[Token], mut start: usize, mut end: usize) -> Option<usize> {
+    while end >= start + 2
+        && ts[start].kind == Kind::Punct
+        && ts[start].value == "("
+        && ts[end - 1].kind == Kind::Punct
+        && ts[end - 1].value == ")"
     {
-        return Some("preload");
+        start += 1;
+        end -= 1;
     }
-    let load = if is(t, 3, Kind::Punct, ".") {
-        matches!(name, "load" | "load_threaded_request" | "load_threaded_get")
-            && is(t, 4, Kind::Name, "ResourceLoader")
-            && !is(t, 5, Kind::Punct, ".")
-    } else {
-        matches!(name, "load" | "preload")
-    };
-    load.then_some("resource_load")
+    match &ts[start..end] {
+        [t] if t.kind == Kind::Text => Some(start),
+        [r, t] if r.kind == Kind::Name && r.value == "r" && t.kind == Kind::Raw => Some(start + 1),
+        _ => None,
+    }
+}
+
+struct Frame {
+    start: usize,
+    close: &'static str,
+    loader: Option<Usage>,
+    first_comma: Option<usize>,
+    outer_path: bool,
+}
+
+// Only a comma at the call's own depth terminates the path argument. Classify
+// nested calls independently and require their closing delimiter, even at EOF.
+fn script_usages(ts: &[Token], uses: &mut [Usage]) {
+    let mut stack: Vec<Frame> = Vec::new();
+    let mut in_path = false;
+    for (i, token) in ts.iter().enumerate() {
+        if token.kind != Kind::Punct {
+            if in_path && matches!(token.kind, Kind::Text | Kind::Raw) {
+                uses[i] = Usage::Fragment;
+            }
+            continue;
+        }
+        match token.value.as_str() {
+            "(" | "{" | "[" => {
+                let (close, loader) = match token.value.as_str() {
+                    "(" => (")", loader(&ts[..i])),
+                    "{" => ("}", None),
+                    _ => ("]", None),
+                };
+                stack.push(Frame {
+                    start: i + 1,
+                    close,
+                    loader,
+                    first_comma: None,
+                    outer_path: in_path,
+                });
+                in_path |= loader.is_some();
+            }
+            "," => {
+                if let Some(frame) = stack.last_mut() {
+                    frame.first_comma.get_or_insert(i);
+                    in_path = frame.outer_path;
+                }
+            }
+            ")" | "}" | "]" => {
+                let Some(frame) = stack.pop() else { continue };
+                in_path = frame.outer_path;
+                if frame.close != token.value {
+                    stack.clear();
+                    in_path = false;
+                    continue;
+                }
+                if let Some(usage) = frame.loader {
+                    let end = frame.first_comma.unwrap_or(i);
+                    if let Some(index) = single_literal(ts, frame.start, end) {
+                        uses[index] = usage;
+                    }
+                }
+            }
+            _ => (),
+        }
+    }
+}
+
+pub fn usages(ts: &[Token], ext: &str) -> Vec<Usage> {
+    let mut uses = vec![Usage::String; ts.len()];
+    if ext == ".gd" {
+        script_usages(ts, &mut uses);
+        return uses;
+    }
+    let mut external = false;
+    for (i, t) in ts.iter().enumerate() {
+        let before = &ts[..i];
+        match t.kind {
+            Kind::Include => uses[i] = Usage::Include,
+            Kind::Punct if matches!(t.value.as_str(), "[" | "]") => external = false,
+            Kind::Name if t.value == "ext_resource" && is(before, 1, Kind::Punct, "[") => {
+                external = true;
+            }
+            Kind::Text
+                if external
+                    && is(before, 1, Kind::Punct, "=")
+                    && is(before, 2, Kind::Name, "path") =>
+            {
+                uses[i] = Usage::ExternalResource
+            }
+            _ => (),
+        }
+    }
+    uses
 }
 
 #[cfg(test)]
@@ -175,20 +276,21 @@ mod tests {
     fn distinguish_calls_from_advisory_strings() {
         let input="# load('skip')\r\nResourceLoader.load(r'res://one','Type')\nother.load('two')\nobj.ResourceLoader.load('three')\npreload('four')";
         let ts = lex(input, ".gd");
+        let uses = usages(&ts, ".gd");
         let results: Vec<_> = ts
             .iter()
             .enumerate()
             .filter(|(_, t)| matches!(t.kind, Kind::Text | Kind::Raw))
-            .map(|(i, t)| (t.line, confidence(".gd", &ts[..i], t, ts.get(i + 1), &[])))
+            .map(|(i, t)| (t.line, uses[i]))
             .collect();
         assert_eq!(
             results,
             vec![
-                (2, Some("resource_load")),
-                (2, None),
-                (3, None),
-                (4, None),
-                (5, Some("preload"))
+                (2, Usage::Load),
+                (2, Usage::String),
+                (3, Usage::String),
+                (4, Usage::String),
+                (5, Usage::Preload)
             ]
         );
     }

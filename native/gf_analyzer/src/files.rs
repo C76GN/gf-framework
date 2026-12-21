@@ -63,7 +63,19 @@ fn check(root: &Path, path: &Path) -> io::Result<Stamp> {
     Ok(state)
 }
 pub fn read_bounded(root: &Path, path: &Path, max: u64) -> io::Result<Vec<u8>> {
+    read_matching(root, path, max, None)
+}
+
+fn read_matching(
+    root: &Path,
+    path: &Path,
+    max: u64,
+    expected: Option<&Stamp>,
+) -> io::Result<Vec<u8>> {
     let before = check(root, path)?;
+    if expected.is_some_and(|stamp| stamp != &before) {
+        return Err(io::Error::other("input changed after discovery"));
+    }
     if before.dir || before.len > max {
         return Err(io::Error::other("invalid file length or type"));
     }
@@ -71,7 +83,7 @@ pub fn read_bounded(root: &Path, path: &Path, max: u64) -> io::Result<Vec<u8>> {
     if metadata(f.metadata()?)? != before {
         return Err(io::Error::other("file changed before read"));
     }
-    let mut bytes = Vec::with_capacity(before.len as usize);
+    let mut bytes = Vec::with_capacity(before.len as usize + 1);
     (&mut f).take(before.len + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 != before.len
         || metadata(f.metadata()?)? != before
@@ -86,8 +98,9 @@ pub struct Source {
     pub owner: String,
     pub ext: String,
     pub module: bool,
-    pub text: Option<String>,
+    disk_path: PathBuf,
 }
+
 impl Source {
     pub fn domain(&self) -> &'static str {
         if self
@@ -111,7 +124,6 @@ impl Source {
 pub struct Inventory<'a> {
     base: &'a Path,
     pinned: BTreeMap<PathBuf, Option<Stamp>>,
-    digests: BTreeMap<PathBuf, String>,
     pub files: Vec<Source>,
     pub bytes: u64,
     pub oversized: usize,
@@ -156,7 +168,6 @@ impl<'a> Inventory<'a> {
         Self {
             base,
             pinned: BTreeMap::new(),
-            digests: BTreeMap::new(),
             files: vec![],
             bytes: 0,
             oversized: 0,
@@ -191,13 +202,23 @@ impl<'a> Inventory<'a> {
                 return Err(format!("input changed: {}", p.display()));
             }
         }
-        for (path, digest) in &self.digests {
-            let b = read_bounded(self.base, path, MAX_FILE).map_err(|e| e.to_string())?;
-            if &sha(&b) != digest {
-                return Err(format!("source changed: {}", path.display()));
-            }
-        }
         Ok(())
+    }
+    // A snapshot owns only the bounded file currently being inspected. Neither
+    // the inventory nor its class index may keep source text or token buffers.
+    pub fn read_source(&self, file: &Source) -> io::Result<String> {
+        let expected = self.pinned.get(&file.disk_path).and_then(Option::as_ref);
+        let bytes = read_matching(self.base, &file.disk_path, MAX_FILE, expected)?;
+        String::from_utf8(bytes).map_err(io::Error::other)
+    }
+    pub fn verified_source(&self, file: &Source, digest: &str) -> Result<String> {
+        let text = self
+            .read_source(file)
+            .map_err(|e| format!("{}: {e}", file.path))?;
+        if sha(text.as_bytes()) != digest {
+            return Err(format!("source changed: {}", file.path));
+        }
+        Ok(text)
     }
     pub fn collect(&mut self, plan: &Plan) -> Result<()> {
         for name in &plan.owned {
@@ -304,20 +325,13 @@ impl<'a> Inventory<'a> {
                         self.truncated = true;
                         break;
                     }
-                    let text = match read_bounded(self.base, &p, MAX_FILE) {
-                        Ok(buf) => {
-                            self.digests.insert(p.clone(), sha(&buf));
-                            String::from_utf8(buf).ok()
-                        }
-                        Err(_) => None,
-                    };
                     self.bytes += stamp.len;
                     self.files.push(Source {
                         path: resource(self.base, &p)?,
                         owner: r.id.clone(),
                         ext,
                         module: r.kind == Owner::Module,
-                        text,
+                        disk_path: p,
                     });
                 }
                 if self.full() {
@@ -420,5 +434,39 @@ impl<'a> Inventory<'a> {
         self.roles
             .sort_by_cached_key(|r| r["path"].as_str().unwrap().to_string());
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changed_between_passes_even_with_same_length_and_mtime() {
+        let root = std::env::temp_dir().join(format!("gf-two-pass-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let inv = Inventory::new(&root);
+        let src = Source {
+            owner: "app".into(),
+            ext: ".gd".into(),
+            module: true,
+            path: "res://run.gd".into(),
+            disk_path: root.join("run.gd"),
+        };
+        fs::write(&src.disk_path, "class_name First\n").unwrap();
+        let original = src.disk_path.metadata().unwrap().modified().unwrap();
+        let digest = sha(inv.read_source(&src).unwrap().as_bytes());
+        assert!(inv.verified_source(&src, &digest).is_ok());
+        fs::write(&src.disk_path, "class_name Other\n").unwrap();
+        File::options()
+            .write(true)
+            .open(&src.disk_path)
+            .unwrap()
+            .set_modified(original)
+            .unwrap();
+        let err = inv.verified_source(&src, &digest).unwrap_err();
+        assert!(err.contains("source changed"), "{err}");
+        fs::remove_file(&src.disk_path).unwrap();
+        fs::remove_dir(&root).unwrap();
     }
 }

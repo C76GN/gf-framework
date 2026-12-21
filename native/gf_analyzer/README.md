@@ -38,13 +38,15 @@ Use canonical absolute host paths, including the drive letter on Windows. Select
 
 Unmigrated projects stay on their pinned Kit 10. Kit 11 only ships the Rust module-scan integration. The previous scanner is a frozen test oracle outside the addon. Project-specific Python callers can still use `gf_ai.dependencies.lex_gdscript`. Roll back by restoring the previous Kit, launcher and host configuration together.
 
-The contract argument is a project-relative host file path such as `.gf/intent[pc].json`. Exit 2 responses carry an `error_code` for diagnosis. Kit forwards only known error categories and rejects the result. Static `preload` paths resolve from the source directory or the explicit `res://` root. Relative strings in ordinary text, dynamic expressions or other objects' methods do not establish such an edge.
+The contract argument is a project-relative host file path such as `.gf/intent[pc].json`. Exit 2 responses carry an `error_code` for diagnosis. Kit forwards only known error categories and rejects the result. Resolve `preload` and scene or resource `ext_resource` paths from the referring file. Runtime loads resolve from the project root. An explicit `res://` always starts at that root. Normalize dot segments within the project and retain the source spelling in the evidence.
+
+Only a complete literal first argument, optionally grouped and followed by a comma, establishes a direct load. A path fragment in a dynamic expression may appear among advisory strings. It cannot grant permission or prove the final target. `complete` describes scan coverage.
 
 ## Scope and limits
 
 * The aggregate validates the entire v6 contract. The CLI reads its module, adapter, path role and owned resource subset. It understands GDScript class names, recognized literal loads, text scene/resource external references and shader includes. It cannot prove the targets of arbitrary expressions or enforce private APIs.
 * Generated roots act as targets. Project ownership, adapter evidence, scan-root policy, ambiguous classes and omitted samples remain visible. The v6 scan limits are 20,000 files, 128 MiB total, 2 MiB per file and 12 examples per edge.
-* Use a stable checkout. The tool checks contract and file identities and re-reads source digests. Concurrent edits can invalidate the operation. A result describes the observed inputs, without providing a filesystem transaction.
+* Use a stable checkout. The first pass indexes classes and stores per-file digests. The second verifies the bytes it analyzes and collects evidence. Both release each file's contents and tokens before reading the next file. The final check verifies the contract and filesystem identities. Concurrent edits can invalidate the operation. A result describes the observed inputs, without providing a filesystem transaction.
 * Keep binaries, Cargo directories and lock material out of game exports. The GitHub workflow creates per-host review artifacts only.
 
 ## Reproduce from source
@@ -61,4 +63,14 @@ python package.py
 python -B tests/test_kit.py target/distribution/gf-analyzer
 ```
 
-On Windows use `gf-analyzer.exe`. `package.py` creates a fresh `distribution` directory with the host binary, notices and `SHA256SUMS`. Set `CARGO_TARGET_DIR` consistently for custom builds. The test suite launches the binary with an empty PATH, compares the aggregate against the v6 reference and exercises corrupted, stale, mismatched and missing responses.
+On Windows use `gf-analyzer.exe`. `package.py` creates a fresh `distribution` directory with the host binary, notices and `SHA256SUMS`. Set `CARGO_TARGET_DIR` consistently for custom builds. The test suite launches the binary with an empty PATH, compares the aggregate against the v6 reference and exercises corrupted, stale, mismatched and missing responses. The Godot smoke test and Kit integration read the same `tests/gf_core/tools/project_bootstrap/fixtures/v6_module_ownership.json` cases.
+
+### Windows memory and time comparison
+
+Build both revisions in release mode with the same toolchain. Keep both binaries outside the game. Use a stable project with no blocking findings. The optional `--kit10` argument points to the original `addons/gf/tools/ai_developer` directory.
+
+```powershell
+python -B tests/benchmark_windows.py --before C:\checks\before.exe --after C:\checks\after.exe --project C:\games\sample --kit10 C:\baseline\addons\gf\tools\ai_developer
+```
+
+The driver runs each tool in three fresh processes per input, rotates the order and compares complete native reports. It records median Windows peak working set and elapsed wall time including startup for 4, 64 and 120 one-MiB shaders and one real project. The Kit 10 comparison calls the original module scan directly. The shader padding is a line comment. Token-dense scripts and large symbol indexes have different memory costs.

@@ -131,6 +131,90 @@ fn preload_uses_the_source_directory_and_stays_in_res() {
 }
 
 #[test]
+fn equivalent_static_dependencies_keep_their_evidence_and_permission() {
+    let mut p = Project::new();
+    p.file("game/entry.gd", "extends RefCounted\n");
+    for raw in [
+        "res://game/entry.gd",
+        "res://app/../game/entry.gd",
+        "../game/entry.gd",
+    ] {
+        p.file(
+            "app/view.tscn",
+            &format!("[ext_resource type=\"Script\" path=\"{raw}\" id=\"1\"]\n"),
+        );
+        p.file(
+            "app/data.tres",
+            &format!("[ext_resource type=\"Script\"\n path=\"{raw}\" id=\"2\"]\n"),
+        );
+        p.file(
+            "app/run.gd",
+            &format!("const E = preload(\n ((\"{raw}\")), # )\n)\n"),
+        );
+        for permitted in [true, false] {
+            p.data["architecture"]["modules"][0]["allowed_dependencies"] = if permitted {
+                json!(["game"])
+            } else {
+                json!([])
+            };
+            let result = p.check(i32::from(!permitted));
+            let edges = result["module_dependency_analysis"]["edges"]
+                .as_array()
+                .unwrap();
+            assert_eq!(edges.len(), 1);
+            assert_eq!(edges[0]["reference_count"], 3);
+            assert_eq!(
+                edges[0]["kinds"],
+                json!(["resource_field", "resource_load"])
+            );
+            for e in edges[0]["evidence"].as_array().unwrap() {
+                assert_eq!(e["symbol"], raw);
+                assert_eq!(e["target_path"], "res://game/entry.gd");
+            }
+            if !permitted {
+                assert_eq!(result["issues"][0]["code"], "undeclared_module_dependency");
+            }
+        }
+    }
+}
+
+#[test]
+fn fragments_cannot_become_dependency_or_ownership_evidence() {
+    let mut p = Project::new();
+    p.data["architecture"]["modules"][0]["allowed_dependencies"] = json!([]);
+    p.data["architecture"]["modules"][0]["forbidden_dependencies"] = json!(["game"]);
+    p.file(
+        "app/run.gd",
+        r#"
+        var a = load("res://game" + suffix)
+        const B = preload(("res://game") + "_ui/entry.gd")
+        var c = ResourceLoader.load("res://game" % value, "Script")
+        var d = load(resolve(["res://game", "other"], {1: ")"}))
+        var e = load(("res://game" if flag else alternative))
+        var f = load("res://game".path_join(file))
+    "#,
+    );
+    for kind in ["project", "generated"] {
+        p.data["architecture"]["modules"][1]["ownership"] = json!(kind);
+        let a = &p.check(0)["module_dependency_analysis"];
+        assert_eq!(a["edges"], json!([]));
+        assert_eq!(a["unowned_reference_count"], 0);
+        assert_eq!(a["advisory_reference_count"], 6);
+    }
+    p.file(
+        "app/run.gd",
+        r#"
+        var a = ResourceLoader.load((r"res://app/../game/entry.gd"), "Script")
+        var b = load(resolve(preload(("../game/entry.gd"),), ")"))
+        var c = load("app/../game/entry.gd")
+        var d = load(("game/entry.gd"),)
+    "#,
+    );
+    let a = &p.check(1)["module_dependency_analysis"];
+    assert_eq!(a["edges"][0]["reference_count"], 4);
+}
+
+#[test]
 fn declared_revoked_forbidden_and_cycles() {
     let mut p = Project::new();
     p.file("game/entry.gd", "class_name GameEntry\nextends Node\n");
