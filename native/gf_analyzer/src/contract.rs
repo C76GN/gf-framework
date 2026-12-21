@@ -305,6 +305,12 @@ impl Plan {
             }
             p.roles.push((path.into(), role.into()))
         }
+        // v6 limits exact resource and role paths, but not module or adapter roots.
+        for path in p.owned.iter().chain(p.roles.iter().map(|(r, _)| r)) {
+            if path.chars().count() > 240 {
+                return Err(format!("invalid resource path: {path}"));
+            }
+        }
         p.roots.sort_by(|a, b| a.path.cmp(&b.path));
         let mut roots = BTreeSet::new();
         for path in p
@@ -314,7 +320,7 @@ impl Plan {
             .chain(&p.owned)
             .chain(p.roles.iter().map(|(r, _)| r))
         {
-            if path.chars().count() > 240 || !portable(path) || reserved(path) {
+            if !portable(path) || reserved(path) {
                 return Err(format!("invalid resource path: {path}"));
             }
         }

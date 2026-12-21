@@ -1,4 +1,4 @@
-//! Bounded discovery and input identity checks. The scanner never follows project links.
+//! Bounded discovery and input identity checks. Never read files or descend through project links.
 use crate::{
     contract::{identity, under, Owner, Plan},
     json, sha, Result, Value,
@@ -138,6 +138,19 @@ fn children(dir: &Path, limit: usize) -> io::Result<Vec<PathBuf>> {
     paths.sort_by(|a, b| a.as_os_str().cmp(b.as_os_str()));
     Ok(paths)
 }
+
+// os.walk classifies directory links before v6 filters file names. On Unix a
+// link's own metadata has no target type, so query only that type for ignored names.
+#[cfg(not(windows))]
+fn directory_link(path: &Path, _: &Metadata) -> bool {
+    path.is_dir()
+}
+#[cfg(windows)]
+fn directory_link(_: &Path, link: &Metadata) -> bool {
+    use std::os::windows::fs::FileTypeExt;
+    link.file_type().is_symlink_dir()
+}
+
 impl<'a> Inventory<'a> {
     pub fn new(base: &'a Path) -> Self {
         Self {
@@ -270,7 +283,9 @@ impl<'a> Inventory<'a> {
                         continue;
                     }
                     if m.is_symlink() {
-                        self.unsafe_count += 1;
+                        if relevant || name == ".gdignore" || directory_link(&p, &m) {
+                            self.unsafe_count += 1;
+                        }
                         continue;
                     }
                     if !relevant {

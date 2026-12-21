@@ -117,6 +117,42 @@ fn declared_revoked_forbidden_and_cycles() {
 }
 
 #[test]
+fn v6_path_limits_depend_on_the_declaration() {
+    let mut p = Project::new();
+    let root = fs::canonicalize(&p.root).unwrap();
+    for (name, is_adapter) in [("module", false), ("bridge", true)] {
+        let dir = format!("{name}/{}/{}", "a".repeat(120), "b".repeat(126));
+        let path = format!("res://{dir}");
+        assert_eq!(path.len(), 260);
+        fs::create_dir_all(root.join(&dir)).unwrap();
+        fs::write(root.join(&dir).join("entry.gd"), "extends Node\n").unwrap();
+        if is_adapter {
+            p.data["framework"]["adapter_boundaries"] = json!([{"id":"sdk", "project_root":path}]);
+        } else {
+            p.data["architecture"]["modules"][0]["roots"] = json!([path]);
+        }
+    }
+    let valid = p.check(0);
+    assert_eq!(valid["status"], "complete");
+    assert_eq!(valid["module_dependency_analysis"]["scanned_file_count"], 2);
+
+    // The v6 bound counts Unicode characters, including the res:// prefix.
+    let path = format!("res://{}/{}", "a".repeat(120), "b".repeat(112) + "图");
+    assert_eq!(path.chars().count(), 240);
+    fs::create_dir_all(root.join("a".repeat(120))).unwrap();
+    fs::write(root.join(&path[6..]), "").unwrap();
+    p.data["architecture"]["owned_resources"] = json!([path]);
+    p.check(0);
+    p.data["architecture"]["owned_resources"] = json!([format!("{path}x")]);
+    p.check(2);
+    p.data["architecture"]["owned_resources"] = json!([]);
+    p.data["architecture"]["path_roles"] = json!([{"path":path, "role":"optional_input"}]);
+    p.check(0);
+    p.data["architecture"]["path_roles"][0]["path"] = json!(format!("{path}x"));
+    p.check(2);
+}
+
+#[test]
 fn ownership_warning_coverage_and_limits() {
     let mut p = Project::new();
     p.file(
@@ -202,12 +238,23 @@ fn reject_wrong_inputs_without_a_reusable_report() {
 
 #[cfg(unix)]
 #[test]
-fn linked_sources_are_not_scanned() {
+fn file_links_obey_extension_filters_but_directory_links_and_markers_block() {
+    use std::os::unix::fs::symlink;
     let p = Project::new();
     p.file("unused", "extends Node");
-    std::os::unix::fs::symlink(p.root.join("unused"), p.root.join("app/a.gd")).unwrap();
+    symlink("../unused", p.root.join("app/icon.svg")).unwrap();
+    let ignored = p.check(0);
+    assert_eq!(ignored["status"], "complete");
+    assert_eq!(
+        ignored["module_dependency_analysis"]["unsafe_path_count"],
+        0
+    );
+    symlink("../unused", p.root.join("app/a.gd")).unwrap();
+    symlink("../game", p.root.join("app/folder.svg")).unwrap();
+    symlink("../unused", p.root.join("app/.gdignore")).unwrap();
     let report = p.check(1);
     assert_eq!(report["status"], "partial");
+    assert_eq!(report["module_dependency_analysis"]["unsafe_path_count"], 3);
     assert_eq!(
         report["module_dependency_analysis"]["scanned_file_count"],
         0

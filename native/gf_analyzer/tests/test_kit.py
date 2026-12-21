@@ -104,6 +104,40 @@ class AggregateTest(unittest.TestCase):
         self.arch["modules"] = []
         self.compare(True, "not_configured")
 
+    def test_long_module_and_adapter_roots_match_v6(self):
+        if os.name == "nt":
+            # Use extended paths for both the Python reference and fixture cleanup.
+            self.root = Path("//?/" + self.root.as_posix())
+            self.pin["project_root"] = str(self.root)
+            self.lock.write_text(json.dumps(self.pin), encoding="utf8")
+        temp = tempfile.TemporaryDirectory(dir=self.root)
+        self.addCleanup(temp.cleanup)
+        parent = Path(temp.name).name + "/" + "x" * 120 + "/" + "y" * 120
+        self.game["roots"].append(f"res://{parent}/module")
+        self.put(f"{parent}/module/extra.gd", "extends Node\n")
+        self.contract["framework"]["adapter_boundaries"] = [{
+            "id": "sdk", "project_root": f"res://{parent}/bridge",
+            "provider": "Host", "responsibility": "Platform gateway",
+        }]
+        self.put(f"{parent}/bridge/gateway.gd", "extends Node\n")
+        self.assertEqual(self.compare()["scanned_file_count"], 4)
+
+    @unittest.skipUnless(os.name == "posix", "Requires POSIX file and directory symlinks")
+    def test_ignored_file_links_match_v6_without_skipping_linked_sources_or_directories(self):
+        self.put("asset.svg", "<svg/>")
+        self.contract["framework"]["adapter_boundaries"] = [{
+            "id": "sdk", "project_root": "res://bridge",
+            "provider": "Host", "responsibility": "Platform gateway",
+        }]
+        self.put("bridge/gateway.gd", "extends Node\n")
+        (self.root / "app/icon.svg").symlink_to("../asset.svg")
+        # Adapter discovery only includes .gd files, even for recognized scene extensions.
+        (self.root / "bridge/example.tscn").symlink_to("../asset.svg")
+        self.assertEqual(self.compare()["unsafe_path_count"], 0)
+        (self.root / "app/source.gd").symlink_to("../game/entry.gd")
+        (self.root / "app/folder.svg").symlink_to("../game", target_is_directory=True)
+        self.assertEqual(self.compare(False, "partial")["unsafe_path_count"], 2)
+
     def test_evidence_budget_ambiguous_classes_and_generated_targets(self):
         self.put("app/view.gd", "var game: EntryPoint\n" * 14)
         edge = self.compare()["edges"][0]
