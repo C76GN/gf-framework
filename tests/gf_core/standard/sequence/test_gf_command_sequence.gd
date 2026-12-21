@@ -251,17 +251,17 @@ class HookFailingUndoCommand extends GFUndoableCommand:
 		order = p_order
 
 
-	func execute() -> Variant:
+	func execute(_context: GFUndoableCommand.HistoryContext = null) -> Variant:
 		order.append("execute_command")
 		return null
 
 
-	func undo() -> Variant:
+	func undo(_context: GFUndoableCommand.HistoryContext) -> Variant:
 		order.append("undo_command")
 		return false
 
 
-	func is_undo_successful(undo_result: Variant) -> bool:
+	func is_undo_successful(undo_result: Variant, _context: GFUndoableCommand.HistoryContext) -> bool:
 		hook_count += 1
 		return GFVariantData.to_bool(undo_result, false)
 

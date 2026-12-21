@@ -170,6 +170,13 @@ var default_slot_count: int = 0
 ## @api private
 var _slots: Array = []
 
+## 提交时逐槽更新的持久化字段，与可变的 GFInventoryStack 资源隔离。
+## [br]
+## @api private
+## [br]
+## @schema _snapshot_rows: Slot dictionaries in physical slot order, empty dictionaries for empty slots.
+var _snapshot_rows: Array[Dictionary] = []
+
 ## 可选物品定义注册表。
 ## [br]
 ## @api private
@@ -1488,6 +1495,21 @@ func get_debug_snapshot() -> Dictionary:
 	}
 
 
+## 供预算捕获借用的只读视图。调用方不得写入嵌套数据，普通读取请使用 to_dict()。
+## [br]
+## @api public
+## [br]
+## @since 13.0.0
+## [br]
+## @return 现有持久化字段的视图和覆盖其全部写入的版本。
+## [br]
+## @schema return: Borrowed snapshot view and revision, empty during an uncommitted mutation.
+func get_snapshot_source() -> Dictionary:
+	if _mutation_depth > 0:
+		return {}
+	return { "revision": _revision, "view": _slot_state(_snapshot_rows) }
+
+
 ## 序列化为字典。
 ## [br]
 ## @api public
@@ -1502,11 +1524,7 @@ func to_dict() -> Dictionary:
 	for stack_variant: Variant in _slots:
 		var stack: GFInventoryStack = _get_inventory_stack_value(stack_variant)
 		stack_data.append(stack.to_dict() if stack != null else {})
-	return {
-		"slot_count": _slots.size(),
-		"allow_growth": allow_growth,
-		"slots": stack_data,
-	}
+	return _slot_state(stack_data)
 
 
 ## 从字典恢复。
@@ -1716,7 +1734,7 @@ func apply_inventory_transfer_plan_for_framework(
 			_pending_item_added_events.append(GFVariantData.as_dictionary(event_value))
 	_mark_index_dirty()
 	_mark_inventory_changed()
-	_revision += 1
+	_commit_inventory_change()
 
 
 ## 在协调锁保持期间派发已提交的库存通知。
@@ -1732,6 +1750,17 @@ func flush_inventory_transfer_events_for_framework(owner: Object) -> void:
 
 
 # --- 私有/辅助方法 ---
+
+## 同步副本和分帧视图共用持久化形状。
+## [br]
+## @api private
+func _slot_state(rows: Array[Dictionary]) -> Dictionary:
+	return {
+		"slot_count": rows.size(),
+		"allow_growth": allow_growth,
+		"slots": rows,
+	}
+
 
 ## 解析转移锁弱引用，并清除已失效的引用。
 ## [br]
@@ -1854,8 +1883,23 @@ func _end_inventory_mutation() -> void:
 	)
 	if _mutation_depth == 0:
 		if _inventory_changed_pending:
-			_revision += 1
+			_commit_inventory_change()
 		_flush_inventory_events()
+
+
+## 普通写入和跨库存转移都在通知前发布变动槽位。被撤销的暂存操作不会更新视图。
+## [br]
+## @api private
+func _commit_inventory_change() -> void:
+	if _snapshot_rows.size() > _slots.size():
+		var _resized: int = _snapshot_rows.resize(_slots.size())
+	while _snapshot_rows.size() < _slots.size():
+		_snapshot_rows.append({})
+	for index: int in _pending_slot_change_order:
+		if is_valid_slot(index):
+			var change: Dictionary = _pending_slot_changes[index]
+			_snapshot_rows[index] = change["after"]
+	_revision += 1
 
 
 ## 检查通知派发、变更执行或转移锁期间是否应拒绝公开变更。

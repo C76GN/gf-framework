@@ -6,9 +6,15 @@
 
 ## 执行与记录
 
-`await history.execute_command(command)` 负责调用 `execute()`，完成后根据 `should_record(result)` 决定是否压栈。`history.record(command)` 只记录一条**已经执行完成**的命令，不执行命令，也不替调用方检查执行结果或 `should_record()`。
+`await history.execute_command(command)` 负责调用 `execute()`，完成后根据 `should_record(result, context)` 决定是否压栈。`history.record(command)` 只记录一条**已经执行完成**的命令，不执行命令，也不替调用方检查执行结果或 `should_record()`。
 
 二者应按提交方式择一使用：让历史工具执行时，不要先修改模型或调用 `command.execute()`，也不要随后再次 `record()`；由其他入口执行完成后补记历史时，调用方先确认成功，再调用一次 `record()`。重复应用可能重复发出事件、扣除资源或覆盖撤销所需的初值。
+
+异步可撤销命令每次返回新建的 `GFUndoableCommand.Completion.completed`。调用 `finish(result)` 时，框架在通知任何监听器前固定结果、就绪状态和当前执行的撤销依据。通知中可开始独立捕获。`get_snapshot()` 可读到最新结果。重做时，`execute(context)` 和 `is_redo_successful(result, context)` 读取同一份原条目。注入依赖期间的独立捕获不会替换条目。只有重做成功才将本次执行确定的候选提交到撤销栈。
+
+每次独立编辑宜通过工厂创建新命令。直接发送、命令历史和命令序列在注入前检查同一实例是否仍在执行。执行未结束时，新提交不会写入业务状态或增加等待者。取消和超时只结束等待，生产者停止写入后仍须调用 `finish()`。
+
+历史操作、双栈条目、导入候选和序列对实例的持有期另行计算。命令完成后，只要仍在撤销栈或重做栈就不能作为新命令提交。同一序列可以串行复用自己的实例。序列结束且实际执行已终止时，其他入口才可以复用。手动记录不回滚调用前的写入。命令、结果钩子和自定义导出通过 `GFUndoableCommand.HistoryContext` 读取本次条目，详见[迁移示例](../../../standard/input-flow/command-sequence/undo-history.md#custom-undo)。
 
 ## 一次用户操作，一条撤销记录
 
@@ -133,12 +139,12 @@ class MovePositionCommand:
 		action_name = "move_item"
 
 	## 首次执行和重做都写入固定终点，以 true 报告成功。
-	func execute() -> Variant:
+	func execute(_context: GFUndoableCommand.HistoryContext = null) -> Variant:
 		_model.position = _final_position
 		return true
 
 	## 恢复固定起点，不把当前模型状态重新解释为初值。
-	func undo() -> Variant:
+	func undo(_context: GFUndoableCommand.HistoryContext) -> Variant:
 		_model.position = _initial_position
 		return true
 ```
@@ -174,7 +180,7 @@ func demonstrate_edit() -> void:
 
 `GFCommandHistoryUtility` 只管理历史栈和调用顺序。每个命令如何执行、撤销、保存快照和恢复状态，仍由命令类自己负责。
 
-`undo()` 或重做阶段的 `execute()` 进入终态，并不一定代表业务状态已经成功变更。命令可以覆盖 `is_undo_successful(result)` 与 `is_redo_successful(result)` 报告终态结果；只有 hook 返回 `true`，历史工具才会把命令原子地移动到另一侧栈。返回 `false` 时，历史 API 同样返回 `false`，命令保持在来源栈原位置，另一侧栈的身份、顺序与容量均不改变。
+`undo()` 或重做阶段的 `execute()` 进入终态，并不一定代表业务状态已经成功变更。命令可以覆盖 `is_undo_successful(result, context)` 与 `is_redo_successful(result, context)` 报告终态结果；只有 hook 返回 `true`，历史工具才会把命令原子地移动到另一侧栈。返回 `false` 时，历史 API 同样返回 `false`，命令保持在来源栈原位置，另一侧栈的身份、顺序与容量均不改变。
 
 ```gdscript
 ## 将恢复结果显式反馈给历史工具，避免失败恢复仍移动历史栈。
@@ -182,11 +188,11 @@ class_name RestoreDocumentCommand
 extends GFUndoableCommand
 
 ## 返回业务恢复的真实结果，供成功判定 Hook 使用。
-func undo() -> Variant:
+func undo(_context: GFUndoableCommand.HistoryContext) -> Variant:
 	return _restore_document()
 
 ## 只有明确可转换为 true 的终态才允许把命令移入重做栈。
-func is_undo_successful(undo_result: Variant) -> bool:
+func is_undo_successful(undo_result: Variant, _context: GFUndoableCommand.HistoryContext) -> bool:
 	return GFVariantData.to_bool(undo_result, false)
 ```
 
@@ -196,7 +202,7 @@ func is_undo_successful(undo_result: Variant) -> bool:
 
 ## 阅读入口
 
-- [序列化与恢复](persistence.md)：`serialize_history()`、`deserialize_history()`、命令构建器和历史容量。
+- [序列化与恢复](persistence.md)：`serialize_history(budget)`、`deserialize_history(data, builder, budget)`、命令构建器和历史容量。
 - [异步撤销与重做](async-constraints.md)：Signal 终态 payload、停滞告警、原子处理锁、并发操作拒绝和项目层排队。
 
 命令历史、快照历史和流程编排的更多用法，可继续阅读 [本地存储、编码、同步与快照](../../../standard/utilities/io/storage-snapshot/index.md) 与 [撤销历史与指令序列](../../../standard/input-flow/command-sequence/index.md)。

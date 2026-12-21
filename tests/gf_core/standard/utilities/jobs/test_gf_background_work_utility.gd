@@ -765,6 +765,46 @@ func test_cpu_budget_and_io_copy_stop_at_a_running_checkpoint() -> void:
 		)
 
 
+func test_snapshot_commit_rechecks_cancellation_after_both_budget_checks() -> void:
+	for cancel_total: bool in [false, true]:
+		# 第四种时序在整次令牌已轮询后，阻塞最后一次帧令牌轮询。
+		for pause_at: int in range(
+			1,
+			5 if cancel_total else 4
+		):
+			var utility: GFBackgroundWorkUtility = GFBackgroundWorkUtility.new()
+			utility.init()
+			var worker: SnapshotWorker = SnapshotWorker.new()
+			worker.cancel_total = cancel_total
+			worker.gate.pause_at = pause_at
+			var task: GFBackgroundWorkTask = utility.submit_cpu_work(
+				worker.capture,
+				_snapshot(1),
+				Callable(),
+				{ "pass_cancellation_context": true }
+			)
+			var reached: bool = false
+			for _frame: int in range(200):
+				if worker.gate.entered.try_wait():
+					reached = true
+					break
+				await get_tree().process_frame
+			assert_true(reached)
+			assert_true(utility.cancel_work(task.work_id))
+			assert_true(task.get_cancellation_context().is_cancel_requested())
+			worker.gate.resume_work.post()
+			await _pump_until_finished(utility, task)
+			utility.dispose()
+			assert_eq(task.status, GFBackgroundWorkTask.Status.CANCELLED)
+			assert_eq(worker.status, &"cancelled")
+			assert_eq(worker.stored, "old")
+			assert_eq(worker.violation, &"cancelled")
+			assert_eq(
+				worker.steps,
+				0 if pause_at == 1 and not cancel_total else 1
+			)
+
+
 func test_retained_view_preserves_first_cancellation_without_retaining_work() -> void:
 	var utility: GFBackgroundWorkUtility = GFBackgroundWorkUtility.new()
 	utility.init()
@@ -1680,6 +1720,79 @@ static func _snapshot(value: Variant) -> GFDataSnapshot:
 # --- 内部类 ---
 
 # 在复制已经访问若干值之后暂停，仍由真实工作视图决定是否取消。
+class CommitClock extends GFClock:
+	var entered: Semaphore = Semaphore.new()
+	var resume_work: Semaphore = Semaphore.new()
+	var armed: bool = false
+	var pause_at: int = 0
+	var polls: int = 0
+
+	func get_monotonic_msec() -> int:
+		if armed:
+			polls += 1
+			if polls == pause_at:
+				entered.post()
+				resume_work.wait()
+		return Time.get_ticks_msec()
+
+
+class CommitPoll extends GFCancellationView:
+	var gate: CommitClock
+	var polls: int = 0
+
+	func is_cancel_requested() -> bool:
+		polls += 1
+		if polls == 3:
+			gate.entered.post()
+			gate.resume_work.wait()
+		return false
+
+
+	func get_cancel_reason() -> StringName:
+		return &""
+
+
+	func get_cancel_requested_msec() -> int:
+		return 0
+
+
+class SnapshotWorker extends RefCounted:
+	var gate: CommitClock = CommitClock.new()
+	var cancel_total: bool = false
+	var status: StringName
+	var stored: String
+	var violation: StringName
+	var steps: int
+
+	func capture(_input: GFDataSnapshot, context: GFBackgroundWorkContext) -> Dictionary:
+		var cmd: GFUndoableCommand = GFUndoableCommand.new()
+		var _old: Dictionary = cmd.try_set_snapshot_blocking("old")
+		var total: GFExecutionBudget = GFExecutionBudget.new(
+			{ "max_elapsed_msec": 10000 },
+			gate
+		)
+		var operation: GFUndoSnapshotOperation = cmd.begin_set_snapshot(
+			GFUndoSnapshotSource.take_exclusive("new"),
+			total
+		)
+		while operation.get_status() == &"pending" and operation.get_stage() != &"commit":
+			var _advanced: StringName = operation.step(GFExecutionBudget.new({ "max_steps": 1 }))
+		var frame: GFExecutionBudget = GFExecutionBudget.new({ "max_steps": 1 })
+		var watched: GFExecutionBudget = total if cancel_total else frame
+		var _watched: GFExecutionBudget = watched.bind_cancel_token(context.get_cancel_token())
+		if gate.pause_at == 4:
+			var probe: CommitPoll = CommitPoll.new()
+			probe.gate = gate
+			frame.cancel_token = probe
+		else:
+			gate.armed = true
+		status = operation.step(frame)
+		stored = str(cmd.get_snapshot())
+		violation = watched.get_violation_reason()
+		steps = frame.get_steps()
+		return {}
+
+
 class CopyCheckpoint extends GFCancellationView:
 	var entered: Semaphore = Semaphore.new()
 	var resume_work: Semaphore = Semaphore.new()

@@ -597,7 +597,7 @@ func test_architecture_global_snapshot() -> void:
 		"redo": [],
 	}
 	# 模拟工具内有一些记录
-	history_util._undo_stack.append(GFUndoableCommand.new())
+	history_util.record(GFUndoableCommand.new())
 
 	var global_snap: Dictionary = _capture_snapshot(arch.get_global_snapshot())
 
@@ -616,7 +616,7 @@ func test_architecture_global_snapshot() -> void:
 	# 设置一个不做任何事的 builder 以防止报错，并验证历史恢复是否被触达
 	var mock_builder: Callable = func(data: Dictionary) -> GFUndoableCommand:
 		var cmd: GFUndoableCommand = GFUndoableCommand.new()
-		var _snapshot_saved: bool = cmd.set_snapshot(GF_VARIANT_ACCESS.get_option_value(data, "snapshot"))
+		var _snapshot_saved: bool = cmd.try_set_snapshot_blocking(GF_VARIANT_ACCESS.get_option_value(data, "snapshot"))["ok"]
 		return cmd
 
 	# 由于历史重做会在 restore 时调用 clear，我们要改写一下
@@ -684,8 +684,9 @@ func test_register_service_rejects_multiple_command_history_stores() -> void:
 
 	var snapshot: Dictionary = _capture_snapshot(arch.get_global_snapshot())
 
-	assert_true(
-		snapshot.has("command_history"),
+	assert_eq(
+		GF_VARIANT_ACCESS.get_option_dictionary(snapshot, "command_history"),
+		{ "provider": "first" },
 		"第二个服务 provider 被拒绝后，应继续使用第一个命令历史服务。"
 	)
 	assert_push_error("[GFArchitecture][architecture.service_already_registered] register_service failed: service_key is already registered: gf.kernel.command_history_store.")
@@ -865,8 +866,11 @@ class DuplicateKeyModelB:
 class IncompleteHistoryUtility:
 	extends GFUtility
 
-	func serialize_full_history() -> Dictionary:
-		return { "incomplete": true }
+	func serialize_full_history(_budget: GFExecutionBudget) -> Dictionary:
+		return {
+			"ok": true,
+			"data": { "incomplete": true },
+		}
 
 
 class CompleteHistoryUtilityA:
@@ -877,16 +881,31 @@ class CompleteHistoryUtilityA:
 		var _registered_service: bool = architecture.register_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, self)
 
 
-	func serialize_full_history() -> Dictionary:
-		return { "complete": true }
+	func get_global_history_state() -> Dictionary:
+		return { "busy": false, "revision": 0 }
 
 
-	func deserialize_history(_data_array: Array, _command_builder: Callable) -> void:
-		pass
+	func serialize_full_history(_budget: GFExecutionBudget) -> Dictionary:
+		return {
+			"ok": true,
+			"data": { "provider": "first" },
+		}
 
 
-	func deserialize_full_history(_data: Dictionary, _command_builder: Callable) -> void:
-		pass
+	func deserialize_history(
+		_data_array: Array,
+		_command_builder: Callable,
+		_budget: GFExecutionBudget
+	) -> Dictionary:
+		return { "ok": true }
+
+
+	func deserialize_full_history(
+		_data: Dictionary,
+		_command_builder: Callable,
+		_budget: GFExecutionBudget
+	) -> Dictionary:
+		return { "ok": true }
 
 
 class CompleteHistoryUtilityB:
@@ -897,13 +916,28 @@ class CompleteHistoryUtilityB:
 		var _registered_service: bool = architecture.register_service(GFArchitecture.SERVICE_COMMAND_HISTORY_STORE, self)
 
 
-	func serialize_full_history() -> Dictionary:
-		return { "complete": true }
+	func get_global_history_state() -> Dictionary:
+		return { "busy": false, "revision": 0 }
 
 
-	func deserialize_history(_data_array: Array, _command_builder: Callable) -> void:
-		pass
+	func serialize_full_history(_budget: GFExecutionBudget) -> Dictionary:
+		return {
+			"ok": true,
+			"data": { "provider": "second" },
+		}
 
 
-	func deserialize_full_history(_data: Dictionary, _command_builder: Callable) -> void:
-		pass
+	func deserialize_history(
+		_data_array: Array,
+		_command_builder: Callable,
+		_budget: GFExecutionBudget
+	) -> Dictionary:
+		return { "ok": true }
+
+
+	func deserialize_full_history(
+		_data: Dictionary,
+		_command_builder: Callable,
+		_budget: GFExecutionBudget
+	) -> Dictionary:
+		return { "ok": true }

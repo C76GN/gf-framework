@@ -18,6 +18,11 @@ extends GFModel
 ## @api private
 var _stacks: Dictionary = {}
 
+## 单调标记所有可持久化的写入，改回旧值也不复用旧版本。
+## [br]
+## @api private
+var _snapshot_revision: int = 0
+
 
 # --- 公共方法 ---
 
@@ -49,7 +54,7 @@ func add_item(
 	stack["amount"] = current_amount + amount
 	if not stack.has("metadata"):
 		stack["metadata"] = metadata.duplicate(true)
-	_stacks[item_id] = stack
+	_store_stack(item_id, stack)
 
 
 ## 移除物品数量。
@@ -79,7 +84,7 @@ func remove_item(item_id: StringName, amount: int = 1) -> bool:
 		_erase_stack(item_id)
 	else:
 		stack["amount"] = current_amount
-		_stacks[item_id] = stack
+		_store_stack(item_id, stack)
 	return true
 
 
@@ -101,7 +106,7 @@ func set_item_amount(item_id: StringName, amount: int) -> void:
 	stack["amount"] = amount
 	if not stack.has("metadata"):
 		stack["metadata"] = {}
-	_stacks[item_id] = stack
+	_store_stack(item_id, stack)
 
 
 ## 获取物品数量。
@@ -167,6 +172,20 @@ func get_items() -> Dictionary:
 ## @api public
 func clear() -> void:
 	_stacks.clear()
+	_snapshot_revision += 1
+
+
+## 供预算捕获借用的只读视图。调用方不得写入嵌套数据，普通读取请使用 to_dict()。
+## [br]
+## @api public
+## [br]
+## @since 13.0.0
+## [br]
+## @return 现有持久化字段的视图和覆盖其全部写入的版本。
+## [br]
+## @schema return: Borrowed snapshot view and monotonic revision.
+func get_snapshot_source() -> Dictionary:
+	return { "revision": _snapshot_revision, "view": _inventory_state(_stacks), }
 
 
 ## 序列化库存状态。
@@ -180,7 +199,7 @@ func to_dict() -> Dictionary:
 	var serialized: Dictionary = {}
 	for item_id: StringName in _stacks:
 		serialized[String(item_id)] = _get_stack_record(item_id).duplicate(true)
-	return { "items": serialized }
+	return _inventory_state(serialized)
 
 
 ## 从字典恢复库存状态。
@@ -192,6 +211,7 @@ func to_dict() -> Dictionary:
 ## @schema data: Dictionary，包含 items 字典；items 键为 String 物品 ID，值为 amount 与 metadata 记录。
 func from_dict(data: Dictionary) -> void:
 	_stacks.clear()
+	_snapshot_revision += 1
 	var raw_items: Dictionary = GFVariantData.get_option_dictionary(data, "items")
 	for key: Variant in raw_items:
 		var item_id: StringName = StringName(GFVariantData.to_text(key))
@@ -205,6 +225,13 @@ func from_dict(data: Dictionary) -> void:
 
 
 # --- 私有/辅助方法 ---
+
+## 同步副本与只读视图共用持久化字段。
+## [br]
+## @api private
+func _inventory_state(items: Dictionary) -> Dictionary:
+	return { "items": items }
+
 
 ## 从堆叠表中读取记录并规范为 Dictionary。
 ## [br]
@@ -223,6 +250,13 @@ func _get_stack_record(item_id: StringName) -> Dictionary:
 ## [br]
 ## @api private
 func _erase_stack(item_id: StringName) -> void:
-	var erased: bool = _stacks.erase(item_id)
-	if erased:
-		return
+	if _stacks.erase(item_id):
+		_snapshot_revision += 1
+
+
+## 归并新增、调整数量和部分移除的写入。
+## [br]
+## @api private
+func _store_stack(item_id: StringName, stack: Dictionary) -> void:
+	_stacks[item_id] = stack
+	_snapshot_revision += 1

@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFUndoSnapshotOperation" path="addons/gf/standard/command/gf_undo_snapshot_operation.gd" module="standard" extends="RefCounted" classDigest="0886b5d6ebb2f186d309913e822ed45c17c60759f397056f65bda7d8762a2c42">
+	<description>GFUndoSnapshotOperation: 调用方驱动的撤销快照捕获或命令历史传输。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">runtime_handle</tag>
+		<tag name="since">13.0.0</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties />
+	<methods>
+		<member kind="method" name="step">
+			<signature>func step(budget: GFExecutionBudget) -&gt; StringName:</signature>
+			<description>本次推进固定入口剩余步数和原始期限。可收紧额度，放宽或重置不能延长本次推进。只有帧额度耗尽时才保留游标，下一次应传入新预算。
+预算检查后轮询两种视图，再与 GF 令牌、后台任务的取消登记同步裁决。
+取消先于换绑或提交时仍会终止捕获。先解绑的旧来源不再生效。先取得提交资格则之后的取消不回滚。自定义纯轮询视图只保证检查点语义。
+命令、操作和预算由同一线程串行使用。跨线程取消请通过后台任务的取消入口。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">budget: 至少设置一个正数的 max_steps 或 max_elapsed_msec，取消令牌触发时终止整个操作。</tag>
+				<tag name="return">pending、succeeded、failed 或 cancelled。</tag>
+				<tag name="since">13.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="cancel">
+			<signature>func cancel() -&gt; bool:</signature>
+			<description>在操作所属线程取消尚未取得提交资格的捕获，并丢弃未提交结果。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">本次取消生效时为 true。</tag>
+				<tag name="since">13.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_status">
+			<signature>func get_status() -&gt; StringName:</signature>
+			<description>获取当前状态，终态的重复推进不会再次提交。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">pending、succeeded、failed 或 cancelled。</tag>
+				<tag name="since">13.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_stage">
+			<signature>func get_stage() -&gt; StringName:</signature>
+			<description>获取下一步或结束时所在阶段。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">preflight、index、copy 或 commit。历史操作还包括 entry 和 build。</tag>
+				<tag name="since">13.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="get_result">
+			<signature>func get_result() -&gt; Dictionary:</signature>
+			<description>获取结果外壳的浅副本。只有成功的历史保存提供 data，其所有权交给调用方。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">成功或首次失败的报告，等待推进时 error_kind 为 pending。</tag>
+				<tag name="schema">return: Dictionary with ok, error_kind and error_path. Snapshots add limit_kind, limit, observed, counts_complete, items, packed_items, estimated_bytes and maximum_depth. History adds stack, index and data only on successful serialization.</tag>
+				<tag name="since">13.0.0</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

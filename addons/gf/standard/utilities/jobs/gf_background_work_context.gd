@@ -196,6 +196,7 @@ func request_cancel_for_framework(reason: CancellationReason) -> bool:
 	if _state._reason != CancellationReason.NONE:
 		_state._mutex.unlock()
 		return false
+	_token._register_cancellation()
 	_state._reason = reason
 	_state._requested_msec = Time.get_ticks_msec()
 	_state._mutex.unlock()
