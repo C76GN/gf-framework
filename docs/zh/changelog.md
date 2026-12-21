@@ -9,6 +9,8 @@
 - [配置表导入](editor/tools/config-pipeline-layout.md#xlsx-sheet-identity)按包关系、工作表身份、坐标与单元格类型严格校验 XLSX。只支持 UTF-8 的严格路径会拒绝有损解码、缓存错误、单元格直属的非空白文本、结构损坏的内联或共享字符串、缺失的共享字符串索引及无效关系，并保留旧产物。导表布尔列支持 y/n 和 on/off，严格导表只接受数值 0 与 1。仅含工作表片段的旧文件需要重新导出为完整 XLSX，普通导入也需迁移。两种模式均要求内容类型清单与部件用途匹配。
 - 为 [GFVersionedDataStore](standard/foundation/data-validation/formula-variant/versioned-snapshots.md#record-layouts) 补充可复跑的批量写入、单行替换、旧版回读和分步回收对照。
 - [整数点行号索引](standard/input-flow/spatial-query.md#point-grid) `GFPointGridIndex2D` 支持整数坐标列同步重建、闭区间候选计数和复用输出缓冲。
+- [架构快照](kernel/architecture/snapshots-infrastructure.md)支持单独配置每个 Model 的容量。异步捕获默认要求有界的 `get_snapshot_source()` 视图，普通序列化请显式允许阻塞。单个 Model 内的投影和身份比较可让帧，值树恢复保留实际容器类型并在失败后复核借出的引用。内置库存、槽位库存和关卡进度均支持有预算的捕获。每个派生脚本都须显式声明分帧视图。值树回滚复核借出的根字典。整次预算不足以继续时立即释放历史写锁。全局异步保存可选择分帧复制和投影历史，遇到来源变化时按配置重试。自定义历史服务须迁移到 `validate_full_history(data, command_builder)`，按实际解码结果预检构建器。
+- 撤销命令可在制作预览前调用 `GFUndoableCommand.check_snapshot()` 检查快照预算。备好差量或逆操作后，可通过 [`mark_custom_undo_ready()`](standard/input-flow/command-sequence/undo-history.md#custom-undo) 接管撤销并终止未完成的捕获。历史与命令序列共用实例准入。异步可撤销命令须迁移到 [Completion.finish()](kernel/messaging/command-history/async-constraints.md#result-hooks)，在通知前固定结果与撤销依据。取消导入在通知空闲前释放候选。重做隔离注入期间的独立捕获，历史导入拒绝跨条目改写已交付的撤销依据。
 - 新增[项目回归与诊断](overview/best-practices/project-checks.md)工具和[设置与改键示例](overview/best-practices/settings-panel.md)。项目可复核 GUT 结果、文件覆盖、固定版本安装及导出包。新增按操作标记的帧时间轴、日志快照、后台空闲查询、键盘避让、历史按钮绑定、JSON Schema 导出、几何查询和确定性弱网投递计划。
 - [配置管线](editor/tools/config-pipeline.md)检查 XLSX 命名空间和工作表关系，支持按生成脚本行号批量反查输入声明。[页面对照](editor/tools/ui-review.md)增加视口输入回放、状态路径、焦点和截图差异检查。[资产浏览](editor/tools/asset-browser.md)增加图片导入预览、[文件版本复核](kernel/index.md)与批量撤销。
 - 后台 CPU 和 IO 工作可用 `context.get_cancel_token()` 让输入复制和执行预算共享同一次取消。视图在任务清理后仍可读取首次原因和时间。[后台工作](standard/utilities/io/assets-jobs-warmup/background-work.md)
@@ -22,6 +24,17 @@
 
 - 配置工作台创建样例后统一排队扫描资源。后台任务等扫描完成后再启动。预览独立检查当前文件。预览后修改表格，下次导出会校验最新输入。后台导出保留各目标实际生效的预检模式。项目可声明匿名 GDScript 访问器。
 - 每次配置导出都先固定所选目标的字段、生成器、选项和输出路径，再重新读表、校验和生成。生成文件与旧文件字节完全相同时保留原文件。批量导出的目标诊断会标明所属目标，后续目标失败时仍可查看之前的警告。
+- [全局历史容量](kernel/architecture/snapshots-infrastructure.md#history-capacity)可按架构配置。循环、超限或无效的历史数据会在首次写入 Model 前被拒绝。提交前最后一次取消轮询计入整次和帧预算。独占来源只向首次收回者交还原图。
+- 历史回调签名不兼容或调用中断时终止操作并释放锁。全局恢复提前拒绝超容量的目标，独立恢复在结果中报告裁剪数。每次 `step()` 固定入口额度，外部回调返回后重新检查取消、帧额度和总额度，暂停前复核整次期限。
+- [历史保存和恢复](kernel/messaging/command-history/persistence.md)统一返回 Result。自定义历史服务也须迁移。保存成功后只持久化 `data`，失败时保留原存档。单栈和双栈可以按帧推进。同步入口必须传入执行预算或显式传 `null` 允许阻塞。四个恢复入口都要向已注册的历史服务取得[独占写入凭证](kernel/architecture/snapshots-infrastructure.md#history-service-migration)，凭证须提供 `commit()`。包含历史时另需预检、私有暂存、候选读回和回滚能力。失败的候选不能获得执行权。含历史的全局恢复只在提交或回滚后同步最终历史，界面用 `is_processing_operation` 观察忙碌状态。独立导入和导出保持原有协议。
+- 默认异步保存交付已冻结的命令快照，显式分帧保存复核命令版本。进程内恢复核对单个 Model 和内置历史条目内的容器共享关系，包括 Packed 数组。手工快照与元数据读取恢复按值树复制。最终提交用同一时钟的最后读数裁决两个期限。
+- Packed 数组键与其他容器键共用预检规则，折叠后的重复键在写入前定位到具体键。
+- 每条历史独立保留已提交的快照。每个活动条目独占命令实例。命令和结果钩子须迁移到带 `HistoryContext` 的签名，撤销、重做和自定义导出通过 `context.get_snapshot()` 读取条目。撤销和重做在业务执行前核对本次撤销方案。历史恢复从首次通知前固定整次预算，在旧命令释放前发布一致的终态。全局恢复在提交前复核实际可见的历史服务。向量和颜色的临时分量字典不参与共享身份查找。全局恢复失败时保留原双栈的命令身份与共享关系，无法核验时报告回滚不完整。
+- 捕获独立累计整次额度。重置或重新配置预算不能延长原期限或补充剩余步数，最后一次项目回调触发的违规会阻止发布。
+- 撤销历史在内存中按命令隔离复制，保留共享容器与 128 层快照。无法完整复制的条目不会替换原历史。
+- 分步快照在暂停前复核当前帧的取消登记，取消后无法通过换帧发布快照或进入撤销历史。
+- 撤销快照仍允许容器键，拒绝已合并的键，并在查表前检查键子树的 50 层上限。普通值的深度上限仍为 128。
+- 快照提交与框架令牌及后台任务的取消登记同步裁决。更换来源不会撤销当前捕获已收到的取消。纯轮询取消视图仍按检查点生效。历史恢复示例先检查字段和业务形态。
 - 配置流水线的编译指纹覆盖提交阶段使用的文件操作脚本，并记录实际注入的 XLSX 读取器。使用不同读取器时，即使导出的数据库完全相同也能区分构建来源。
 
 - 富文本校验与显示共享原模板解析。变量和回调返回的字符串按文字导出，使用 `GFRichTextValue.token()`、`image()` 或 `bbcode()` 插入显式标记、图片或可信的 Godot 样式片段。工作台清空导出目标框会切换为全部目标。ZIP 单次读取预算为零时保留条目供重试。
@@ -71,6 +84,12 @@
 
 - [严格 XLSX 导入](editor/tools/config-pipeline-layout.md)在原格拒绝错误值标签、无可读缓存的公式和错误缓存，保留真空白与样式空格的默认值语义。
 
+- [架构读档](kernel/architecture/snapshots-infrastructure.md#model-only-timeline)分帧准备并在同一帧整体提交。自定义 Model 的变更通知请使用 `notify_after_restore()`，或监听 `snapshot_restored`。同域执行与恢复互斥。
+- [仅恢复 Model](kernel/architecture/snapshots-infrastructure.md#model-only-timeline) 时，若目标与本级非空撤销或重做历史冲突，默认在写入前拒绝。可显式传入 `start_new_timeline = true` 让 Model 与空双栈一起提交。自定义本级历史凭证须报告 `has_entries()`，切换非空历史还须支持暂存空栈与检查点。
+
+- [命令执行](kernel/messaging/command-history/index.md)在直接发送、历史和序列间共用实例运行检查。等待超时、取消或历史工具释放后，异步命令仍须在停止写入时调用原凭证的 `finish()`，方可释放运行占用。
+
+- 全局保存拒绝异步执行、撤销或重做尚未完成的历史。即使两次读取内容相同，交付前也复核版本。
 - 创建和校验任务定义时，模式和完成策略可直接传入 `GFQuestDefinition` 常量。持久化记录仍将两者保存为字符串，恢复时会检查包括身份字段在内的所有键类型。[任务定义](extensions/domain/quest-progress.md)
 - JSON 读取器为零字节文件、空字节数组和空文本返回相同的空内容摘要。空文档仍返回解析失败，不产生额外引擎错误。语法、数值和根类型错误优先于重名报告。
 
@@ -127,6 +146,8 @@
 
 ### 🔧 API 变动说明 (API Changes)
 
+- 注册历史服务后，[全局保存](kernel/architecture/snapshots-infrastructure.md#saving-while-busy)要求服务提供只读的 `get_global_history_state()`。两种异步保存可通过 `history_wait` 显式选择有限等待。
+- [撤销快照](standard/input-flow/command-sequence/undo-history.md)移除 `set_snapshot(data)`。同步写入必须传入 `try_set_snapshot(data, budget)` 所需的执行预算，或用 `try_set_snapshot_blocking(data)` 显式允许阻塞。跨帧操作通过 `begin_set_snapshot()` 交出独占来源，为每次推进分配独立额度。单次读回保留共享容器，预算按每次出现计费。写入的 `GFExecutionBudget` 从预检开始生效。共享索引按块读取文本和定宽 Packed 数组，减少等长但内容不同的记录之间的身份比较。复制时逐步释放候选索引。提交前复核单次和整次预算的取消令牌。恢复历史时，任一命令的撤销数据未就绪都会阻止替换原栈。需要完整计量时单独调用 `check_snapshot()`。空的对象类型容器也会被拒绝。
 - `GFExecutionBudget.cancel_token`、`bind_cancel_token()` 和纯数据复制的取消参数接受 `GFCancellationView`。`GFCancellationToken` 实现该协议，继续提供取消信号和元数据。
 - `GFRichTextValue.bbcode()` 接收独立的可信 Godot 片段，可通过变量或 token 解析器插入。边界错误时整段按文字显示。`replace_variables()` 会保留未解析显式 token 的两侧分隔符。
 
@@ -155,6 +176,8 @@
 
 - 生成 XLSX 时将原生布尔值写为 `0` 或 `1`。要使用 `YES`、`true` 等文本，请填在普通格中并声明 `bool` 列。
 - `GFConfigAccessGenerator.trace_source_line()` 未发现显式索引时返回 `sheet_index = null`。需要实际页签位置时，请用 `GFConfigPipeline.trace_access_line()`。
+- 为自定义历史服务提供布尔 `busy` 和非负整数 `revision`。操作和通知完成前保持忙碌，操作边界、历史变更及重置均推进版本。缺少有效状态时全局保存返回 `validate`，独立导出继续可用。
+- 异步命令的 `should_record()` 现在收到[规范化完成参数](kernel/messaging/command-history/async-constraints.md)，与重做相同。原先检查 `Signal` 的钩子应改为检查发出的值。`execute_command()` 对外仍返回原始结果。
 - 从预算读取令牌时，使用 `GFCancellationView` 类型。需要订阅信号的代码请直接保留取消源的 `GFCancellationToken`。传入无效的非空 `cancel_token` 后，预算检查会报告 `invalid_cancel_token`，请改传有效视图或显式传入 `null`。
 - 手工组装任务定义记录时，`quest_id` 和 `metric_id` 的键也必须是 `String`。使用 `to_record()` 生成的记录无需转换。
 - 空间画布完整枚举不保证槽位顺序。需要稳定展示时，收齐后按业务键排序。`read_page()` 的第一项预算限制节点和条目访问总数，将原有 `examined` 统计改为 `nodes_visited + items_examined`。[分页示例](standard/input-flow/spatial-canvas-2d.md#批量替换与分步可见集)

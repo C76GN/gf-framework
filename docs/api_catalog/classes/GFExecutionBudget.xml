@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFExecutionBudget" path="addons/gf/standard/common/gf_execution_budget.gd" module="standard" extends="RefCounted" classDigest="5f65fb446b062762ccf4847a4fbe8d29e9e15b415023655bef43758412cc9ac9">
+<class name="GFExecutionBudget" path="addons/gf/standard/common/gf_execution_budget.gd" module="standard" extends="RefCounted" classDigest="1d3e5acf652125ec093f31054e429240ac502e229fb53c343ae5b497ce75071e">
 	<description>GFExecutionBudget: 通用执行预算与取消检查器。
 用于给生成器、导入器、批处理或受控规则循环提供统一的步数、深度、
 输出长度、耗时和取消 token 检查。它不调度任务，也不执行调用方逻辑。</description>
@@ -46,7 +46,8 @@
 		</member>
 		<member kind="property" name="cancel_token">
 			<signature>var cancel_token: GFCancellationView = null:</signature>
-			<description>在工作检查点轮询的取消视图。显式设置为 null 可解除绑定。</description>
+			<description>在工作检查点轮询的取消视图。显式设置为 null 可解除绑定。
+换绑只影响之后的取消。已登记的取消仍对正在使用预算的快照捕获生效。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="since">7.0.0</tag>

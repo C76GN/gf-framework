@@ -5,18 +5,18 @@
 ## 范围
 
 - 源码根目录：`addons/gf`
-- 公开类：`993`
+- 公开类：`997`
 - 公开 AutoLoad：`1`
-- 公开成员：`13614`
-- 公开方法：`8642`
+- 公开成员：`13641`
+- 公开方法：`8667`
 - AutoLoad 公开方法：`65`
 
 ## 模块
 
 | 模块 | 类 | AutoLoad | 成员 | 方法 | 页面 |
 |---|---:|---:|---:|---:|---|
-| Kernel | 86 | 1 | 1252 | 939 | [kernel.md](kernel.md) |
-| Standard | 529 | 0 | 8022 | 5196 | [standard.md](standard.md) |
+| Kernel | 86 | 1 | 1258 | 944 | [kernel.md](kernel.md) |
+| Standard | 533 | 0 | 8040 | 5213 | [standard.md](standard.md) |
 | Action Queue | 33 | 0 | 338 | 208 | [extensions-action-queue.md](extensions-action-queue.md) |
 | Extensions / Archive | 1 | 0 | 5 | 5 | [extensions-archive.md](extensions-archive.md) |
 | Asset Metadata | 4 | 0 | 33 | 24 | [extensions-asset-metadata.md](extensions-asset-metadata.md) |
@@ -28,7 +28,7 @@
 | Data Batch | 8 | 0 | 60 | 48 | [extensions-data-batch.md](extensions-data-batch.md) |
 | Decision | 8 | 0 | 111 | 62 | [extensions-decision.md](extensions-decision.md) |
 | Dialogue | 5 | 0 | 75 | 36 | [extensions-dialogue.md](extensions-dialogue.md) |
-| Domain | 23 | 0 | 368 | 243 | [extensions-domain.md](extensions-domain.md) |
+| Domain | 23 | 0 | 371 | 246 | [extensions-domain.md](extensions-domain.md) |
 | Feedback | 8 | 0 | 131 | 65 | [extensions-feedback.md](extensions-feedback.md) |
 | Flow | 9 | 0 | 129 | 79 | [extensions-flow.md](extensions-flow.md) |
 | Interaction | 6 | 0 | 82 | 29 | [extensions-interaction.md](extensions-interaction.md) |

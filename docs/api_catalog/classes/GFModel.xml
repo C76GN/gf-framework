@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFModel" path="addons/gf/kernel/base/gf_model.gd" module="kernel" extends="Object" classDigest="58818cd591a1fba5496412a551c59a31c82d69e28512b6b47b4979b908a1ef19">
+<class name="GFModel" path="addons/gf/kernel/base/gf_model.gd" module="kernel" extends="Object" classDigest="3f3a9b320d61b4fe482efeb49bcbcabcd58415242d1a78472d77b902d0db5496">
 	<description>GFModel: 数据层抽象基类。
 负责管理应用数据和业务状态。
 子类可以实现 'init'、'async_init'、'ready'、'begin_activation'、
@@ -16,7 +16,16 @@
 		<tag name="category">protocol</tag>
 		<tag name="since">3.17.0</tag>
 	</tags>
-	<signals />
+	<signals>
+		<member kind="signal" name="snapshot_restored">
+			<signature>signal snapshot_restored</signature>
+			<description>该 Model 参与的架构恢复已整体提交。此时其他 Model 和命令历史均处于新时间线。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">13.0.0</tag>
+			</tags>
+		</member>
+	</signals>
 	<enums />
 	<constants />
 	<properties>
@@ -152,6 +161,28 @@ Godot 4 支持在 void 函数内部使用 await，框架的 Gf.init() 会串行�
 				<tag name="since">3.17.0</tag>
 			</tags>
 		</member>
+		<member kind="method" name="get_snapshot_source">
+			<signature>func get_snapshot_source() -&gt; Dictionary:</signature>
+			<description>为有帧预算的捕获取得常数成本的只读视图。默认不支持，不调用 to_dict()。
+每个具体脚本须显式覆写此方法。仅增加行为的子类可以转调父类。
+项目须保证视图与 to_dict() 的持久化字段一致。不可变视图在整个捕获期间保持不变。
+可变视图的单调版本必须覆盖全部相关写入，包括嵌套原地修改和改后改回。此回调不得复制整棵树。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">空字典表示不支持，其他情况返回视图及其一致性凭证。</tag>
+				<tag name="schema">return: Empty or {view: Dictionary, revision: nonnegative int} or {view: Dictionary, immutable: true}.</tag>
+				<tag name="since">13.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="uses_snapshot_value_tree">
+			<signature>func uses_snapshot_value_tree() -&gt; bool:</signature>
+			<description>显式选择值树投影。默认保留单个模型内的容器共享关系。捕获和恢复期间不得改变策略。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">仅当持久化和恢复均无需容器共享时返回 true。</tag>
+				<tag name="since">13.0.0</tag>
+			</tags>
+		</member>
 		<member kind="method" name="to_dict">
 			<signature>func to_dict() -&gt; Dictionary:</signature>
 			<description>将此模型的状态序列化为字典，用于存档、状态快照等。
@@ -221,6 +252,15 @@ GFArchitecture.is_accepting_runtime_work() 检查。</description>
 				<tag name="param">payload: 可选的事件附加数据。</tag>
 				<tag name="schema">payload: {"type": "Variant", "description": "事件附加数据；由事件消费者约定结构。"}</tag>
 				<tag name="since">3.17.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="notify_after_restore">
+			<signature>func notify_after_restore(callback: Callable) -&gt; void:</signature>
+			<description>发布依赖模型状态的通知。日常修改立即执行，读档期间按调用顺序延至整组提交后执行。回滚时丢弃。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">callback: 不需要参数的变更回调，可以用 bind 绑定信号参数。</tag>
+				<tag name="since">13.0.0</tag>
 			</tags>
 		</member>
 	</methods>

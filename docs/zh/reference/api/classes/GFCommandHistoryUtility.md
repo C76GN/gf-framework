@@ -24,6 +24,7 @@
 | 属性 | [`is_processing_operation`](#member-gfcommandhistoryutility-properties-is_processing_operation) | `var is_processing_operation: bool:` |
 | 方法 | [`init`](#member-gfcommandhistoryutility-methods-init) | `func init() -> void:` |
 | 方法 | [`dispose`](#member-gfcommandhistoryutility-methods-dispose) | `func dispose() -> void:` |
+| 方法 | [`bind_state_owner`](#member-gfcommandhistoryutility-methods-bind_state_owner) | `func bind_state_owner(architecture: GFArchitecture) -> bool:` |
 | 方法 | [`record`](#member-gfcommandhistoryutility-methods-record) | `func record(cmd: GFUndoableCommand) -> void:` |
 | 方法 | [`execute_command`](#member-gfcommandhistoryutility-methods-execute_command) | `func execute_command(cmd: GFUndoableCommand) -> Variant:` |
 | 方法 | [`undo_last`](#member-gfcommandhistoryutility-methods-undo_last) | `func undo_last() -> bool:` |
@@ -36,10 +37,12 @@
 | 方法 | [`can_redo`](#member-gfcommandhistoryutility-methods-can_redo) | `func can_redo() -> bool:` |
 | 方法 | [`get_undo_history`](#member-gfcommandhistoryutility-methods-get_undo_history) | `func get_undo_history() -> Array[GFUndoableCommand]:` |
 | 方法 | [`get_redo_history`](#member-gfcommandhistoryutility-methods-get_redo_history) | `func get_redo_history() -> Array[GFUndoableCommand]:` |
-| 方法 | [`serialize_history`](#member-gfcommandhistoryutility-methods-serialize_history) | `func serialize_history() -> Array[Dictionary]:` |
-| 方法 | [`serialize_full_history`](#member-gfcommandhistoryutility-methods-serialize_full_history) | `func serialize_full_history() -> Dictionary:` |
-| 方法 | [`deserialize_history`](#member-gfcommandhistoryutility-methods-deserialize_history) | `func deserialize_history(data_array: Array, command_builder: Callable) -> void:` |
-| 方法 | [`deserialize_full_history`](#member-gfcommandhistoryutility-methods-deserialize_full_history) | `func deserialize_full_history(data: Dictionary, command_builder: Callable) -> void:` |
+| 方法 | [`serialize_history`](#member-gfcommandhistoryutility-methods-serialize_history) | `func serialize_history(budget: GFExecutionBudget) -> Dictionary:` |
+| 方法 | [`serialize_full_history`](#member-gfcommandhistoryutility-methods-serialize_full_history) | `func serialize_full_history(budget: GFExecutionBudget) -> Dictionary:` |
+| 方法 | [`deserialize_history`](#member-gfcommandhistoryutility-methods-deserialize_history) | `func deserialize_history( data_array: Array, command_builder: Callable, budget: GFExecutionBudget ) -> Dictionary:` |
+| 方法 | [`deserialize_full_history`](#member-gfcommandhistoryutility-methods-deserialize_full_history) | `func deserialize_full_history( data: Dictionary, command_builder: Callable, budget: GFExecutionBudget ) -> Dictionary:` |
+| 方法 | [`begin_serialize_history`](#member-gfcommandhistoryutility-methods-begin_serialize_history) | `func begin_serialize_history(full: bool = false, total_budget: GFExecutionBudget = null) -> GFUndoSnapshotOperation:` |
+| 方法 | [`begin_deserialize_history`](#member-gfcommandhistoryutility-methods-begin_deserialize_history) | `func begin_deserialize_history( source: GFUndoSnapshotSource, command_builder: Callable, full: bool = false, total_budget: GFExecutionBudget = null ) -> GFUndoSnapshotOperation:` |
 | 方法 | [`bind_history_buttons`](#member-gfcommandhistoryutility-methods-bind_history_buttons) | `func bind_history_buttons(undo_button: BaseButton, redo_button: BaseButton) -> GFLifetimeSubscription:` |
 
 ## 信号
@@ -55,7 +58,7 @@
 signal history_changed(snapshot: Dictionary)
 ```
 
-历史内容、容量或真实操作锁状态变化时，同步发布有界、只读的值数据快照。 监听器只能观察；历史修改请求会被拒绝，init/dispose 仍可使当前生命周期失效。
+历史内容、容量或操作状态变化时同步发布只读快照。架构恢复只同步最终历史，期间忙碌状态请读取 is_processing_operation。 监听器只能观察；历史修改请求会被拒绝，init/dispose 仍可使当前生命周期失效。
 
 参数：
 
@@ -143,7 +146,7 @@ var is_processing_async: bool:
 var is_processing_operation: bool:
 ```
 
-当前是否持有同步或异步历史操作锁，包括命令调用、终态判断和历史提交。
+当前是否占用历史写入权。架构恢复自预检至完成均为 true，跨帧期间可据此禁用按钮。
 
 ## 方法
 
@@ -171,17 +174,39 @@ func dispose() -> void:
 
 释放命令历史并取消等待中的异步历史操作。
 
+<a id="member-gfcommandhistoryutility-methods-bind_state_owner"></a>
+
+### `bind_state_owner`
+
+- API：`public`
+- 首次版本：`13.0.0`
+
+```gdscript
+func bind_state_owner(architecture: GFArchitecture) -> bool:
+```
+
+将独立历史关联到其实际写入的 Model 所属架构。注册为本级工具时自动建立关系。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `architecture` | 该历史操作的状态所属架构。应在记录或执行命令前指定。 |
+
+返回：历史已有条目、正在执行或架构正在恢复时返回 false。
+
 <a id="member-gfcommandhistoryutility-methods-record"></a>
 
 ### `record`
 
 - API：`public`
+- 首次版本：`13.0.0`
 
 ```gdscript
 func record(cmd: GFUndoableCommand) -> void:
 ```
 
-记录一条已经执行完成的命令。
+记录一条已经执行完成的命令。仍在任一历史双栈中的命令不能再次记录。 拒绝时保留双栈，业务层自行处理调用前已经发生的写入。
 
 参数：
 
@@ -194,12 +219,13 @@ func record(cmd: GFUndoableCommand) -> void:
 ### `execute_command`
 
 - API：`public`
+- 首次版本：`1.6.2`
 
 ```gdscript
 func execute_command(cmd: GFUndoableCommand) -> Variant:
 ```
 
-执行命令并自动记录到撤销栈。
+执行命令，按 should_record() 的判断记录到撤销栈。异步完成参数与重做采用相同的规范化规则。 同一实例只允许一个活动条目。已被预留或仍在任一历史栈中时，执行前返回 null。
 
 参数：
 
@@ -316,7 +342,7 @@ func can_undo() -> bool:
 
 检查当前是否允许撤销。
 
-返回：有可撤销命令时返回 `true`。
+返回：空闲且栈顶有可用的撤销方案时返回 `true`。当前执行已绑定的快照可在额外捕获失败后继续用于撤销。
 
 <a id="member-gfcommandhistoryutility-methods-can_redo"></a>
 
@@ -330,7 +356,7 @@ func can_redo() -> bool:
 
 检查当前是否允许重做。
 
-返回：有可重做命令时返回 `true`。
+返回：空闲且栈顶已为下一次执行准备好撤销方案时返回 `true`。
 
 <a id="member-gfcommandhistoryutility-methods-get_undo_history"></a>
 
@@ -367,16 +393,22 @@ func get_redo_history() -> Array[GFUndoableCommand]:
 - API：`public`
 
 ```gdscript
-func serialize_history() -> Array[Dictionary]:
+func serialize_history(budget: GFExecutionBudget) -> Dictionary:
 ```
 
-将撤销栈序列化为纯数据数组。
+同步保存撤销栈。只有成功时才提供 data，合法空栈也会成功。
 
-返回：适合持久化的历史数据。
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `budget` | 必须显式提供整次操作的步数或时间限制，或传 null 允许同步阻塞至结束。 |
+
+返回：保存结果。失败时包含错误类型、栈名、条目下标与路径。
 
 结构：
 
-- `return`: Array[Dictionary] serialized command snapshots produced by command serialize() or get_snapshot().
+- `return`: Dictionary with ok, error_kind, stack, index and error_path. Success includes data, a Array of serialized command dictionaries.
 
 <a id="member-gfcommandhistoryutility-methods-serialize_full_history"></a>
 
@@ -385,64 +417,124 @@ func serialize_history() -> Array[Dictionary]:
 - API：`public`
 
 ```gdscript
-func serialize_full_history() -> Dictionary:
+func serialize_full_history(budget: GFExecutionBudget) -> Dictionary:
 ```
 
-将完整命令历史序列化为纯数据字典。 包含 `undo` 与 `redo` 两个栈，可用于全量运行时快照恢复。
+同步保存撤销栈和重做栈。只有成功时才提供 data，合法空栈也会成功。
 
-返回：适合持久化的完整历史数据。
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `budget` | 必须显式提供整次操作的步数或时间限制，或传 null 允许同步阻塞至结束。 |
+
+返回：保存结果。失败时包含错误类型、栈名、条目下标与路径。
 
 结构：
 
-- `return`: Dictionary with undo and redo Array[Dictionary] stacks.
+- `return`: Dictionary with ok, error_kind, stack, index and error_path. Success includes data, a Dictionary with undo and redo arrays of serialized commands.
 
 <a id="member-gfcommandhistoryutility-methods-deserialize_history"></a>
 
 ### `deserialize_history`
 
 - API：`public`
-- 首次版本：`3.17.0`
+- 首次版本：`1.1.0`
 
 ```gdscript
-func deserialize_history(data_array: Array, command_builder: Callable) -> void:
+func deserialize_history( data_array: Array, command_builder: Callable, budget: GFExecutionBudget ) -> Dictionary:
 ```
 
-通过构造器从纯数据恢复撤销栈。 构建任意条目失败时保持原撤销栈和重做栈不变。
+同步恢复撤销栈。失败时保留原双栈。
 
 参数：
 
 | 名称 | 说明 |
 |---|---|
-| `data_array` | 历史数据数组。 |
-| `command_builder` | 负责反序列化命令实例的构造器。 |
+| `data_array` | 成功保存结果中的 data。 |
+| `command_builder` | 从独立条目副本构建命令的同步函数。 |
+| `budget` | 必须显式提供整次操作的步数或时间限制，或传 null 允许同步阻塞至结束。 |
+
+返回：独立恢复允许按容量裁剪，成功时报告裁剪数。失败时包含错误类型、栈名、条目下标与路径。
 
 结构：
 
-- `data_array`: Array[Dictionary] serialized command snapshots produced by serialize_history().
+- `data_array`: Array of serialized command dictionaries.
+- `return`: Dictionary with ok, error_kind, stack, index and error_path. Success includes trimmed_count, trimmed_undo and trimmed_redo.
 
 <a id="member-gfcommandhistoryutility-methods-deserialize_full_history"></a>
 
 ### `deserialize_full_history`
 
 - API：`public`
-- 首次版本：`3.17.0`
+- 首次版本：`1.6.3`
 
 ```gdscript
-func deserialize_full_history(data: Dictionary, command_builder: Callable) -> void:
+func deserialize_full_history( data: Dictionary, command_builder: Callable, budget: GFExecutionBudget ) -> Dictionary:
 ```
 
-通过构造器从完整历史数据恢复撤销栈与重做栈。 构建任意条目失败时保持原撤销栈和重做栈不变。
+同步恢复撤销栈和重做栈。失败时保留原双栈。
 
 参数：
 
 | 名称 | 说明 |
 |---|---|
-| `data` | 由 \`serialize_full_history()\` 生成的字典数据。 |
-| `command_builder` | 负责反序列化命令实例的构造器。 |
+| `data` | 成功保存结果中的 data。 |
+| `command_builder` | 从独立条目副本构建命令的同步函数。 |
+| `budget` | 必须显式提供整次操作的步数或时间限制，或传 null 允许同步阻塞至结束。 |
+
+返回：独立恢复允许按容量裁剪，成功时报告裁剪数。失败时包含错误类型、栈名、条目下标与路径。
 
 结构：
 
-- `data`: Dictionary with undo and redo Array[Dictionary] stacks.
+- `data`: Dictionary with undo and redo arrays of serialized commands.
+- `return`: Dictionary with ok, error_kind, stack, index and error_path. Success includes trimmed_count, trimmed_undo and trimmed_redo.
+
+<a id="member-gfcommandhistoryutility-methods-begin_serialize_history"></a>
+
+### `begin_serialize_history`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func begin_serialize_history(full: bool = false, total_budget: GFExecutionBudget = null) -> GFUndoSnapshotOperation:
+```
+
+分步保存当前已提交的历史。历史版本或生命周期变化会使本次保存失效。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `full` | 同时保存重做栈。 |
+| `total_budget` | 可选整次限制，与每次 step 的额度分开。 |
+
+返回：调用方驱动的操作。成功后从 get_result().data 获取保存数据。
+
+<a id="member-gfcommandhistoryutility-methods-begin_deserialize_history"></a>
+
+### `begin_deserialize_history`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func begin_deserialize_history( source: GFUndoSnapshotSource, command_builder: Callable, full: bool = false, total_budget: GFExecutionBudget = null ) -> GFUndoSnapshotOperation:
+```
+
+分步恢复历史，直至提交、取消或失败期间独占历史写入权。收回来源时放弃恢复。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `source` | 独占的已保存 data，含嵌套引用。 |
+| `command_builder` | 从独立条目副本构建命令的同步函数。 |
+| `full` | 输入包含撤销与重做两栈。单栈成功时清空重做栈。 |
+| `total_budget` | 可选整次限制。 |
+
+返回：由调用方推进或取消的恢复操作。
 
 <a id="member-gfcommandhistoryutility-methods-bind_history_buttons"></a>
 

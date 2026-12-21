@@ -10,7 +10,7 @@
 | [资源定义](#category-resource_definition) | 8 | 96 | 44 |
 | [运行时句柄](#category-runtime_handle) | 2 | 18 | 17 |
 | [值对象](#category-value_object) | 4 | 57 | 33 |
-| [领域模型](#category-domain_model) | 7 | 124 | 98 |
+| [领域模型](#category-domain_model) | 7 | 127 | 101 |
 
 ## 类
 

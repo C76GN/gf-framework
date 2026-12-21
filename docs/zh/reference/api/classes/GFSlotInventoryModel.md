@@ -59,6 +59,7 @@
 | 方法 | [`validate_inventory`](#member-gfslotinventorymodel-methods-validate_inventory) | `func validate_inventory() -> Dictionary:` |
 | 方法 | [`apply_registry_constraints`](#member-gfslotinventorymodel-methods-apply_registry_constraints) | `func apply_registry_constraints(repair: bool = false) -> Dictionary:` |
 | 方法 | [`get_debug_snapshot`](#member-gfslotinventorymodel-methods-get_debug_snapshot) | `func get_debug_snapshot() -> Dictionary:` |
+| 方法 | [`get_snapshot_source`](#member-gfslotinventorymodel-methods-get_snapshot_source) | `func get_snapshot_source() -> Dictionary:` |
 | 方法 | [`to_dict`](#member-gfslotinventorymodel-methods-to_dict) | `func to_dict() -> Dictionary:` |
 | 方法 | [`from_dict`](#member-gfslotinventorymodel-methods-from_dict) | `func from_dict(data: Dictionary) -> void:` |
 | 方法 | [`_should_sort_slot_before`](#member-gfslotinventorymodel-methods-_should_sort_slot_before) | `func _should_sort_slot_before( left_slot_index: int, left_stack_data: Dictionary, right_slot_index: int, right_stack_data: Dictionary ) -> bool:` |
@@ -948,6 +949,25 @@ func get_debug_snapshot() -> Dictionary:
 结构：
 
 - `return`: Dictionary，包含 slot_count、occupied_slot_count、empty_slot_count、allow_growth、items 与 index。
+
+<a id="member-gfslotinventorymodel-methods-get_snapshot_source"></a>
+
+### `get_snapshot_source`
+
+- API：`public`
+- 首次版本：`13.0.0`
+
+```gdscript
+func get_snapshot_source() -> Dictionary:
+```
+
+供预算捕获借用的只读视图。调用方不得写入嵌套数据，普通读取请使用 to_dict()。
+
+返回：现有持久化字段的视图和覆盖其全部写入的版本。
+
+结构：
+
+- `return`: Borrowed snapshot view and revision, empty during an uncommitted mutation.
 
 <a id="member-gfslotinventorymodel-methods-to_dict"></a>
 
