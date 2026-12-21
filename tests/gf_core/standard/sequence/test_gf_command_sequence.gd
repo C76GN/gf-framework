@@ -884,7 +884,7 @@ class ReusedMove extends GFUndoableCommand:
 		if asynchronous:
 			ticket = Completion.new()
 			if listen_before:
-				var _connected: Error = ticket.completed.connect(_change_during_notice)
+				var _connected: int = ticket.completed.connect(_change_during_notice)
 			_finish_and_recapture.call_deferred(reply)
 			return ticket.completed
 		return reply
@@ -904,7 +904,7 @@ class ReusedMove extends GFUndoableCommand:
 
 	func _finish_and_recapture(result: Dictionary) -> void:
 		if listen_after:
-			var _connected: Error = ticket.completed.connect(_change_during_notice)
+			var _connected: int = ticket.completed.connect(_change_during_notice)
 		var _sent: bool = ticket.finish(result)
 		result["rollback_required"] = false
 		recapture()
@@ -942,15 +942,15 @@ func test_completion_is_stable_before_both_early_and_late_observers() -> void:
 		var sequence: GFCommandSequence = GFCommandSequence.new([move]).with_failure_policy(true, true)
 		await sequence.run()
 		assert_eq(
-			sequence.last_run_report["rollback_attempted_count"],
+			GFVariantData.get_option_int(sequence.last_run_report, "rollback_attempted_count", -1),
 			1
 		)
 		assert_eq(
-			sequence.last_run_report["rollback_status"],
+			GFVariantData.get_option_string_name(sequence.last_run_report, "rollback_status"),
 			&"completed"
 		)
 		assert_eq(
-			sequence.last_run_report["failed_index"],
+			GFVariantData.get_option_int(sequence.last_run_report, "failed_index", -1),
 			0
 		)
 		assert_eq(
@@ -1133,7 +1133,7 @@ func _check_failed_capture(asynchronous: bool) -> void:
 	)
 	assert_true(move.undone.is_empty())
 	assert_eq(
-		sequence.last_run_report["rollback_attempted_count"],
+		GFVariantData.get_option_int(sequence.last_run_report, "rollback_attempted_count", -1),
 		0
 	)
 
@@ -1238,7 +1238,7 @@ func test_sequence_rollback_uses_undoable_command_outcome_hook() -> void:
 		"序列应执行并补偿 GFUndoableCommand。"
 	)
 	assert_eq(
-		sequence.last_run_report["rollback_attempted_count"],
+		GFVariantData.get_option_int(sequence.last_run_report, "rollback_attempted_count", -1),
 		1
 	)
 	assert_eq(
