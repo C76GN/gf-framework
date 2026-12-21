@@ -157,7 +157,7 @@ signal sequence_failed(report: Dictionary)
 
 | 名称 | 说明 |
 |---|---|
-| `report` | 运行报告。 |
+| `report` | 运行报告的独立副本。 |
 
 结构：
 
@@ -332,7 +332,7 @@ Signal 超时计时是否跟随 GFTimeUtility 的暂停与 time_scale。
 var stop_on_error: bool = false
 ```
 
-步骤返回失败结果时是否停止后续步骤。
+步骤返回失败结果时是否停止后续步骤。run() 开始时读取，运行中修改在下一次生效。
 
 <a id="member-gfcommandsequence-properties-rollback_on_failure"></a>
 
@@ -344,7 +344,7 @@ var stop_on_error: bool = false
 var rollback_on_failure: bool = false
 ```
 
-stop_on_error 生效后，是否对已完成且实现 undo() 的步骤逆序回滚。
+与 stop_on_error 同时开启时，逆序补偿实现 undo() 的步骤。run() 开始时读取，运行中修改在下一次生效。
 
 <a id="member-gfcommandsequence-properties-last_run_report"></a>
 
@@ -455,7 +455,7 @@ func with_signal_timeout(seconds: float, respect_time_scale: bool = true) -> GFC
 func with_failure_policy(should_stop_on_error: bool = true, should_rollback_on_failure: bool = false) -> GFCommandSequence:
 ```
 
-设置失败处理策略，并返回自身以便链式调用。
+设置下一次 run() 的失败处理策略，并返回自身以便链式调用。
 
 参数：
 
