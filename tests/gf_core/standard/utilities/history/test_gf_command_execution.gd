@@ -414,59 +414,60 @@ func test_prior_compensation_does_not_hide_the_later_steps_timeout() -> void:
 
 
 func test_finish_wins_same_frame_cancel_and_does_not_cancel_the_finished_step() -> void:
-	for success: bool in [true, false]:
-		for public: bool in [true, false]:
-			var cmd: Edit = Edit.new()
-			var next: Edit = Edit.new()
-			var seq: GFCommandSequence = GFCommandSequence.new([cmd, next]).with_failure_policy(true, true)
-			_ASYNC.run_detached(seq.run, [])
-			if public:
-				var _connected: int = cmd.pending.completed.connect(
-					func(_value: Variant) -> void:
-						seq.cancel(),
-					CONNECT_ONE_SHOT
+	for rollback: bool in [true, false]:
+		for success: bool in [true, false]:
+			for public: bool in [true, false]:
+				var cmd: Edit = Edit.new()
+				var next: Edit = Edit.new()
+				var seq: GFCommandSequence = GFCommandSequence.new([cmd, next]).with_failure_policy(true, rollback)
+				_ASYNC.run_detached(seq.run, [])
+				if public:
+					var _connected: int = cmd.pending.completed.connect(
+						func(_value: Variant) -> void:
+							seq.cancel(),
+						CONNECT_ONE_SHOT
+					)
+				var result: Dictionary = { "ok": success, "rollback_required": not success }
+				if not success:
+					result["error"] = "failed_request"
+				assert_true(cmd.pending.finish(result))
+				if not public:
+					seq.cancel()
+				result.clear()
+				await _drain()
+				assert_true(
+					is_same(
+						seq.last_run_report["cancelled"],
+						true
+					)
 				)
-			var result: Dictionary = { "ok": success, "rollback_required": not success }
-			if not success:
-				result["error"] = "failed_request"
-			assert_true(cmd.pending.finish(result))
-			if not public:
-				seq.cancel()
-			result.clear()
-			await _drain()
-			assert_true(
-				is_same(
-					seq.last_run_report["cancelled"],
-					true
+				assert_true(
+					is_same(
+						seq.last_run_report["failed"],
+						not success
+					)
 				)
-			)
-			assert_true(
-				is_same(
-					seq.last_run_report["failed"],
-					not success
+				assert_true(
+					is_same(
+						seq.last_run_report["failed_index"],
+						-1 if success else 0
+					)
 				)
-			)
-			assert_true(
-				is_same(
-					seq.last_run_report["failed_index"],
-					-1 if success else 0
+				assert_true(
+					is_same(
+						GFVariantData.get_option_array(seq.last_run_report, "results").size(),
+						1
+					)
 				)
-			)
-			assert_true(
-				is_same(
-					GFVariantData.get_option_array(seq.last_run_report, "results").size(),
-					1
+				assert_true(
+					is_same(
+						seq.last_run_report["succeeded"],
+						int(success)
+					)
 				)
-			)
-			assert_true(
-				is_same(
-					seq.last_run_report["succeeded"],
-					int(success)
-				)
-			)
-			assert_eq(cmd.cancel_count, 0)
-			assert_eq(cmd.undo_count, 0)
-			assert_eq(next.executions, 0)
+				assert_eq(cmd.cancel_count, 0)
+				assert_eq(cmd.undo_count, 0)
+				assert_eq(next.executions, 0)
 
 
 func test_cancellation_after_next_step_started_targets_only_that_step() -> void:

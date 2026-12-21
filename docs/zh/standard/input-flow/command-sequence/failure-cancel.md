@@ -34,10 +34,14 @@
 
 ## 停止与回滚
 
-默认策略会继续执行后续步骤。开启 `stop_on_error` 后，序列在失败时停止；开启 `rollback_on_failure` 后，序列会逆序调用已完成步骤的 `undo()`。
+`run()` 在发出 `sequence_started` 前读取 `stop_on_error` 和 `rollback_on_failure`。默认继续执行后续步骤。开启前者会在失败时停止，同时开启两项才会逆序补偿。运行中修改属性或调用 `with_failure_policy()` 只影响下一次运行。需要回滚的流程应在调用 `run()` 前设置策略。未开启回滚时，序列不为已完成步骤保留撤销快照。
+
+序列在通知 `step_completed` 或 `step_failed` 前确定步骤报告和补偿请求。监听器可以复用原结果字典。`sequence_failed(report)` 收到运行报告的独立副本。
+
+开启回滚时，序列在 `GFUndoableCommand` 同步返回或调用本次 `Completion.finish(result)` 时固定结果和撤销上下文。异步执行和撤销都返回新建的 `GFUndoableCommand.Completion.completed`，详见[完成协议](../../../kernel/messaging/command-history/async-constraints.md)。公开完成通知时，任意顺序的监听器重新捕获或复用结果字典都不会改变本次补偿。重复使用一个命令时，各次执行独立保留快照。补偿请求、`undo(context)` 和 `is_undo_successful(result, context)` 读取同一版本。通过 `context.get_snapshot()` 取得的是独立副本。命令自身的 `get_snapshot()` 仍表示最近一次捕获。捕获失败或未结束时，序列报告 `snapshot_not_ready`，不会取用旧版本。项目自有撤销数据仍由项目负责隔离。
 
 当回滚对象是 `GFUndoableCommand` 时，序列会与 `GFCommandHistoryUtility` 一样，把同步返回值或
-异步 Signal 的规范化 payload 传给 `is_undo_successful()`。该 hook 返回 `false` 时，
+异步 Signal 的规范化 payload 传给 `is_undo_successful(result, context)`。该 hook 返回 `false` 时，
 `rollback_status` 为 `failed`，并记录稳定的 `undo_failed` 错误；Dictionary 失败结果仍保留其
 更具体的错误文本。
 
@@ -71,7 +75,7 @@ if sequence.last_run_report.get("failed", false):
 | `rollback_status` | `StringName` | `not_run`、`completed`、`failed`、`cancelled` 或 `timeout`。 |
 | `rollback_cancelled` | `bool` | rollback 是否被取消。 |
 | `rollback_timeout` | `bool` | rollback 等待是否超时。 |
-| `rollback_attempted_count` | `int` | 实际调用 `undo()` 的次数。 |
+| `rollback_attempted_count` | `int` | 实际调用 `undo()` 的次数。未就绪时记 0 并在 `rollback_errors` 报告 `snapshot_not_ready`，调用后失败也计 1 次。 |
 | `rollback_errors` | `Array[Dictionary]` | 逐次失败补偿的索引、错误、状态和 JSON-safe 结果。 |
 | `results` | `Array[Dictionary]` | 已产生终态的步骤结果；每项包含 `index`、`ok`、`error`、JSON-safe `result`，等待步骤还包含 wait 字段。 |
 
