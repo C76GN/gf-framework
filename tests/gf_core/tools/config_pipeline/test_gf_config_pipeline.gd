@@ -2897,6 +2897,14 @@ func test_strict_xlsx_boolean_storage_is_checked_before_header_coercion_and_publ
 		{ "cell": 't="b"></c>', "expect": null },
 		{ "cell": 't="b"/>', "expect": null },
 		{ "cell": 't="n"><v>1</v></c>', "expect": true },
+		{ "cell": 't="n"><v>1.0</v></c>', "expect": true },
+		{ "cell": 't="n"><v>0.0</v></c>', "expect": false },
+		{ "cell": 't="n"><v>1e0</v></c>', "expect": true },
+		{ "cell": 't="n"><v>10e-1</v></c>', "expect": true },
+		{ "cell": 't="n"><v>1.00000000000000001</v></c>', "issue": "coerce_failed" },
+		{ "cell": 't="n"><v>1e-324</v></c>', "issue": "coerce_failed" },
+		{ "cell": 't="n"><v>1e-999</v></c>', "issue": "parse_failed" },
+		{ "cell": 't="str"><v>1.0</v></c>', "issue": "coerce_failed" },
 		{ "cell": 't="n"><v>0</v></c>', "expect": false },
 		{ "cell": 't="str"><v> YES </v></c>', "expect": true },
 		{ "cell": 't="inlineStr"><is><t>true</t></is></c>', "expect": true },
@@ -2997,6 +3005,707 @@ func test_strict_xlsx_boolean_storage_is_checked_before_header_coercion_and_publ
 			),
 			cell
 		)
+
+
+func test_xlsx_sparse_projection_keeps_types_with_each_physical_row() -> void:
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"flags"
+	source.schema_options = { "typed_headers": true }
+	source.parse_options = {
+		"comment_column_prefixes": ["#"],
+	}
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var rows: Array[PackedStringArray] = [
+		PackedStringArray(
+			[
+				"id:int!",
+				"#skip",
+				"flag:bool",
+			]
+		),
+	]
+	var path: String = "user://gf_flag_rows_" + GFUuid.generate_v4() + ".xlsx"
+	var sheet: String = _xlsx_sheet_xml(rows)
+	for repeated_row: bool in [false, true]:
+		for text_first: bool in [false, true]:
+			var first: String = '<row r="2"><c r="A2"><v>8</v></c><c r="C2" t="%s"><v>1.0</v></c></row>' % ("str" if text_first else "n")
+			var n: int = 2 if repeated_row else 3
+			var second: String = (
+				'<row r="%d"><c r="A%d"><v>9</v></c><c r="C%d" %s</c></row>'
+				% [
+					n,
+					n,
+					n,
+					't="n"><v>1.0</v>' if text_first else 't="str"><v>off</v>',
+				]
+			)
+			var xml: String = sheet.replace(
+				"</sheetData>",
+				first + second + "</sheetData>"
+			)
+			source.source_path = _write_xlsx_with_xml_overrides(
+				path,
+				"Items",
+				rows,
+				{ "worksheet": xml }
+			)
+			for strict: bool in [false, true]:
+				var result: Dictionary = pipeline.build_table(
+					source,
+					{ "strict": strict }
+				)
+				var valid: bool = not text_first
+				if strict and repeated_row:
+					valid = false
+				assert_eq(
+					GFVariantData.get_option_bool(result, "success"),
+					valid,
+					str(result)
+				)
+				if valid and GFVariantData.get_option_bool(result, "success"):
+					var table: GFConfigTableResource = _get_table_from_result(result)
+					assert_eq(
+						table.records.size(),
+						2
+					)
+					assert_true(
+						is_same(
+							table.records[0].get("flag"),
+							true
+						)
+					)
+					assert_true(
+						is_same(
+							table.records[1].get("flag"),
+							false
+						)
+					)
+
+
+func test_xlsx_blank_boolean_defaults_use_schema_types_in_flat_mapped_and_structured_rows() -> void:
+	var root: String = "user://gf_default_flag_" + GFUuid.generate_v4()
+	var rows: Array[PackedStringArray] = [
+		PackedStringArray(
+			[
+				"id",
+				"#skip",
+				"flag",
+			]
+		),
+	]
+	var cells: Array[String] = [
+		'<c r="C2"/>',
+		'<c r="C3" t="n"><v/></c>',
+		'<c r="C4" t="b"><v/></c>',
+		'<c r="C5" t="inlineStr"><is><t/></is></c>',
+		'<c r="C6"><v>0.0</v></c>',
+		'<c r="C7"><v>1e0</v></c>',
+	]
+	var body: String = ""
+	for index: int in cells.size():
+		var n: int = index + 2
+		body += (
+			'<row r="%d"><c r="A%d"><v>%d</v></c><c r="B%d"/>%s</row>'
+			% [
+				n,
+				n,
+				n,
+				n,
+				cells[index],
+			]
+		)
+	var sheet: String = _xlsx_sheet_xml(rows).replace(
+		"</sheetData>",
+		body + "</sheetData>"
+	)
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.source_path = _write_xlsx_with_xml_overrides(
+		root + ".xlsx",
+		"Items",
+		rows,
+		{ "worksheet": sheet }
+	)
+	source.table_name = &"flags"
+	var schema: GFConfigTableSchema = GFConfigTableSchema.new()
+	schema.table_name = &"flags"
+	schema.coerce_values = true
+	schema.fail_on_coerce_error = false
+	var flag: GFConfigTableColumn = _make_column(&"flag", GFConfigTableColumn.ValueType.BOOL)
+	flag.required = false
+	flag.default_value = "true"
+	schema.columns.append(_make_column(&"id", GFConfigTableColumn.ValueType.INT))
+	schema.columns.append(flag)
+	source.schema = schema
+	source.coerce_records = true
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"flags"
+	profile.sources.append(source)
+	profile.output_path = _track_path(root + ".tres")
+	source.parse_options = {
+		"comment_column_prefixes": ["#"],
+	}
+	_check_default_flags(profile)
+	flag.type_definition = GFConfigTypeDefinition.new()
+	flag.type_definition.scalar_type = GFConfigTableColumn.ValueType.BOOL
+	_check_default_flags(profile)
+	source.parse_options = {
+		"layout": {
+			"header_rows": [1],
+			"columns": [
+				{
+					"column": 1,
+					"path": ["id"],
+				},
+				{
+					"column": 3,
+					"path": ["flag"],
+				},
+			],
+		},
+	}
+	_check_default_flags(profile)
+
+
+func _check_default_flags(profile: GFConfigPipelineProfile) -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	for strict: bool in [false, true]:
+		var options: Dictionary = { "strict": strict, "write_manifest": false }
+		var dry: Dictionary = pipeline.export_profile(
+			profile,
+			options.merged({ "dry_run": true })
+		)
+		assert_true(
+			GFVariantData.get_option_bool(dry, "success"),
+			str(dry).left(700)
+		)
+		var saved: Dictionary = pipeline.export_profile(profile, options)
+		assert_true(
+			GFVariantData.get_option_bool(saved, "success"),
+			str(saved).left(700)
+		)
+		if not GFVariantData.get_option_bool(saved, "success"):
+			continue
+		var flags: Array = []
+		for record: Dictionary in _load_database_resource(profile.output_path).tables[0].records:
+			flags.append(record.get("flag"))
+		assert_eq(
+			flags,
+			[
+				true,
+				true,
+				true,
+				true,
+				false,
+				true,
+			]
+		)
+
+
+func test_structured_typed_header_keeps_numeric_cell_and_location_through_rename() -> void:
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"flags"
+	source.schema_options = { "typed_headers": true }
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"flags"
+	profile.sources.append(source)
+	profile.output_path = _track_path("user://gf_typed_source_" + GFUuid.generate_v4() + ".tres")
+	var rows: Array[PackedStringArray] = [
+		PackedStringArray(["id:int", "flag:bool"]),
+		PackedStringArray(["1", "INPUT"]),
+	]
+	var cases: Dictionary = {
+		't="n"><v>1e0</v>': "",
+		't="n"><v>10e-1</v>': "",
+		't="str"><v>1e0</v>': "B2",
+		't="n"><v>2</v>': "B2",
+	}
+	for structured: bool in [false, true]:
+		source.parse_options = {
+			"layout": {
+				"header_rows": [1],
+			},
+		} if structured else {}
+		for cell: String in cases:
+			var sheet: String = _xlsx_sheet_xml(rows).replace('t="inlineStr"><is><t>INPUT</t></is>', cell)
+			var expected_cell: String = cases[cell]
+			_check_structured_flag(
+				profile,
+				rows,
+				sheet,
+				expected_cell,
+				true
+			)
+
+
+func test_xlsx_structured_boolean_uses_its_own_location_with_literal_field_names() -> void:
+	var root: String = "user://gf_flag_location_" + GFUuid.generate_v4()
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"flags"
+	var schema: GFConfigTableSchema = GFConfigTableSchema.new()
+	schema.table_name = &"flags"
+	schema.coerce_values = true
+	schema.fail_on_coerce_error = true
+	var flag: GFConfigTableColumn = _make_column(&"allow-ai", GFConfigTableColumn.ValueType.BOOL)
+	schema.columns = [_make_column(&"id", GFConfigTableColumn.ValueType.INT), flag]
+	source.schema = schema
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"flags"
+	profile.sources.append(source)
+	profile.output_path = _track_path(root + ".tres")
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var rows: Array[PackedStringArray] = [
+		PackedStringArray(["id", "value"]),
+		PackedStringArray(["KEY", "INPUT"]),
+	]
+	var xml: String = _xlsx_sheet_xml(rows)
+	var cases: Dictionary = {
+		't="n"><v>1e0</v>': true,
+		't="inlineStr"><is><t>1.0</t></is>': false,
+		't="inlineStr"><is><t>on</t></is>': true,
+	}
+	for key: String in ["allow-ai", "flag.valid"]:
+		flag.field_name = StringName(key)
+		if key == "flag.valid":
+			flag.type_definition = GFConfigTypeDefinition.new()
+			flag.type_definition.scalar_type = GFConfigTableColumn.ValueType.BOOL
+		source.parse_options = {
+			"layout": {
+				"header_rows": [1],
+				"columns": [
+					{
+						"column": 1,
+						"path": ["id"],
+					},
+					{
+						"column": 2,
+						"path": [key],
+					},
+				],
+			},
+		}
+		for id_cell: String in ['t="n"><v>1</v>', 't="inlineStr"><is><t>1</t></is>']:
+			var sheet: String = xml.replace('t="inlineStr"><is><t>KEY</t></is>', id_cell)
+			for cell: String in cases:
+				var accepted: bool = cases[cell]
+				source.source_path = _write_xlsx_with_xml_overrides(
+					root + ".xlsx",
+					"Items",
+					rows,
+					{ "worksheet": sheet.replace('t="inlineStr"><is><t>INPUT</t></is>', cell) }
+				)
+				for strict: bool in [false, true]:
+					var options: Dictionary = { "strict": strict, "write_manifest": false }
+					var old: String = FileAccess.get_sha256(profile.output_path) if FileAccess.file_exists(profile.output_path) else ""
+					var dry: Dictionary = pipeline.export_profile(
+						profile,
+						options.merged({ "dry_run": true })
+					)
+					assert_eq(
+						GFVariantData.get_option_bool(dry, "success"),
+						accepted,
+						cell
+					)
+					var saved: Dictionary = pipeline.export_profile(profile, options)
+					assert_eq(
+						GFVariantData.get_option_bool(saved, "success"),
+						accepted,
+						cell
+					)
+					if not accepted:
+						assert_eq(
+							FileAccess.get_sha256(profile.output_path),
+							old
+						)
+					var row: Dictionary = _load_database_resource(profile.output_path).tables[0].records[0]
+					assert_true(
+						is_same(
+							row.get(key),
+							true
+						)
+					)
+
+
+func test_structured_xlsx_validates_each_map_and_continuation_cell_before_export() -> void:
+	var root: String = "user://gf_many_sources_" + GFUuid.generate_v4()
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"flags"
+	var schema: GFConfigTableSchema = GFConfigTableSchema.new()
+	schema.table_name = &"flags"
+	schema.coerce_values = true
+	schema.fail_on_coerce_error = true
+	var flag: GFConfigTableColumn = _make_column(&"flag", GFConfigTableColumn.ValueType.BOOL)
+	schema.columns = [_make_column(&"id", GFConfigTableColumn.ValueType.INT), flag]
+	source.schema = schema
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"flags"
+	profile.sources.append(source)
+	profile.output_path = _track_path(root + ".tres")
+	var rows: Array[PackedStringArray] = [
+		PackedStringArray(["id", "flag"]),
+		PackedStringArray(["1", "INPUT"]),
+	]
+	var xml: String = _xlsx_sheet_xml(rows)
+	var value_slot: String = '<c r="B2" t="inlineStr"><is><t>INPUT</t></is></c>'
+	var id: Dictionary = {
+		"column": 1,
+		"path": ["id"],
+	}
+	var layout: Dictionary = {
+		"header_rows": [1],
+		"record_key_column": 1,
+		"columns": [
+			id,
+			{
+				"column": 2,
+				"path": ["flag"],
+			},
+		],
+	}
+	source.parse_options = { "layout": layout }
+	var number: String = '<c r="B@" t="n"><v>1.0</v></c>'
+	var text: String = '<c r="B@" t="inlineStr"><is><t>1.0</t></is></c>'
+	for pair: Array in [
+		[
+			number,
+			number,
+			"",
+		],
+		[
+			number,
+			text,
+			"B3",
+		],
+		[
+			text,
+			number,
+			"B2",
+		],
+		[
+			number.replace("1.0", "1"),
+			text.replace("1.0", "1"),
+			"",
+		],
+		[
+			text.replace("1.0", "1"),
+			number.replace("1.0", "1"),
+			"",
+		],
+	]:
+		var first: String = pair[0]
+		var second: String = pair[1]
+		var sheet: String = xml.replace(
+			value_slot,
+			first.replace("@", "2")
+		).replace(
+			"</sheetData>",
+			'<row r="3">' + second.replace("@", "3") + "</row></sheetData>"
+		)
+		var expected_cell: String = pair[2]
+		_check_structured_flag(
+			profile,
+			rows,
+			sheet,
+			expected_cell,
+			true
+		)
+	flag.type_definition = GFConfigTypeDefinition.new()
+	flag.type_definition.kind = GFConfigTypeDefinition.Kind.MAP
+	flag.type_definition.map_value_type = GFConfigTypeDefinition.new()
+	flag.type_definition.map_value_type.scalar_type = GFConfigTableColumn.ValueType.BOOL
+	layout["columns"] = [id]
+	layout["collections"] = [
+		{
+			"kind": "map",
+			"key_column": 2,
+			"path": ["flag"],
+			"columns": [
+				{ "column": 3, "path": [] },
+			],
+		},
+	]
+	xml = xml.replace("</row><row", '<c r="C1" t="inlineStr"><is><t>value</t></is></c></row><row')
+	for key: String in ['<c r="B2"><v>7</v></c>', '<c r="B2" t="inlineStr"><is><t>7</t></is></c>']:
+		for item: Array in [
+			[
+				'<c r="C2" t="b"><v>0</v></c>',
+				"",
+				false,
+			],
+			[
+				'<c r="C2" t="inlineStr"><is><t>1.0</t></is></c>',
+				"C2",
+				false,
+			],
+			[
+				'<c r="C2" t="inlineStr"><is><t>1e+</t></is></c>',
+				"C2",
+				false,
+			],
+			[
+				'<c r="C2"><v>1e0</v></c>',
+				"",
+				true,
+			],
+			[
+				'<c r="C2" t="inlineStr"><is><t>yes</t></is></c>',
+				"",
+				true,
+			],
+		]:
+			var value: String = item[0]
+			var expected_valid: bool = item[2]
+			var expected_cell: String = item[1]
+			_check_structured_flag(
+				profile,
+				rows,
+				xml.replace(
+					value_slot,
+					key + value
+				),
+				expected_cell,
+				expected_valid
+			)
+	flag.type_definition.map_key_type = GFConfigTableColumn.ValueType.INT
+	var bad_key: String = '<c r="B2" t="inlineStr"><is><t>bad</t></is></c><c r="C2"><v>1</v></c>'
+	_check_structured_flag(
+		profile,
+		rows,
+		xml.replace(value_slot, bad_key),
+		"B2",
+		true
+	)
+
+
+func _check_structured_flag(
+	profile: GFConfigPipelineProfile,
+	rows: Array[PackedStringArray],
+	sheet: String,
+	failed_cell: String,
+	expected: bool
+) -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	profile.sources[0].source_path = _write_xlsx_with_xml_overrides(
+		profile.output_path.get_basename() + ".xlsx",
+		"Flags",
+		rows,
+		{ "worksheet": sheet }
+	)
+	for strict: bool in [true, false]:
+		var old: String = FileAccess.get_sha256(profile.output_path) if FileAccess.file_exists(profile.output_path) else ""
+		for dry: bool in [true, false]:
+			var result: Dictionary = pipeline.export_profile(
+				profile,
+				{
+					"strict": strict,
+					"dry_run": dry,
+					"write_manifest": false,
+				}
+			)
+			assert_eq(
+				GFVariantData.get_option_bool(result, "success"),
+				failed_cell.is_empty(),
+				sheet
+			)
+			if not failed_cell.is_empty():
+				var issue: Dictionary = result["report"]["issues"][0]
+				assert_eq(
+					GFVariantData.get_option_string(issue, "cell"),
+					failed_cell
+				)
+			var preserve: bool = dry or not failed_cell.is_empty()
+			if preserve and not old.is_empty():
+				assert_eq(
+					FileAccess.get_sha256(profile.output_path),
+					old
+				)
+		if failed_cell.is_empty():
+			var row: Dictionary = _load_database_resource(profile.output_path).tables[0].records[0]
+			var flag: Variant = row["flag"]
+			assert_true(
+				is_same(
+					flag["7"] if flag is Dictionary else flag,
+					expected
+				)
+			)
+
+
+func test_xlsx_keeps_native_numbers_distinct_from_text_only_for_boolean_conversion() -> void:
+	var root: String = "user://gf_native_flag_" + GFUuid.generate_v4()
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"flags"
+	var schema: GFConfigTableSchema = GFConfigTableSchema.new()
+	schema.table_name = &"flags"
+	schema.coerce_values = true
+	schema.fail_on_coerce_error = true
+	var flag: GFConfigTableColumn = _make_column(&"flag", GFConfigTableColumn.ValueType.BOOL)
+	schema.columns.append(_make_column(&"id", GFConfigTableColumn.ValueType.INT))
+	schema.columns.append(flag)
+	schema.columns.append(_make_column(&"amount", GFConfigTableColumn.ValueType.FLOAT))
+	source.schema = schema
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"flags"
+	profile.sources.append(source)
+	profile.output_path = _track_path(root + ".tres")
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var rows: Array[PackedStringArray] = [
+		PackedStringArray(
+			[
+				"id",
+				"flag",
+				"amount",
+			]
+		),
+		PackedStringArray(
+			[
+				"1",
+				"INPUT",
+				"PRICE",
+			]
+		),
+	]
+	var xml: String = _xlsx_sheet_xml(rows).replace('t="inlineStr"><is><t>PRICE</t></is>', 't="n"><v>2.75</v>')
+	var target: String = 't="inlineStr"><is><t>INPUT</t></is>'
+	for structured: bool in [false, true]:
+		if structured:
+			flag.type_definition = GFConfigTypeDefinition.new()
+			flag.type_definition.scalar_type = GFConfigTableColumn.ValueType.BOOL
+			source.parse_options = {
+				"layout": {
+					"header_rows": [1],
+					"columns": [
+						{
+							"column": 1,
+							"path": ["id"],
+						},
+						{
+							"column": 2,
+							"path": ["flag"],
+						},
+						{
+							"column": 3,
+							"path": ["amount"],
+						},
+					],
+				},
+			}
+		for strict: bool in [false, true]:
+			var options: Dictionary = { "strict": strict, "write_manifest": false }
+			for raw: bool in [true, false]:
+				source.coerce_records = not raw
+				source.source_path = _write_xlsx_with_xml_overrides(
+					root + ".xlsx",
+					"Items",
+					rows,
+					{ "worksheet": xml.replace(target, '><v>1e0</v>') }
+				)
+				var saved: Dictionary = pipeline.export_profile(profile, options)
+				assert_true(
+					is_same(
+						saved.get("success"),
+						true
+					),
+					str(saved)
+				)
+				if is_same(
+					saved.get("success"),
+					true
+				):
+					var record: Dictionary = _load_database_resource(profile.output_path).tables[0].records[0]
+					if raw:
+						assert_true(
+							is_same(
+								record.get("flag"),
+								"1e0"
+							)
+						)
+						assert_true(
+							is_same(
+								record.get("amount"),
+								"2.75"
+							)
+						)
+					else:
+						assert_true(
+							is_same(
+								record["flag"],
+								true
+							)
+						)
+						assert_true(
+							is_same(
+								record.get("amount"),
+								2.75
+							)
+						)
+			source.source_path = _write_xlsx_with_xml_overrides(
+				root + ".xlsx",
+				"Items",
+				rows,
+				{ "worksheet": xml.replace(target, 't="n"><v>10e-1</v>') }
+			)
+			var exact: Dictionary = pipeline.export_profile(profile, options)
+			assert_true(
+				GFVariantData.get_option_bool(exact, "success"),
+				str(exact)
+			)
+			var digest: String = FileAccess.get_sha256(profile.output_path)
+			for cell: String in [
+				't="n"><v>1e</v>',
+				't="n"><v>1e+</v>',
+				't="n"><v>1e-</v>',
+				't="n"><v>0e+</v>',
+				't="n"><v>1.00000000000000001</v>',
+				't="n"><v>1e-400</v>',
+				't="n"><v>2</v>',
+				't="n"><v>0.5</v>',
+				't="str"><v>1.0</v>',
+				't="inlineStr"><is><t>1e0</t></is>',
+			]:
+				source.source_path = _write_xlsx_with_xml_overrides(
+					root + ".xlsx",
+					"Items",
+					rows,
+					{ "worksheet": xml.replace(target, cell) }
+				)
+				for dry: bool in [true, false]:
+					var result: Dictionary = pipeline.export_profile(
+						profile,
+						options.merged({ "dry_run": dry })
+					)
+					assert_true(
+						is_same(
+							result.get("success"),
+							false
+						),
+						cell
+					)
+					assert_eq(
+						FileAccess.get_sha256(profile.output_path),
+						digest
+					)
+
+			if not structured:
+				schema.fail_on_coerce_error = false
+				source.source_path = _write_xlsx_with_xml_overrides(
+					root + ".xlsx",
+					"Items",
+					rows,
+					{ "worksheet": xml.replace(target, 't="n"><v>1e+</v>') }
+				)
+				var fallback: Dictionary = pipeline.build_table(source, options)
+				assert_eq(
+					GFVariantData.get_option_bool(fallback, "success"),
+					not strict
+				)
+				if fallback.success:
+					var table: GFConfigTableResource = _get_table_from_result(fallback)
+					assert_true(
+						is_same(
+							table.records[0].get("flag"),
+							false
+						)
+					)
+				schema.fail_on_coerce_error = true
 
 
 func test_structured_boolean_token_stays_explicit_from_cells_to_disk() -> void:
@@ -3276,22 +3985,32 @@ func test_table_boolean_errors_honor_the_ordinary_schema_policy_only() -> void:
 	for strict: bool in [false, true]:
 		for fail_on_error: bool in [false, true]:
 			schema.fail_on_coerce_error = fail_on_error
-			var built: Dictionary = pipeline.build_table(
-				source,
-				{ "strict": strict }
-			)
-			assert_eq(
-				GFVariantData.get_option_bool(built, "success"),
-				not strict and not fail_on_error
-			)
-			if built.success:
-				var table: GFConfigTableResource = _get_table_from_result(built)
-				assert_true(
-					is_same(
-						table.records[0].get("flag"),
-						false
-					)
+			for raw: bool in [false, true]:
+				source.coerce_records = not raw
+				var built: Dictionary = pipeline.build_table(
+					source,
+					{ "strict": strict }
 				)
+				assert_eq(
+					GFVariantData.get_option_bool(built, "success"),
+					not strict and not fail_on_error
+				)
+				if built.success:
+					var table: GFConfigTableResource = _get_table_from_result(built)
+					if raw:
+						assert_true(
+							is_same(
+								table.records[0].get("flag"),
+								"perhaps"
+							)
+						)
+					else:
+						assert_true(
+							is_same(
+								table.records[0].get("flag"),
+								false
+							)
+						)
 
 
 func test_boolean_validation_keeps_raw_blanks_and_checks_trailing_cell_width() -> void:

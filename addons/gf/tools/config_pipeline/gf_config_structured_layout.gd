@@ -91,7 +91,7 @@ var _physical_rows: Dictionary = {}
 ## [br]
 ## @param rows: 稀疏物理行。
 ## [br]
-## @schema rows: Array[Dictionary]，每项包含 row_number:int、cells:Dictionary[int,String]，CSV 另含连续的 logical_row:int。
+## @schema rows: Array[Dictionary]，每项包含 row_number:int、cells:Dictionary[int,String]，XLSX 可含同列的 cell_types，CSV 另含连续的 logical_row:int。
 ## [br]
 ## @param options: 已准入的解析选项及共享工作预算。
 ## [br]
@@ -267,6 +267,7 @@ func _collect_cells(rows: Array[Dictionary], options: Dictionary) -> bool:
 		)
 		_physical_rows[grid_row] = physical_row
 		var cells: Dictionary = GFVariantData.get_option_dictionary(row_info, "cells")
+		var cell_types: Dictionary = GFVariantData.get_option_dictionary(row_info, "cell_types")
 		if not transpose:
 			_height = maxi(_height, grid_row)
 		for key: Variant in cells:
@@ -301,6 +302,8 @@ func _collect_cells(rows: Array[Dictionary], options: Dictionary) -> bool:
 			location["line"] = physical_row
 			location["column"] = physical_column
 			location["column_index"] = physical_column - 1
+			if cell_types.has(key):
+				location["source_scalar_type"] = cell_types[key]
 			location["cell"] = _cell_label(physical_row, physical_column)
 			logical_cells[logical_column] = { "text": text, "location": location }
 			_rows[logical_row] = logical_cells
@@ -766,6 +769,8 @@ func _collect_records() -> Dictionary:
 				return _result_failure()
 			record = {}
 			location = _cell_location(row_number, 1)
+			# 行锚点保留物理坐标，只有字段位置才能提供单元格类型。
+			var _removed: bool = location.erase("source_scalar_type")
 			location["fields"] = {}
 			location["row_index"] = records.size()
 			records.append(record)
@@ -951,7 +956,8 @@ func _append_collection(
 		_record_location(
 			location,
 			path,
-			_cell_location(row_number, key_column)
+			_cell_location(row_number, key_column),
+			"map_keys"
 		)
 	return _apply_columns(
 		record,
@@ -1057,25 +1063,29 @@ func _get_path(root: Dictionary, path: Array) -> Variant:
 	return value
 
 
-## 保存首个赋值位置；同值续行不会把原始定义位置改成最后一行。
+## 保留首个赋值位置和等文本的每次续行。映射键与对应值各有独立的物理来源。
 ## [br]
 ## @api private
 func _record_location(
 	location: Dictionary,
 	path: Array,
-	physical: Dictionary
+	physical: Dictionary,
+	role: String = "fields"
 ) -> void:
-	var fields: Dictionary = location["fields"]
-	var field_path: String = _format_path(path)
-	if fields.has(field_path):
-		return
+	var fields: Dictionary = location.get(role, {})
+	var field_path: String = GFConfigTypeCompiler.format_field_path(path)
 	var field_location: Dictionary = physical.duplicate()
 	field_location["field_path"] = field_path
 	field_location["field_segments"] = path.duplicate()
 	if not _budget.admit_value(field_location, "layout.structured.field_location"):
 		return
-	fields[field_path] = field_location
-	location["fields"] = fields
+	if fields.has(field_path):
+		var first: Dictionary = fields[field_path]
+		var additional: Array = first.get_or_add("additional_sources", [])
+		additional.append(field_location)
+	else:
+		fields[field_path] = field_location
+		location[role] = fields
 
 
 ## 构造表头位置时保留合并区域锚点；显式路径不改变物理来源。
@@ -1086,6 +1096,7 @@ func _header_location() -> Dictionary:
 		_header_rows[_header_rows.size() - 1],
 		1
 	)
+	var _removed: bool = location.erase("source_scalar_type")
 	location["fields"] = {}
 	for binding: Dictionary in _bindings:
 		var header_locations: Array = GFVariantData.get_option_array(binding, "header_locations")
@@ -1154,23 +1165,6 @@ func _add_header(path: Array) -> void:
 		var _appended: bool = _header.append(root)
 
 
-## 展示路径保留简单点号记法；特殊键用 JSON 字符串括号，精确段同时单独保存。
-## [br]
-## @api private
-func _format_path(path: Array) -> String:
-	var result: String = ""
-	for segment: Variant in path:
-		if segment is int:
-			result += "[%d]" % segment
-		elif segment is String:
-			var key: String = segment
-			if key.is_valid_identifier():
-				result += ("." if not result.is_empty() else "") + key
-			else:
-				result += "[" + JSON.stringify(key) + "]"
-	return result
-
-
 ## 将一基列号转换为 XLSX 风格地址，只描述物理位置而不参与解析。
 ## [br]
 ## @api private
@@ -1199,7 +1193,7 @@ func _fail(
 	if _failure.is_empty():
 		var context: Dictionary = location.duplicate()
 		if not path.is_empty():
-			context["field_path"] = _format_path(path)
+			context["field_path"] = GFConfigTypeCompiler.format_field_path(path)
 			context["field_segments"] = path.duplicate()
 		_failure = {
 			"success": false,

@@ -1480,6 +1480,8 @@ func _parse_xlsx_sheet(
 		_DEFAULT_MAX_XLSX_COLUMNS
 	)
 	var current_cells: Dictionary = {}
+	var current_types: Dictionary[int, int] = {}
+	var current_refs: Dictionary[int, String] = {}
 	var current_row_number: int = 0
 	var current_cell_ref: String = ""
 	var current_cell_type: String = ""
@@ -1564,6 +1566,8 @@ func _parse_xlsx_sheet(
 				else:
 					current_row_number = _parse_positive_int(row_reference, next_row)
 				current_cells = {}
+				current_types = {}
+				current_refs = {}
 				if strict:
 					if seen_rows.has(current_row_number) or not parser.has_parents(["worksheet", "sheetData"]):
 						return _make_xlsx_parse_failure(
@@ -1804,6 +1808,19 @@ func _parse_xlsx_sheet(
 						)
 					resolved_input_bytes += cell_input_bytes
 					current_cells[column_index] = cell_value
+					if not current_cell_ref.is_empty():
+						current_refs[column_index] = current_cell_ref
+					match current_cell_type:
+						"", "n":
+							# 严格模式已在缓存校验中检查整串语法。普通模式把非法原文交给 Schema 决定失败策略。
+							var valid_number: bool = strict or _number_pattern.search(current_cell_value.strip_edges()) != null
+							current_types[column_index] = TYPE_FLOAT if valid_number else TYPE_NIL
+						"b":
+							current_types[column_index] = TYPE_BOOL if current_cell_value in ["0", "1"] else TYPE_NIL
+						"s", "str", "inlineStr":
+							current_types[column_index] = TYPE_STRING
+						_:
+							current_types[column_index] = TYPE_NIL
 				in_cell = false
 				in_value = false
 				in_inline_text = false
@@ -1818,8 +1835,18 @@ func _parse_xlsx_sheet(
 						current_row_number,
 						1
 					)
-				rows.append({ "row_number": current_row_number, "cells": current_cells.duplicate(true), })
+				# 行号只用于诊断。每个实际读取的行独立携带值和来源，即使行号重复。
+				rows.append(
+					{
+						"row_number": current_row_number,
+						"cells": current_cells,
+						"cell_types": current_types,
+						"cell_refs": current_refs,
+					}
+				)
 				current_cells = {}
+				current_types = {}
+				current_refs = {}
 
 	if read_error != ERR_FILE_EOF:
 		return _make_xlsx_parse_failure(
@@ -1926,7 +1953,11 @@ func _xlsx_rows_to_parse_result(
 	row_options["require_header"] = true
 	row_options["reject_empty_header"] = true
 	row_options["error_prefix"] = "XLSX"
-	return GFConfigTableImporter.parse_rows_table(parsed_rows, row_options)
+	return GFConfigTableImporter.parse_projected_rows(
+		parsed_rows,
+		row_options,
+		rows
+	)
 
 
 ## 合并坐标只接受明确有限的 A1:B2 形式；不把整行整列或公式当作矩形。
@@ -2129,7 +2160,15 @@ func _valid_xlsx_cache(cell_type: String, text: String) -> bool:
 		return true
 	match cell_type:
 		"", "n":
-			return _number_pattern.search(text) != null and is_finite(text.to_float())
+			if _number_pattern.search(text) == null:
+				return false
+			# Godot 4.7 在指数绝对值超过 511 时先发出警告再截断。拒绝截断后的缓存值。
+			var marker: int = text.findn("e")
+			if marker >= 0:
+				var magnitude: String = text.substr(marker + 1).trim_prefix("+").trim_prefix("-").lstrip("0")
+				if magnitude.length() > 3 or magnitude.to_int() > 511:
+					return false
+			return is_finite(text.to_float())
 		"d":
 			return _valid_xlsx_date(text)
 	return true
