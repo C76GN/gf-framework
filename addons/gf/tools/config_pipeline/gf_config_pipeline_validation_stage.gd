@@ -26,7 +26,7 @@ const STAGE_ID: String = "gf.config.validation.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 5
+const IMPLEMENTATION_VERSION: int = 8
 
 
 # --- 公共方法 ---
@@ -565,6 +565,7 @@ func _validate_table_source(
 	if parse_result.has("row_locations"):
 		validation_options["row_locations"] = GFVariantData.get_option_value(parse_result, "row_locations")
 	validation_options["work_budget"] = GFConfigWorkBudget.from_options(options)
+	validation_options["__gf_table_booleans"] = &"strict" if GFVariantData.get_option_bool(options, "strict") else &"regular"
 	for column: GFConfigTableColumn in schema.columns:
 		if column != null and column.type_definition != null:
 			validation_options["__gf_config_type_compiler"] = GFConfigTypeCompiler.new(validation_options)
@@ -577,8 +578,16 @@ func _validate_table_source(
 	if not GFVariantData.get_option_bool(report, "ok"):
 		report_builder.finalize_report(report)
 		return report
+	# 结构化布局已跳过缺失单元格，记录中的空串来自显式输入。
+	var validation_rows: Array[Dictionary] = records
+	if (not validation_options.has("layout") and source.get_resolved_format() in [GFConfigPipelineTableSource.FORMAT_CSV, GFConfigPipelineTableSource.FORMAT_XLSX]):
+		validation_rows = _rows_for_scalar_validation(
+			records,
+			schema,
+			source.get_resolved_format() == GFConfigPipelineTableSource.FORMAT_XLSX and GFVariantData.get_option_bool(options, "strict")
+		)
 	validation_options["__gf_require_resource_source_file"] = true
-	var table_report: Dictionary = schema.validate_table(records, validation_options)
+	var table_report: Dictionary = schema.validate_table(validation_rows, validation_options)
 	report_builder.merge_report(
 		report,
 		table_report,
@@ -587,6 +596,45 @@ func _validate_table_source(
 	report_builder.finalize_report(report)
 	report["data"] = table_report.get("data") if report["ok"] else null
 	return report
+
+
+## 只在校验视图中省略空布尔格和严格 XLSX 中可使用默认值的空数字格。按需浅复制改动的行，原记录由 coerce_records 决定是否替换。
+## [br]
+## @api private
+func _rows_for_scalar_validation(
+	records: Array[Dictionary],
+	schema: GFConfigTableSchema,
+	strict_xlsx: bool
+) -> Array[Dictionary]:
+	var result: Array[Dictionary] = records
+	for column: GFConfigTableColumn in schema.columns:
+		if column == null:
+			continue
+		var definition: GFConfigTypeDefinition = column.type_definition
+		if definition != null and definition.kind != GFConfigTypeDefinition.Kind.SCALAR:
+			continue
+		var kind: int = definition.scalar_type if definition != null else column.value_type
+		if kind != GFConfigTableColumn.ValueType.BOOL:
+			if (
+				not strict_xlsx
+				or column.required
+				or column.default_value == null
+				or kind not in [GFConfigTableColumn.ValueType.INT, GFConfigTableColumn.ValueType.FLOAT]
+			):
+				continue
+		var field: StringName = column.get_field_key()
+		for index: int in records.size():
+			var cell: Variant = records[index].get(field)
+			if cell is String and GFVariantData.to_text(cell).strip_edges().is_empty():
+				if is_same(result, records):
+					result = records.duplicate()
+				if is_same(
+					result[index],
+					records[index]
+				):
+					result[index] = records[index].duplicate()
+				var _removed: bool = result[index].erase(field)
+	return result
 
 
 ## 按开关解析类型化表头并重映射字段；类型行模式先移除其记录和位置，后续失败不会恢复已移除的来源位置，成功后才重映射字段位置。
