@@ -6,10 +6,10 @@
 
 | 类别 | 类 | 成员 | 方法 |
 |---|---:|---:|---:|
-| [运行时服务](#category-runtime_service) | 209 | 3613 | 2478 |
-| [协议与扩展点](#category-protocol) | 30 | 379 | 307 |
+| [运行时服务](#category-runtime_service) | 209 | 3616 | 2481 |
+| [协议与扩展点](#category-protocol) | 32 | 386 | 313 |
 | [资源定义](#category-resource_definition) | 124 | 1611 | 808 |
-| [运行时句柄](#category-runtime_handle) | 67 | 1037 | 691 |
+| [运行时句柄](#category-runtime_handle) | 69 | 1045 | 699 |
 | [值对象](#category-value_object) | 74 | 1137 | 773 |
 | [领域模型](#category-domain_model) | 4 | 61 | 42 |
 | [事件契约](#category-event_contract) | 6 | 64 | 23 |
@@ -269,6 +269,8 @@
 | [`GFTableRowPredicate`](classes/GFTableRowPredicate.md#gftablerowpredicate) | `RefCounted` | `addons/gf/standard/utilities/ui/gf_table_row_predicate.gd` |
 | [`GFUINavigationResolver`](classes/GFUINavigationResolver.md#gfuinavigationresolver) | `RefCounted` | `addons/gf/standard/utilities/ui/gf_ui_navigation_resolver.gd` |
 | [`GFUndoableCommand`](classes/GFUndoableCommand.md#gfundoablecommand) | `GFCommand` | `addons/gf/standard/command/gf_undoable_command.gd` |
+| [`GFUndoableCommand.Completion`](classes/GFUndoableCommand.md#gfundoablecommandcompletion) | `RefCounted` | `addons/gf/standard/command/gf_undoable_command.gd` |
+| [`GFUndoableCommand.HistoryContext`](classes/GFUndoableCommand.md#gfundoablecommandhistorycontext) | `RefCounted` | `addons/gf/standard/command/gf_undoable_command.gd` |
 | [`GFValidationRule`](classes/GFValidationRule.md#gfvalidationrule) | `Resource` | `addons/gf/standard/foundation/validation/gf_validation_rule.gd` |
 
 <a id="category-resource_definition"></a>
@@ -472,6 +474,8 @@
 | [`GFUILoadingLease`](classes/GFUILoadingLease.md#gfuiloadinglease) | `RefCounted` | `addons/gf/standard/utilities/ui/gf_ui_loading_lease.gd` |
 | [`GFUIPanelAsyncOperation`](classes/GFUIPanelAsyncOperation.md#gfuipanelasyncoperation) | `RefCounted` | `addons/gf/standard/utilities/ui/gf_ui_panel_async_operation.gd` |
 | [`GFUIRouteOperation`](classes/GFUIRouteOperation.md#gfuirouteoperation) | `RefCounted` | `addons/gf/standard/utilities/ui/gf_ui_route_operation.gd` |
+| [`GFUndoSnapshotOperation`](classes/GFUndoSnapshotOperation.md#gfundosnapshotoperation) | `RefCounted` | `addons/gf/standard/command/gf_undo_snapshot_operation.gd` |
+| [`GFUndoSnapshotSource`](classes/GFUndoSnapshotSource.md#gfundosnapshotsource) | `RefCounted` | `addons/gf/standard/command/gf_undo_snapshot_source.gd` |
 | [`GFVirtualInputPulseOperation`](classes/GFVirtualInputPulseOperation.md#gfvirtualinputpulseoperation) | `RefCounted` | `addons/gf/standard/input/sources/gf_virtual_input_pulse_operation.gd` |
 | [`GFVirtualInputSource`](classes/GFVirtualInputSource.md#gfvirtualinputsource) | `RefCounted` | `addons/gf/standard/input/sources/gf_virtual_input_source.gd` |
 | [`GFVirtualListBinder`](classes/GFVirtualListBinder.md#gfvirtuallistbinder) | `RefCounted` | `addons/gf/standard/utilities/ui/gf_virtual_list_binder.gd` |

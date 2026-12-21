@@ -13,6 +13,12 @@ snapshots.capture({ "reason": "before_preview" })
 snapshots.step_back()
 ```
 
+默认捕获、读取历史和回退时，框架保留单个 Model 或单条命令内的共享容器。读取返回独立副本，修改副本不会改动历史。手动传给 `push_snapshot()` 的值、自定义捕获回调的返回值和元数据仍按值树复制，共享容器会展开。所有入口沿用 `GFVariantData.copy_value()` 的默认准入预算。每份记录保留写入时的复制方式。手动快照、回调快照和元数据读取只复制值树，根节点是数组或字典时都无需查找共享引用。
+
+首次检出后先运行 `godot --headless --import`，成功退出后再运行 `godot --headless --script res://tools/benchmarks/snapshot_history.gd`，对照字典和数组两种根节点下同值独立记录的读取耗时。基准只计时 `get_current_snapshot()`，分别报告三次读数及中位数。 Windows PowerShell 上请在每条 Godot 命令末尾追加 `| Out-Host`，并在下一条命令前执行 `if ($LASTEXITCODE -ne 0) { throw "Godot failed" }`，确保进程成功退出。
+
+早期记录不含 `command_history` 且本级已有撤销或重做条目时，默认拒绝载入会改变 Model 的记录。要随 Model 一起原子切换到空历史，可用 `configure(Callable(), Callable(), { "start_new_timeline": true })`。仅框架默认恢复路径读取此选项。已含历史的记录仍须提供 `restore_command_builder`。
+
 如果状态不在 `GFArchitecture` 里，使用 `configure(capture_callback, restore_callback, options)` 明确传入捕获和恢复逻辑。
 
 `push_snapshot(data, metadata)` 可把外部已经生成的状态压入历史；`restore_index()` / `restore_snapshot_id()` 可按位置或稳定 ID 恢复；`get_debug_snapshot()` 会报告当前索引、可前进/后退状态和保留的 ID 列表。

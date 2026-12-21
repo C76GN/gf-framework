@@ -67,6 +67,11 @@ var _completed_levels: Dictionary = {}
 ## @api private
 var _level_results: Dictionary = {}
 
+## 单调标记所有可持久化的写入，改回旧值也不复用旧版本。
+## [br]
+## @api private
+var _snapshot_revision: int = 0
+
 
 # --- 公共方法 ---
 
@@ -80,6 +85,7 @@ func unlock_level(level_id: StringName) -> void:
 		return
 
 	_unlocked_levels[level_id] = true
+	_snapshot_revision += 1
 	level_unlocked.emit(level_id)
 
 
@@ -93,6 +99,7 @@ func lock_level(level_id: StringName) -> void:
 		return
 
 	var _erase_result_84: Variant = _unlocked_levels.erase(level_id)
+	_snapshot_revision += 1
 	level_locked.emit(level_id)
 
 
@@ -130,6 +137,7 @@ func complete_level(
 
 	unlock_level(level_id)
 	_completed_levels[level_id] = true
+	_snapshot_revision += 1
 	set_level_result(
 		level_id,
 		result,
@@ -181,6 +189,7 @@ func set_level_result(
 			next_result[key] = copied_input[key]
 
 	_level_results[level_id] = next_result
+	_snapshot_revision += 1
 	level_result_updated.emit(
 		level_id,
 		next_result.duplicate(true)
@@ -207,6 +216,20 @@ func clear_progress() -> void:
 	_unlocked_levels.clear()
 	_completed_levels.clear()
 	_level_results.clear()
+	_snapshot_revision += 1
+
+
+## 供预算捕获借用的只读视图。调用方不得写入嵌套数据，普通读取请使用 to_dict()。
+## [br]
+## @api public
+## [br]
+## @since 13.0.0
+## [br]
+## @return 现有持久化字段的视图和覆盖其全部写入的版本。
+## [br]
+## @schema return: Borrowed snapshot view and monotonic revision.
+func get_snapshot_source() -> Dictionary:
+	return { "revision": _snapshot_revision, "view": _level_state(false), }
 
 
 ## 序列化进度。
@@ -217,11 +240,7 @@ func clear_progress() -> void:
 ## [br]
 ## @schema return: Dictionary，包含 unlocked_levels、completed_levels 与 level_results 三个 String 键字典。
 func to_dict() -> Dictionary:
-	return {
-		"unlocked_levels": _stringify_key_dictionary(_unlocked_levels),
-		"completed_levels": _stringify_key_dictionary(_completed_levels),
-		"level_results": _stringify_key_dictionary(_level_results),
-	}
+	return _level_state(true)
 
 
 ## 反序列化进度。
@@ -232,6 +251,7 @@ func to_dict() -> Dictionary:
 ## [br]
 ## @schema data: Dictionary，包含 unlocked_levels、completed_levels 与 level_results 三个可选字典字段。
 func from_dict(data: Dictionary) -> void:
+	_snapshot_revision += 1
 	_unlocked_levels = _string_name_key_dictionary(
 		GFVariantData.get_option_value(
 			data,
@@ -256,6 +276,17 @@ func from_dict(data: Dictionary) -> void:
 
 
 # --- 私有/辅助方法 ---
+
+## 同步保存仅在字段边界把键转为文本并隔离数据，分帧捕获借出原字典。
+## [br]
+## @api private
+func _level_state(copy_fields: bool) -> Dictionary:
+	return {
+		"unlocked_levels": _stringify_key_dictionary(_unlocked_levels) if copy_fields else _unlocked_levels,
+		"completed_levels": _stringify_key_dictionary(_completed_levels) if copy_fields else _completed_levels,
+		"level_results": _stringify_key_dictionary(_level_results) if copy_fields else _level_results,
+	}
+
 
 ## 将字典键转成文本，并深拷贝对应值以供序列化。
 ## [br]

@@ -174,23 +174,24 @@ func configure( capture_callback: Callable = Callable(), restore_callback: Calla
 |---|---|
 | `capture_callback` | 可选捕获回调，签名为 func() -> Variant。 |
 | `restore_callback` | 可选恢复回调，签名为 func(data: Variant) -> void。 |
-| `options` | 可选设置，支持 max_history_size、restore_command_builder。 |
+| `options` | 可选设置，支持 max_history_size、restore_command_builder 和 start_new_timeline。后者为 true 时，无历史字段的快照随本级 Model 提交清空本级命令历史。 |
 
 结构：
 
-- `options`: Dictionary with max_history_size: int and restore_command_builder: Callable.
+- `options`: Dictionary with max_history_size: int, restore_command_builder: Callable and start_new_timeline: bool.
 
 <a id="member-gfsnapshothistoryutility-methods-capture"></a>
 
 ### `capture`
 
 - API：`public`
+- 首次版本：`2.2.0`
 
 ```gdscript
 func capture(metadata: Dictionary = {}) -> int:
 ```
 
-捕获当前状态并写入历史。
+捕获当前状态并写入历史。 默认架构捕获保留单个 Model 或命令条目内的共享容器。自定义捕获回调沿用 push_snapshot 的值树语义。
 
 参数：
 

@@ -743,7 +743,7 @@ func _script_chain_declares_method_before_framework_base(instance: Object, metho
 	while script != null:
 		if _is_framework_module_base_script(script):
 			return false
-		if _count_script_methods(script, method_name) > framework_method_count:
+		if _GF_VARIANT_ACCESS_SCRIPT.count_script_methods(script, method_name) > framework_method_count:
 			return true
 		script = script.get_base_script()
 	return false
@@ -761,25 +761,10 @@ func _is_framework_module_base_script(script: Script) -> bool:
 ## @api private
 func _get_framework_module_method_count(instance: Object, method_name: StringName) -> int:
 	if instance is GFSystem:
-		return _count_script_methods(GFSystem, method_name)
+		return _GF_VARIANT_ACCESS_SCRIPT.count_script_methods(GFSystem, method_name)
 	if instance is GFUtility:
-		return _count_script_methods(GFUtility, method_name)
+		return _GF_VARIANT_ACCESS_SCRIPT.count_script_methods(GFUtility, method_name)
 	return 0
-
-
-## 统计 Script.get_script_method_list() 中 name 等于目标方法名的条目数。
-## [br]
-## @api private
-func _count_script_methods(script: Script, method_name: StringName) -> int:
-	var count: int = 0
-	for method: Dictionary in script.get_script_method_list():
-		if _GF_VARIANT_ACCESS_SCRIPT.get_option_string(
-			method,
-			"name",
-			""
-		) == String(method_name):
-			count += 1
-	return count
 
 
 ## 返回实例附带的 Script；实例为空或脚本字段不是 Script 时返回 null。

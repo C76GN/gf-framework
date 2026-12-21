@@ -255,13 +255,317 @@ static func to_json_compatible(
 	options: Dictionary = {}
 ) -> Variant:
 	var state: Dictionary = _make_json_conversion_state(max_depth, options)
-	var converted: Variant = _to_json_compatible(
+	state["snapshot"] = false
+	return _convert_json(value, state)
+
+
+## 统计同名方法，包括 GDScript 保留的每一层继承声明。
+## [br]
+## @api framework_internal
+## [br]
+## @param script: 要检查的脚本，空脚本计为零。
+## [br]
+## @param method_name: 目标方法名。
+## [br]
+## @return 脚本方法表中同名声明的数目。
+static func count_script_methods(script: Script, method_name: StringName) -> int:
+	var count: int = 0
+	if script != null:
+		for method: Dictionary in script.get_script_method_list():
+			if method.get("name") == method_name:
+				count += 1
+	return count
+
+
+## 判断调用是否符合可见的方法签名。处理默认参数、可变参数以及 bind 和 unbind。
+## [br]
+## @api framework_internal
+## [br]
+## @param callback: 要调用的同步方法。
+## [br]
+## @param argument_types: 框架直接传入的参数类型。
+## [br]
+## @schema argument_types: Variant.Type values for the supplied positional arguments.
+## [br]
+## @return 可确定不匹配时拒绝。匿名函数的反射信息可能不完整，仍须校验实际调用结果。
+## [br]
+## @schema return: ok indicates a compatible call shape. Optional dictionary_types contains the first argument's key and value type names.
+static func check_call(callback: Callable, argument_types: Array[int]) -> Dictionary:
+	if not callback.is_valid():
+		return { "ok": false }
+	var supplied: int = argument_types.size() - callback.get_unbound_arguments_count()
+	if supplied < 0:
+		return { "ok": false }
+	if (
+		argument_types.is_empty()
+		and callback.is_standard()
+		and callback.get_argument_count() == 0
+	):
+		return { "ok": true }
+	var owner: Object = callback.get_object()
+	var method_name: StringName = callback.get_method()
+	if owner == null or not owner.has_method(method_name):
+		# 闭包的 argument_count 包括带默认值的参数。
+		return { "ok": callback.get_argument_count() >= argument_types.size() }
+	var bound: Array = callback.get_bound_arguments()
+	var count: int = supplied + bound.size()
+	var methods: Array[Dictionary] = owner.get_method_list()
+	if owner is Script:
+		var script: Script = owner
+		methods.append_array(script.get_script_method_list())
+	for method: Dictionary in methods:
+		if method.get("name") != method_name:
+			continue
+		var args: Array = method["args"]
+		var defaults: Array = method["default_args"]
+		var flags: int = method["flags"]
+		if (
+			count < args.size() - defaults.size()
+			or (
+				count > args.size()
+				and (flags & METHOD_FLAG_VARARG) == 0
+			)
+		):
+			return { "ok": false }
+		for index: int in mini(
+			count,
+			args.size()
+		):
+			var argument: Dictionary = args[index]
+			var expected: int = argument["type"]
+			var actual: int = argument_types[index] if index < supplied else typeof(bound[index - supplied])
+			if expected == TYPE_NIL:
+				continue
+			if expected == actual:
+				if index >= supplied and not _accepts_bound_argument(
+					argument,
+					bound[index - supplied]
+				):
+					return { "ok": false }
+				continue
+			if expected == TYPE_OBJECT and actual == TYPE_NIL:
+				continue
+			if _is_numeric_variant_type(expected) and _is_numeric_variant_type(actual):
+				continue
+			# String 可分别与 StringName、NodePath 互转。后两者不能越过 String 直接互转。
+			if expected == TYPE_STRING and actual in [TYPE_STRING_NAME, TYPE_NODE_PATH]:
+				continue
+			if actual == TYPE_STRING and expected in [TYPE_STRING_NAME, TYPE_NODE_PATH]:
+				continue
+			return { "ok": false }
+		if (
+			supplied > 0
+			and not args.is_empty()
+			and argument_types[0] == TYPE_DICTIONARY
+		):
+			var first: Dictionary = args[0]
+			if first.get("hint") == PROPERTY_HINT_DICTIONARY_TYPE:
+				var hint: String = first["hint_string"]
+				return { "ok": true, "dictionary_types": hint.split(";") }
+		break
+	return { "ok": true }
+
+
+## 核对强类型字典的容器声明。部分类型为 Variant 时保留引擎允许的转换。
+## [br]
+## @api framework_internal
+## [br]
+## @param entry: 将传给回调的字典。
+## [br]
+## @schema entry: A serialized dictionary with its original type metadata.
+## [br]
+## @param types: check_call 返回的键和值类型名。
+## [br]
+## @return 无已知的容器类型冲突时返回 true。
+static func accepts_dictionary(entry: Variant, types: PackedStringArray) -> bool:
+	if not entry is Dictionary:
+		return false
+	var data: Dictionary = entry
+	if types.size() != 2:
+		return true
+	if not data.is_typed():
+		return false
+	return _matches_container_type(
+		types[0],
+		data.get_typed_key_builtin(),
+		data.get_typed_key_class_name(),
+		data.get_typed_key_script()
+	) and _matches_container_type(
+		types[1],
+		data.get_typed_value_builtin(),
+		data.get_typed_value_class_name(),
+		data.get_typed_value_script()
+	)
+
+
+## 已按值树投影通过深度、预算及无环检查的目标，逐位置脱离输入。浅副本保留类型约束。
+## [br]
+## @api framework_internal
+## [br]
+## @param value: 已校验的原始字典。
+## [br]
+## @schema value: Validated acyclic snapshot value tree.
+## [br]
+## @return 与原始值同类型的隔离目标。
+## [br]
+## @schema return: Detached typed value tree.
+static func copy_snapshot_tree(value: Dictionary) -> Dictionary:
+	var result: Dictionary = value.duplicate(false)
+	for key: Variant in value:
+		result[key] = _copy_tree_item(value[key])
+	return result
+
+
+## 复制已通过快照投影预算和无环检查的原始数据，保留容器类型和引用关系。
+## [br]
+## @api framework_internal
+## [br]
+## @param value: 已校验的快照字典。
+## [br]
+## @schema value: Acyclic dictionary with snapshot-compatible fields.
+## [br]
+## @return 不再引用输入中任何可变容器的副本。
+## [br]
+## @schema return: Detached dictionary preserving Array and Dictionary identities within the input.
+static func copy_snapshot(value: Dictionary) -> Dictionary:
+	return as_dictionary(
+		_duplicate_variant_safe(
+			value,
+			false,
+			{}
+		)
+	)
+
+
+## 比较两个已投影的快照，同时检查共享引用没有被拆分或合并。
+## [br]
+## @api framework_internal
+## [br]
+## @param left: 当前投影。
+## [br]
+## @schema left: Bounded acyclic snapshot projection.
+## [br]
+## @param right: 预期投影。
+## [br]
+## @schema right: Bounded acyclic snapshot projection.
+## [br]
+## @return 投影值和容器引用关系都一致时返回 true。
+static func snapshots_equal(left: Variant, right: Variant) -> bool:
+	return values_equal(left, right) and _same_snapshot_links(
+		left,
+		right,
+		{},
+		{}
+	)
+
+
+## 生成独立的持久化值树。循环和运行时引用必须失败，不能将其替换成普通文本。
+## [br]
+## @api framework_internal
+## [br]
+## @param value: 原始输入，不预先复制。
+## [br]
+## @schema value: Root dictionary of a persisted state.
+## [br]
+## @param limits: JSON 预算。
+## [br]
+## @schema limits: Optional max_depth, max_nodes, max_collection_items and max_bytes.
+## [br]
+## @return 独立字典或首个错误标记。
+## [br]
+## @schema return: Detached dictionary or a failure marker string.
+static func to_snapshot_json(value: Dictionary, limits: Dictionary = {}) -> Variant:
+	return project_snapshot(value, limits).value
+
+
+## 在一次受限投影中同时保留快照值和共享关系，供交付前稳定性比较。
+## [br]
+## @api framework_internal
+## [br]
+## @param source: 原始状态。
+## [br]
+## @schema source: Root dictionary of a persisted state.
+## [br]
+## @param limits: JSON 预算。
+## [br]
+## @schema limits: Optional max_depth, max_nodes, max_collection_items and max_bytes.
+## [br]
+## @param preserve_links: 是否按源容器身份保留共享关系。
+## [br]
+## @return 快照值或错误标记，以及本次比较所需的关系。
+static func project_snapshot(
+	source: Dictionary,
+	limits: Dictionary,
+	preserve_links: bool = true
+) -> SnapshotProjection:
+	var state: Dictionary = _make_json_conversion_state(
+		get_option_int(
+			limits,
+			"max_depth",
+			32
+		),
+		limits
+	)
+	state["snapshot"] = true
+	if preserve_links:
+		state["snapshot_links"] = {}
+	var result: Variant = _convert_json(source, state)
+	if not preserve_links or not result is Dictionary:
+		return SnapshotProjection.new(result)
+	return state["projection"]
+
+
+## 将已独占的历史数据按输入节点分帧投影。标量转换和容量计量与同步保存一致。
+## [br]
+## @api framework_internal
+## [br]
+## @param value: 整个处理期间归调用方独占的历史数据。
+## [br]
+## @schema value: Detached storage document returned by the history service.
+## [br]
+## @param limits: 持久化容量。
+## [br]
+## @schema limits: Positive max_depth, max_nodes, max_collection_items and max_bytes.
+## [br]
+## @param steps: 每帧最多处理的输入节点数。
+## [br]
+## @param next_frame: 恢复处理的帧信号。
+## [br]
+## @param work: 跨 Model 和重试共享的预算，历史投影独立使用 steps。
+## [br]
+## @param preserve_links: 是否保留共享关系。
+## [br]
+## @return 成功时返回独立字典，失败时仅返回错误标记。
+## [br]
+## @schema return: A detached JSON dictionary or a failure marker.
+static func to_snapshot_json_async(
+	value: Dictionary,
+	limits: Dictionary,
+	steps: int,
+	next_frame: Signal,
+	work: SnapshotWork = null,
+	preserve_links: bool = true
+) -> Variant:
+	if steps <= 0 or next_frame.is_null():
+		return "<invalid_schedule>"
+	var state: Dictionary = _make_json_conversion_state(
+		get_option_int(
+			limits,
+			"max_depth",
+			32
+		),
+		limits
+	)
+	state["snapshot"] = true
+	if preserve_links:
+		state["snapshot_links"] = {}
+	state["work"] = work if work != null else SnapshotWork.new(next_frame, steps)
+	var projected: Variant = await _snapshot_branch(
 		value,
 		state,
 		0
 	)
-	var failure_marker: String = get_option_string(state, "failure_marker")
-	return failure_marker if not failure_marker.is_empty() else converted
+	return state["failure_marker"] if state["failure_marker"] != "" else projected
 
 
 ## 将 Variant 收窄为 Dictionary 副本。
@@ -1342,6 +1646,85 @@ static func get_option_packed_string_array(
 
 # --- 私有/辅助方法 ---
 
+## 值树中的每条边都独立复制。标量和 Packed 数组沿用原始类型。
+## [br]
+## @api private
+static func _copy_tree_item(value: Variant) -> Variant:
+	if value is Dictionary:
+		return copy_snapshot_tree(as_dictionary(value))
+	if value is Array:
+		var items: Array = value
+		var result: Array = items.duplicate(false)
+		for i: int in items.size():
+			result[i] = _copy_tree_item(items[i])
+		return result
+	if _is_packed_array_type(typeof(value)):
+		return _duplicate_packed_array(value)
+	return value
+
+
+## 容器类型不协变。局部脚本只暴露原生基类名，仍可排除不同基类及具名全局脚本。
+## [br]
+## @api private
+static func _matches_container_type(
+	expected: String,
+	builtin: int,
+	native_class: StringName,
+	script_value: Variant
+) -> bool:
+	if builtin == TYPE_NIL:
+		return expected == "Variant" or expected.is_empty()
+	if builtin != TYPE_OBJECT:
+		return type_string(builtin) == expected
+	if not script_value is Script:
+		return String(native_class) == expected
+	var script: Script = script_value
+	var declared: StringName = script.get_global_name()
+	return String(native_class if declared == &"" else declared) == expected
+
+
+## 已绑定实参有真实值，可在调用前检查原生继承链、已命名的脚本基类和容器类型。
+## [br]
+## @api private
+static func _accepts_bound_argument(argument: Dictionary, value: Variant) -> bool:
+	if value is Object:
+		if not is_instance_valid(value):
+			return false
+		var required: StringName = argument.get("class_name", &"")
+		if required == &"":
+			return true
+		var instance: Object = value
+		if ClassDB.class_exists(required):
+			return instance.is_class(String(required))
+		var script: Script = instance.get_script()
+		while script != null:
+			if script.get_global_name() == required:
+				return true
+			script = script.get_base_script()
+		# 匿名内部类可能没有可识别的全局类型。仅拒绝能确定不匹配的声明。
+		for registered: Dictionary in ProjectSettings.get_global_class_list():
+			if registered.get("class") == required:
+				return false
+	elif value is Dictionary and argument.get("hint") == PROPERTY_HINT_DICTIONARY_TYPE:
+		var types: String = argument["hint_string"]
+		return accepts_dictionary(
+			value,
+			types.split(";")
+		)
+	elif value is Array and argument.get("hint") == PROPERTY_HINT_ARRAY_TYPE:
+		var values: Array = value
+		var expected: String = argument["hint_string"]
+		if not values.is_typed():
+			return false
+		return _matches_container_type(
+			expected,
+			values.get_typed_builtin(),
+			values.get_typed_class_name(),
+			values.get_typed_script()
+		)
+	return true
+
+
 ## 原地合并源字典，递归时按目标与源的引用配对避免循环；已有嵌套字典继续合并，其他值按覆盖选项安全复制。
 ## [br]
 ## @api private
@@ -1562,14 +1945,116 @@ static func _get_merge_active_collections(state: Dictionary) -> Array:
 	return created_active_collections
 
 
+## 已验证的无环图可按内容哈希分桶缩小查找范围。桶内始终按 is_same 核实身份。
+## [br]
+## @api private
+static func _snapshot_bucket(index: Dictionary, source: Variant) -> Array:
+	var key: int = hash(source)
+	if not index.has(key):
+		index[key] = []
+	return index[key]
+
+
+## 在完成每次路径预算计费后复用首次投影。循环和深度限制不会被共享引用绕过。
+## [br]
+## @api private
+static func _remember_projection(
+	source: Variant,
+	projected: Variant,
+	state: Dictionary,
+	children: Dictionary = {}
+) -> Variant:
+	if not state.has("snapshot_links") or state["failure_marker"] != "":
+		return projected
+	if not _DATA_CAPTURE_SCRIPT.Capture.is_container(typeof(source)):
+		return projected
+	var index: Dictionary = state["snapshot_links"]
+	var bucket: Array = _snapshot_bucket(index, source)
+	var previous: Variant = _get_visited_duplicate(bucket, source)
+	if previous == null:
+		previous = SnapshotProjection.new(projected, children)
+		bucket.append(source)
+		bucket.append(previous)
+	var node: SnapshotProjection = previous
+	# The caller attaches this completed node to its own field or array slot.
+	state["projection"] = node
+	return node.value
+
+
+## 在已经值相等的前提下，按字段名和下标建立双向一一映射。字典插入顺序不参与比较。
+## [br]
+## @api private
+static func _same_snapshot_links(
+	left: Variant,
+	right: Variant,
+	forward: Dictionary,
+	reverse: Dictionary
+) -> bool:
+	if not _DATA_CAPTURE_SCRIPT.Capture.is_container(typeof(left)):
+		return true
+	var sources: Array = _snapshot_bucket(forward, left)
+	var prior: Variant = _get_visited_duplicate(sources, left)
+	if prior != null:
+		return is_same(prior, right)
+	var targets: Array = _snapshot_bucket(reverse, right)
+	if _get_visited_duplicate(targets, right) != null:
+		return false
+	sources.append(left)
+	sources.append(right)
+	targets.append(right)
+	targets.append(left)
+	if left is Dictionary:
+		var fields: Dictionary = left
+		for key: Variant in fields:
+			if not _same_snapshot_links(
+				fields[key],
+				right[key],
+				forward,
+				reverse
+			):
+				return false
+	elif left is Array:
+		var items: Array = left
+		for position: int in items.size():
+			if not _same_snapshot_links(
+				items[position],
+				right[position],
+				forward,
+				reverse
+			):
+				return false
+	return true
+
+
 ## 按引用映射复制字典与数组并保留共享或循环关系，Packed Array 独立复制；可选 Resource 深复制，其他对象仍保留原引用。
 ## [br]
 ## @api private
 static func _duplicate_variant_safe(
 	value: Variant,
 	duplicate_resources: bool,
-	visited: Array
+	index: Variant
 ) -> Variant:
+	if not value is Dictionary and not value is Array:
+		if _DATA_CAPTURE_SCRIPT.Capture.is_packed(typeof(value)):
+			if not index is Dictionary:
+				return _duplicate_packed_array(value)
+			var copies: Array = _snapshot_bucket(
+				as_dictionary(index),
+				value
+			)
+			var saved: Variant = _get_visited_duplicate(copies, value)
+			if saved != null:
+				return saved
+			var packed: Variant = _duplicate_packed_array(value)
+			copies.append(value)
+			copies.append(packed)
+			return packed
+		if not duplicate_resources or not value is Resource:
+			return value
+	var visited: Array = _snapshot_bucket(
+		as_dictionary(index),
+		value
+	) if index is Dictionary else as_array(index)
 	if value is Dictionary:
 		var dictionary: Dictionary = value
 		var existing_dictionary: Variant = _get_visited_duplicate(visited, dictionary)
@@ -1577,17 +2062,18 @@ static func _duplicate_variant_safe(
 			return existing_dictionary
 		var dictionary_copy: Dictionary = dictionary.duplicate(false)
 		dictionary_copy.clear()
-		visited.append({ "source": dictionary, "copy": dictionary_copy, })
+		visited.append(dictionary)
+		visited.append(dictionary_copy)
 		for key: Variant in dictionary.keys():
 			var copied_key: Variant = _duplicate_variant_safe(
 				key,
 				duplicate_resources,
-				visited
+				index
 			)
 			dictionary_copy[copied_key] = _duplicate_variant_safe(
 				dictionary[key],
 				duplicate_resources,
-				visited
+				index
 			)
 		return dictionary_copy
 	if value is Array:
@@ -1597,18 +2083,17 @@ static func _duplicate_variant_safe(
 			return existing_array
 		var array_copy: Array = array.duplicate(false)
 		array_copy.clear()
-		visited.append({ "source": array, "copy": array_copy, })
+		visited.append(array)
+		visited.append(array_copy)
 		for item: Variant in array:
 			array_copy.append(
 				_duplicate_variant_safe(
 					item,
 					duplicate_resources,
-					visited
+					index
 				)
 			)
 		return array_copy
-	if _is_packed_array_type(typeof(value)):
-		return _duplicate_packed_array(value)
 	if duplicate_resources and value is Resource:
 		var resource: Resource = value
 		var existing_resource: Variant = _get_visited_duplicate(visited, resource)
@@ -1617,7 +2102,8 @@ static func _duplicate_variant_safe(
 		var resource_copy: Resource = resource.duplicate(true)
 		if resource_copy == null:
 			return null
-		visited.append({ "source": resource, "copy": resource_copy, })
+		visited.append(resource)
+		visited.append(resource_copy)
 		return resource_copy
 	return value
 
@@ -1663,15 +2149,17 @@ static func _duplicate_packed_array(value: Variant) -> Variant:
 ## [br]
 ## @api private
 static func _get_visited_duplicate(visited: Array, source: Variant) -> Variant:
-	for record_value: Variant in visited:
-		if not record_value is Dictionary:
-			continue
-		var record: Dictionary = record_value
+	# 相邻位置存原容器与副本。相同内容的独立容器只能用 is_same 区分。
+	for position: int in range(
+		0,
+		visited.size(),
+		2
+	):
 		if is_same(
-			_get_key_value(record, "source"),
+			visited[position],
 			source
 		):
-			return _get_key_value(record, "copy")
+			return visited[position + 1]
 	return null
 
 
@@ -1761,6 +2249,19 @@ static func _is_packed_array_type(variant_type: int) -> bool:
 ## @api private
 static func _is_string_like_value(value: Variant) -> bool:
 	return value is String or value is StringName
+
+
+## 将首个失败传播到根，防止发布部分结果。
+## [br]
+## @api private
+static func _convert_json(value: Variant, state: Dictionary) -> Variant:
+	var converted: Variant = _to_json_compatible(
+		value,
+		state,
+		0
+	)
+	var failure_marker: String = get_option_string(state, "failure_marker")
+	return failure_marker if not failure_marker.is_empty() else converted
 
 
 ## 在共享预算内递归转换 Variant，首个失败标记会阻止后续转换；集合交由专用 helper，常用向量和颜色转为组件字典，其他类型转文本。
@@ -1899,10 +2400,172 @@ static func _to_json_compatible(
 				depth
 			)
 		_:
+			if state["snapshot"] and typeof(value) in [
+				TYPE_OBJECT,
+				TYPE_CALLABLE,
+				TYPE_SIGNAL,
+				TYPE_RID,
+			]:
+				return _fail_json_conversion(state, "<unsupported_type>")
 			converted = str(value)
+	# 投影生成的向量和颜色字典也会在加载时作为节点读回。
+	if state["snapshot"] and converted is Dictionary:
+		var components: Dictionary = converted
+		return _json_dictionary_to_compatible(
+			components,
+			state,
+			depth,
+			false
+		)
 	if not _reserve_json_value_bytes(state, converted):
 		return get_option_string(state, "failure_marker")
 	return converted
+
+
+## 两种遍历都在分配输出前预留容器容量与结构字节。
+## [br]
+## @api private
+static func _reserve_json_collection(state: Dictionary, count: int) -> bool:
+	return _consume_json_collection_items(state, count) and _reserve_json_bytes(
+		state,
+		2 + maxi(
+			count - 1,
+			0
+		)
+	)
+
+
+## 普通字典和分帧投影统一处理键折叠、重名与 UTF-8 计量。
+## [br]
+## @api private
+static func _json_key_text(
+	key: Variant,
+	seen: Dictionary,
+	state: Dictionary
+) -> String:
+	if not key is String and not key is StringName:
+		return _fail_json_conversion(state, _JSON_INVALID_DICTIONARY_KEY_MARKER)
+	var key_text: String = str(key)
+	if seen.has(key_text):
+		return _fail_json_conversion(state, _JSON_DICTIONARY_KEY_COLLISION_MARKER)
+	var encoded_key: String = JSON.stringify(key_text)
+	if not _reserve_json_bytes(
+		state,
+		encoded_key.to_utf8_buffer().size() + 1
+	):
+		return get_option_string(state, "failure_marker")
+	return key_text
+
+
+## 独占来源在让帧期间保持不变。只在输入节点边界暂停，向量等固定大小标量仍一次处理。
+## [br]
+## @api private
+static func _snapshot_branch(
+	value: Variant,
+	state: Dictionary,
+	depth: int
+) -> Variant:
+	var work: SnapshotWork = state["work"]
+	if not await work.consume_node():
+		return _fail_json_conversion(
+			state,
+			String(work.failure)
+		)
+	if not _DATA_CAPTURE_SCRIPT.Capture.is_container(typeof(value)):
+		var scalar: Variant = _to_json_compatible(
+			value,
+			state,
+			depth
+		)
+		if state.has("snapshot_links"):
+			state["fingerprint"] = hash(scalar)
+		return scalar
+	if depth > state["max_depth"]:
+		return _fail_json_conversion(state, _JSON_DEPTH_BUDGET_MARKER)
+	if not _consume_json_node(state):
+		return state["failure_marker"]
+	var active: Array = _get_json_active_collections(state)
+	if _has_active_collection(active, value):
+		return _fail_json_conversion(state, _JSON_CIRCULAR_MARKER)
+	var count: int = len(value)
+	if not _reserve_json_collection(state, count):
+		return state["failure_marker"]
+	active.append(value)
+	var result: Variant
+	# 在遍历中累积桶号。对整个源做 hash 会在末帧重新走完整棵树。
+	var fingerprint: int = typeof(value)
+	var linked: bool = state.has("snapshot_links")
+	if value is Dictionary:
+		var input: Dictionary = value
+		var fields: Dictionary = {}
+		for key: Variant in input:
+			var key_text: String = _json_key_text(
+				key,
+				fields,
+				state
+			)
+			if state["failure_marker"] != "":
+				break
+			fields[key_text] = await _snapshot_branch(
+				input[key],
+				state,
+				depth + 1
+			)
+			if state["failure_marker"] != "":
+				break
+			if linked:
+				var child_hash: int = state["fingerprint"]
+				fingerprint = ((fingerprint * 31) ^ child_hash ^ hash(key_text)) & 0xffffffff
+		result = fields
+	else:
+		var items: Array = []
+		for index: int in count:
+			items.append(
+				await _snapshot_branch(
+					value[index],
+					state,
+					depth + 1
+				)
+			)
+			if state["failure_marker"] != "":
+				break
+			if linked:
+				var child_hash: int = state["fingerprint"]
+				fingerprint = ((fingerprint * 31) ^ child_hash) & 0xffffffff
+		result = items
+	var _removed: Variant = active.pop_back()
+	if not linked or state["failure_marker"] != "":
+		return result
+	state["fingerprint"] = fingerprint
+	var index: Dictionary = state["snapshot_links"]
+	var bucket: Array = _snapshot_bucket(index, fingerprint)
+	var position: int = 0
+	while position < bucket.size():
+		var available: int = await work.available()
+		if available <= 0:
+			return _fail_json_conversion(
+				state,
+				String(work.failure)
+			)
+		var start: int = position
+		var stop: int = position + mini(available, 256) * 2
+		stop = mini(
+			stop,
+			bucket.size()
+		)
+		while position < stop:
+			var same: bool = is_same(
+				bucket[position],
+				value
+			)
+			position += 2
+			if same:
+				work.compared((position - start) >> 1)
+				return bucket[position - 1]
+		work.compared((position - start) >> 1)
+	bucket.append(value)
+	bucket.append(result)
+	return result
 
 
 ## 检查当前路径循环、集合与字节预算并预检字符串键及碰撞，再递归转换值；失败写入共享状态，调用方据此处理部分结果。
@@ -1911,50 +2574,34 @@ static func _to_json_compatible(
 static func _json_dictionary_to_compatible(
 	dictionary: Dictionary,
 	state: Dictionary,
-	depth: int
+	depth: int,
+	source_container: bool = true
 ) -> Variant:
 	var active_collections: Array = _get_json_active_collections(state)
 	if _has_active_collection(active_collections, dictionary):
 		return _json_marker_value(state, _JSON_CIRCULAR_MARKER)
-	if not _consume_json_collection_items(
+	if not _reserve_json_collection(
 		state,
 		dictionary.size()
 	):
 		return get_option_string(state, "failure_marker")
-	if not _reserve_json_bytes(
-		state,
-		2 + maxi(
-			dictionary.size() - 1,
-			0
-		)
-	):
-		return get_option_string(state, "failure_marker")
-
 	var source_keys: Array = dictionary.keys()
 	var key_texts: Array[String] = []
 	var seen_key_texts: Dictionary = {}
 	for key: Variant in source_keys:
-		var key_text: String
-		if key is String:
-			key_text = key
-		elif key is StringName:
-			var key_name: StringName = key
-			key_text = String(key_name)
-		else:
-			return _fail_json_conversion(state, _JSON_INVALID_DICTIONARY_KEY_MARKER)
-		if seen_key_texts.has(key_text):
-			return _fail_json_conversion(state, _JSON_DICTIONARY_KEY_COLLISION_MARKER)
+		var key_text: String = _json_key_text(
+			key,
+			seen_key_texts,
+			state
+		)
+		if state["failure_marker"] != "":
+			return state["failure_marker"]
 		seen_key_texts[key_text] = true
 		key_texts.append(key_text)
-		var encoded_key: String = JSON.stringify(key_text)
-		if not _reserve_json_bytes(
-			state,
-			encoded_key.to_utf8_buffer().size() + 1
-		):
-			return get_option_string(state, "failure_marker")
 
 	active_collections.append(dictionary)
 	var result: Dictionary = {}
+	var children: Dictionary = {}
 	for key_index: int in range(source_keys.size()):
 		var key: Variant = source_keys[key_index]
 		var key_text: String = key_texts[key_index]
@@ -1965,8 +2612,18 @@ static func _json_dictionary_to_compatible(
 		)
 		if not get_option_string(state, "failure_marker").is_empty():
 			break
+		if state.has("snapshot_links") and _DATA_CAPTURE_SCRIPT.Capture.is_container(typeof(dictionary[key])):
+			children[key_text] = state["projection"]
 	var _removed_dictionary: Variant = active_collections.pop_back()
-	return result
+	# Component maps are freshly generated values. Only original containers have identity.
+	if not source_container:
+		return result
+	return _remember_projection(
+		dictionary,
+		result,
+		state,
+		children
+	)
 
 
 ## 用当前递归路径检测数组循环，再委托序列转换并弹出路径记录；同一数组在不同分支重用不算循环。
@@ -1981,13 +2638,20 @@ static func _json_array_to_compatible(
 	if _has_active_collection(active_collections, array):
 		return _json_marker_value(state, _JSON_CIRCULAR_MARKER)
 	active_collections.append(array)
+	var children: Dictionary = {}
 	var result: Variant = _json_sequence_to_compatible(
 		array,
 		state,
-		depth
+		depth,
+		children
 	)
 	var _removed_array: Variant = active_collections.pop_back()
-	return result
+	return _remember_projection(
+		array,
+		result,
+		state,
+		children
+	)
 
 
 ## 先为 Packed Array 预留条目与结构字节，再逐项转为普通数组；共享失败状态出现后停止追加。
@@ -1999,15 +2663,7 @@ static func _json_packed_array_to_compatible(
 	depth: int
 ) -> Variant:
 	var item_count: int = len(value)
-	if not _consume_json_collection_items(state, item_count):
-		return get_option_string(state, "failure_marker")
-	if not _reserve_json_bytes(
-		state,
-		2 + maxi(
-			item_count - 1,
-			0
-		)
-	):
+	if not _reserve_json_collection(state, item_count):
 		return get_option_string(state, "failure_marker")
 
 	var result: Array = []
@@ -2021,7 +2677,11 @@ static func _json_packed_array_to_compatible(
 		)
 		if not get_option_string(state, "failure_marker").is_empty():
 			break
-	return result
+	return _remember_projection(
+		value,
+		result,
+		state
+	)
 
 
 ## 先预留普通数组条目和结构字节，再在共享预算下递归转换元素；首个失败后停止，留给上层读取失败标记。
@@ -2030,19 +2690,12 @@ static func _json_packed_array_to_compatible(
 static func _json_sequence_to_compatible(
 	values: Array,
 	state: Dictionary,
-	depth: int
+	depth: int,
+	children: Dictionary
 ) -> Variant:
-	if not _consume_json_collection_items(
+	if not _reserve_json_collection(
 		state,
 		values.size()
-	):
-		return get_option_string(state, "failure_marker")
-	if not _reserve_json_bytes(
-		state,
-		2 + maxi(
-			values.size() - 1,
-			0
-		)
 	):
 		return get_option_string(state, "failure_marker")
 
@@ -2057,6 +2710,8 @@ static func _json_sequence_to_compatible(
 		)
 		if not get_option_string(state, "failure_marker").is_empty():
 			break
+		if state.has("snapshot_links") and _DATA_CAPTURE_SCRIPT.Capture.is_container(typeof(item)):
+			children[result.size() - 1] = state["projection"]
 	return result
 
 
@@ -2149,6 +2804,8 @@ static func _reserve_json_bytes(state: Dictionary, byte_count: int) -> bool:
 ## [br]
 ## @api private
 static func _json_marker_value(state: Dictionary, marker: String) -> String:
+	if state["snapshot"]:
+		return _fail_json_conversion(state, marker)
 	if not _reserve_json_value_bytes(state, marker):
 		return get_option_string(state, "failure_marker")
 	return marker
@@ -2292,3 +2949,250 @@ static func _copy_int_array(values: Array[int]) -> Array[int]:
 	for value: int in values:
 		result.append(value)
 	return result
+
+
+# --- 内部类 ---
+
+## 同次投影的值和真实容器共享关系，仅供交付前比较。对外只交付 value。
+## [br]
+## @api framework_internal
+class SnapshotProjection:
+	extends RefCounted
+
+
+	# --- 公共变量 ---
+
+	## 保留本次投影的结果或失败标记。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @schema value: Projected dictionary, nested collection or failure marker.
+	var value: Variant
+
+
+	# --- 私有变量 ---
+
+	## 项目真实容器的子节点，分量字典不分配节点。
+	## [br]
+	## @api private
+	var _children: Dictionary
+
+
+	# --- Godot 生命周期方法 ---
+
+	## 保存由同一遍投影得到的值和直接下级的容器关系。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param projected: 此节点的值或失败标记。
+	## [br]
+	## @schema projected: Projected JSON value or failure marker.
+	## [br]
+	## @param children: 真实下级容器的节点映射。
+	## [br]
+	## @schema children: Projected keys or array indices mapped to SnapshotProjection nodes.
+	func _init(projected: Variant = null, children: Dictionary = {}) -> void:
+		value = projected
+		_children = children
+
+
+	# --- 框架内部方法 ---
+
+	## 仅比较真实容器之间的边。值投影在对应位置等价于一个独立的叶节点。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param other: 同一交付范围内的另一次投影。
+	## [br]
+	## @return 值与共享关系都一致时返回 true。
+	func matches(other: SnapshotProjection) -> bool:
+		if not value is Dictionary or not other.value is Dictionary:
+			return false
+		return value == other.value and _same_links(
+			other,
+			{},
+			{}
+		)
+
+
+	# --- 私有/辅助方法 ---
+
+	## 以节点实例为键做双向映射，既检查拆分也检查合并，重复父节点只展开一次。
+	## [br]
+	## @api private
+	func _same_links(
+		other: SnapshotProjection,
+		forward: Dictionary,
+		reverse: Dictionary
+	) -> bool:
+		if forward.has(self):
+			return forward[self] == other
+		if reverse.has(other):
+			return false
+		forward[self] = other
+		reverse[other] = self
+		for key: Variant in _children:
+			var child: SnapshotProjection = _children[key]
+			var target: SnapshotProjection = other._children.get(key)
+			if target == null:
+				target = SnapshotProjection.new()
+			if not child._same_links(
+				target,
+				forward,
+				reverse
+			):
+				return false
+		for key: Variant in other._children:
+			if not _children.has(key):
+				var target: SnapshotProjection = other._children[key]
+				if not SnapshotProjection.new()._same_links(
+					target,
+					forward,
+					reverse
+				):
+					return false
+		return true
+
+
+## 跨让帧保留累计工作量。一步为访问一个投影节点或比较一次同桶身份。
+## [br]
+## @api framework_internal
+class SnapshotWork extends RefCounted:
+
+
+	# --- 公共变量 ---
+
+	## 首个终止原因。
+	## [br]
+	## @api framework_internal
+	var failure: StringName = &""
+
+	## 实际执行的同桶身份比较次数。
+	## [br]
+	## @api framework_internal
+	var comparisons: int = 0
+
+	## 整个请求累计使用的步数。
+	## [br]
+	## @api framework_internal
+	var spent: int = 0
+
+	## 恢复后读取任何源数据前调用的检查。
+	## [br]
+	## @api framework_internal
+	var guard: Callable
+
+	## 由调用方提供的下一帧信号。
+	## [br]
+	## @api framework_internal
+	var frame: Signal
+
+	## 每帧最多处理的步数。
+	## [br]
+	## @api framework_internal
+	var steps: int
+
+
+	# --- 私有变量 ---
+
+	## 整个请求的步数上限。
+	## [br]
+	## @api private
+	var _total: int
+
+	## 每帧时间目标。零表示只按步数。
+	## [br]
+	## @api private
+	var _slice_usec: int
+
+	## 当前帧开始计量的时点。
+	## [br]
+	## @api private
+	var _frame_start: int
+
+	## 本帧剩余工作量。
+	## [br]
+	## @api private
+	var _remaining: int
+
+
+	# --- Godot 生命周期方法 ---
+
+	## 初始化帧额度和整次额度。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param next_frame: 下一帧。
+	## [br]
+	## @param per_frame: 每帧步数。
+	## [br]
+	## @param total: 总步数。
+	## [br]
+	## @param slice_usec: 协作式时间目标，微秒。
+	func _init(
+		next_frame: Signal,
+		per_frame: int,
+		total: int = 9223372036854775807,
+		slice_usec: int = 0
+	) -> void:
+		frame = next_frame
+		steps = per_frame
+		_total = total
+		_slice_usec = slice_usec
+		reset_frame()
+
+
+	# --- 框架内部方法 ---
+
+	## 仅在实际换帧后重置帧额度。
+	## [br]
+	## @api framework_internal
+	func reset_frame() -> void:
+		_remaining = steps
+		_frame_start = Time.get_ticks_usec()
+
+
+	## 扣除实际比较次数，命中时不计算桶中未遍历的后缀。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @param count: 实际比较次数。
+	func compared(count: int) -> void:
+		comparisons += count
+		spent += count
+		_remaining -= count
+
+
+	## 按实际消耗计费，先检查总量，避免超限后还多等一帧。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @return 可用于下一批的步数，零表示终止。
+	func available() -> int:
+		if spent >= _total:
+			failure = &"work_limit_exceeded"
+			return 0
+		var expired: bool = _slice_usec > 0 and Time.get_ticks_usec() - _frame_start >= _slice_usec
+		if _remaining == 0 or expired:
+			await frame
+			reset_frame()
+			if not guard.is_null() and not guard.call():
+				failure = &"source_changed"
+				return 0
+		return mini(
+			_remaining,
+			_total - spent
+		)
+
+
+	## 所有递归分支共用一个预算。
+	## [br]
+	## @api framework_internal
+	## [br]
+	## @return 取得本节点额度时返回 true。
+	func consume_node() -> bool:
+		if await available() <= 0:
+			return false
+		spent += 1
+		_remaining -= 1
+		return true

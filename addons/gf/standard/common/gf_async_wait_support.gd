@@ -62,7 +62,7 @@ const STATUS_INVALID: StringName = &"invalid"
 ## [br]
 ## @return 等待状态。
 ## [br]
-## @schema options: Dictionary，可包含 should_continue、should_pause_timeout、time_utility、timeout_seconds、respect_time_scale、timeout_warning、guard_node、tree、process_in_physics、cancel_token 和 capture_payload。
+## @schema options: Dictionary，可包含 should_continue、should_pause_timeout、time_utility、timeout_seconds、respect_time_scale、timeout_warning、guard_node、tree、process_in_physics、cancel_token、capture_payload 和 on_payload。on_payload 在接收载荷时同步固定框架上下文。
 ## [br]
 ## @schema return: Dictionary，包含 status、completed、cancelled、timed_out、invalid、reason、metadata 和 args。
 static func await_signal_state(result_signal: Signal, options: Dictionary = {}) -> Dictionary:
@@ -106,6 +106,7 @@ static func await_signal_state(result_signal: Signal, options: Dictionary = {}) 
 		"reason": &"",
 		"metadata": {},
 		"args": [],
+		"on_payload": _get_callable(options, "on_payload"),
 	}
 	var on_signal_completed: Callable = func() -> void:
 		_try_complete_signal_wait(completion_state, STATUS_COMPLETED)
@@ -617,13 +618,17 @@ static func _try_complete_signal_wait(
 ) -> void:
 	if GFVariantData.get_option_bool(completion_state, "completed"):
 		return
-	completion_state["completed"] = true
 	completion_state["status"] = status
 	completion_state["reason"] = reason
-	completion_state["args"] = args
+	completion_state["args"] = args.duplicate(true)
+	if status == STATUS_COMPLETED:
+		var on_payload: Callable = completion_state["on_payload"]
+		if on_payload.is_valid():
+			on_payload.call()
+	completion_state["completed"] = true
 
 
-## 按 status 生成等待结果标记，并复制 metadata 与 args 字段。
+## 按 status 生成等待结果标记，复制 metadata 并移交接收时已隔离的 args。
 ## [br]
 ## @api private
 static func _make_signal_wait_result(
@@ -640,7 +645,7 @@ static func _make_signal_wait_result(
 		"invalid": status == STATUS_INVALID,
 		"reason": reason,
 		"metadata": metadata.duplicate(true),
-		"args": args.duplicate(true),
+		"args": args,
 	}
 
 

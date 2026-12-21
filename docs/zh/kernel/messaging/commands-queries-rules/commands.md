@@ -42,6 +42,8 @@ c.raw_damage = 999
 Gf.send_command(c)
 ```
 
-`Gf.send_command()` 会先向命令注入当前 `GFArchitecture`，再调用 `execute()`。只有当命令完全不依赖 `get_model()`、`get_system()`、`get_utility()` 这类框架访问时，才建议直接调用 `c.execute()`。
+`Gf.send_command()` 会在注入前检查实例是否正在执行，取得运行资格后注入当前 `GFArchitecture`，再调用 `execute()`。和历史、序列交叉提交同一运行中的实例会被拒绝。普通 `GFCommand` 直接发送仍只允许一次。`GFUndoableCommand` 完成并解除历史或序列占用后，可以串行再次发送。手动调用 `execute()` 不会经过框架的运行检查。
+
+只有当命令完全不依赖 `get_model()`、`get_system()`、`get_utility()` 这类框架访问时，才建议直接调用 `c.execute()`。
 
 在存在 `GFNodeContext` 局部上下文的项目里，依赖框架对象的 Command 不应直接 `new().execute()`；未注入的命令会回退到全局架构，可能拿错局部场景的数据。

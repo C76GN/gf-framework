@@ -38,11 +38,11 @@ class ConfigProviderStub extends GFConfigProvider:
 
 
 class UndoableCommandStub extends GFUndoableCommand:
-	func execute() -> Variant:
+	func execute(_context: GFUndoableCommand.HistoryContext = null) -> Variant:
 		return null
 
 
-	func undo() -> Variant:
+	func undo(_context: GFUndoableCommand.HistoryContext) -> Variant:
 		return null
 
 
