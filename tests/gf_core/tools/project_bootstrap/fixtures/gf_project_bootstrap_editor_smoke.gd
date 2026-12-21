@@ -953,6 +953,59 @@ func _check_disk_settings() -> void:
 		original.load(path) == OK and changed.load(path) == OK,
 		"Read settings before preview"
 	)
+	var mapping: Dictionary = original.get_value(
+		"input",
+		"scaffold_jump",
+		{}
+	)
+	var saved_events: Array = mapping.get("events", [])
+	var events: Array[InputEvent] = []
+	events.assign(saved_events)
+	_check(
+		events.size() == 1 and (events[0] as InputEventKey).keycode == KEY_SPACE,
+		"Existing space binding"
+	)
+	var request: Dictionary = { "mode": "start" }
+	var allowed: Dictionary = _SCAFFOLD.preview(request)
+	_check(
+		is_same(
+			allowed["ok"],
+			true
+		),
+		"Equivalent InputEvent objects should not block preview"
+	)
+	changed.erase_section_key("autoload", "Gf")
+	_check(
+		changed.save(path) == OK,
+		"Remove Gf from disk only"
+	)
+	var removed: String = FileAccess.get_sha256(path)
+	for report: Dictionary in [_SCAFFOLD.preview(request), _SCAFFOLD.apply(allowed)]:
+		_check(
+			is_same(
+				report["status"],
+				"settings_changed"
+			),
+			"Reject removed Gf before publish"
+		)
+		_check(
+			FileAccess.get_sha256(path) == removed,
+			"Preserve external removal"
+		)
+		for target: String in allowed["files"]:
+			_check(
+				not FileAccess.file_exists(target),
+				"No files without Gf"
+			)
+	_check(
+		changed.load(path) == OK and not changed.has_section_key("autoload", "Gf"),
+		"Verify deletion"
+	)
+	changed = ConfigFile.new()
+	_check(
+		original.save(path) == OK and changed.load(path) == OK,
+		"Restore Gf before remaining checks"
+	)
 	changed.set_value(
 		"application",
 		"config/name",

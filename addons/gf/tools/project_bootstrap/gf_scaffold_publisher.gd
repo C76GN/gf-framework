@@ -40,22 +40,49 @@ static func safe_path(path: String) -> bool:
 	return true
 
 
-## 从目标父目录逐级检查资源扫描忽略标记，包含尚未创建目标目录的情况。
+## 定位已被占用的目标名或本应为目录的普通文件。只检查，不建目录。
 ## [br]
 ## @api framework_internal
 ## [br]
 ## @param path: 已经校验的项目文件路径。
 ## [br]
-## @return 文件位于被忽略的子树内时为 true。
-static func ignored(path: String) -> bool:
+## @return 实际冲突路径，无冲突返回空字符串。
+static func conflict_at(path: String) -> String:
+	if DirAccess.dir_exists_absolute(path):
+		return path
+	var current: String = path
+	while current.begins_with("res://") and current != "res://":
+		if FileAccess.file_exists(current):
+			return current
+		current = current.get_base_dir()
+	return ""
+
+
+## 按 v6 扫描器的跳过目录和 Godot 忽略标记检查目标的全部父目录。
+## [br]
+## @api framework_internal
+## [br]
+## @param path: 已经校验的项目文件路径。
+## [br]
+## @return 实际被排除的目录或标记文件路径，未被忽略返回空字符串。
+static func ignored_at(path: String) -> String:
 	var directory: String = path.get_base_dir()
 	while directory.begins_with("res://"):
-		if FileAccess.file_exists(directory.path_join(".gdignore")):
-			return true
+		if directory.get_file() in [
+			".git",
+			".godot",
+			".import",
+			"__pycache__",
+			"node_modules",
+		]:
+			return directory
+		var marker: String = directory.path_join(".gdignore")
+		if FileAccess.file_exists(marker):
+			return marker
 		if directory == "res://":
 			break
 		directory = directory.get_base_dir()
-	return false
+	return ""
 
 
 ## 不回删已公开的路径，部分失败时交还准确的文件与暂存物清单。
@@ -176,7 +203,7 @@ static func _install(
 		hook.call(path)
 	if not safe_path(path):
 		return ERR_INVALID_PARAMETER
-	if not path.ends_with(".json") and ignored(path):
+	if not ignored_at(path).is_empty():
 		return ERR_INVALID_PARAMETER
 	if _publish_link(args) != 0:
 		return ERR_CANT_CREATE

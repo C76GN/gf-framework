@@ -11,6 +11,11 @@ extends RefCounted
 ## @api private
 const _PUBLISHER = preload("res://addons/gf/tools/project_bootstrap/gf_scaffold_publisher.gd")
 
+## 模块、适配器与项目资源在同一组 v6 路径身份上检查冲突。
+## [br]
+## @api private
+const _IDENTITY = preload("res://addons/gf/tools/project_bootstrap/gf_scaffold_path_identity.gd")
+
 
 # --- 框架内部方法 ---
 
@@ -72,7 +77,10 @@ static func read_policy(contract: Dictionary) -> Dictionary:
 			""
 		):
 			return {}
-	if not _acyclic(dependencies):
+	if not _acyclic(dependencies) or not _unique_ownership(
+		roots,
+		architecture.get("owned_resources", [])
+	):
 		return {}
 	return { "roots": roots, "grants": grants }
 
@@ -215,7 +223,7 @@ static func _acyclic(dependencies: Dictionary) -> bool:
 	return true
 
 
-## 拒绝归属冲突，尤其不能把内部根错误地解析成更外层的模块。
+## 原始路径用于实际接线，不允许后一个声明覆盖先前的同名根。
 ## [br]
 ## @api private
 static func _register(
@@ -223,30 +231,50 @@ static func _register(
 	path: Variant,
 	id: String
 ) -> bool:
-	if not path is String or not str(path).begins_with("res://"):
+	if not path is String or roots.has(path):
 		return false
-	var candidate: String = str(path).to_lower() + "/"
-	var parts: PackedStringArray = str(path).trim_prefix("res://").to_lower().split("/")
-	if (
-		parts.size() >= 2
-		and parts[0] == "addons"
-		and parts[1] == "gf"
-	):
-		return false
-	for part: String in parts:
-		if part in [
-			"",
-			".",
-			"..",
-		]:
-			return false
-		if part.contains("\\") or part.contains(":"):
-			return false
-	for other: String in roots:
-		var existing: String = other.to_lower() + "/"
-		if existing.begins_with(candidate) or candidate.begins_with(existing):
-			return false
 	roots[path] = id
+	return true
+
+
+## 同时核对模块根、适配器根和 owned_resources。末尾斜杠区分 game 与 game_ui。
+## [br]
+## @api private
+static func _unique_ownership(roots: Dictionary, resources: Variant) -> bool:
+	if not resources is Array:
+		return false
+	var owned: Array = resources
+	if owned.size() > 100:
+		return false
+	var keys: Array[String] = []
+	for path: String in roots:
+		var key: String = _IDENTITY.ownership_key(path)
+		if key.is_empty():
+			return false
+		keys.append(key + "/")
+	keys.sort()
+	for index: int in range(
+		1,
+		keys.size()
+	):
+		if keys[index].begins_with(keys[index - 1]):
+			return false
+	var seen: Dictionary = {}
+	for item: Variant in owned:
+		if (
+			not item is String
+			or seen.has(item)
+			or str(item).length() > 240
+		):
+			return false
+		seen[item] = true
+		var resource: String = _IDENTITY.ownership_key(str(item))
+		if resource.is_empty():
+			return false
+		var candidate: String = resource + "/"
+		for key: String in keys:
+			if key.begins_with(candidate) or candidate.begins_with(key):
+				return false
 	return true
 
 

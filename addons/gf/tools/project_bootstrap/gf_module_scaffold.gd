@@ -122,12 +122,14 @@ static func preview(request: Dictionary) -> Dictionary:
 	for path: String in files:
 		if not _PUBLISHER.safe_path(path):
 			return _reject("conflict", path)
-		if request["mode"] != "declare" and _PUBLISHER.ignored(path):
-			return _reject("ignored", path)
+		var ignored: String = _PUBLISHER.ignored_at(path)
+		if not ignored.is_empty():
+			return _reject("ignored", ignored)
 		if _edited(path):
 			return _reject("unsaved", path)
-		if FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(path):
-			return _reject("conflict", path)
+		var conflict: String = _PUBLISHER.conflict_at(path)
+		if not conflict.is_empty():
+			return _reject("conflict", conflict)
 		if files[path] == "":
 			return _reject("template", path)
 	var setting: String = "res://app/boot/boot.tscn" if request["mode"] == "start" else ""
@@ -410,8 +412,9 @@ static func _render(
 				or not FileAccess.file_exists(entry)
 			):
 				return _reject("manual", entry)
-			if _PUBLISHER.ignored(entry):
-				return _reject("ignored", entry)
+			var ignored: String = _PUBLISHER.ignored_at(entry)
+			if not ignored.is_empty():
+				return _reject("ignored", ignored)
 			observed[entry] = FileAccess.get_sha256(entry)
 			if observed[entry] == "":
 				return _reject("manual", entry)
@@ -460,15 +463,30 @@ static func _startup_settings() -> ConfigFile:
 		""
 	) != "" or ProjectSettings.get_setting(_MAIN, "") != "":
 		return null
-	for section: String in disk.get_sections():
-		if section.is_empty():
-			continue
-		for key: String in disk.get_section_keys(section):
-			var setting: String = section + "/" + key
-			var saved: Variant = disk.get_value(section, key)
-			var active: Variant = ProjectSettings.get_setting(setting, null)
-			if typeof(active) != typeof(saved) or active != saved:
-				return null
+	# Boot 计划另行检查内存中的 Gf 是否启用且指向核心脚本。磁盘删除也必须阻止提交。
+	var autoload: Variant = disk.get_value(
+		"autoload",
+		"Gf",
+		""
+	)
+	if not autoload is String or is_same(autoload, ""):
+		return null
+	if not is_same(
+		autoload,
+		ProjectSettings.get_setting("autoload/Gf", null)
+	):
+		return null
+	# 主场景写入以磁盘为准。只核对工程身份和启动依赖，不比较 InputEvent 等对象的实例身份。
+	var name_: Variant = disk.get_value(
+		"application",
+		"config/name",
+		""
+	)
+	if not is_same(
+		name_,
+		ProjectSettings.get_setting("application/config/name", "")
+	):
+		return null
 	return disk
 
 

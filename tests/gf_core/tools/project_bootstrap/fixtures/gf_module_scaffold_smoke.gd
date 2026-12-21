@@ -132,6 +132,14 @@ func _check_ignored(plan: Dictionary, path: String) -> void:
 	)
 	_write(path, "")
 	var request: Dictionary = plan["request"]
+	var refused: Dictionary = _PLANNER.preview(request)
+	_check(
+		is_same(
+			refused.get("path"),
+			path
+		),
+		"Report exact ignore marker"
+	)
 	_check(
 		is_same(
 			_PLANNER.preview(request)["status"],
@@ -157,12 +165,152 @@ func _check_ignored(plan: Dictionary, path: String) -> void:
 	)
 
 
+func _check_ownership(saved: String) -> void:
+	var cases: Array = JSON.parse_string(FileAccess.get_file_as_string("res://tests/gf_core/tools/project_bootstrap/fixtures/v6_module_ownership.json"))
+	var entry: String = "res://features/game/entry.gd"
+	_check(
+		DirAccess.make_dir_recursive_absolute(entry.get_base_dir()) == OK,
+		"Prepare public entry"
+	)
+	_write(entry, "extends RefCounted\n")
+	_check(
+		cases.size() >= 11,
+		"Shared ownership cases"
+	)
+	for row: Dictionary in cases:
+		var contract: Dictionary = JSON.parse_string(saved)
+		var modules: Array = contract["architecture"]["modules"]
+		modules[0]["allowed_dependencies"] = ["game"] if is_same(
+			row["allow"],
+			true
+		) else []
+		contract["architecture"]["owned_resources"] = row["owned"]
+		var game: Dictionary = modules[1]
+		for path: String in row["roots"]:
+			var owner: Dictionary = game.duplicate(true)
+			owner["id"] = "extra_" + str(modules.size())
+			owner["ownership"] = "generated"
+			owner["roots"] = [path]
+			modules.append(owner)
+		_write(
+			_CONTRACT,
+			JSON.stringify(contract)
+		)
+		var label: String = row["name"]
+		var target: String = "res://app/scripts/" + label + ".gd"
+		var wire: Dictionary = {
+			"mode": "wire",
+			"root": "res://app",
+			"entry": entry,
+			"id": label,
+		}
+		var plan: Dictionary = _PLANNER.preview(wire)
+		var initial: Dictionary = _PLANNER.preview(_START)
+		var permitted: bool = is_same(
+			row["issue"],
+			""
+		)
+		_check(
+			is_same(
+				plan["ok"],
+				permitted
+			) and is_same(
+				initial["ok"],
+				permitted
+			),
+			label
+		)
+		if permitted:
+			_check(
+				is_same(
+					_PLANNER.apply(plan)["status"],
+					"created"
+				),
+				"Wire " + label
+			)
+		else:
+			var expected: String = "contract" if is_same(
+				row["allow"],
+				true
+			) else "denied"
+			_check(
+				is_same(
+					plan["status"],
+					expected
+				),
+				"Refuse " + label
+			)
+			_check(
+				not FileAccess.file_exists(target),
+				"No denied script " + label
+			)
+		_check(
+			not FileAccess.file_exists("res://app/boot/boot.gd"),
+			"No partial starter " + label
+		)
+	_write(_CONTRACT, saved)
+
+
+func _check_blocked_parent(startup: Dictionary) -> void:
+	var folder: String = "res://features/game/scenes"
+	var action: Dictionary = {
+		"mode": "action",
+		"root": "res://features/game",
+		"id": "score",
+	}
+	var score: Dictionary = _PLANNER.preview(action)
+	_check(
+		is_same(
+			score["ok"],
+			true
+		),
+		"Clean action preview"
+	)
+	_write(folder, "existing project file")
+	for plan: Dictionary in [score, startup]:
+		var request: Dictionary = plan["request"]
+		for report: Dictionary in [_PLANNER.preview(request), _PLANNER.apply(plan)]:
+			_check(
+				is_same(
+					report["status"],
+					"conflict"
+				) and is_same(
+					report["path"],
+					folder
+				),
+				"File in parent path"
+			)
+			var written: Array = report["written"]
+			_check(
+				written.is_empty(),
+				"No partial publication"
+			)
+		for path: String in plan["files"]:
+			_check(
+				not FileAccess.file_exists(path),
+				"No sibling after conflict"
+			)
+	_check(
+		FileAccess.get_file_as_string(folder) == "existing project file",
+		"Parent kept"
+	)
+	_check(
+		DirAccess.remove_absolute(folder) == OK,
+		"Remove disposable file"
+	)
+	_check_ignored(
+		score,
+		folder.path_join(".gdignore")
+	)
+
+
 func _run() -> void:
 	var location: String = ProjectSettings.globalize_path("res://").simplify_path().trim_suffix("/")
 	if OS.get_environment("GF_SCAFFOLD_DISPOSABLE_ROOT") != location or FileAccess.file_exists(_CONTRACT):
 		quit(4)
 		return
 	var declare: Dictionary = _PLANNER.preview({ "mode": "declare" })
+	_check_ignored(declare, "res://.gf/.gdignore")
 	var draft_text: String = declare["files"][_CONTRACT]
 	var draft: Dictionary = JSON.parse_string(draft_text)
 	var allowed: Array = draft["architecture"]["modules"][0]["allowed_dependencies"]
@@ -249,6 +397,8 @@ func _run() -> void:
 	_write(_TEMPLATE, content)
 	_write(_CONTRACT, saved)
 	_check_policy(saved)
+	_check_ownership(saved)
+	_check_blocked_parent(startup)
 	_check_ignored(startup, "res://app/boot/.gdignore")
 	_check_ignored(startup, "res://features/.gdignore")
 	var launched: Dictionary = _PLANNER.apply(_PLANNER.preview(_START))

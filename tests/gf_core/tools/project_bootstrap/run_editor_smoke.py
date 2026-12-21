@@ -125,8 +125,13 @@ def run_phase(
 	if any(token in combined for token in ("GF_PROJECT_BOOTSTRAP_EDITOR_SMOKE_FAILED", "GF_PROJECT_BOOTSTRAP_RUNTIME_SMOKE_FAILED")):
 		issues.append("A fixture assertion failed.")
 	fixture: dict[str, object] = {}
-	if name in ("scaffold", "scaffold_editor"):
-		expected = "GF_MODULE_PANEL_OK " if name == "scaffold_editor" else "GF_MODULE_SCAFFOLD_OK "
+	scaffold_markers = {
+		"scaffold": "GF_MODULE_SCAFFOLD_OK ",
+		"scaffold_editor": "GF_MODULE_PANEL_OK ",
+		"scaffold_restart": "GF_MODULE_RESTART_OK 0 -> 1",
+	}
+	if name in scaffold_markers:
+		expected = scaffold_markers[name]
 		for evidence in (result.stdout, log_text):
 			if evidence.count(expected) != 1:
 				issues.append("Missing interactive scaffold evidence.")
@@ -349,7 +354,18 @@ def main() -> int:
 				phases.append(run_phase("scaffold_editor_import", [*editor, "--import"], panel, panel_env, logs))
 				if phases[-1]["ok"]:
 					write_project(panel, True)
+					observer = "gf_module_scaffold_restart.gd"
+					(panel / observer).write_bytes(path_security.read_pinned_regular_file(project / FIXTURES, observer, max_bytes=capture.MAX_FILE_BYTES))
+					settings = panel / "project.godot"
+					config = settings.read_text(encoding="utf-8").replace(
+						"[autoload]\n", f'[autoload]\nScaffoldObserver="*res://{observer}"\n',
+					)
+					config += '\n[input]\nscaffold_jump={\n"deadzone": 0.5,\n"events": [Object(InputEventKey,"keycode":32)]\n}\n'
+					settings.write_text(config, encoding="utf-8", newline="\n")
 					phases.append(run_phase("scaffold_editor", editor, panel, panel_env, logs))
+					if phases[-1]["ok"]:
+						restart = [godot, "--headless", "--path", str(panel), "--audio-driver", "Dummy", "--quit-after", "600"]
+						phases.append(run_phase("scaffold_restart", restart, panel, panel_env, logs))
 			report["source_fixtures_unchanged"] = capture.inventory(ROOT / FIXTURES) == fixture_hashes
 			report["gf_sources_unchanged"] = capture.inventory(ROOT / "addons/gf") == gf_hashes
 			report["copied_sources_unchanged"] = all(
@@ -358,7 +374,7 @@ def main() -> int:
 				for name, digest in hashes.items()
 			)
 			report["ok"] = (
-				len(phases) == 9
+				len(phases) == 10
 				and all(phase["ok"] for phase in phases)
 				and report.get("generated_readability", {}).get("ok") is True
 				and all(report[key] for key in (
