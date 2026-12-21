@@ -942,7 +942,11 @@ func test_completion_is_stable_before_both_early_and_late_observers() -> void:
 		var sequence: GFCommandSequence = GFCommandSequence.new([move]).with_failure_policy(true, true)
 		await sequence.run()
 		assert_eq(
-			GFVariantData.get_option_int(sequence.last_run_report, "rollback_attempted_count", -1),
+			GFVariantData.get_option_int(
+				sequence.last_run_report,
+				"rollback_attempted_count",
+				-1
+			),
 			1
 		)
 		assert_eq(
@@ -950,7 +954,11 @@ func test_completion_is_stable_before_both_early_and_late_observers() -> void:
 			&"completed"
 		)
 		assert_eq(
-			GFVariantData.get_option_int(sequence.last_run_report, "failed_index", -1),
+			GFVariantData.get_option_int(
+				sequence.last_run_report,
+				"failed_index",
+				-1
+			),
 			0
 		)
 		assert_eq(
@@ -1133,7 +1141,11 @@ func _check_failed_capture(asynchronous: bool) -> void:
 	)
 	assert_true(move.undone.is_empty())
 	assert_eq(
-		GFVariantData.get_option_int(sequence.last_run_report, "rollback_attempted_count", -1),
+		GFVariantData.get_option_int(
+			sequence.last_run_report,
+			"rollback_attempted_count",
+			-1
+		),
 		0
 	)
 
@@ -1238,7 +1250,11 @@ func test_sequence_rollback_uses_undoable_command_outcome_hook() -> void:
 		"序列应执行并补偿 GFUndoableCommand。"
 	)
 	assert_eq(
-		GFVariantData.get_option_int(sequence.last_run_report, "rollback_attempted_count", -1),
+		GFVariantData.get_option_int(
+			sequence.last_run_report,
+			"rollback_attempted_count",
+			-1
+		),
 		1
 	)
 	assert_eq(
