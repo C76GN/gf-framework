@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import api_policy, catalog, dependencies, documentation
+from . import api_policy, catalog, dependencies, documentation, native_modules
 from .constants import DEFAULT_CONTRACT_PATH, DEFAULT_SNAPSHOT_PATH, SCHEMA_ROOT, SNAPSHOT_SCHEMA_VERSION, TOOL_VERSION
 from .contract import load_contract
 from .paths import DEFAULT_MAX_JSON_BYTES, atomic_write_json, read_bounded_bytes, read_json_object, resolve_project_path, strict_json_loads
@@ -60,8 +60,25 @@ def inspect_project(
 	contract_relative_path: str = DEFAULT_CONTRACT_PATH,
 ) -> ProjectInspection:
 	"""Capture intent once, then derive all project judgments from that generation."""
-	contract_json = json.dumps(load_contract(project_root, contract_relative_path), ensure_ascii=False, allow_nan=False)
-	observed = _build_snapshot_from_contract(project_root, contract_relative_path, json.loads(contract_json))
+	selected = native_modules.selected(project_root)
+	captured: list[bytes] = []
+	result = (
+		load_contract(project_root, contract_relative_path, captured=captured)
+		if selected else load_contract(project_root, contract_relative_path)
+	)
+	contract_json = json.dumps(result, ensure_ascii=False, allow_nan=False)
+	native = None
+	if selected and result["ok"]:
+		try:
+			pin = native_modules.selection(project_root)
+			native = native_modules.run(pin, project_root, contract_relative_path, captured[0], result["contract"])
+		except (OSError, ValueError, RuntimeError) as exc:
+			# Keep unrelated diagnostics and the v6 JSON positions. Never run a second scanner.
+			native = {
+				"module_dependency_analysis": dependencies.unavailable_module_analysis(result["contract"]),
+				"issues": [_issue("error", "module_analyzer_unavailable", contract_relative_path, str(exc))],
+			}
+	observed = _build_snapshot_from_contract(project_root, contract_relative_path, json.loads(contract_json), native)
 	return ProjectInspection(contract_json, json.dumps(observed, ensure_ascii=False, allow_nan=False))
 
 
@@ -77,6 +94,7 @@ def _build_snapshot_from_contract(
 	project_root: Path,
 	contract_relative_path: str,
 	contract_result: dict[str, Any],
+	native: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
 	"""All dependent judgments consume the same identity-pinned contract bytes."""
 	contract_data = contract_result.get("contract", {})
@@ -125,7 +143,7 @@ def _build_snapshot_from_contract(
 		and api_package_policy_analysis.get("status") != "catalog_invalid"
 	) else []
 	declared_roots = _declared_roots(project_root, contract_data) if contract_result.get("ok") else []
-	module_dependency_analysis = dependencies.analyze_module_dependencies(
+	module_dependency_analysis = native["module_dependency_analysis"] if native is not None else dependencies.analyze_module_dependencies(
 		project_root,
 		contract_data,
 		contract_valid=bool(contract_result.get("ok")),
@@ -148,6 +166,7 @@ def _build_snapshot_from_contract(
 		module_dependency_analysis,
 		api_package_policy_analysis,
 		documentation_reference_analysis,
+		native_issues=native["issues"] if native is not None else None,
 	)
 	return {
 		"schema_version": SNAPSHOT_SCHEMA_VERSION,
@@ -297,6 +316,8 @@ def _build_drift(
 	module_dependency_analysis: dict[str, Any],
 	api_package_policy_analysis: dict[str, Any],
 	documentation_reference_analysis: dict[str, Any],
+	*,
+	native_issues: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
 	issues: list[dict[str, str]] = []
 	for item in contract_result.get("issues", []):
@@ -368,7 +389,9 @@ def _build_drift(
 			if isinstance(unknown, dict) and unknown.get("blocking") is True:
 				unknown_id = str(unknown.get("id", "unknown"))
 				issues.append(_issue("error", "blocking_unknown", unknown_id, f"Project contract still has a blocking unknown: {unknown_id}."))
-		issues.extend(_module_dependency_drift_issues(contract_data, module_dependency_analysis))
+		issues.extend(native_issues if native_issues is not None else _module_dependency_drift_issues(
+			contract_data, module_dependency_analysis,
+		))
 	issues.extend(_api_package_policy_drift_issues(api_package_policy_analysis))
 	issues.extend(_documentation_reference_drift_issues(documentation_reference_analysis))
 	error_count = sum(1 for issue in issues if issue["severity"] == "error")

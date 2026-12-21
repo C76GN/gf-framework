@@ -208,8 +208,10 @@ def read_bounded_text(path: Path, max_bytes: int) -> str:
 		raise ValueError(f"File is not valid UTF-8: {path}: {exc}") from exc
 
 
-def read_json_object(path: Path, max_bytes: int = DEFAULT_MAX_JSON_BYTES) -> dict[str, Any]:
-	"""Read a bounded UTF-8 JSON file and require its top-level value to be an object."""
+def read_json_object(
+	path: Path, max_bytes: int = DEFAULT_MAX_JSON_BYTES, *, captured: list[bytes] | None = None,
+) -> dict[str, Any]:
+	"""Read one bounded UTF-8 object, optionally retaining the exact bytes behind it."""
 	if max_bytes <= 0:
 		raise ValueError("JSON byte budget must be positive.")
 	try:
@@ -219,6 +221,8 @@ def read_json_object(path: Path, max_bytes: int = DEFAULT_MAX_JSON_BYTES) -> dic
 		raise ValueError(f"JSON file is unreadable: {path}: {exc}") from exc
 	if not isinstance(value, dict):
 		raise ValueError(f"JSON root must be an object: {path}")
+	if captured is not None:
+		captured.append(raw)
 	return value
 
 

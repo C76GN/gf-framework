@@ -1,0 +1,386 @@
+//! v6 has separate counters for observed edges, unowned paths and advisory strings.
+use crate::{
+    contract::{identity, normal, portable, reserved, under, Owner, Plan},
+    files::{Inventory, Source, EXTENSIONS, MAX_FILES},
+    json,
+    tokens::{confidence, lex, Kind},
+    Result, Value,
+};
+use std::collections::{BTreeMap as Map, BTreeSet as Set};
+
+type Graph = Map<String, Set<String>>;
+pub fn cycles(g: &Graph) -> Vec<Vec<String>> {
+    // v6 bounds modules. Compute reachability using an explicit stack to avoid recursive input.
+    let reachable: Map<_, _> = g
+        .keys()
+        .map(|root| {
+            let mut seen = Set::new();
+            let mut pending = vec![root];
+            while let Some(id) = pending.pop() {
+                if let Some(next) = g.get(id) {
+                    if seen.insert(id) {
+                        pending.extend(next);
+                    }
+                }
+            }
+            (root, seen)
+        })
+        .collect();
+    let mut out = vec![];
+    for (id, set) in &reachable {
+        let group: Vec<_> = set
+            .iter()
+            .filter(|other| reachable[**other].contains(id))
+            .map(|s| (*s).clone())
+            .collect();
+        if group.len() > 1 && group.first() == Some(id) {
+            out.push(group)
+        }
+    }
+    out
+}
+#[derive(Default)]
+struct Sample {
+    count: usize,
+    data: Vec<Value>,
+}
+impl Sample {
+    fn record(&mut self, d: Value) {
+        self.count += 1;
+        if self.data.len() < 100 && !self.data.contains(&d) {
+            self.data.push(d)
+        }
+    }
+    fn write(mut self, report: &mut Value, name: &str) {
+        self.data.sort_by_cached_key(|v| {
+            (
+                field(v, "source_path"),
+                v["line"].as_u64(),
+                field(v, "target_path"),
+                field(v, "target_module"),
+            )
+        });
+        report[format!("{name}_count")] = json!(self.count);
+        report[format!("{name}s_truncated")] = json!(self.count > self.data.len());
+        report[format!("{name}s")] = Value::Array(self.data);
+    }
+}
+fn field(v: &Value, k: &str) -> String {
+    v[k].as_str().unwrap_or_default().to_owned()
+}
+#[derive(Default)]
+struct Edge {
+    count: usize,
+    kinds: Set<&'static str>,
+    evidence: Vec<Value>,
+    truncated: bool,
+}
+#[derive(Default)]
+struct Observations {
+    edges: Map<(String, String), Edge>,
+    unowned: Sample,
+    owned: Sample,
+    advisory: Sample,
+    roles: Sample,
+    violations: Sample,
+}
+fn include(source: &str, raw: &str) -> Option<String> {
+    if raw.is_empty() || raw.trim() != raw || raw.contains('\\') || raw.starts_with('/') {
+        return None;
+    }
+    let mut parts: Vec<_> = source[6..].split('/').collect();
+    parts.pop();
+    for p in raw.split('/') {
+        match p {
+            "" | "." => (),
+            ".." => {
+                parts.pop()?;
+            }
+            _ => parts.push(p),
+        }
+    }
+    normal(&format!("res://{}", parts.join("/")))
+}
+impl Observations {
+    fn edge(
+        &mut self,
+        file: &Source,
+        owner: &str,
+        target: &str,
+        kind: &'static str,
+        symbol: &str,
+        line: usize,
+    ) {
+        if file.owner == owner {
+            return;
+        }
+        let rec = self
+            .edges
+            .entry((file.owner.clone(), owner.into()))
+            .or_default();
+        rec.count += 1;
+        rec.kinds.insert(kind);
+        let obs = json!({"source_path":file.path,"target_path":target,"kind":kind,"symbol":symbol,"line":line});
+        if !rec.evidence.contains(&obs) {
+            if rec.evidence.len() < 12 {
+                rec.evidence.push(obs)
+            } else {
+                rec.truncated = true
+            }
+        }
+    }
+    fn literal(
+        &mut self,
+        plan: &Plan,
+        inv: &Inventory,
+        file: &Source,
+        raw: &str,
+        line: usize,
+        kind: Option<&'static str>,
+    ) {
+        let resolved = if kind == Some("shader_include") && normal(raw).is_none() {
+            include(&file.path, raw)
+        } else {
+            None
+        };
+        let raw = resolved.as_deref().unwrap_or(raw);
+        let Some(path) = normal(raw) else { return };
+        if reserved(&path) {
+            return;
+        }
+        let owner = plan.owner(&path);
+        let mut evidence = json!({"source_path":file.path,"target_path":path,"line":line});
+        if let Some(kind) = kind {
+            if let Some(r) = owner {
+                self.edge(file, &r.id, &path, kind, raw, line)
+            } else if inv.available.contains(&path) {
+                self.owned.record(evidence)
+            } else {
+                self.unowned.record(evidence)
+            }
+            return;
+        }
+        if let Some(r) = owner.filter(|r| r.kind == Owner::Generated) {
+            self.edge(file, &r.id, &path, "generated_output", raw, line);
+            return;
+        }
+        if !inv.roles.is_empty() && portable(raw) {
+            let key = identity(raw);
+            for role in inv.roles.iter().filter(|v| v["status"] == "complete") {
+                let role_key = identity(role["path"].as_str().unwrap());
+                let matches = if role["role"] == "test_fixture" {
+                    file.domain() == "test" && under(&key, &role_key)
+                } else {
+                    key == role_key
+                };
+                if !matches {
+                    continue;
+                }
+                evidence["source_domain"] = json!(file.domain());
+                evidence["role"] = role["role"].clone();
+                self.roles.record(evidence);
+                if role["role"] == "scan_root" {
+                    for target in role["covered_modules"].as_array().unwrap() {
+                        let target = target.as_str().unwrap();
+                        if target != file.owner && !plan.modules[&file.owner].allow.contains(target)
+                        {
+                            self.violations.record(json!({
+                                "source_path": file.path, "source_module": file.owner,
+                                "target_path": path, "target_module": target, "line": line
+                            }))
+                        }
+                    }
+                }
+                return;
+            }
+        }
+        if inv.available.contains(&path) {
+            self.owned.record(evidence)
+        } else {
+            evidence["source_domain"] = json!(file.domain());
+            self.advisory.record(evidence)
+        }
+    }
+    fn write(self, report: &mut Value, plan: &Plan) {
+        let mut graph: Graph = plan
+            .modules
+            .keys()
+            .map(|id| (id.clone(), Set::new()))
+            .collect();
+        let mut edges = vec![];
+        for ((src, dst), mut rec) in self.edges {
+            graph.get_mut(&src).unwrap().insert(dst.clone());
+            rec.evidence.sort_by_cached_key(|v| {
+                (
+                    field(v, "source_path"),
+                    v["line"].as_u64(),
+                    field(v, "kind"),
+                    field(v, "symbol"),
+                )
+            });
+            edges.push(json!({"source_module":src,"target_module":dst,"reference_count":rec.count,"kinds":rec.kinds,
+                "evidence_truncated":rec.truncated,"evidence":rec.evidence}));
+        }
+        report["edges"] = Value::Array(edges);
+        report["cycles"] = json!(cycles(&graph));
+        self.owned.write(report, "owned_resource_reference");
+        self.roles.write(report, "path_role_reference");
+        self.violations
+            .write(report, "path_role_dependency_violation");
+        self.advisory.write(report, "advisory_reference");
+        self.unowned.write(report, "unowned_reference");
+    }
+}
+pub fn analyze(
+    plan: &Plan,
+    inv: &Inventory,
+    invalid: bool,
+    issues: &mut Vec<Value>,
+) -> Result<Value> {
+    let mut definitions: Map<String, Vec<&Source>> = Map::new();
+    let mut files: Map<&str, usize> = Map::new();
+    let mut symbols: Map<&str, Set<String>> = Map::new();
+    let mut count = 0;
+    let mut truncated = inv.truncated;
+    for file in &inv.files {
+        *files.entry(&file.owner).or_default() += 1;
+        if file.ext != ".gd" {
+            continue;
+        }
+        let Some(text) = &file.text else { continue };
+        let tokens = lex(text, ".gd");
+        let mut seen = Set::new();
+        for w in tokens.windows(2) {
+            if w[0].kind == Kind::Name
+                && w[0].value == "class_name"
+                && w[1].kind == Kind::Name
+                && seen.insert(&w[1].value)
+            {
+                if count >= MAX_FILES {
+                    truncated = true;
+                    break;
+                }
+                count += 1;
+                definitions
+                    .entry(w[1].value.clone())
+                    .or_default()
+                    .push(file);
+                symbols
+                    .entry(&file.owner)
+                    .or_default()
+                    .insert(w[1].value.clone());
+            }
+        }
+    }
+    let mut obs = Observations::default();
+    for file in inv.files.iter().filter(|f| f.module) {
+        let Some(text) = &file.text else { continue };
+        let ts = lex(text, &file.ext);
+        let lines: Vec<_> = text.lines().collect();
+        for (i, t) in ts.iter().enumerate() {
+            match t.kind {
+                Kind::Name if file.ext == ".gd" => {
+                    if let Some([target]) = definitions.get(&t.value).map(Vec::as_slice) {
+                        obs.edge(
+                            file,
+                            &target.owner,
+                            &target.path,
+                            "class_name",
+                            &t.value,
+                            t.line,
+                        );
+                    }
+                }
+                Kind::Text | Kind::Raw | Kind::Include => obs.literal(
+                    plan,
+                    inv,
+                    file,
+                    &t.value,
+                    t.line,
+                    confidence(&file.ext, &ts[..i], t, &lines),
+                ),
+                _ => (),
+            }
+        }
+    }
+    let mut ambiguous = Sample::default();
+    for (name, defs) in definitions {
+        if defs.len() > 1 {
+            ambiguous.record(
+                json!({"class_name":name,"paths":defs.iter().map(|x|&x.path).collect::<Set<_>>()}),
+            )
+        }
+    }
+    let module_counts: Vec<_> = plan
+        .modules
+        .keys()
+        .map(|m| {
+            json!({"module_id":m,
+        "file_count":files.get(m.as_str()).copied().unwrap_or(0),
+        "class_name_count":symbols.get(m.as_str()).map_or(0,Set::len)})
+        })
+        .collect();
+    let unreadable = inv.files.iter().filter(|f| f.text.is_none()).count();
+    let missing = inv
+        .resources
+        .iter()
+        .filter(|r| r["status"] == "missing")
+        .count();
+    let unsafe_owned = inv
+        .resources
+        .iter()
+        .filter(|r| r["status"] == "unsafe")
+        .count();
+    let partial = inv
+        .roles
+        .iter()
+        .filter(|r| r["status"] == "partial")
+        .count();
+    let complete = !invalid
+        && !truncated
+        && unreadable
+            + inv.missing
+            + inv.unsafe_count
+            + missing
+            + unsafe_owned
+            + partial
+            + ambiguous.count
+            == 0;
+    let status = if invalid {
+        "contract_invalid"
+    } else if !complete {
+        "partial"
+    } else if plan.modules.is_empty() {
+        "not_configured"
+    } else {
+        "complete"
+    };
+    let mut report = json!({
+        "status": status,
+        "complete": complete,
+        "truncated": truncated,
+        "supported_extensions": EXTENSIONS,
+        "scanned_file_count": inv.files.len(),
+        "scanned_byte_count": inv.bytes,
+        "oversized_file_count": inv.oversized,
+        "unreadable_file_count": unreadable,
+        "missing_root_count": inv.missing,
+        "unsafe_path_count": inv.unsafe_count,
+        "declared_owned_resource_count": inv.resources.len(),
+        "missing_owned_resource_count": missing,
+        "unsafe_owned_resource_count": unsafe_owned,
+        "owned_resources": inv.resources,
+        "declared_path_role_count": inv.roles.len(),
+        "partial_path_role_count": partial,
+        "path_roles": inv.roles,
+        "module_file_counts": module_counts,
+        "ambiguous_class_name_count": ambiguous.count,
+        "ambiguous_class_names_truncated": ambiguous.count > ambiguous.data.len(),
+        "ambiguous_class_names": ambiguous.data
+    });
+    obs.write(&mut report, plan);
+    if !invalid {
+        crate::diagnostics::collect(&report, plan, issues)
+    }
+    Ok(report)
+}

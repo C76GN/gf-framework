@@ -1,0 +1,215 @@
+//! Exercise the shipped executable with no interpreter, package manager, or engine in PATH.
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    env, fs,
+    path::PathBuf,
+    process::Command,
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+static CASE: AtomicUsize = AtomicUsize::new(0);
+struct Project {
+    root: PathBuf,
+    data: Value,
+}
+impl Project {
+    fn new() -> Self {
+        let root = env::temp_dir().join(format!(
+            "gf-模块 {}-{}",
+            std::process::id(),
+            CASE.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&root).unwrap();
+        for d in ["app", "game", "intent"] {
+            fs::create_dir(root.join(d)).unwrap()
+        }
+        let data = json!({"schema_version":6, "framework":{"adapter_boundaries":[]},
+        "architecture":{"path_roles":[],"owned_resources":[],"modules":[
+          {"id":"app","roots":["res://app"],"allowed_dependencies":["game"],"forbidden_dependencies":[],"ownership":"project"},
+          {"id":"game","roots":["res://game"],"allowed_dependencies":[],"forbidden_dependencies":[],"ownership":"project"}
+        ]}});
+        Self { root, data }
+    }
+    fn command(&self) -> Command {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_gf-analyzer"));
+        cmd.env_clear().env("PATH", "");
+        #[cfg(windows)]
+        cmd.env("SystemRoot", env::var_os("SystemRoot").unwrap());
+        cmd.current_dir(&self.root)
+            .args(["check-modules", "--project-root"])
+            .arg(&self.root)
+            .args([
+                "--contract",
+                "intent/custom.json",
+                "--request-id",
+                "test-id",
+                "--json",
+            ]);
+        cmd
+    }
+    fn check(&self, expected: i32) -> Value {
+        let raw = serde_json::to_vec_pretty(&self.data).unwrap();
+        let path = self.root.join("intent/custom.json");
+        fs::write(&path, &raw).unwrap();
+        let sha = format!("{:x}", Sha256::digest(&raw));
+        let r = self
+            .command()
+            .args(["--expected-sha256", &sha])
+            .output()
+            .unwrap();
+        let out: Value = serde_json::from_slice(&r.stdout).unwrap();
+        assert_eq!(r.status.code(), Some(expected), "{out}");
+        assert_eq!(fs::read(&path).unwrap(), raw);
+        assert_eq!(out["protocol_version"], 1);
+        if expected != 2 {
+            assert_eq!(out["request_id"], "test-id");
+            assert_eq!(out["contract_sha256"], sha);
+            assert_eq!(out["contract_path"], "intent/custom.json");
+            assert_eq!(out["ok"], expected == 0);
+        }
+        out
+    }
+    fn file(&self, path: &str, text: &str) {
+        fs::write(self.root.join(path), text).unwrap()
+    }
+}
+impl Drop for Project {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.root).unwrap()
+    }
+}
+
+#[test]
+fn declared_revoked_forbidden_and_cycles() {
+    let mut p = Project::new();
+    p.file("game/entry.gd", "class_name GameEntry\nextends Node\n");
+    p.file(
+        "app/run.gd",
+        "extends Node\nvar game: GameEntry\n# load('res://other/ignored')\n",
+    );
+    p.file(
+        "app/main.tscn",
+        "[ext_resource type=\"Script\" path=\"res://game/entry.gd\" id=\"1\"]\n",
+    );
+    p.file(
+        "app/main.tres",
+        "[ext_resource type=\"Script\" path=\"res://game/entry.gd\" id=\"1\"]\n",
+    );
+    let ok = p.check(0);
+    let edge = &ok["module_dependency_analysis"]["edges"][0];
+    assert_eq!(edge["reference_count"], 3);
+    p.data["architecture"]["modules"][0]["allowed_dependencies"] = json!([]);
+    assert_eq!(
+        p.check(1)["issues"][0]["code"],
+        "undeclared_module_dependency"
+    );
+    p.data["architecture"]["modules"][0]["forbidden_dependencies"] = json!(["game"]);
+    assert_eq!(
+        p.check(1)["issues"][0]["code"],
+        "forbidden_module_dependency"
+    );
+    p.file("game/back.gd", "const X = preload('res://app/run.gd')\n");
+    assert_eq!(
+        p.check(1)["module_dependency_analysis"]["cycles"],
+        json!([["app", "game"]])
+    );
+}
+
+#[test]
+fn ownership_warning_coverage_and_limits() {
+    let mut p = Project::new();
+    p.file(
+        "app/run.gd",
+        "const X=preload('res://icon.svg')\nvar hint='res://unknown/value'\n",
+    );
+    let warning = p.check(0);
+    assert_eq!(warning["issues"][0]["severity"], "warning");
+    assert_eq!(
+        warning["module_dependency_analysis"]["unowned_reference_count"],
+        1
+    );
+    p.data["architecture"]["owned_resources"] = json!(["res://icon.svg"]);
+    let missing = p.check(1);
+    assert_eq!(missing["status"], "partial");
+    assert_eq!(
+        missing["issues"][0]["code"],
+        "module_dependency_analysis_incomplete"
+    );
+    p.file("icon.svg", "<svg/>");
+    assert_eq!(
+        p.check(0)["module_dependency_analysis"]["owned_resource_reference_count"],
+        1
+    );
+    p.file("game/large.gd", &" ".repeat(2 * 1024 * 1024 + 1));
+    let truncated = p.check(1);
+    assert_eq!(
+        truncated["module_dependency_analysis"]["oversized_file_count"],
+        1
+    );
+    assert_eq!(truncated["module_dependency_analysis"]["truncated"], true);
+    p.data["architecture"]["modules"] = json!([]);
+    let unconfigured = p.check(0);
+    assert_eq!(unconfigured["status"], "not_configured");
+    assert_eq!(unconfigured["status_label"], "未配置");
+}
+
+#[test]
+fn incomplete_and_ambiguous_sources_block() {
+    let p = Project::new();
+    p.file("app/a.gd", "class_name Duplicate\n");
+    p.file("game/b.gd", "class_name Duplicate\n");
+    assert_eq!(
+        p.check(1)["module_dependency_analysis"]["ambiguous_class_name_count"],
+        1
+    );
+    fs::write(p.root.join("game/b.gd"), [0xff, 0xfe]).unwrap();
+    assert_eq!(
+        p.check(1)["module_dependency_analysis"]["unreadable_file_count"],
+        1
+    );
+    p.file("game/.gdignore", "");
+    assert_eq!(
+        p.check(0)["module_dependency_analysis"]["scanned_file_count"],
+        1
+    );
+}
+
+#[test]
+fn reject_wrong_inputs_without_a_reusable_report() {
+    let mut p = Project::new();
+    p.check(0);
+    let r = p
+        .command()
+        .args(["--expected-sha256", &"0".repeat(64)])
+        .output()
+        .unwrap();
+    assert_eq!(r.status.code(), Some(2));
+    let out: Value = serde_json::from_slice(&r.stdout).unwrap();
+    assert!(out.get("module_dependency_analysis").is_none());
+    p.file(
+        "intent/custom.json",
+        r#"{"schema_version":6,"schema_version":6}"#,
+    );
+    assert_eq!(p.command().output().unwrap().status.code(), Some(2));
+    p.data["architecture"]["modules"][0]["allowed_dependencies"] = json!(["app"]);
+    assert_eq!(p.check(1)["issues"][0]["code"], "module_dependency_cycle");
+    p.data["architecture"]["modules"][0]["roots"] = json!(["res://app/../other"]);
+    p.check(2);
+    p.data["schema_version"] = json!(7);
+    p.check(2);
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_sources_are_not_scanned() {
+    let p = Project::new();
+    p.file("unused", "extends Node");
+    std::os::unix::fs::symlink(p.root.join("unused"), p.root.join("app/a.gd")).unwrap();
+    let report = p.check(1);
+    assert_eq!(report["status"], "partial");
+    assert_eq!(
+        report["module_dependency_analysis"]["scanned_file_count"],
+        0
+    );
+}

@@ -76,6 +76,8 @@ def initialize_contract(
 def load_contract(
 	project_root: Path,
 	relative_path: str = DEFAULT_CONTRACT_PATH,
+	*,
+	captured: list[bytes] | None = None,
 ) -> dict[str, Any]:
 	"""Read the project intent contract and return its digest, validation issues, and status together."""
 	try:
@@ -109,7 +111,7 @@ def load_contract(
 			"issues": [_issue("error", "missing_contract", relative_path, "Project contract is missing.")],
 		}
 	try:
-		data = read_json_object(path, max_bytes=MAX_CONTRACT_BYTES)
+		data = read_json_object(path, max_bytes=MAX_CONTRACT_BYTES, captured=captured)
 	except ValueError as exc:
 		return {
 			"ok": False,

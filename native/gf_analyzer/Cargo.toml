@@ -1,0 +1,19 @@
+[package]
+name = "gf-analyzer"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.100"
+description = "Read-only GF v6 project module and resource ownership checker"
+publish = false
+license = "Apache-2.0"
+
+[dependencies]
+serde = "1"
+serde_json = "1"
+sha2 = "0.10"
+unicode-normalization = "0.1"
+unicode-casefold = "0.2"
+
+[profile.release]
+strip = true
+lto = "thin"

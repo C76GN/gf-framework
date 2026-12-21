@@ -201,6 +201,11 @@ class TargetOwnershipPlan:
 		return record.owner_id if record is not None else ""
 
 
+def unavailable_module_analysis(contract_data: dict[str, Any]) -> dict[str, Any]:
+	"""Return the empty v6 observation shape when no scan result can be trusted."""
+	return _empty_analysis("partial", _contract_modules(contract_data), complete=False)
+
+
 def analyze_module_dependencies(
 	project_root: Path,
 	contract_data: dict[str, Any],

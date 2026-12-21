@@ -1,0 +1,83 @@
+name: GF module analyzer
+
+on:
+  pull_request:
+    paths:
+      - 'native/gf_analyzer/**'
+      - 'addons/gf/tools/ai_developer/gf_ai/**'
+      - 'addons/gf/tools/ai_developer/schemas/**'
+      - '.github/workflows/module-analyzer.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Standalone CLI and v6 aggregate (${{ matrix.host }})
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: native/gf_analyzer
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Fetch locked build inputs
+        run: |
+          rustup show active-toolchain
+          cargo fetch --locked
+      - name: Verify and package offline
+        run: |
+          cargo fmt --check
+          cargo clippy --offline --locked --all-targets -- -D warnings
+          cargo test --offline --locked
+          cargo build --release --locked --offline
+          python package.py
+          exe=target/distribution/gf-analyzer
+          if [[ "${RUNNER_OS}" == "Windows" ]]; then exe="${exe}.exe"; fi
+          python -B tests/test_kit.py "$exe"
+          tar -czf gf-analyzer.tar.gz -C target/distribution .
+      - name: Run with only the binary, system libraries and a read-only v6 fixture
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          root="$(mktemp -d)"
+          mkdir -p "$root/demo/.gf" "$root/demo/app" "$root/demo/game"
+          cp target/distribution/gf-analyzer "$root/check"
+          ldd "$root/check" | awk '{ for (i = 1; i <= NF; ++i) if ($i ~ /^\//) print $i }' |
+            while read -r library; do cp -L --parents "$library" "$root"; done
+          cp ../../addons/gf/tools/ai_developer/templates/gf_project_contract.json "$root/demo/.gf/project_contract.json"
+          python - "$root/demo" <<'PY'
+          import json, pathlib, sys
+          project = pathlib.Path(sys.argv[1])
+          contract = project / ".gf/project_contract.json"
+          data = json.loads(contract.read_text())
+          data["architecture"]["modules"] = [
+              dict(id=key, ownership="project", responsibility=key, roots=["res://" + key],
+                   allowed_dependencies=allow, forbidden_dependencies=[])
+              for key, allow in [("app", ["game"]), ("game", [])]
+          ]
+          contract.write_text(json.dumps(data))
+          (project / "app/main.gd").write_text('const Game = preload("res://game/action.gd")\n')
+          (project / "game/action.gd").write_text("extends Node\n")
+          PY
+          chmod 755 "$root"
+          image="$(tar -C "$root" -cf - . | docker import -)"
+          docker run --network none --read-only --rm --user 65534:65534 "$image" \
+            /check check-modules --project-root /demo --json > standalone.json
+          python -c 'import json; r=json.load(open("standalone.json")); assert r["status"]=="complete" and r["ok"] and len(r["module_dependency_analysis"]["edges"]) == 1'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gf-analyzer-${{ matrix.host }}
+          path: native/gf_analyzer/gf-analyzer.tar.gz
+          if-no-files-found: error
