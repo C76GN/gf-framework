@@ -2670,14 +2670,14 @@ func test_strict_xlsx_late_table_rejects_bad_formula_without_publishing_earlier_
 		)
 		var exported: Dictionary = pipeline.export_profile(profile, options)
 		assert_true(
-			exported["success"],
+			is_same(exported["success"], true),
 			str(exported)
 		)
 		if not exported["success"]:
 			return
 		var db: GFConfigDatabaseResource = _load_database_resource(profile.output_path)
 		assert_eq(
-			db.tables[1].records[0]["power"],
+			GFVariantData.get_option_float(db.tables[1].records[0], "power"),
 			9.0 if valid.contains("<f>") else 7.0
 		)
 	var digest: String = FileAccess.get_sha256(profile.output_path)
@@ -2696,22 +2696,19 @@ func test_strict_xlsx_late_table_rejects_bad_formula_without_publishing_earlier_
 	for dry: bool in [true, false]:
 		options["dry_run"] = dry
 		var rejected: Dictionary = pipeline.export_profile(profile, options)
-		assert_false(rejected["success"])
-		assert_eq(
-			rejected["report"]["issues"][0]["cell"],
-			"C2"
-		)
+		assert_true(is_same(rejected["success"], false))
+		assert_true(is_same(rejected["report"]["issues"][0]["cell"], "C2"))
 		assert_eq(
 			FileAccess.get_sha256(profile.output_path),
 			digest
 		)
 		var db: GFConfigDatabaseResource = _load_database_resource(profile.output_path)
 		assert_eq(
-			db.tables[0].records[0]["name"],
+			GFVariantData.get_option_string(db.tables[0].records[0], "name"),
 			"before"
 		)
 		assert_eq(
-			db.tables[1].records[0]["power"],
+			GFVariantData.get_option_float(db.tables[1].records[0], "power"),
 			9.0
 		)
 
