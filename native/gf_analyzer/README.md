@@ -22,7 +22,7 @@ Protocol 1 echoes `project_root`, `contract_path`, `contract_sha256`, `request_i
 
 ## Use from the existing Kit
 
-Install the updated Kit for the selected project. Place a trusted JSON lock outside the inspected project, and forward its absolute path through `GF_ANALYZER_LOCK` to the process that calls `gf_ai_project.py`. Add an empty `.gf/gf-analyzer.required` file when switching a project so a launcher that strips the environment cannot accidentally select the previous implementation. The marker alone cannot select or launch a program. Do not pass a lock from an untrusted checkout.
+Install the updated Kit for the selected project. Place a trusted JSON lock outside the inspected project, and forward its absolute path through `GF_ANALYZER_LOCK` to the process that calls `gf_ai_project.py`. Kit 11 requires the host lock for every project inspection, even if no modules are configured. Do not pass a lock from an untrusted checkout.
 
 ```json
 {
@@ -36,7 +36,9 @@ Install the updated Kit for the selected project. Place a trusted JSON lock outs
 
 Use canonical absolute host paths, including the drive letter on Windows. Select one lock per project. Run `validate` and `context` through the normal project checks. The aggregate retains its 0/1 contract and all unrelated checks. An unavailable or invalid analyzer blocks the aggregate and leaves coverage incomplete. Never replace a failed result with a Python scan. The existing Kit still needs Python. Keep the project's own resource gate and file-specific source checks.
 
-Unmigrated projects keep their previously pinned installation. The lock selects one scanner for the current invocation. The legacy scan remains available during acceptance for unmigrated consumers only. After each consumer has passed the comparison and moved, retire that path in the new distribution. Roll back through a reviewed change that restores the old Kit, launcher, marker and lock together. Keep shared helpers such as `lex_gdscript` for their existing callers.
+Unmigrated projects stay on their pinned Kit 10. Kit 11 only ships the Rust module-scan integration. The previous scanner is a frozen test oracle outside the addon. Project-specific Python callers can still use `gf_ai.dependencies.lex_gdscript`. Roll back by restoring the previous Kit, launcher and host configuration together.
+
+The contract argument is a project-relative host file path such as `.gf/intent[pc].json`. Exit 2 responses carry an `error_code` for diagnosis. Kit forwards only known error categories and rejects the result. Static `preload` paths resolve from the source directory or the explicit `res://` root. Relative strings in ordinary text, dynamic expressions or other objects' methods do not establish such an edge.
 
 ## Scope and limits
 

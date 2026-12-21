@@ -9,6 +9,8 @@ Use the installed GF version and the project's declared intent as the source of 
 
 ## Start
 
+Kit 11 project inspection requires the host to set `GF_ANALYZER_LOCK` to a trusted absolute path outside the project. Keep the same selection for CLI and MCP. If the lock or analyzer is unavailable, report incomplete coverage and restore the pinned host configuration. Projects without a deployed analyzer must stay on their existing Kit 10 installation.
+
 1. Locate the Godot project root. Prefer the bundled `gf_project_context` MCP tool when it is available.
 2. If MCP is unavailable, use one CLI from the same kit version:
 

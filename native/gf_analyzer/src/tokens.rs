@@ -20,12 +20,13 @@ pub fn lex(data: &str, ext: &str) -> Vec<Token> {
     let mut out = Vec::new();
     let mut chars = data.char_indices().peekable();
     let mut line = 1;
-    let mut start = 0;
+    // At most one prefix scan per line, even for many consecutive literals.
+    let mut shader_start = Some(0);
     while let Some((offset, c)) = chars.next() {
         let tail = &data[offset..];
         if c == '\n' {
             line += 1;
-            start = offset + 1;
+            shader_start = Some(offset + 1);
             continue;
         }
         if (!shader && (c == '#' || (!gd && c == ';'))) || (shader && tail.starts_with("//")) {
@@ -33,6 +34,7 @@ pub fn lex(data: &str, ext: &str) -> Vec<Token> {
             continue;
         }
         if shader && tail.starts_with("/*") {
+            shader_start = None;
             chars.next();
             while let Some((_, ch)) = chars.next() {
                 if ch == '\n' {
@@ -54,7 +56,11 @@ pub fn lex(data: &str, ext: &str) -> Vec<Token> {
                 chars.next();
                 chars.next();
             }
-            let kind = if shader && c == '"' && data[start..offset].trim() == "#include" {
+            let kind = if shader
+                && shader_start
+                    .take()
+                    .is_some_and(|start| c == '"' && data[start..offset].trim() == "#include")
+            {
                 Kind::Include
             } else if raw {
                 Kind::Raw
@@ -103,7 +109,7 @@ pub fn lex(data: &str, ext: &str) -> Vec<Token> {
                 value: data[offset..end].to_owned(),
                 line,
             });
-        } else if !shader && "().,=".contains(c) {
+        } else if !shader && "().,=+%".contains(c) {
             out.push(Token {
                 kind: Kind::Punct,
                 value: c.to_string(),
@@ -126,6 +132,7 @@ pub fn confidence(
     ext: &str,
     before: &[Token],
     token: &Token,
+    next: Option<&Token>,
     lines: &[&str],
 ) -> Option<&'static str> {
     if token.kind == Kind::Include {
@@ -145,6 +152,12 @@ pub fn confidence(
         return None;
     }
     let name = t[t.len() - 2].value.as_str();
+    if name == "preload"
+        && !is(t, 3, Kind::Punct, ".")
+        && next.is_some_and(|n| n.kind == Kind::Punct && n.value == ")")
+    {
+        return Some("preload");
+    }
     let load = if is(t, 3, Kind::Punct, ".") {
         matches!(name, "load" | "load_threaded_request" | "load_threaded_get")
             && is(t, 4, Kind::Name, "ResourceLoader")
@@ -166,7 +179,7 @@ mod tests {
             .iter()
             .enumerate()
             .filter(|(_, t)| matches!(t.kind, Kind::Text | Kind::Raw))
-            .map(|(i, t)| (t.line, confidence(".gd", &ts[..i], t, &[])))
+            .map(|(i, t)| (t.line, confidence(".gd", &ts[..i], t, ts.get(i + 1), &[])))
             .collect();
         assert_eq!(
             results,
@@ -175,9 +188,21 @@ mod tests {
                 (2, None),
                 (3, None),
                 (4, None),
-                (5, Some("resource_load"))
+                (5, Some("preload"))
             ]
         );
+    }
+    #[test]
+    fn long_shader_line_only_has_one_directive_prefix() {
+        let input = format!(
+            "{}{}\n  #include \"ok\" \"not-an-include\"\n",
+            " ".repeat(131072),
+            "\"x\"".repeat(43690)
+        );
+        let ts = lex(&input, ".gdshaderinc");
+        let includes: Vec<_> = ts.iter().filter(|t| t.kind == Kind::Include).collect();
+        assert_eq!(includes.len(), 1);
+        assert_eq!(includes[0].value, "ok");
     }
     #[test]
     fn shader_comments_and_relative_includes() {

@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import api_policy, catalog, dependencies, documentation, native_modules
+from . import api_policy, catalog, documentation, native_modules
 from .constants import DEFAULT_CONTRACT_PATH, DEFAULT_SNAPSHOT_PATH, SCHEMA_ROOT, SNAPSHOT_SCHEMA_VERSION, TOOL_VERSION
 from .contract import load_contract
 from .paths import DEFAULT_MAX_JSON_BYTES, atomic_write_json, read_bounded_bytes, read_json_object, resolve_project_path, strict_json_loads
@@ -60,24 +60,24 @@ def inspect_project(
 	contract_relative_path: str = DEFAULT_CONTRACT_PATH,
 ) -> ProjectInspection:
 	"""Capture intent once, then derive all project judgments from that generation."""
-	selected = native_modules.selected(project_root)
 	captured: list[bytes] = []
-	result = (
-		load_contract(project_root, contract_relative_path, captured=captured)
-		if selected else load_contract(project_root, contract_relative_path)
-	)
+	result = load_contract(project_root, contract_relative_path, captured=captured)
 	contract_json = json.dumps(result, ensure_ascii=False, allow_nan=False)
-	native = None
-	if selected and result["ok"]:
+	if result["ok"]:
 		try:
 			pin = native_modules.selection(project_root)
 			native = native_modules.run(pin, project_root, contract_relative_path, captured[0], result["contract"])
 		except (OSError, ValueError, RuntimeError) as exc:
 			# Keep unrelated diagnostics and the v6 JSON positions. Never run a second scanner.
 			native = {
-				"module_dependency_analysis": dependencies.unavailable_module_analysis(result["contract"]),
+				"module_dependency_analysis": native_modules.unavailable_report(result["contract"]),
 				"issues": [_issue("error", "module_analyzer_unavailable", contract_relative_path, str(exc))],
 			}
+	else:
+		native = {
+			"module_dependency_analysis": native_modules.unavailable_report(result.get("contract", {}), invalid_contract=True),
+			"issues": [],
+		}
 	observed = _build_snapshot_from_contract(project_root, contract_relative_path, json.loads(contract_json), native)
 	return ProjectInspection(contract_json, json.dumps(observed, ensure_ascii=False, allow_nan=False))
 
@@ -94,7 +94,7 @@ def _build_snapshot_from_contract(
 	project_root: Path,
 	contract_relative_path: str,
 	contract_result: dict[str, Any],
-	native: dict[str, Any] | None = None,
+	native: dict[str, Any],
 ) -> dict[str, Any]:
 	"""All dependent judgments consume the same identity-pinned contract bytes."""
 	contract_data = contract_result.get("contract", {})
@@ -143,11 +143,6 @@ def _build_snapshot_from_contract(
 		and api_package_policy_analysis.get("status") != "catalog_invalid"
 	) else []
 	declared_roots = _declared_roots(project_root, contract_data) if contract_result.get("ok") else []
-	module_dependency_analysis = native["module_dependency_analysis"] if native is not None else dependencies.analyze_module_dependencies(
-		project_root,
-		contract_data,
-		contract_valid=bool(contract_result.get("ok")),
-	)
 	try:
 		from .adapters import agent_status
 
@@ -163,10 +158,9 @@ def _build_snapshot_from_contract(
 		catalog_report,
 		capability_readiness,
 		declared_roots,
-		module_dependency_analysis,
 		api_package_policy_analysis,
 		documentation_reference_analysis,
-		native_issues=native["issues"] if native is not None else None,
+		native_issues=native["issues"],
 	)
 	return {
 		"schema_version": SNAPSHOT_SCHEMA_VERSION,
@@ -219,7 +213,7 @@ def _build_snapshot_from_contract(
 			"api_package_policy_analysis": api_package_policy_analysis,
 			"documentation_reference_analysis": documentation_reference_analysis,
 			"declared_roots": declared_roots,
-			"module_dependency_analysis": module_dependency_analysis,
+			"module_dependency_analysis": native["module_dependency_analysis"],
 		},
 		"agents": {
 			"installed": agent_report.get("installed", []),
@@ -313,11 +307,10 @@ def _build_drift(
 	catalog_report: dict[str, Any],
 	capability_readiness: list[dict[str, Any]],
 	declared_roots: list[dict[str, Any]],
-	module_dependency_analysis: dict[str, Any],
 	api_package_policy_analysis: dict[str, Any],
 	documentation_reference_analysis: dict[str, Any],
 	*,
-	native_issues: list[dict[str, str]] | None = None,
+	native_issues: list[dict[str, str]],
 ) -> dict[str, Any]:
 	issues: list[dict[str, str]] = []
 	for item in contract_result.get("issues", []):
@@ -389,9 +382,7 @@ def _build_drift(
 			if isinstance(unknown, dict) and unknown.get("blocking") is True:
 				unknown_id = str(unknown.get("id", "unknown"))
 				issues.append(_issue("error", "blocking_unknown", unknown_id, f"Project contract still has a blocking unknown: {unknown_id}."))
-		issues.extend(native_issues if native_issues is not None else _module_dependency_drift_issues(
-			contract_data, module_dependency_analysis,
-		))
+		issues.extend(native_issues)
 	issues.extend(_api_package_policy_drift_issues(api_package_policy_analysis))
 	issues.extend(_documentation_reference_drift_issues(documentation_reference_analysis))
 	error_count = sum(1 for issue in issues if issue["severity"] == "error")
@@ -651,127 +642,6 @@ def _declared_roots(project_root: Path, contract_data: dict[str, Any]) -> list[d
 	return result
 
 
-def _module_dependency_drift_issues(
-	contract_data: dict[str, Any],
-	analysis: dict[str, Any],
-) -> list[dict[str, str]]:
-	issues: list[dict[str, str]] = []
-	status = str(analysis.get("status", "partial"))
-	if status not in ("complete", "not_configured"):
-		issues.append(_issue(
-			"error",
-			"module_dependency_analysis_incomplete",
-			"$.architecture",
-			(
-				"Observed module/adapter dependency and path-role analysis is incomplete "
-				f"(status={status}, truncated={bool(analysis.get('truncated'))}, "
-				f"unreadable_files={int(analysis.get('unreadable_file_count', 0))}, "
-				f"missing_roots={int(analysis.get('missing_root_count', 0))}, "
-				f"unsafe_paths={int(analysis.get('unsafe_path_count', 0))}, "
-				f"missing_owned_resources={int(analysis.get('missing_owned_resource_count', 0))}, "
-				f"unsafe_owned_resources={int(analysis.get('unsafe_owned_resource_count', 0))}, "
-				f"partial_path_roles={int(analysis.get('partial_path_role_count', 0))}, "
-				f"ambiguous_classes={int(analysis.get('ambiguous_class_name_count', 0))})."
-			),
-		))
-
-	scan_root_violation_count = int(analysis.get("path_role_dependency_violation_count", 0))
-	scan_root_violations = [
-		item
-		for item in analysis.get("path_role_dependency_violations", [])
-		if isinstance(item, dict)
-	]
-	for item in scan_root_violations:
-		source_path = str(item.get("source_path", "$.architecture.path_roles"))
-		source_module = str(item.get("source_module", ""))
-		target_path = str(item.get("target_path", ""))
-		target_module = str(item.get("target_module", ""))
-		line = int(item.get("line", 0))
-		issues.append(_issue(
-			"error",
-			"undeclared_scan_root_dependency",
-			source_path,
-			f"Module {source_module!r} uses scan root {target_path!r} at "
-			f"{source_path}:{line}, but covered module/adapter component {target_module!r} is neither "
-			"self-owned nor declared in allowed_dependencies.",
-		))
-	if scan_root_violation_count > len(scan_root_violations):
-		issues.append(_issue(
-			"error",
-			"undeclared_scan_root_dependency",
-			"$.architecture.path_roles",
-			f"Scan-root dependency evidence omitted "
-			f"{scan_root_violation_count - len(scan_root_violations)} bounded observation(s).",
-		))
-
-	for item in analysis.get("ambiguous_class_names", []):
-		if not isinstance(item, dict):
-			continue
-		class_name = str(item.get("class_name", ""))
-		paths = [str(path) for path in item.get("paths", []) if isinstance(path, str)]
-		issues.append(_issue(
-			"error",
-			"ambiguous_project_class_name",
-			paths[0] if paths else "$.architecture.modules",
-			f"Project class_name {class_name!r} has multiple module/adapter owners: {', '.join(paths)}.",
-		))
-
-	modules = _module_contract_map(contract_data)
-	for edge in analysis.get("edges", []):
-		if not isinstance(edge, dict):
-			continue
-		source_module = str(edge.get("source_module", ""))
-		target_module = str(edge.get("target_module", ""))
-		source_contract = modules.get(source_module, {})
-		allowed = _string_values(source_contract.get("allowed_dependencies", []))
-		forbidden = _string_values(source_contract.get("forbidden_dependencies", []))
-		evidence_path, evidence_text = _dependency_edge_evidence(edge)
-		if target_module in forbidden:
-			issues.append(_issue(
-				"error",
-				"forbidden_module_dependency",
-				evidence_path,
-				f"Module {source_module!r} depends on forbidden module/adapter target "
-				f"{target_module!r}.{evidence_text}",
-			))
-		elif target_module not in allowed:
-			issues.append(_issue(
-				"error",
-				"undeclared_module_dependency",
-				evidence_path,
-				f"Module {source_module!r} depends on undeclared module/adapter target "
-				f"{target_module!r}.{evidence_text}",
-			))
-
-	for component in analysis.get("cycles", []):
-		if not isinstance(component, list):
-			continue
-		module_ids = [str(module_id) for module_id in component]
-		issues.append(_issue(
-			"error",
-			"observed_module_dependency_cycle",
-			"$.architecture.modules",
-			f"Observed module dependency cycle members: {', '.join(module_ids)}.",
-		))
-
-	unowned_count = int(analysis.get("unowned_reference_count", 0))
-	if unowned_count > 0:
-		references = analysis.get("unowned_references", [])
-		first = references[0] if isinstance(references, list) and references else {}
-		source_path = str(first.get("source_path", "$.architecture.modules")) if isinstance(first, dict) else "$.architecture.modules"
-		target_path = str(first.get("target_path", "")) if isinstance(first, dict) else ""
-		line = int(first.get("line", 0)) if isinstance(first, dict) else 0
-		detail = f" First evidence: {source_path}:{line} -> {target_path}." if target_path else ""
-		issues.append(_issue(
-			"warning",
-			"unowned_project_resource_reference",
-			source_path,
-			f"Declared modules reference {unowned_count} project resource path(s) outside "
-			f"module/adapter ownership.{detail}",
-		))
-	return issues
-
-
 def _module_contract_map(contract_data: dict[str, Any]) -> dict[str, dict[str, Any]]:
 	architecture = contract_data.get("architecture", {})
 	if not isinstance(architecture, dict):
@@ -784,18 +654,6 @@ def _module_contract_map(contract_data: dict[str, Any]) -> dict[str, dict[str, A
 		for module in modules
 		if isinstance(module, dict)
 	}
-
-
-def _dependency_edge_evidence(edge: dict[str, Any]) -> tuple[str, str]:
-	evidence = edge.get("evidence", [])
-	if not isinstance(evidence, list) or not evidence or not isinstance(evidence[0], dict):
-		return "$.architecture.modules", ""
-	first = evidence[0]
-	source_path = str(first.get("source_path", "$.architecture.modules"))
-	line = int(first.get("line", 0))
-	kind = str(first.get("kind", "reference"))
-	symbol = str(first.get("symbol", ""))
-	return source_path, f" Evidence: {source_path}:{line} {kind} {symbol!r}."
 
 
 def read_project_godot_version(project_root: Path) -> str:

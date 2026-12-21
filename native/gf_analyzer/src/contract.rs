@@ -242,8 +242,8 @@ impl Plan {
         for adapter in records(&d["framework"], "adapter_boundaries", 40)? {
             let id = adapter["id"]
                 .as_str()
-                .filter(|s| !s.is_empty())
-                .ok_or("missing adapter id")?
+                .filter(|s| valid_id(s))
+                .ok_or("invalid adapter id")?
                 .to_string();
             if !ids.insert(id.clone()) {
                 return Err("duplicate adapter id".into());

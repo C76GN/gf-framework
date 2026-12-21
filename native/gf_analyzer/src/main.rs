@@ -53,7 +53,8 @@ fn args() -> Result<Input> {
         return Err("invalid project root".into());
     }
     let contract = contract.unwrap_or_else(|| ".gf/project_contract.json".into());
-    if !contract::portable(&format!("res://{contract}")) {
+    // This is a host file name, not a v6 resource-ownership pattern.
+    if contract.contains([':', '\\']) || contract.split('/').any(|s| matches!(s, "" | "." | "..")) {
         return Err("invalid relative contract path".into());
     }
     Ok(Input {
@@ -64,35 +65,48 @@ fn args() -> Result<Input> {
     })
 }
 
-fn execute(input: Input) -> Result<(Value, u8)> {
-    let root = std::fs::canonicalize(&input.project).map_err(|e| e.to_string())?;
+struct Failure(&'static str, String);
+
+fn execute(input: Input) -> std::result::Result<(Value, u8), Failure> {
+    let root = std::fs::canonicalize(&input.project)
+        .map_err(|e| Failure("project_unavailable", e.to_string()))?;
     let path = root.join(&input.contract);
     let bytes = read_contract(&root, &path)?;
     let digest = sha(&bytes);
     if input.expected.as_ref().is_some_and(|e| e != &digest) {
-        return Err("contract digest mismatch".into());
+        return Err(Failure(
+            "contract_digest_mismatch",
+            "contract digest mismatch".into(),
+        ));
     }
-    let data = contract::parse(&bytes)?;
+    let data = contract::parse(&bytes).map_err(|e| Failure("invalid_contract", e))?;
     let mut issues = vec![];
-    let plan = contract::Plan::from_json(&data, &mut issues)?;
+    let plan = contract::Plan::from_json(&data, &mut issues)
+        .map_err(|e| Failure("invalid_contract", e))?;
     let mut inventory = files::Inventory::new(&root);
     let invalid = !issues.is_empty();
     if !invalid {
-        inventory.collect(&plan)?;
+        inventory
+            .collect(&plan)
+            .map_err(|e| Failure("scan_failed", e))?;
     }
-    let report = graph::analyze(&plan, &inventory, invalid, &mut issues)?;
+    let report = graph::analyze(&plan, &inventory, invalid, &mut issues)
+        .map_err(|e| Failure("scan_failed", e))?;
     if read_contract(&root, &path)? != bytes {
-        return Err("contract changed during analysis".into());
+        return Err(Failure(
+            "contract_changed",
+            "contract changed during analysis".into(),
+        ));
     }
-    inventory.verify()?;
+    inventory.verify().map_err(|e| Failure("scan_changed", e))?;
     let ok = !issues.iter().any(|i| i["severity"] == "error");
-    let status = report["status"].as_str().ok_or("missing analysis status")?;
+    let status = report["status"].as_str().unwrap_or_default();
     let label = match status {
         "not_configured" => "未配置",
         "complete" => "扫描完整",
         "partial" => "扫描不完整",
         "contract_invalid" => "契约无效",
-        _ => return Err("unknown analysis status".into()),
+        _ => return Err(Failure("report_failed", "unknown analysis status".into())),
     };
     let mut res = json!({
         "protocol_version": PROTOCOL,
@@ -109,22 +123,27 @@ fn execute(input: Input) -> Result<(Value, u8)> {
     });
     // The protocol only contains integer counts and UTF-8 strings. Hash the compact
     // sorted object before adding the checksum, so truncation or edits fail closed.
-    res["result_sha256"] = sha(&serde_json::to_vec(&res).map_err(|e| e.to_string())?).into();
+    res["result_sha256"] =
+        sha(&serde_json::to_vec(&res).map_err(|e| Failure("report_failed", e.to_string()))?).into();
     Ok((res, if ok { 0 } else { 1 }))
 }
 
-fn read_contract(root: &Path, path: &Path) -> Result<Vec<u8>> {
-    files::read_bounded(root, path, 1024 * 1024).map_err(|e| format!("contract unavailable: {e}"))
+fn read_contract(root: &Path, path: &Path) -> std::result::Result<Vec<u8>, Failure> {
+    files::read_bounded(root, path, 1024 * 1024)
+        .map_err(|e| Failure("contract_unavailable", e.to_string()))
 }
 
 fn main() -> ExitCode {
-    let (result, exit) = args().and_then(execute).unwrap_or_else(|message| {
-        let failure = json!({
-            "ok": false, "status": "tool_error", "protocol_version": PROTOCOL,
-            "tool_version": VERSION, "message": message
+    let (result, exit) = args()
+        .map_err(|e| Failure("invalid_arguments", e))
+        .and_then(execute)
+        .unwrap_or_else(|Failure(code, message)| {
+            let failure = json!({
+                "ok": false, "status": "tool_error", "protocol_version": PROTOCOL,
+                "tool_version": VERSION, "error_code": code, "message": message
+            });
+            (failure, 2)
         });
-        (failure, 2)
-    });
     println!("{result}");
     ExitCode::from(exit)
 }

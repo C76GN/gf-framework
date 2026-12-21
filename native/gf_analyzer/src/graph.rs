@@ -84,12 +84,22 @@ struct Observations {
     roles: Sample,
     violations: Sample,
 }
-fn include(source: &str, raw: &str) -> Option<String> {
+fn resolve_literal(source: &str, raw: &str) -> Option<String> {
+    let absolute = raw.starts_with("res://");
+    let raw = raw.strip_prefix("res://").unwrap_or(raw);
+    if raw.contains(':') {
+        return None;
+    }
     if raw.is_empty() || raw.trim() != raw || raw.contains('\\') || raw.starts_with('/') {
         return None;
     }
-    let mut parts: Vec<_> = source[6..].split('/').collect();
-    parts.pop();
+    let mut parts: Vec<_> = if absolute {
+        vec![]
+    } else {
+        let mut parts: Vec<_> = source.strip_prefix("res://")?.split('/').collect();
+        parts.pop();
+        parts
+    };
     for p in raw.split('/') {
         match p {
             "" | "." => (),
@@ -138,13 +148,25 @@ impl Observations {
         line: usize,
         kind: Option<&'static str>,
     ) {
-        let resolved = if kind == Some("shader_include") && normal(raw).is_none() {
-            include(&file.path, raw)
-        } else {
-            None
+        let resolved =
+            if matches!(kind, Some("shader_include" | "preload")) && normal(raw).is_none() {
+                resolve_literal(&file.path, raw)
+            } else {
+                None
+            };
+        let Some(path) = resolved.or_else(|| normal(raw)) else {
+            return;
         };
-        let raw = resolved.as_deref().unwrap_or(raw);
-        let Some(path) = normal(raw) else { return };
+        let raw = if kind == Some("shader_include") {
+            &path
+        } else {
+            raw
+        };
+        let kind = if kind == Some("preload") {
+            Some("resource_load")
+        } else {
+            kind
+        };
         if reserved(&path) {
             return;
         }
@@ -297,7 +319,7 @@ pub fn analyze(
                     file,
                     &t.value,
                     t.line,
-                    confidence(&file.ext, &ts[..i], t, &lines),
+                    confidence(&file.ext, &ts[..i], t, ts.get(i + 1), &lines),
                 ),
                 _ => (),
             }

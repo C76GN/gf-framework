@@ -81,6 +81,56 @@ impl Drop for Project {
 }
 
 #[test]
+fn adapter_ids_use_the_v6_dependency_namespace() {
+    let mut p = Project::new();
+    p.data["framework"]["adapter_boundaries"] =
+        json!([{"id":"My SDK", "project_root":"res://adapters/sdk"}]);
+    let failure = p.check(2);
+    assert_eq!(failure["error_code"], "invalid_contract");
+    assert_eq!(failure["message"], "invalid adapter id");
+    assert!(failure.get("module_dependency_analysis").is_none());
+}
+
+#[test]
+fn preload_uses_the_source_directory_and_stays_in_res() {
+    let mut p = Project::new();
+    p.data["architecture"]["modules"][0]["allowed_dependencies"] = json!([]);
+    p.data["architecture"]["modules"][0]["forbidden_dependencies"] = json!(["game"]);
+    p.file("game/entry.gd", "extends RefCounted\nconst VALUE = 42\n");
+    for raw in [
+        "res://game/entry.gd",
+        "../game/entry.gd",
+        "res://app/../game/entry.gd",
+        "./../game/./entry.gd",
+    ] {
+        p.file(
+            "app/run.gd",
+            &format!("extends Node\nconst Entry = preload(\"{raw}\")\n"),
+        );
+        let report = p.check(1);
+        assert_eq!(report["issues"][0]["code"], "forbidden_module_dependency");
+        let evidence = &report["module_dependency_analysis"]["edges"][0]["evidence"][0];
+        assert_eq!(evidence["target_path"], "res://game/entry.gd");
+        assert_eq!(evidence["symbol"], raw);
+        assert_eq!(evidence["line"], 2);
+        assert_eq!(evidence["kind"], "resource_load");
+    }
+    p.file(
+        "app/run.gd",
+        r#"
+        var note = "../game/entry.gd"
+        var other = obj.preload("../game/entry.gd")
+        var dynamic = preload("../game/" + name)
+        var escaped = preload("../../game/entry.gd")
+        var external = preload("user://game/entry.gd")
+        var absolute = preload("/game/entry.gd")
+        var ordinary = load("../game/entry.gd")
+    "#,
+    );
+    assert_eq!(p.check(0)["module_dependency_analysis"]["edges"], json!([]));
+}
+
+#[test]
 fn declared_revoked_forbidden_and_cycles() {
     let mut p = Project::new();
     p.file("game/entry.gd", "class_name GameEntry\nextends Node\n");

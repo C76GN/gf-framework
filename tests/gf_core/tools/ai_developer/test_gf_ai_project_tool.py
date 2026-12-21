@@ -38,8 +38,10 @@ ISSUE_122_CONTRACT_FIXTURE_PATH = ISSUE_122_FIXTURE_ROOT / "project_contract_v5.
 ISSUE_122_ANALYSIS_FIXTURE_PATH = ISSUE_122_FIXTURE_ROOT / "documentation_reference_analysis_v8.json"
 sys.path.insert(0, str(ADDON_ROOT))
 sys.path.insert(0, str(TOOLS_ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from gf_ai import adapters, api_policy, catalog, cli, context_bundle, contract as contract_module, dependencies, documentation, feedback, mcp, migration, paths, schema, snapshot  # noqa: E402
+from gf_ai import adapters, api_policy, catalog, cli, context_bundle, contract as contract_module, documentation, feedback, mcp, migration, paths, schema, snapshot  # noqa: E402
+import v6_reference as dependencies  # noqa: E402
 from gf_ai.constants import (  # noqa: E402
 	ARTIFACT_POLICY_PATH,
 	CONTRACT_SCHEMA_VERSION,
@@ -180,9 +182,31 @@ class GFAIValidationPerformanceTests(unittest.TestCase):
 
 
 class GFAIDeveloperKitTest(unittest.TestCase):
+	@classmethod
+	def setUpClass(cls) -> None:
+		"""Exercise the real standalone binary, including tests that spawn the Kit CLI."""
+		host = tempfile.TemporaryDirectory(prefix="gf-ai-host-")
+		cls.addClassCleanup(host.cleanup)
+		cls.host = Path(host.name).resolve()
+		cls.lock = cls.host / "analyzer.lock.json"
+		target = cls.host / "target"
+		subprocess.run(
+			["cargo", "build", "--locked", "--release", "--target-dir", str(target)],
+			cwd=ROOT / "native/gf_analyzer", check=True,
+		)
+		binary = target / "release" / ("gf-analyzer.exe" if os.name == "nt" else "gf-analyzer")
+		cls.pin = {
+			"executable": str(binary), "sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
+			"tool_version": "0.1.0", "protocol_version": 1,
+		}
+
 	def setUp(self) -> None:
 		self._temporary = tempfile.TemporaryDirectory(prefix="gf-ai-kit-test-")
 		self.project_root = Path(self._temporary.name)
+		self.lock.write_text(json.dumps(dict(self.pin, project_root=str(self.project_root.resolve()))), encoding="utf-8")
+		host = mock.patch.dict(os.environ, {"GF_ANALYZER_LOCK": str(self.lock)})
+		host.start()
+		self.addCleanup(host.stop)
 		(self.project_root / "project.godot").write_text(
 			'[application]\nconfig/name="GF AI Test"\nconfig/features=PackedStringArray("4.5")\n',
 			encoding="utf-8",
@@ -457,7 +481,8 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 	def test_prerequisite_context_consumes_one_captured_contract_generation(self) -> None:
 		captured = load_contract(self.project_root)
 		contract_path = self.project_root / DEFAULT_CONTRACT_PATH
-		def capture_then_change(*_args: object) -> dict[str, Any]:
+		def capture_then_change(*_args: object, **kwargs: Any) -> dict[str, Any]:
+			kwargs["captured"].append(contract_path.read_bytes())
 			contract_path.write_text('{"changed": true}', encoding="utf-8")
 			return captured
 		with mock.patch.object(snapshot, "load_contract", side_effect=capture_then_change) as loader:
@@ -466,6 +491,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self.assertTrue(report["contract"]["ok"])
 		self.assertTrue(report["snapshot"]["contract"]["valid"])
 		self.assertEqual(report["contract"]["sha256"], report["snapshot"]["contract"]["sha256"])
+		self.assertIn("module_analyzer_unavailable", {i["code"] for i in report["snapshot"]["drift"]["issues"]})
 
 	def test_validation_transports_consume_one_contract_generation(self) -> None:
 		contract_path = self.project_root / DEFAULT_CONTRACT_PATH
@@ -496,8 +522,10 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 						result = response["result"]["structuredContent"]
 				self.assertEqual(len(reads), 1)
 				self.assertEqual(result["contract"], expected["contract"])
-				self.assertEqual(result["drift"], expected["snapshot"]["drift"])
-				self.assertEqual(result["ok"], expected["ok"])
+				self.assertFalse(result["ok"])
+				issues = result["drift"]["issues"]
+				self.assertEqual([i for i in issues if i["code"] != "module_analyzer_unavailable"], expected["snapshot"]["drift"]["issues"])
+				self.assertEqual(sum(i["code"] == "module_analyzer_unavailable" for i in issues), 1)
 
 	def test_prerequisite_unreadable_or_missing_contract_does_not_invent_policy(self) -> None:
 		contract_path = self.project_root / DEFAULT_CONTRACT_PATH
@@ -2389,7 +2417,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 
 		report = snapshot.build_snapshot(self.project_root)
 
-		self.assertEqual(TOOL_VERSION, "10.0.0")
+		self.assertEqual(TOOL_VERSION, "11.0.0")
 		self.assertEqual(CONTRACT_SCHEMA_VERSION, 6)
 		self.assertEqual(SNAPSHOT_SCHEMA_VERSION, 10)
 		self.assertEqual(report["schema_version"], 10)
@@ -3381,7 +3409,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		report = snapshot.build_snapshot(self.project_root)
 		analysis = report["project"]["documentation_reference_analysis"]
 		codes = {item["code"] for item in report["drift"]["issues"]}
-		self.assertEqual(TOOL_VERSION, "10.0.0")
+		self.assertEqual(TOOL_VERSION, "11.0.0")
 		self.assertEqual(CONTRACT_SCHEMA_VERSION, 6)
 		self.assertEqual(SNAPSHOT_SCHEMA_VERSION, 10)
 		self.assertEqual(report["schema_version"], 10)
@@ -3513,12 +3541,14 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self.assertTrue(report["drift"]["ok"], report["drift"])
 		self.assertEqual(validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"), [])
 
-		with mock.patch.object(dependencies, "MAX_EDGE_EVIDENCE", 1):
-			bounded_report = snapshot.build_snapshot(self.project_root)
+		(self.project_root / "features/tools/write_reports.gd").write_text(
+			"".join(f'const R{i} := "res://generated/reports/{i}.json"\n' for i in range(13)), encoding="utf-8",
+		)
+		bounded_report = snapshot.build_snapshot(self.project_root)
 		bounded_edge = bounded_report["project"]["module_dependency_analysis"]["edges"][0]
 
-		self.assertEqual(bounded_edge["reference_count"], 2)
-		self.assertEqual(len(bounded_edge["evidence"]), 1)
+		self.assertEqual(bounded_edge["reference_count"], 13)
+		self.assertEqual(len(bounded_edge["evidence"]), 12)
 		self.assertTrue(bounded_edge["evidence_truncated"])
 		self.assertEqual(
 			validate_schema_file(bounded_report, SCHEMA_ROOT / "project_snapshot.schema.json"),
@@ -4059,24 +4089,23 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self._set_adapter_boundaries([self._adapter("platform_adapter")])
 		adapter_root = self.project_root / "adapters/platform_adapter"
 		adapter_root.mkdir(parents=True)
-		(adapter_root / "large.tres").write_text("x" * 256, encoding="utf-8")
+		oversize = b"x" * (2 * 1024 * 1024 + 1)
+		(adapter_root / "large.tres").write_bytes(oversize)
 		(self.project_root / "features/core/source.gd").write_text(
 			"extends Node\n",
 			encoding="utf-8",
 		)
 
-		with mock.patch.object(dependencies, "MAX_DEPENDENCY_FILE_BYTES", 32):
-			report = snapshot.build_snapshot(self.project_root)
+		report = snapshot.build_snapshot(self.project_root)
 		analysis = report["project"]["module_dependency_analysis"]
 
 		self.assertEqual(analysis["status"], "complete")
 		self.assertEqual(analysis["scanned_file_count"], 1)
 		self.assertEqual(analysis["oversized_file_count"], 0)
 
-		(adapter_root / "large.gd").write_text("x" * 256, encoding="utf-8")
-		with mock.patch.object(dependencies, "MAX_DEPENDENCY_FILE_BYTES", 32):
-			oversized_report = snapshot.build_snapshot(self.project_root)
-			oversized_analysis = oversized_report["project"]["module_dependency_analysis"]
+		(adapter_root / "large.gd").write_bytes(oversize)
+		oversized_report = snapshot.build_snapshot(self.project_root)
+		oversized_analysis = oversized_report["project"]["module_dependency_analysis"]
 
 		self.assertEqual(oversized_analysis["status"], "partial")
 		self.assertFalse(oversized_analysis["complete"])
@@ -4327,17 +4356,14 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		)
 
 		(self.project_root / "features/core/unowned.gd").write_text(
-			"extends Node\n"
-			'const FIRST = preload("res://outside/first.tres")\n'
-			'const SECOND = preload("res://outside/second.tres")\n',
+			"".join(f'const R{i} = preload("res://outside/{i}.tres")\n' for i in range(101)),
 			encoding="utf-8",
 		)
-		with mock.patch.object(dependencies, "MAX_UNOWNED_REFERENCE_EVIDENCE", 1):
-			bounded_report = snapshot.build_snapshot(self.project_root)
-			bounded_analysis = bounded_report["project"]["module_dependency_analysis"]
+		bounded_report = snapshot.build_snapshot(self.project_root)
+		bounded_analysis = bounded_report["project"]["module_dependency_analysis"]
 
-		self.assertEqual(bounded_analysis["unowned_reference_count"], 2)
-		self.assertEqual(len(bounded_analysis["unowned_references"]), 1)
+		self.assertEqual(bounded_analysis["unowned_reference_count"], 101)
+		self.assertEqual(len(bounded_analysis["unowned_references"]), 100)
 		self.assertTrue(bounded_analysis["unowned_references_truncated"])
 
 	def test_module_dependency_analysis_preserves_literal_resource_path_characters(self) -> None:
@@ -4454,10 +4480,12 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self.assertNotIn("unowned_project_resource_reference", drift_codes)
 		self.assertEqual(validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"), [])
 
-		with mock.patch.object(dependencies, "MAX_OWNED_RESOURCE_REFERENCE_EVIDENCE", 1):
-			bounded_analysis = snapshot.build_snapshot(self.project_root)["project"]["module_dependency_analysis"]
-		self.assertEqual(bounded_analysis["owned_resource_reference_count"], 2)
-		self.assertEqual(len(bounded_analysis["owned_resource_references"]), 1)
+		(self.project_root / "features/core/project_metadata.gd").write_text(
+			"".join(f'const R{i} = "res://project.godot"\n' for i in range(101)), encoding="utf-8",
+		)
+		bounded_analysis = snapshot.build_snapshot(self.project_root)["project"]["module_dependency_analysis"]
+		self.assertEqual(bounded_analysis["owned_resource_reference_count"], 101)
+		self.assertEqual(len(bounded_analysis["owned_resource_references"]), 100)
 		self.assertTrue(bounded_analysis["owned_resource_references_truncated"])
 
 	def test_module_dependency_analysis_fails_closed_for_invalid_owned_resources(self) -> None:
@@ -4785,7 +4813,13 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		(self.project_root / "features/shared/b.gd").write_text("extends Node\n", encoding="utf-8")
 
 		with mock.patch.object(dependencies, "MAX_DEPENDENCY_FILES", 1):
-			report = snapshot.build_snapshot(self.project_root)
+			historical = dependencies.analyze_module_dependencies(
+				self.project_root, load_contract(self.project_root)["contract"], contract_valid=True,
+			)
+		self.assertEqual(historical["status"], "partial")
+		self.assertTrue(historical["truncated"])
+		(self.project_root / "features/core/a.gd").write_bytes(b" " * (2 * 1024 * 1024 + 1))
+		report = snapshot.build_snapshot(self.project_root)
 
 		analysis = report["project"]["module_dependency_analysis"]
 		self.assertEqual(analysis["status"], "partial")
@@ -4837,7 +4871,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 	def test_issue_122_protocol_versions_are_frozen(self) -> None:
 		self.assertEqual(
 			(TOOL_VERSION, SNAPSHOT_SCHEMA_VERSION, CONTRACT_SCHEMA_VERSION),
-			("10.0.0", 10, 6),
+			("11.0.0", 10, 6),
 		)
 
 	def test_issue_122_schema_identifiers_and_closed_protocol_enums_are_frozen(self) -> None:
@@ -5645,7 +5679,6 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 				contract,
 				contract_valid=True,
 			)
-			bounded_report = snapshot.build_snapshot(self.project_root)
 		self.assertEqual(bounded["path_role_dependency_violation_count"], 3)
 		self.assertTrue(bounded["path_role_dependency_violations_truncated"])
 		self.assertEqual(len(bounded["path_role_dependency_violations"]), 1)
@@ -5653,13 +5686,21 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			bounded["path_role_dependency_violations"][0]["target_module"],
 			"core",
 		)
+		scan = self.project_root / "tests/verification/test_scan.gd"
+		original = scan.read_bytes()
+		scan.write_text("".join(f'const ROOT{i} := "res://features"\n' for i in range(34)), encoding="utf-8")
+		bounded_report = snapshot.build_snapshot(self.project_root)
+		scan.write_bytes(original)
+		observed = bounded_report["project"]["module_dependency_analysis"]
+		self.assertEqual(observed["path_role_dependency_violation_count"], 102)
+		self.assertTrue(observed["path_role_dependency_violations_truncated"])
 		bounded_drift_issues = [
 			item
 			for item in bounded_report["drift"]["issues"]
 			if item["code"] == "undeclared_scan_root_dependency"
 		]
 		self.assertFalse(bounded_report["drift"]["ok"])
-		self.assertEqual(len(bounded_drift_issues), 2)
+		self.assertEqual(len(bounded_drift_issues), 101)
 		self.assertEqual(
 			validate_schema_file(bounded_report, SCHEMA_ROOT / "project_snapshot.schema.json"),
 			[],
@@ -11211,7 +11252,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 					encoding="utf-8",
 				)
 			return real_lex(source)
-		with mock.patch.object(dependencies, "lex_gdscript", side_effect=mutate_after_read):
+		with mock.patch.object(api_policy.dependencies, "lex_gdscript", side_effect=mutate_after_read):
 			analysis = api_policy.analyze_api_package_policy(
 				self.project_root,
 				load_contract(self.project_root),

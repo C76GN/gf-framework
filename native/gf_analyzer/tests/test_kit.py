@@ -14,8 +14,10 @@ from unittest import mock
 REPO = Path(__file__).resolve().parents[3]
 KIT = REPO / "addons/gf/tools/ai_developer"
 sys.path.insert(0, str(KIT))
+sys.path.insert(0, str(REPO / "tests/gf_core/tools/ai_developer"))
 
 from gf_ai import catalog, dependencies, native_modules, snapshot
+from v6_reference import reference_report
 
 
 def digest(raw):
@@ -64,13 +66,12 @@ class AggregateTest(unittest.TestCase):
         self.put(self.path, json.dumps(self.contract, ensure_ascii=False, indent=2) + "\n")
 
     def inspect(self):
-        with mock.patch.object(dependencies, "analyze_module_dependencies", side_effect=AssertionError("fallback")):
-            return snapshot.inspect_project(self.root, self.path)
+        self.assertFalse(hasattr(dependencies, "analyze_module_dependencies"))
+        return snapshot.inspect_project(self.root, self.path)
 
     def compare(self, expected_ok=True, status="complete"):
         self.save()
-        with mock.patch.dict(os.environ):
-            del os.environ["GF_ANALYZER_LOCK"]
+        with mock.patch.object(native_modules, "run", side_effect=reference_report):
             before = snapshot.inspect_project(self.root, self.path)
         after = self.inspect()
         self.assertEqual(before.validation_result(), after.validation_result())
@@ -187,9 +188,10 @@ class AggregateTest(unittest.TestCase):
         self.assertFalse(result["ok"])
         codes = {i["code"] for i in result["drift"]["issues"]}
         self.assertTrue({"catalog_framework_mismatch", "module_analyzer_unavailable"}.issubset(codes))
-        self.put(".gf/gf-analyzer.required", "")
         del os.environ["GF_ANALYZER_LOCK"]
-        self.assertFalse(self.inspect().validation_result()["ok"])
+        report = self.inspect().validation_result()
+        self.assertFalse(report["ok"])
+        self.assertIn("module_analyzer_unavailable", [i["code"] for i in report["drift"]["issues"]])
 
     def test_reject_stale_corrupt_incompatible_and_inconsistent_responses(self):
         original = subprocess.run
@@ -235,7 +237,43 @@ class AggregateTest(unittest.TestCase):
                 self.assertFalse(report["project"]["module_dependency_analysis"]["complete"])
                 self.assertIn("module_analyzer_unavailable", [i["code"] for i in report["drift"]["issues"]])
 
+    def test_host_contract_path_and_relative_preload(self):
+        self.path = ".gf/intent[pc].json"
+        self.compare()
+        self.app["allowed_dependencies"].clear()
+        self.app["forbidden_dependencies"] = ["game"]
+        self.save()
+        for path in ("../game/entry.gd", "res://app/../game/entry.gd"):
+            self.put("app/view.gd", f'const Entry = preload("{path}")\n')
+            reply = self.inspect().snapshot_result()
+            self.assertIn("forbidden_module_dependency", [i["code"] for i in reply["drift"]["issues"]])
+            edge = reply["project"]["module_dependency_analysis"]["edges"][0]
+            self.assertEqual(edge["evidence"][0]["target_path"], "res://game/entry.gd")
+
+    def test_exit_two_preserves_only_recognized_failure_categories(self):
+        original = subprocess.run
+
+        def change(args, **kwargs):
+            self.put(self.path, "{}")
+            return original(args, **kwargs)
+
+        with mock.patch.object(native_modules.subprocess, "run", side_effect=change):
+            report = self.inspect().validation_result()
+        self.assertFalse(report["ok"])
+        issue = next(i for i in report["drift"]["issues"] if i["code"] == "module_analyzer_unavailable")
+        self.assertIn("contract_digest_mismatch", issue["message"])
+        self.assertEqual(native_modules._failure_category(b'{"error_code":"invalid_arguments"}'), "invalid_error_response")
+
+    def test_missing_lock_blocks_an_otherwise_valid_project(self):
+        del os.environ["GF_ANALYZER_LOCK"]
+        with mock.patch.object(native_modules.subprocess, "run", side_effect=AssertionError("unexpected execution")):
+            snapshot_data = self.inspect().snapshot_result()
+        self.assertFalse(snapshot_data["drift"]["ok"])
+        self.assertEqual(snapshot_data["project"]["module_dependency_analysis"]["status"], "partial")
+        self.assertIn("module_analyzer_unavailable", [i["code"] for i in snapshot_data["drift"]["issues"]])
+
     def test_real_cli_positions_and_exit_codes(self):
+        self.path = ".gf/intent[pc].json"
         for permitted in (True, False):
             self.app["allowed_dependencies"] = ["game"] if permitted else []
             self.save()

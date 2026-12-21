@@ -35,16 +35,11 @@ def _external(raw: object, root: Path) -> Path:
 	return path
 
 
-def selected(project_root: Path) -> bool:
-	"""Select once per inspection. A missing mandatory host lock must block the scan."""
-	return "GF_ANALYZER_LOCK" in os.environ or os.path.lexists(project_root / ".gf/gf-analyzer.required")
-
-
 def selection(project_root: Path) -> Path:
-	"""A migrated project may require the host selection, but cannot choose a program to execute."""
+	"""Only the host may select a binary. Kit 11 requires a lock for every inspection."""
 	requested = os.environ.get("GF_ANALYZER_LOCK")
 	if requested is None:
-		raise ValueError("GF_ANALYZER_LOCK is required by this project.")
+		raise ValueError("GF_ANALYZER_LOCK is required by GF AI Developer Kit 11.")
 	return _external(requested, project_root.resolve())
 
 
@@ -66,9 +61,32 @@ def _verify_pin(lock: Path, root: Path) -> tuple[Path, str]:
 	return binary, digest
 
 
+def _failure_category(raw: bytes) -> str:
+	"""Surface a bounded category only. An error response never supplies observations."""
+	try:
+		reply = strict_json_loads(raw.decode("utf-8"))
+	except (ValueError, RecursionError):
+		return "invalid_error_response"
+	if (
+		isinstance(reply, dict)
+		and set(reply) == {"ok", "status", "protocol_version", "tool_version", "error_code", "message"}
+		and reply["ok"] is False and reply["status"] == "tool_error"
+		and type(reply["protocol_version"]) is int and reply["protocol_version"] == _PROTOCOL
+		and reply["tool_version"] == _VERSION and isinstance(reply["message"], str)
+		and reply["error_code"] in (
+			"invalid_arguments", "project_unavailable", "contract_unavailable", "contract_digest_mismatch",
+			"invalid_contract", "scan_failed", "contract_changed", "scan_changed", "report_failed",
+		)
+	):
+		return reply["error_code"]
+	return "invalid_error_response"
+
+
 def _check_reply(
 	raw: bytes, code: int, expected: dict[str, Any], data: dict[str, Any],
 ) -> dict[str, Any]:
+	if code == 2 and len(raw) <= 16 * 1024:
+		raise ValueError(f"GF analyzer could not produce a trusted report (exit 2, {_failure_category(raw)}).")
 	if code not in (0, 1) or len(raw) > _MAX_OUTPUT_BYTES:
 		raise ValueError(f"GF analyzer could not produce a trusted report (exit {code}).")
 	reply = strict_json_loads(raw.decode("utf-8"))
@@ -138,3 +156,61 @@ def run(
 	if read_bounded_bytes(contract_path(root, relative), MAX_CONTRACT_BYTES) != captured:
 		raise ValueError("GF contract changed during inspection.")
 	return reply
+
+
+SUPPORTED_EXTENSIONS = frozenset({".gd", ".gdshader", ".gdshaderinc", ".tres", ".tscn"})
+
+
+def _contract_modules(contract_data: dict[str, Any]) -> list[dict[str, Any]]:
+	architecture = contract_data.get("architecture", {})
+	if not isinstance(architecture, dict) or not isinstance(architecture.get("modules"), list):
+		return []
+	return [module for module in architecture["modules"] if isinstance(module, dict)]
+
+
+def unavailable_report(data: dict[str, Any], *, invalid_contract: bool = False) -> dict[str, Any]:
+	"""Preserve the v6 response shape without inventing observations."""
+	modules = _contract_modules(data)
+	return {
+		"status": "contract_invalid" if invalid_contract else "partial",
+		"complete": False,
+		"truncated": False,
+		"supported_extensions": sorted(SUPPORTED_EXTENSIONS),
+		"scanned_file_count": 0,
+		"scanned_byte_count": 0,
+		"oversized_file_count": 0,
+		"unreadable_file_count": 0,
+		"missing_root_count": 0,
+		"unsafe_path_count": 0,
+		"declared_owned_resource_count": 0,
+		"missing_owned_resource_count": 0,
+		"unsafe_owned_resource_count": 0,
+		"owned_resources": [],
+		"owned_resource_reference_count": 0,
+		"owned_resource_references_truncated": False,
+		"owned_resource_references": [],
+		"declared_path_role_count": 0,
+		"partial_path_role_count": 0,
+		"path_roles": [],
+		"path_role_reference_count": 0,
+		"path_role_references_truncated": False,
+		"path_role_references": [],
+		"path_role_dependency_violation_count": 0,
+		"path_role_dependency_violations_truncated": False,
+		"path_role_dependency_violations": [],
+		"advisory_reference_count": 0,
+		"advisory_references_truncated": False,
+		"advisory_references": [],
+		"unowned_reference_count": 0,
+		"unowned_references_truncated": False,
+		"unowned_references": [],
+		"module_file_counts": [
+			{"module_id": str(module.get("id", "")), "file_count": 0, "class_name_count": 0}
+			for module in modules
+		],
+		"ambiguous_class_name_count": 0,
+		"ambiguous_class_names_truncated": False,
+		"ambiguous_class_names": [],
+		"edges": [],
+		"cycles": [],
+	}
