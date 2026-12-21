@@ -133,7 +133,15 @@ class AggregateTest(unittest.TestCase):
         (self.root / "app/icon.svg").symlink_to("../asset.svg")
         # Adapter discovery only includes .gd files, even for recognized scene extensions.
         (self.root / "bridge/example.tscn").symlink_to("../asset.svg")
-        self.assertEqual(self.compare()["unsafe_path_count"], 0)
+        # The separate package-policy scan still blocks links. The module scan must
+        # stay complete, and the aggregate must preserve the other gate's failure.
+        analysis = self.compare(expected_ok=False, status="complete")
+        self.assertEqual(analysis["unsafe_path_count"], 0)
+        issues = self.inspect().validation_result()["drift"]["issues"]
+        self.assertEqual(
+            [issue["code"] for issue in issues if issue["severity"] == "error"],
+            ["api_package_policy_analysis_incomplete"],
+        )
         (self.root / "app/source.gd").symlink_to("../game/entry.gd")
         (self.root / "app/folder.svg").symlink_to("../game", target_is_directory=True)
         self.assertEqual(self.compare(False, "partial")["unsafe_path_count"], 2)
