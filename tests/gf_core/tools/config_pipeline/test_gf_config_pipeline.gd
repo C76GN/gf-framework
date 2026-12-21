@@ -3227,11 +3227,12 @@ func test_structured_typed_header_keeps_numeric_cell_and_location_through_rename
 		} if structured else {}
 		for cell: String in cases:
 			var sheet: String = _xlsx_sheet_xml(rows).replace('t="inlineStr"><is><t>INPUT</t></is>', cell)
+			var expected_cell: String = cases[cell]
 			_check_structured_flag(
 				profile,
 				rows,
 				sheet,
-				cases[cell],
+				expected_cell,
 				true
 			)
 
@@ -3399,11 +3400,12 @@ func test_structured_xlsx_validates_each_map_and_continuation_cell_before_export
 			"</sheetData>",
 			'<row r="3">' + second.replace("@", "3") + "</row></sheetData>"
 		)
+		var expected_cell: String = pair[2]
 		_check_structured_flag(
 			profile,
 			rows,
 			sheet,
-			pair[2],
+			expected_cell,
 			true
 		)
 	flag.type_definition = GFConfigTypeDefinition.new()
@@ -3451,6 +3453,8 @@ func test_structured_xlsx_validates_each_map_and_continuation_cell_before_export
 			],
 		]:
 			var value: String = item[0]
+			var expected_valid: bool = item[2]
+			var expected_cell: String = item[1]
 			_check_structured_flag(
 				profile,
 				rows,
@@ -3458,8 +3462,8 @@ func test_structured_xlsx_validates_each_map_and_continuation_cell_before_export
 					value_slot,
 					key + value
 				),
-				item[1],
-				item[2]
+				expected_cell,
+				expected_valid
 			)
 	flag.type_definition.map_key_type = GFConfigTableColumn.ValueType.INT
 	var bad_key: String = '<c r="B2" t="inlineStr"><is><t>bad</t></is></c><c r="C2"><v>1</v></c>'

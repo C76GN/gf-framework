@@ -1663,11 +1663,12 @@ func _coerce_record_for_validation(
 		if not has_value:
 			# 保留原单元格位置供诊断。类型只描述实际参与转换的默认值。
 			coerce_options["source_scalar_type"] = typeof(source_value)
+		var physical_sources: Array = coerce_options.get("additional_sources", [])
 		var coerce_result: Dictionary = GFConfigTypeCompiler.coerce_declarations(
 			column,
 			source_value,
 			coerce_options,
-			coerce_options.get("additional_sources", [])
+			physical_sources
 		)
 		result[field_key] = GFVariantData.get_option_value(coerce_result, "value")
 		if column.type_definition != null:
@@ -1684,10 +1685,8 @@ func _coerce_record_for_validation(
 				_value_type_to_name(column.value_type)
 			)
 			if coerce_result.has("failed_source"):
-				_copy_context_fields(
-					failure_context,
-					coerce_result["failed_source"]
-				)
+				var failed_source: Dictionary = coerce_result["failed_source"]
+				_copy_context_fields(failure_context, failed_source)
 			_add_issue(
 				report,
 				"error",

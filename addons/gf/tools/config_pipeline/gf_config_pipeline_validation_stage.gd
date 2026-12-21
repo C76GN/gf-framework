@@ -737,12 +737,13 @@ func _apply_typed_header_schema(
 		schema.columns.append(column)
 	if not header_keys.is_empty():
 		parse_result["header_keys"] = header_keys
+	var mapped_rows: Array = parse_result.get("row_locations", [])
 	return {
 		"success": true,
 		"records": _remap_record_fields(
 			source_records,
 			field_name_map,
-			parse_result.get("row_locations", [])
+			mapped_rows
 		),
 		"schema": schema,
 	}
@@ -1153,7 +1154,8 @@ func _remap_record_fields(
 ## @api private
 func _rename_source_root(source: Dictionary, target: StringName) -> Dictionary:
 	var renamed: Dictionary = source.duplicate()
-	var path: Array = source["field_segments"].duplicate()
+	var original_segments: Array = source["field_segments"]
+	var path: Array = original_segments.duplicate()
 	path[0] = String(target)
 	renamed["field_segments"] = path
 	renamed["field_path"] = GFConfigTypeCompiler.format_field_path(path)

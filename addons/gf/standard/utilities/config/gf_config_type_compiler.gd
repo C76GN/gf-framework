@@ -1118,19 +1118,21 @@ func _normalize_scalar(
 		var use_field_type: bool = _options.has("source_scalar_type") and segments == _segments(_options)
 		var location: Dictionary = _options if use_field_type else physical
 		scalar_options = { "__gf_table_booleans": _options["__gf_table_booleans"], "source_scalar_type": location.get("source_scalar_type", TYPE_STRING), }
+	var physical_sources: Array = physical.get("additional_sources", [])
 	var report: Dictionary = coerce_declarations(
 		column,
 		value,
 		scalar_options,
-		physical.get("additional_sources", [])
+		physical_sources
 	)
 	if not report["ok"]:
 		var message: Variant = GFDiagnosticMessage.get_field(report, "message")
+		var failed_source: Dictionary = report.get("failed_source", physical)
 		_issue(
 			"coerce_failed",
 			message,
 			segments,
-			report.get("failed_source", physical)
+			failed_source
 		)
 		return null
 	return report["value"]
