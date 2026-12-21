@@ -898,7 +898,7 @@ func _exercise_module_panel() -> void:
 	)
 	var saved: ConfigFile = ConfigFile.new()
 	_check(
-		saved.load("res://project.godot") == OK,
+		saved.load(ProjectSettings.globalize_path("res://project.godot")) == OK,
 		"Read saved project"
 	)
 	_check(

@@ -226,9 +226,14 @@ static func _register(
 	if not path is String or not str(path).begins_with("res://"):
 		return false
 	var candidate: String = str(path).to_lower() + "/"
-	if candidate.begins_with("res://addons/gf/"):
+	var parts: PackedStringArray = str(path).trim_prefix("res://").to_lower().split("/")
+	if (
+		parts.size() >= 2
+		and parts[0] == "addons"
+		and parts[1] == "gf"
+	):
 		return false
-	for part: String in str(path).trim_prefix("res://").split("/"):
+	for part: String in parts:
 		if part in [
 			"",
 			".",

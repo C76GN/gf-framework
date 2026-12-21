@@ -110,6 +110,18 @@ func _check_policy(saved: String) -> void:
 		),
 		"Unrelated declared roots are not write targets"
 	)
+	modules[2]["roots"] = ["res://Addons/GF/tools"]
+	_write(
+		_CONTRACT,
+		JSON.stringify(contract)
+	)
+	_check(
+		is_same(
+			_PLANNER.preview(_START)["status"],
+			"contract"
+		),
+		"Reject a case alias of the GF package"
+	)
 	_write(_CONTRACT, saved)
 
 
