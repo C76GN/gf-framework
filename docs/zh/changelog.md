@@ -7,6 +7,7 @@
 ### 🚀 新增特性 (Added)
 
 - [命令序列回滚](standard/input-flow/command-sequence/failure-cancel.md)在 `run()` 开始时读取失败策略，运行中的修改下次生效。须在启动前开启回滚以保留每次执行的撤销依据。可撤销步骤在公开完成通知前固定结果和撤销依据，监听器可以复用原结果字典。补偿次数只统计实际调用的 `undo()`，未就绪时另报错误。完成凭证确认的步骤保留终态，同帧取消只会阻止后续启动或取消仍在执行的步骤。
+- [配置表导入](editor/tools/config-pipeline-layout.md#xlsx-sheet-identity)按包关系、工作表身份、坐标与单元格类型严格校验 XLSX。只支持 UTF-8 的严格路径会拒绝有损解码、缓存错误、单元格直属的非空白文本、结构损坏的内联或共享字符串、缺失的共享字符串索引及无效关系，并保留旧产物。导表布尔列支持 y/n 和 on/off，严格导表只接受数值 0 与 1。仅含工作表片段的旧文件需要重新导出为完整 XLSX，普通导入也需迁移。两种模式均要求内容类型清单与部件用途匹配。
 - 为 [GFVersionedDataStore](standard/foundation/data-validation/formula-variant/versioned-snapshots.md#record-layouts) 补充可复跑的批量写入、单行替换、旧版回读和分步回收对照。
 - [整数点行号索引](standard/input-flow/spatial-query.md#point-grid) `GFPointGridIndex2D` 支持整数坐标列同步重建、闭区间候选计数和复用输出缓冲。
 - [架构快照](kernel/architecture/snapshots-infrastructure.md)支持单独配置每个 Model 的容量。异步捕获默认要求有界的 `get_snapshot_source()` 视图，普通序列化请显式允许阻塞。单个 Model 内的投影和身份比较可让帧，值树恢复保留实际容器类型并在失败后复核借出的引用。内置库存、槽位库存和关卡进度均支持有预算的捕获。每个派生脚本都须显式声明分帧视图。值树回滚复核借出的根字典。整次预算不足以继续时立即释放历史写锁。全局异步保存可选择分帧复制和投影历史，遇到来源变化时按配置重试。自定义历史服务须迁移到 `validate_full_history(data, command_builder)`，按实际解码结果预检构建器。
@@ -81,6 +82,8 @@
 - 2D 空间画布可从指定视图计算滚轮缩放目标，供项目累积滚轮输入并驱动缩放动画。
 
 ### 🐛 Bug 修复 (Fixed)
+
+- [严格 XLSX 导入](editor/tools/config-pipeline-layout.md)在原格拒绝错误值标签、无可读缓存的公式和错误缓存，保留真空白与样式空格的默认值语义。
 
 - [架构读档](kernel/architecture/snapshots-infrastructure.md#model-only-timeline)分帧准备并在同一帧整体提交。自定义 Model 的变更通知请使用 `notify_after_restore()`，或监听 `snapshot_restored`。同域执行与恢复互斥。
 - [仅恢复 Model](kernel/architecture/snapshots-infrastructure.md#model-only-timeline) 时，若目标与本级非空撤销或重做历史冲突，默认在写入前拒绝。可显式传入 `start_new_timeline = true` 让 Model 与空双栈一起提交。自定义本级历史凭证须报告 `has_entries()`，切换非空历史还须支持暂存空栈与检查点。
@@ -172,6 +175,8 @@
 
 ### 📘 升级指南 (Migration Guide)
 
+- 生成 XLSX 时将原生布尔值写为 `0` 或 `1`。要使用 `YES`、`true` 等文本，请填在普通格中并声明 `bool` 列。
+- `GFConfigAccessGenerator.trace_source_line()` 未发现显式索引时返回 `sheet_index = null`。需要实际页签位置时，请用 `GFConfigPipeline.trace_access_line()`。
 - 为自定义历史服务提供布尔 `busy` 和非负整数 `revision`。操作和通知完成前保持忙碌，操作边界、历史变更及重置均推进版本。缺少有效状态时全局保存返回 `validate`，独立导出继续可用。
 - 异步命令的 `should_record()` 现在收到[规范化完成参数](kernel/messaging/command-history/async-constraints.md)，与重做相同。原先检查 `Signal` 的钩子应改为检查发出的值。`execute_command()` 对外仍返回原始结果。
 - 从预算读取令牌时，使用 `GFCancellationView` 类型。需要订阅信号的代码请直接保留取消源的 `GFCancellationToken`。传入无效的非空 `cancel_token` 后，预算检查会报告 `invalid_cancel_token`，请改传有效视图或显式传入 `null`。

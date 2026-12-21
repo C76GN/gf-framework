@@ -1037,7 +1037,7 @@ func _normalize_scalar(
 			)
 			return null
 		return GFVariantData.duplicate_graph(value)
-	var report: Dictionary = column.try_coerce_value(value)
+	var report: Dictionary = column.try_coerce_value(value, _options)
 	if not report["ok"]:
 		var message: Variant = GFDiagnosticMessage.get_field(report, "message")
 		_issue(
