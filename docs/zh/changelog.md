@@ -147,7 +147,7 @@
 
 ### 🔧 API 变动说明 (API Changes)
 
-- [独立模块检查器](editor/tools/ai-developer.md#使用独立模块检查器)可离线检查 v6 模块关系与资源归属。项目可锁定工具路径、版本和摘要，沿用原有聚合诊断与退出约定。
+- [独立模块检查器](editor/tools/module-analyzer.md)可离线检查 v6 模块关系与资源归属。项目可锁定工具路径、版本和摘要，沿用原有聚合诊断与退出约定。
 - 注册历史服务后，[全局保存](kernel/architecture/snapshots-infrastructure.md#saving-while-busy)要求服务提供只读的 `get_global_history_state()`。两种异步保存可通过 `history_wait` 显式选择有限等待。
 - [撤销快照](standard/input-flow/command-sequence/undo-history.md)移除 `set_snapshot(data)`。同步写入必须传入 `try_set_snapshot(data, budget)` 所需的执行预算，或用 `try_set_snapshot_blocking(data)` 显式允许阻塞。跨帧操作通过 `begin_set_snapshot()` 交出独占来源，为每次推进分配独立额度。单次读回保留共享容器，预算按每次出现计费。写入的 `GFExecutionBudget` 从预检开始生效。共享索引按块读取文本和定宽 Packed 数组，减少等长但内容不同的记录之间的身份比较。复制时逐步释放候选索引。提交前复核单次和整次预算的取消令牌。恢复历史时，任一命令的撤销数据未就绪都会阻止替换原栈。需要完整计量时单独调用 `check_snapshot()`。空的对象类型容器也会被拒绝。
 - `GFExecutionBudget.cancel_token`、`bind_cancel_token()` 和纯数据复制的取消参数接受 `GFCancellationView`。`GFCancellationToken` 实现该协议，继续提供取消信号和元数据。
