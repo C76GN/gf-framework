@@ -122,6 +122,8 @@ static func preview(request: Dictionary) -> Dictionary:
 	for path: String in files:
 		if not _PUBLISHER.safe_path(path):
 			return _reject("conflict", path)
+		if request["mode"] != "declare" and _PUBLISHER.ignored(path):
+			return _reject("ignored", path)
 		if _edited(path):
 			return _reject("unsaved", path)
 		if FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(path):
@@ -371,6 +373,8 @@ static func _render(
 	var grants: Dictionary = policy["grants"]
 	var entry: String = ""
 	if mode == "start":
+		if _startup_settings() == null:
+			return _reject("settings_changed", "res://project.godot")
 		if roots.get("res://app") != "app" or roots.get("res://features/game") != "game":
 			return _reject("owner")
 		var startup: Dictionary = _starter(files, observed)
@@ -406,6 +410,8 @@ static func _render(
 				or not FileAccess.file_exists(entry)
 			):
 				return _reject("manual", entry)
+			if _PUBLISHER.ignored(entry):
+				return _reject("ignored", entry)
 			observed[entry] = FileAccess.get_sha256(entry)
 			if observed[entry] == "":
 				return _reject("manual", entry)
@@ -441,29 +447,59 @@ static func _edited(path: String) -> bool:
 	return false
 
 
-## 设置只在文件全部创建后保存。保存失败保留文件，恢复内存并让调用方检查磁盘。
+## 首次预览也要检查磁盘，不能用过期的编辑器设置覆盖已经存在的主场景或其他改动。
+## [br]
+## @api private
+static func _startup_settings() -> ConfigFile:
+	var disk: ConfigFile = ConfigFile.new()
+	if disk.load(ProjectSettings.globalize_path("res://project.godot")) != OK:
+		return null
+	if disk.get_value(
+		"application",
+		"run/main_scene",
+		""
+	) != "" or ProjectSettings.get_setting(_MAIN, "") != "":
+		return null
+	for section: String in disk.get_sections():
+		if section.is_empty():
+			continue
+		for key: String in disk.get_section_keys(section):
+			var setting: String = section + "/" + key
+			var saved: Variant = disk.get_value(section, key)
+			var active: Variant = ProjectSettings.get_setting(setting, null)
+			if typeof(active) != typeof(saved) or active != saved:
+				return null
+	return disk
+
+
+## 只修改重新核对过的磁盘配置。写入并回读成功后，才同步内存中的主场景。
 ## [br]
 ## @api private
 static func _save_main(scene: String, digest: String) -> bool:
-	if digest != FileAccess.get_sha256("res://project.godot") or str(ProjectSettings.get_setting(_MAIN, "")) != "":
-		return false
-	var previous: Variant = ProjectSettings.get_setting(_MAIN, null)
-	ProjectSettings.set_setting(_MAIN, scene)
-	var error: Error = ProjectSettings.save()
-	var disk: ConfigFile = ConfigFile.new()
+	var disk: ConfigFile = _startup_settings()
+	var path: String = ProjectSettings.globalize_path("res://project.godot")
 	if (
-		error == OK
-		and disk.load(ProjectSettings.globalize_path("res://project.godot")) == OK
-		and disk.get_value(
-			"application",
-			"run/main_scene",
-			""
-		) == scene
+		disk == null
+		or digest.is_empty()
+		or digest != FileAccess.get_sha256(path)
 	):
-		return true
-	if ProjectSettings.get_setting(_MAIN) == scene:
-		ProjectSettings.set_setting(_MAIN, previous)
-	return false
+		return false
+	disk.set_value(
+		"application",
+		"run/main_scene",
+		scene
+	)
+	if disk.save(path) != OK:
+		return false
+	var check: ConfigFile = ConfigFile.new()
+	if check.load(path) != OK or check.get_value(
+		"application",
+		"run/main_scene",
+		""
+	) != scene:
+		return false
+	ProjectSettings.set_setting(_MAIN, scene)
+	return true
 
 
 ## 从磁盘校验脚本和场景的可加载性，场景树由项目运行测试另行检查。
@@ -480,12 +516,15 @@ static func _verify(files: Dictionary) -> String:
 			"",
 			ResourceLoader.CACHE_MODE_IGNORE
 		)
-		if (
-			resource == null
-			or resource is Script
-			and not (resource as Script).can_instantiate()
-		):
+		if resource == null:
 			return path
+		if path.ends_with(".gd"):
+			var script: Script = resource as Script
+			# 编辑器禁用普通运行时脚本的实例化。仍须在当前宿主下实际编译脚本。
+			if script == null or script.reload() != OK:
+				return path
+			if not Engine.is_editor_hint() and not script.can_instantiate():
+				return path
 		if path.ends_with(".tscn") and not resource is PackedScene:
 			return path
 	return ""

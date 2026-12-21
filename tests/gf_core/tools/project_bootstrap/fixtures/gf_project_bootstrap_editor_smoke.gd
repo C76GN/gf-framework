@@ -9,6 +9,8 @@ extends EditorPlugin
 const _GENERATOR_SCRIPT = preload("res://addons/gf/tools/project_bootstrap/gf_project_bootstrap_generator.gd")
 const _DOCK_SCRIPT = preload("res://addons/gf/tools/project_bootstrap/editor/gf_project_bootstrap_dock.gd")
 const _SCAFFOLD = preload("res://addons/gf/tools/project_bootstrap/gf_module_scaffold.gd")
+const _PANEL = preload("res://addons/gf/tools/project_bootstrap/editor/gf_module_scaffold_panel.gd")
+const _RELATIONS = preload("res://addons/gf/tools/project_bootstrap/gf_scaffold_relations.gd")
 const _EXISTING_OPTIONS: Dictionary = { "mode": "existing_project" }
 
 
@@ -50,6 +52,9 @@ func _run() -> void:
 	var settings: EditorSettings = EditorInterface.get_editor_settings()
 	settings.set_setting("gf/editor/language", "en")
 	GFEditorText.reload_catalogs()
+	if OS.has_environment("GF_SCAFFOLD_PANEL_ROOT"):
+		await _exercise_module_panel()
+		return
 	# 原生编辑器持续读取主场景键，保留存在的空值；缺失主场景键由普通 GUT 覆盖。
 	ProjectSettings.set_setting("gf/project/installers", null)
 	ProjectSettings.set_setting("application/run/main_scene", "")
@@ -843,6 +848,146 @@ func _exercise_retained_sidecar_scan() -> void:
 		)
 	settings.set_setting("interface/editor/behavior/import_resources_when_unfocused", previous_auto_import)
 	dock.free()
+
+
+func _exercise_module_panel() -> void:
+	var project: String = ProjectSettings.globalize_path("res://").simplify_path().trim_suffix("/")
+	if project != OS.get_environment("GF_SCAFFOLD_PANEL_ROOT") or FileAccess.file_exists("res://.gf/project_contract.json"):
+		get_tree().call_deferred(&"quit", 2)
+		return
+	await _wait_for_filesystem_idle()
+	var panel: _PANEL = _PANEL.new()
+	panel._active = func() -> bool:
+		return true
+	EditorInterface.get_base_control().add_child(panel)
+	await _press_module(panel, 0)
+	_check_disk_settings()
+	await _press_module(panel, 1)
+	await _press_module(
+		panel,
+		2,
+		"second"
+	)
+	await _press_module(
+		panel,
+		3,
+		"provider",
+		"res://features/game/Inventory/entry.gd"
+	)
+	await _press_module(
+		panel,
+		3,
+		"composition",
+		"res://features/game/scenes/game.tscn"
+	)
+	var policy: Dictionary = {
+		"roots": { "res://app": "app" },
+		"grants": { "app": [] },
+	}
+	var code: Dictionary = { "res://app/type.gd": "var item: Inventory\n" }
+	_check(
+		is_same(
+			_RELATIONS.inspect(
+				policy,
+				code,
+				""
+			)["status"],
+			"denied"
+		),
+		"Actual class references still count"
+	)
+	var saved: ConfigFile = ConfigFile.new()
+	_check(
+		saved.load("res://project.godot") == OK,
+		"Read saved project"
+	)
+	_check(
+		is_same(
+			saved.get_value(
+				"application",
+				"run/main_scene",
+				""
+			),
+			"res://app/boot/boot.tscn"
+		),
+		"Persisted Boot"
+	)
+	panel.queue_free()
+	await _wait_for_filesystem_idle()
+	if not _failed:
+		print("GF_MODULE_PANEL_OK ", _assertions)
+	get_tree().call_deferred(
+		&"quit",
+		1 if _failed else 0
+	)
+
+
+func _press_module(
+	panel: _PANEL,
+	mode: int,
+	id: String = "",
+	entry: String = ""
+) -> void:
+	panel._mode.select(mode)
+	panel._invalidate()
+	panel._grant.button_pressed = true
+	panel._root.text = "res://app"
+	panel._id.text = id
+	panel._entry.text = entry
+	panel._preview()
+	_check(not panel._apply.disabled, panel._summary.text)
+	if not panel._apply.disabled:
+		panel._apply.pressed.emit()
+		_check(
+			panel._summary.text.contains('"status": "created"'),
+			panel._summary.text
+		)
+	await _wait_for_filesystem_idle()
+
+
+func _check_disk_settings() -> void:
+	var path: String = ProjectSettings.globalize_path("res://project.godot")
+	var original: ConfigFile = ConfigFile.new()
+	var changed: ConfigFile = ConfigFile.new()
+	_check(
+		original.load(path) == OK and changed.load(path) == OK,
+		"Read settings before preview"
+	)
+	changed.set_value(
+		"application",
+		"config/name",
+		"Project Renamed"
+	)
+	for with_main: bool in [true, false]:
+		if with_main:
+			changed.set_value(
+				"application",
+				"run/main_scene",
+				"res://original.tscn"
+			)
+		else:
+			changed.erase_section_key("application", "run/main_scene")
+		_check(
+			changed.save(path) == OK,
+			"External settings change"
+		)
+		var digest: String = FileAccess.get_sha256(path)
+		var plan: Dictionary = _SCAFFOLD.preview({ "mode": "start" })
+		_check(
+			is_same(
+				plan["status"],
+				"settings_changed"
+			),
+			"Refuse stale settings before first preview"
+		)
+		_check(
+			FileAccess.get_sha256(path) == digest and not DirAccess.dir_exists_absolute("res://app"),
+			"No writes"
+		)
+	_check(
+		original.save(path) == OK,
+		"Restore disposable settings"
+	)
 
 
 func _wait_for_filesystem_idle() -> void:

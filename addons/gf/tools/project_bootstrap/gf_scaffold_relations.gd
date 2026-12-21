@@ -36,52 +36,44 @@ static func read_policy(contract: Dictionary) -> Dictionary:
 		return {}
 	var roots: Dictionary = {}
 	var grants: Dictionary = {}
-	var ids: Array[String] = ["gf", "godot"]
-	for raw: Variant in architecture["modules"]:
+	var modules: Array = architecture["modules"]
+	var adapters: Array = framework["adapter_boundaries"]
+	var ids: Dictionary = { "gf": true, "godot": true }
+	var pattern: RegEx = RegEx.create_from_string("^[a-z][a-z0-9_-]*\\z")
+	if modules.size() > 120 or adapters.size() > 40:
+		return {}
+	for raw: Variant in modules + adapters:
 		if not raw is Dictionary:
 			return {}
-		var item: Dictionary = raw
-		if (not item.get("id") is String or not item.get("roots") is Array):
-			return {}
-		var id: String = item["id"]
-		var directories: Array = item["roots"]
+		var component: Dictionary = raw
+		var id: Variant = component.get("id")
 		if (
-			id.is_empty()
-			or id in ids
-			or directories.is_empty()
+			not id is String
+			or pattern.search(str(id)) == null
+			or ids.has(id)
 		):
 			return {}
-		ids.append(id)
-		for path: Variant in item["roots"]:
-			if not _register(
-				roots,
-				path,
-				id
-			):
-				return {}
-		var allowed: Variant = item.get("allowed_dependencies")
-		var forbidden: Variant = item.get("forbidden_dependencies")
-		if not allowed is Array or not forbidden is Array:
+		ids[id] = true
+	var dependencies: Dictionary = {}
+	for item: Dictionary in modules:
+		if not _register_module(
+			roots,
+			item,
+			ids
+		):
 			return {}
-		for target: Variant in allowed:
-			if (
-				not target is String
-				or target in forbidden
-				or target == id
-			):
-				return {}
-		if item.get("ownership") == "project":
-			grants[id] = allowed
-	for raw: Variant in framework["adapter_boundaries"]:
-		if not raw is Dictionary:
-			return {}
-		var adapter: Dictionary = raw
+		dependencies[item["id"]] = item["allowed_dependencies"]
+		if item["ownership"] == "project":
+			grants[item["id"]] = item["allowed_dependencies"]
+	for adapter: Dictionary in adapters:
 		if not _register(
 			roots,
 			adapter.get("project_root"),
 			""
 		):
 			return {}
+	if not _acyclic(dependencies):
+		return {}
 	return { "roots": roots, "grants": grants }
 
 
@@ -108,7 +100,8 @@ static func inspect(
 	entry: String
 ) -> Dictionary:
 	var paths: RegEx = RegEx.create_from_string("[\"'](res://[^\"'\\r\\n]+)[\"']")
-	var names: RegEx = RegEx.create_from_string("[a-zA-Z_][a-zA-Z_0-9]*")
+	# 固定模板仅使用单行字面量。资源地址单独核对，注释和引号内的目录名不参与类型匹配。
+	var names: RegEx = RegEx.create_from_string("\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|#[^\\r\\n]*|([a-zA-Z_][a-zA-Z_0-9]*)")
 	var classes: Dictionary = {}
 	for record: Dictionary in ProjectSettings.get_global_class_list():
 		classes[record["class"]] = record["path"]
@@ -137,7 +130,7 @@ static func inspect(
 			}
 		if source.ends_with(".gd"):
 			for token: RegExMatch in names.search_all(text):
-				var name_: String = token.get_string()
+				var name_: String = token.get_string(1)
 				if classes.has(name_):
 					targets.append(classes[name_])
 		for target: String in targets:
@@ -158,6 +151,70 @@ static func inspect(
 
 # --- 私有/辅助方法 ---
 
+## 先确认完整命名空间，再校验两组许可，防止后声明的目标被误判为未知。
+## [br]
+## @api private
+static func _register_module(
+	roots: Dictionary,
+	item: Dictionary,
+	ids: Dictionary
+) -> bool:
+	if not item.get("ownership") in [
+		"project",
+		"generated",
+		"external_adapter",
+	]:
+		return false
+	if not item.get("roots") is Array:
+		return false
+	var paths: Array = item["roots"]
+	if paths.is_empty() or paths.size() > 20:
+		return false
+	for path: Variant in paths:
+		if not _register(
+			roots,
+			path,
+			str(item["id"])
+		):
+			return false
+	var seen: Dictionary = {}
+	for key: String in ["allowed_dependencies", "forbidden_dependencies"]:
+		if not item.get(key) is Array:
+			return false
+		var targets: Array = item[key]
+		if targets.size() > 120:
+			return false
+		for target: Variant in targets:
+			if (
+				not target is String
+				or not ids.has(target)
+				or seen.has(target)
+			):
+				return false
+			seen[target] = true
+	return true
+
+
+## 逐层移除无需等待其他模块的节点。适配器、GF 和 Godot 都是终点。
+## [br]
+## @api private
+static func _acyclic(dependencies: Dictionary) -> bool:
+	var pending: Dictionary = dependencies.duplicate()
+	while not pending.is_empty():
+		var previous: int = pending.size()
+		for id: String in pending.keys():
+			var ready: bool = true
+			for target: String in pending[id]:
+				if pending.has(target):
+					ready = false
+					break
+			if ready:
+				var _removed: bool = pending.erase(id)
+		if pending.size() == previous:
+			return false
+	return true
+
+
 ## 拒绝归属冲突，尤其不能把内部根错误地解析成更外层的模块。
 ## [br]
 ## @api private
@@ -166,9 +223,20 @@ static func _register(
 	path: Variant,
 	id: String
 ) -> bool:
-	if not path is String or not _PUBLISHER.safe_path(str(path)):
+	if not path is String or not str(path).begins_with("res://"):
 		return false
 	var candidate: String = str(path).to_lower() + "/"
+	if candidate.begins_with("res://addons/gf/"):
+		return false
+	for part: String in str(path).trim_prefix("res://").split("/"):
+		if part in [
+			"",
+			".",
+			"..",
+		]:
+			return false
+		if part.contains("\\") or part.contains(":"):
+			return false
 	for other: String in roots:
 		var existing: String = other.to_lower() + "/"
 		if existing.begins_with(candidate) or candidate.begins_with(existing):

@@ -40,6 +40,24 @@ static func safe_path(path: String) -> bool:
 	return true
 
 
+## 从目标父目录逐级检查资源扫描忽略标记，包含尚未创建目标目录的情况。
+## [br]
+## @api framework_internal
+## [br]
+## @param path: 已经校验的项目文件路径。
+## [br]
+## @return 文件位于被忽略的子树内时为 true。
+static func ignored(path: String) -> bool:
+	var directory: String = path.get_base_dir()
+	while directory.begins_with("res://"):
+		if FileAccess.file_exists(directory.path_join(".gdignore")):
+			return true
+		if directory == "res://":
+			break
+		directory = directory.get_base_dir()
+	return false
+
+
 ## 不回删已公开的路径，部分失败时交还准确的文件与暂存物清单。
 ## [br]
 ## @api framework_internal
@@ -154,10 +172,12 @@ static func _install(
 				source,
 			]
 		)
-	if not safe_path(path):
-		return ERR_INVALID_PARAMETER
 	if hook.is_valid():
 		hook.call(path)
+	if not safe_path(path):
+		return ERR_INVALID_PARAMETER
+	if not path.ends_with(".json") and ignored(path):
+		return ERR_INVALID_PARAMETER
 	if _publish_link(args) != 0:
 		return ERR_CANT_CREATE
 	return OK

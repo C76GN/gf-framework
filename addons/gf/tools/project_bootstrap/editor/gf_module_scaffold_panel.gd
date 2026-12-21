@@ -149,6 +149,10 @@ func _result(report: Dictionary) -> String:
 	var status: String = report["status"]
 	var message: String = GFEditorText.text("project_bootstrap.module_rejected")
 	match status:
+		"ignored":
+			message = GFEditorText.text("project_bootstrap.module_ignored")
+		"settings_changed":
+			message = GFEditorText.text("project_bootstrap.module_settings_changed")
 		"manual":
 			message = GFEditorText.text("project_bootstrap.module_manual")
 		"unsaved":

@@ -55,6 +55,96 @@ func _replace_after_publish(path: String) -> void:
 		_write("res://features/game/scripts/drift.gd", "# later project edit")
 
 
+func _check_policy(saved: String) -> void:
+	var contract: Dictionary = JSON.parse_string(saved)
+	var adapters: Array = contract["framework"]["adapter_boundaries"]
+	adapters.append({ "id": "game", "project_root": "res://sdk" })
+	_write(
+		_CONTRACT,
+		JSON.stringify(contract)
+	)
+	_check(
+		is_same(
+			_PLANNER.preview(_START)["status"],
+			"contract"
+		),
+		"Ambiguous adapter"
+	)
+	adapters[0]["id"] = "sdk"
+	var modules: Array = contract["architecture"]["modules"]
+	for dependency: String in [
+		"app",
+		"missing",
+		"game",
+	]:
+		modules[1]["allowed_dependencies"] = [dependency]
+		_write(
+			_CONTRACT,
+			JSON.stringify(contract)
+		)
+		_check(
+			is_same(
+				_PLANNER.preview(_START)["status"],
+				"contract"
+			),
+			"Invalid dependency " + dependency
+		)
+	modules[1]["allowed_dependencies"] = ["sdk"]
+	modules.append(
+		{
+			"id": "third_party",
+			"ownership": "generated",
+			"roots": ["res://addons/plugin", "res://generated/" + "a".repeat(230)],
+			"allowed_dependencies": [],
+			"forbidden_dependencies": [],
+		}
+	)
+	_write(
+		_CONTRACT,
+		JSON.stringify(contract)
+	)
+	_check(
+		is_same(
+			_PLANNER.preview(_START)["ok"],
+			true
+		),
+		"Unrelated declared roots are not write targets"
+	)
+	_write(_CONTRACT, saved)
+
+
+func _check_ignored(plan: Dictionary, path: String) -> void:
+	_check(
+		DirAccess.make_dir_recursive_absolute(path.get_base_dir()) == OK,
+		"Prepare ignored directory"
+	)
+	_write(path, "")
+	var request: Dictionary = plan["request"]
+	_check(
+		is_same(
+			_PLANNER.preview(request)["status"],
+			"ignored"
+		),
+		"Reject ignored path"
+	)
+	_check(
+		is_same(
+			_PLANNER.apply(plan)["status"],
+			"ignored"
+		),
+		"Recheck ignored path"
+	)
+	for target: String in plan["files"]:
+		_check(
+			not FileAccess.file_exists(target),
+			"No partial publish on ignored path"
+		)
+	_check(
+		DirAccess.remove_absolute(path) == OK,
+		"Remove disposable marker"
+	)
+
+
 func _run() -> void:
 	var location: String = ProjectSettings.globalize_path("res://").simplify_path().trim_suffix("/")
 	if OS.get_environment("GF_SCAFFOLD_DISPOSABLE_ROOT") != location or FileAccess.file_exists(_CONTRACT):
@@ -146,6 +236,9 @@ func _run() -> void:
 	)
 	_write(_TEMPLATE, content)
 	_write(_CONTRACT, saved)
+	_check_policy(saved)
+	_check_ignored(startup, "res://app/boot/.gdignore")
+	_check_ignored(startup, "res://features/.gdignore")
 	var launched: Dictionary = _PLANNER.apply(_PLANNER.preview(_START))
 	_check(
 		is_same(
@@ -200,6 +293,7 @@ func _run() -> void:
 		"entry": _ENTRY,
 	}
 	var confirmed: Dictionary = _PLANNER.preview(wire)
+	_check_ignored(confirmed, "res://features/game/.gdignore")
 	_check(
 		is_same(
 			confirmed["ok"],

@@ -188,6 +188,10 @@
     "en": "First save the declaration. For existing projects use a declared module root. Edit permissions in the project contract. Save or discard pending edits before previewing.",
     "zh_CN": "新工程先单独保存声明。已有工程填写已声明的模块根目录，依赖许可由项目修改契约。请先保存或放弃未保存的编辑。"
   },
+  "project_bootstrap.module_ignored": {
+    "en": "A .gdignore marker excludes the entry or destination from module checks. Choose a scanned path or wire it manually.",
+    "zh_CN": "入口或目标目录受 .gdignore 影响，模块检查无法覆盖。请选择可扫描的路径，或由项目手工接入。"
+  },
   "project_bootstrap.module_import_failed": {
     "en": "Could not load a generated resource. Files and saved settings remain. Fix the reported path and reimport.",
     "zh_CN": "生成资源加载失败，文件和已保存设置保留。请修复所示路径并重新导入。"
@@ -219,6 +223,10 @@
   "project_bootstrap.module_save_failed": {
     "en": "Files were kept. Check project.godot and the main scene before continuing.",
     "zh_CN": "文件已保留。请核对 project.godot 和主场景设置后继续。"
+  },
+  "project_bootstrap.module_settings_changed": {
+    "en": "A main scene already exists or saved settings differ from the editor. Check project.godot and reload the project before previewing.",
+    "zh_CN": "主场景已存在或磁盘设置与编辑器不一致。请核对 project.godot，重新载入工程后再预览。"
   },
   "project_bootstrap.module_start": {
     "en": "2. Create the first playable screen",

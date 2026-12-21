@@ -125,9 +125,10 @@ def run_phase(
 	if any(token in combined for token in ("GF_PROJECT_BOOTSTRAP_EDITOR_SMOKE_FAILED", "GF_PROJECT_BOOTSTRAP_RUNTIME_SMOKE_FAILED")):
 		issues.append("A fixture assertion failed.")
 	fixture: dict[str, object] = {}
-	if name == "scaffold":
+	if name in ("scaffold", "scaffold_editor"):
+		expected = "GF_MODULE_PANEL_OK " if name == "scaffold_editor" else "GF_MODULE_SCAFFOLD_OK "
 		for evidence in (result.stdout, log_text):
-			if evidence.count("GF_MODULE_SCAFFOLD_OK ") != 1:
+			if evidence.count(expected) != 1:
 				issues.append("Missing interactive scaffold evidence.")
 	if marker:
 		try:
@@ -329,6 +330,26 @@ def main() -> int:
 				if phases[-1]["ok"]:
 					script = "res://" + (FIXTURES / "gf_module_scaffold_smoke.gd").as_posix()
 					phases.append(run_phase("scaffold", [*base_command, "-s", script], disposable, scaffold_env, logs))
+			if len(phases) == 7 and phases[-1]["ok"]:
+				# The editor forbids instantiation of runtime scripts even when they compile.
+				panel = base / "module-editor"
+				capture.copy_inventory(ROOT / "addons/gf", panel / "addons/gf", gf_hashes)
+				panel_plugin = panel / "addons/bootstrap_smoke"
+				panel_plugin.mkdir(parents=True)
+				for target in ("plugin.cfg", "gf_project_bootstrap_editor_smoke.gd"):
+					(panel_plugin / target).write_bytes(path_security.read_pinned_regular_file(plugin, target, max_bytes=capture.MAX_FILE_BYTES))
+				(panel / "shared").mkdir()
+				(panel / "shared/inventory.gd").write_text("class_name Inventory\nextends RefCounted\n", encoding="utf-8")
+				entry = panel / "features/game/Inventory/entry.gd"
+				entry.parent.mkdir(parents=True)
+				entry.write_text("extends RefCounted\n", encoding="utf-8")
+				write_project(panel, False)
+				panel_env = dict(environment, GF_SCAFFOLD_PANEL_ROOT=panel.resolve().as_posix())
+				editor = [godot, "--headless", "--editor", "--path", str(panel), "--audio-driver", "Dummy"]
+				phases.append(run_phase("scaffold_editor_import", [*editor, "--import"], panel, panel_env, logs))
+				if phases[-1]["ok"]:
+					write_project(panel, True)
+					phases.append(run_phase("scaffold_editor", editor, panel, panel_env, logs))
 			report["source_fixtures_unchanged"] = capture.inventory(ROOT / FIXTURES) == fixture_hashes
 			report["gf_sources_unchanged"] = capture.inventory(ROOT / "addons/gf") == gf_hashes
 			report["copied_sources_unchanged"] = all(
@@ -337,7 +358,7 @@ def main() -> int:
 				for name, digest in hashes.items()
 			)
 			report["ok"] = (
-				len(phases) == 7
+				len(phases) == 9
 				and all(phase["ok"] for phase in phases)
 				and report.get("generated_readability", {}).get("ok") is True
 				and all(report[key] for key in (
