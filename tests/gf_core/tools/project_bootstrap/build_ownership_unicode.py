@@ -41,12 +41,17 @@ def table_paths() -> tuple[Path, ...]:
 	root = Path(__file__).resolve().parents[4] / "addons/gf/tools"
 	return (
 		root / "project_bootstrap/templates/modules/ownership_unicode.json",
-		root / "ai_developer/gf_ai/ownership_unicode.json",
+		root / "ai_developer/knowledge/ownership_unicode.json",
 	)
 
 
 def check_tables() -> None:
-	installed = [p for p in table_paths() if p.is_file()]
+	editor, kit = table_paths()
+	installed = []
+	if editor.parent.is_dir():
+		installed.append(editor)
+	if (kit.parents[1] / "gf_ai/ownership_unicode.py").is_file():
+		installed.append(kit)
 	if not installed:
 		raise FileNotFoundError("Missing v6 Unicode ownership tables")
 	for target in installed:

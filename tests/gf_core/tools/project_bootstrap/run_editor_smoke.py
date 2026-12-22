@@ -18,7 +18,9 @@ ROOT = next(
 	parent for parent in Path(__file__).resolve().parents
 	if (parent / "tools/gf_maintenance.py").is_file() and (parent / "addons/gf").is_dir()
 )
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "tools"))
+from build_ownership_unicode import check_tables
 import gf_maintenance as maintenance
 import gf_gdscript_readability as readability
 import gf_path_security as path_security
@@ -286,9 +288,8 @@ def configure_runtime_observer(project: Path, *, empty: bool) -> None:
 
 
 def main() -> int:
-	from build_ownership_unicode import check_tables
-	check_tables()
 	"""在临时工程中依次核验插件引导与生成场景，输出带失败阶段的报告。"""
+	check_tables()
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--keep-logs", action="store_true")
 	args = parser.parse_args()
