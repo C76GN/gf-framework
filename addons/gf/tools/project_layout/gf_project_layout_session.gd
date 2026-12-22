@@ -163,7 +163,7 @@ func open_profile_text(
 ## [br]
 ## @param profile: 闭合 schema v2 Profile。
 ## [br]
-## @schema profile: Dictionary，必需 schema_version、id、zones、rules；可选 display_name、description、metadata、capture_scope、dependency_policy；dependency_policy声明startup_roots、owners、edges、max_startup_files和max_startup_source_bytes。
+## @schema profile: Dictionary，必需 schema_version、id、zones、rules；可选 display_name、description、metadata、capture_scope、dependency_policy；dependency_policy声明startup_roots、edges、max_startup_files和max_startup_source_bytes。
 ## [br]
 ## @param options: 与 open_profile_text 相同的有限捕获选项。
 ## [br]

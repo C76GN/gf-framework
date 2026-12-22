@@ -518,7 +518,7 @@ var _runtime_report: Dictionary = {}
 ## [br]
 ## @return: 只读分析报告。
 ## [br]
-## @schema return: Dictionary，精确包含 schema_version、kind、evaluation_status、evaluation_complete、input_complete、success、profile_id、root_path、input_digest、file_count、directory_count、graph、issues、findings、error_count、warning_count、info_count、rule_results、capabilities 和 effects；graph包含schema_version、kind、complete、capture_status、scope、dependency_coverage、nodes、edges、evidence，以及可选dependencies；dependencies包含input、digest、coverage、capture_status、edges、startup_files、startup_source_bytes、startup_complete、unreachable_files、duplicate_owners、cross_owner_edges、cycles、issues，coverage恒为partial；effects 精确包含 writes_project=false。
+## @schema return: Dictionary，精确包含 schema_version、kind、evaluation_status、evaluation_complete、input_complete、success、profile_id、root_path、input_digest、file_count、directory_count、graph、issues、findings、error_count、warning_count、info_count、rule_results、capabilities 和 effects；graph包含schema_version、kind、complete、capture_status、scope、dependency_coverage、nodes、edges、evidence，以及可选dependencies；dependencies包含input、digest、coverage、capture_status、edges、startup_files、startup_source_bytes、startup_complete、unreachable_files、cycles、issues，coverage恒为partial；effects 精确包含 writes_project=false。
 func analyze(options: Dictionary = {}) -> Dictionary:
 	_capture_binding = {}
 	_reset_evaluation_runtime()

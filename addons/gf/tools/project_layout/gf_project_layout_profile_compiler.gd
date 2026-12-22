@@ -1634,11 +1634,6 @@ func _compile_profile_data(
 		for field: String in ["max_startup_files", "max_startup_source_bytes"]:
 			if declaration.has(field) and _is_exact_integer(declaration[field]):
 				declaration[field] = _exact_integer_value(declaration[field])
-		for raw_owner: Variant in _get_array(declaration, "owners"):
-			if raw_owner is Dictionary:
-				var owner: Dictionary = raw_owner
-				if owner.has("max_source_bytes") and _is_exact_integer(owner["max_source_bytes"]):
-					owner["max_source_bytes"] = _exact_integer_value(owner["max_source_bytes"])
 		var normalized: Dictionary = _DEPENDENCIES_SCRIPT.normalize_declaration(declaration)
 		if normalized.is_empty():
 			_add_issue(
@@ -1647,7 +1642,7 @@ func _compile_profile_data(
 				"invalid_dependency_policy",
 				"PROJECT_LAYOUT_DEPENDENCY_POLICY_INVALID",
 				"dependency_policy",
-				"依赖声明必须符合路径、所有权和源文件预算契约。",
+				"依赖声明只支持启动根、引用边、启动文件数和启动源文件字节预算。",
 				{}
 			)
 		else:

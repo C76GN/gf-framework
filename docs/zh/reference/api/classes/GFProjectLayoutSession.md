@@ -79,7 +79,7 @@ func open_profile(profile: Dictionary, options: Dictionary = {}) -> Dictionary:
 
 结构：
 
-- `profile`: Dictionary，必需 schema_version、id、zones、rules；可选 display_name、description、metadata、capture_scope、dependency_policy；dependency_policy声明startup_roots、owners、edges、max_startup_files和max_startup_source_bytes。
+- `profile`: Dictionary，必需 schema_version、id、zones、rules；可选 display_name、description、metadata、capture_scope、dependency_policy；dependency_policy声明startup_roots、edges、max_startup_files和max_startup_source_bytes。
 - `options`: Dictionary，可包含 root_path、source_root、capture_scope、include_hidden、max_scanned_files、max_scanned_directories、max_scan_depth 和 allow_missing_root；不允许 profile_source_path。
 - `return`: Dictionary，精确包含 schema_version、kind、evaluation_status、evaluation_complete、input_complete、success、profile_id、root_path、input_digest、file_count、directory_count、graph、issues、findings、error_count、warning_count、info_count、rule_results、capabilities 和 effects。
 

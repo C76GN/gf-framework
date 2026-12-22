@@ -6,7 +6,7 @@
 
 ### 🚀 新增特性 (Added)
 
-- [按模块生成项目骨架](editor/tools/project-bootstrap.md#按模块生成骨架)支持先保存声明，再预览并创建交互或连接项目指定的公开入口。工具重查直接许可，排他创建新文件，保留已有的手写装配。
+- [项目创建器](editor/tools/project-bootstrap.md)可以在独立空目录中创建可运行示例，也可以在已有工程里新建模块、Model、System 和 Command。已有文件和工程设置由项目维护。
 - [命令序列回滚](standard/input-flow/command-sequence/failure-cancel.md)在 `run()` 开始时读取失败策略，运行中的修改下次生效。须在启动前开启回滚以保留每次执行的撤销依据。可撤销步骤在公开完成通知前固定结果和撤销依据，监听器可以复用原结果字典。补偿次数只统计实际调用的 `undo()`，未就绪时另报错误。完成凭证确认的步骤保留终态，同帧取消只会阻止后续启动或取消仍在执行的步骤。
 - [配置表导入](editor/tools/config-pipeline-layout.md#xlsx-sheet-identity)按包关系、工作表身份、坐标与单元格类型严格校验 XLSX。只支持 UTF-8 的严格路径会拒绝有损解码、缓存错误、单元格直属的非空白文本、结构损坏的内联或共享字符串、缺失的共享字符串索引及无效关系，并保留旧产物。导表布尔列支持 y/n 和 on/off，严格导表仅接受数值 0 与 1。普通导表沿用 Schema 的转换失败策略和原生数值规则。XLSX 布尔列按单元格来源区分十进制的 0、1 与文本，特殊字段、映射键和值各取自身来源，同值续行也会逐格校验。类型表头重命名时同步更新结构化来源路径，保留原始格类型和坐标。仅含工作表片段的旧文件需要重新导出为完整 XLSX，普通导入也需迁移。两种模式均要求内容类型清单与部件用途匹配。
 - 为 [GFVersionedDataStore](standard/foundation/data-validation/formula-variant/versioned-snapshots.md#record-layouts) 补充可复跑的批量写入、单行替换、旧版回读和分步回收对照。
@@ -117,7 +117,7 @@
 - 动作队列在暂停或启动回调中可结束当前步骤。批处理向生产者请求取消并报告尚未确认的条目。连续导航在旧轨道归还绑定后释放其使用的页面。配置化 Tween 的目标失效时报告取消，全部步骤无效时报告失败。批量日志关闭时跨帧送完回调追加的记录。UI 在旧写入者停写后交接属性，超时跳过也等待旧动作停写。动作步骤在一次恢复预算内等待停写并执行兜底。[动作编排](extensions/action-queue/visual-actions/enqueue-fire-and-forget.md)
 - 自定义 MultiplayerPeer 同步嵌套发送时，各数据包保留各自的目标、通道和传输模式。会话轨迹撤权后停止投递并关闭由其托管的日志文件。
 
-- AI Developer Kit 将观测到的依赖环报告为成员集合。反馈草稿可显式区分提出新能力和违反现行契约，有演示步骤的功能建议可生成 `[Feature]` 标题。[项目开发工具](editor/tools/ai-developer.md)
+- AI Developer Kit 反馈草稿可显式区分提出新能力和违反现行契约，有演示步骤的功能建议可生成 `[Feature]` 标题。[项目开发工具](editor/tools/ai-developer.md)
 - 受管 Profile 的写入全部停止后，即使后端无法确认最后一次写入是否提交，也可凭租约严格重读，恢复保存、切换和退出。[Profile 对账](extensions/save-graph/save-profile-transactions.md)
 - Storage 的 JSON 严格校验覆盖正文中的正负无穷值和小数，开启数值归一化后仍能读回带符号的无穷值。[存储完整性](standard/utilities/io/storage-snapshot/storage-utility.md)
 
@@ -148,6 +148,10 @@
 
 ### 🔧 API 变动说明 (API Changes)
 
+- [Project Layout](editor/tools/project-layout-dependencies.md) 移除 `dependency_policy.owners`、重复归属、跨归属引用和分组体积诊断。旧配置请移除该字段后重新生成报告。启动预算和移动、删除影响预览保留。
+
+- AI Developer Kit 11 的快照 v11 移除框架对业务源码、调用关系、模块依赖和资源归属的分析以及使用情况字段。保留项目意图、安装状态、能力查询、显式验证要求、可选文档检查和供项目工具调用的分词接口。
+
 - 注册历史服务后，[全局保存](kernel/architecture/snapshots-infrastructure.md#saving-while-busy)要求服务提供只读的 `get_global_history_state()`。两种异步保存可通过 `history_wait` 显式选择有限等待。
 - [撤销快照](standard/input-flow/command-sequence/undo-history.md)移除 `set_snapshot(data)`。同步写入必须传入 `try_set_snapshot(data, budget)` 所需的执行预算，或用 `try_set_snapshot_blocking(data)` 显式允许阻塞。跨帧操作通过 `begin_set_snapshot()` 交出独占来源，为每次推进分配独立额度。单次读回保留共享容器，预算按每次出现计费。写入的 `GFExecutionBudget` 从预检开始生效。共享索引按块读取文本和定宽 Packed 数组，减少等长但内容不同的记录之间的身份比较。复制时逐步释放候选索引。提交前复核单次和整次预算的取消令牌。恢复历史时，任一命令的撤销数据未就绪都会阻止替换原栈。需要完整计量时单独调用 `check_snapshot()`。空的对象类型容器也会被拒绝。
 - `GFExecutionBudget.cancel_token`、`bind_cancel_token()` 和纯数据复制的取消参数接受 `GFCancellationView`。`GFCancellationToken` 实现该协议，继续提供取消信号和元数据。
@@ -175,6 +179,8 @@
 - `GFSpatialCanvas2D` 新增 `resolve_wheel_zoom_target()`，返回输入路由结果和受画布约束的缩放目标。
 
 ### 📘 升级指南 (Migration Guide)
+
+- 已有项目继续使用自己的场景、Installer 和装配代码。新创建器不再提供设置写回。升级 Kit 前请核对[快照迁移说明](editor/tools/ai-developer.md#迁移项目契约)，特别是将旧版归属警告升级为失败的消费方。
 
 - 生成 XLSX 时将原生布尔值写为 `0` 或 `1`。要使用 `YES`、`true` 等文本，请填在普通格中并声明 `bool` 列。
 - `GFConfigAccessGenerator.trace_source_line()` 未发现显式索引时返回 `sheet_index = null`。需要实际页签位置时，请用 `GFConfigPipeline.trace_access_line()`。
