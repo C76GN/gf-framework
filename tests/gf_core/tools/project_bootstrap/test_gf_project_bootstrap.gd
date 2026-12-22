@@ -20,6 +20,7 @@ func before_each() -> void:
 	for key: String in [
 		"gf/project/installers",
 		"application/run/main_scene",
+		"application/run/main_scene.gf_bootstrap." + OS.get_name().to_lower(),
 		"autoload/Gf",
 	]:
 		_settings_before[key] = { "exists": ProjectSettings.has_setting(key), "value": ProjectSettings.get_setting(key, null), }
@@ -138,6 +139,18 @@ func test_new_project_rejects_existing_main_or_installers_without_changing_them(
 		installers,
 		PackedStringArray(["res://one.gd"])
 	)
+
+
+func test_missing_main_key_still_checks_independent_overrides() -> void:
+	var key: String = "application/run/main_scene.gf_bootstrap." + OS.get_name().to_lower()
+	assert_false(ProjectSettings.has_setting("application/run/main_scene"))
+	_assert_plan_ok(_GENERATOR_SCRIPT.get_plan())
+	ProjectSettings.set_setting(key, "res://existing.tscn")
+	var ok: bool = _GENERATOR_SCRIPT.get_plan()["ok"]
+	assert_false(ok)
+	assert_false(ProjectSettings.has_setting("application/run/main_scene"))
+	var scene: String = ProjectSettings.get_setting(key)
+	assert_eq(scene, "res://existing.tscn")
 
 
 func test_new_project_accepts_empty_present_settings_and_preserves_snapshot_identity() -> void:

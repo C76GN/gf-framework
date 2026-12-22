@@ -408,7 +408,8 @@ static func _check_main_overrides(
 ) -> void:
 	var keys: Array[String] = []
 	if disk == null:
-		if not str(ProjectSettings.get_setting_with_override(_MAIN_SCENE)).is_empty():
+		# 清除基础键后引擎无法直接查询生效值，独立的覆盖键仍须逐项检查。
+		if ProjectSettings.has_setting(_MAIN_SCENE) and not str(ProjectSettings.get_setting_with_override(_MAIN_SCENE)).is_empty():
 			issues.append("当前生效的主场景已配置。")
 		for property: Dictionary in ProjectSettings.get_property_list():
 			var name_: String = property["name"]
