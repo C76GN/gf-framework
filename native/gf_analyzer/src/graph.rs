@@ -85,13 +85,29 @@ struct Observations {
     roles: Sample,
     violations: Sample,
 }
-fn resolve_literal(source: Option<&str>, raw: &str) -> Option<String> {
-    // Godot resource paths, not filesystem paths of the process running the
-    // checker. The supported hosts exercise both separators with the engine.
+enum Target {
+    Project(String),
+    OutsideGraph,
+}
+
+fn resolve_literal(source: &str, raw: &str, usage: Usage) -> Option<Target> {
+    if !matches!(
+        usage,
+        Usage::Preload | Usage::Load | Usage::Directory | Usage::ExternalResource | Usage::Include
+    ) {
+        return normal(raw).map(Target::Project);
+    }
+    // Resolve the namespace and the full path together. A different scheme
+    // or a traversal above either root is still an unresolved fixed path.
     let path = raw.replace('\\', "/");
-    let raw = path.as_str();
-    let absolute = raw.starts_with("res://");
-    let raw = raw.strip_prefix("res://").unwrap_or(raw);
+    let user = matches!(usage, Usage::Preload | Usage::Load | Usage::Directory)
+        && path.starts_with("user://");
+    let relative = !user && !path.starts_with("res://");
+    let scheme = if user { "user://" } else { "res://" };
+    let raw = path.strip_prefix(scheme).unwrap_or(&path);
+    if !relative && raw.is_empty() && (user || usage == Usage::Directory) {
+        return Some(Target::OutsideGraph);
+    }
     if raw.contains(':') {
         return None;
     }
@@ -102,7 +118,11 @@ fn resolve_literal(source: Option<&str>, raw: &str) -> Option<String> {
     {
         return None;
     }
-    let mut parts: Vec<_> = if let Some(source) = source.filter(|_| !absolute) {
+    let mut parts: Vec<_> = if relative
+        && matches!(
+            usage,
+            Usage::Preload | Usage::ExternalResource | Usage::Include
+        ) {
         let mut parts: Vec<_> = source.strip_prefix("res://")?.split('/').collect();
         parts.pop();
         parts
@@ -118,7 +138,10 @@ fn resolve_literal(source: Option<&str>, raw: &str) -> Option<String> {
             _ => parts.push(p),
         }
     }
-    normal(&format!("res://{}", parts.join("/")))
+    if user {
+        return Some(Target::OutsideGraph);
+    }
+    normal(&format!("res://{}", parts.join("/"))).map(Target::Project)
 }
 impl Observations {
     fn edge(
@@ -161,30 +184,22 @@ impl Observations {
         line: usize,
         usage: Usage,
     ) {
-        // A directory in Godot's user data namespace is resolved, but can never
-        // name a v6 project scan root. The project root itself has no owner.
-        if usage == Usage::Directory && (raw.starts_with("user://") || raw == "res://") {
-            return;
-        }
         let kind = match usage {
             Usage::Preload | Usage::Load => Some("resource_load"),
             Usage::ExternalResource => Some("resource_field"),
             Usage::Include => Some("shader_include"),
-            Usage::String | Usage::Fragment | Usage::Directory => None,
+            Usage::String | Usage::Argument | Usage::Fragment | Usage::Directory => None,
             Usage::Unresolved => return self.incomplete(file, line),
         };
-        let Some(path) = (match usage {
-            Usage::Include | Usage::Preload | Usage::ExternalResource => {
-                resolve_literal(Some(&file.path), raw)
+        let path = match resolve_literal(&file.path, raw, usage) {
+            Some(Target::Project(path)) => path,
+            Some(Target::OutsideGraph) => return,
+            None => {
+                if kind.is_some() || usage == Usage::Directory {
+                    self.incomplete(file, line);
+                }
+                return;
             }
-            // Runtime ResourceLoader resolves relative paths from the project root.
-            Usage::Load | Usage::Directory => resolve_literal(None, raw),
-            _ => normal(raw),
-        }) else {
-            if kind.is_some() || usage == Usage::Directory {
-                self.incomplete(file, line);
-            }
-            return;
         };
         let raw = if matches!(usage, Usage::Include | Usage::Directory) {
             &path
@@ -220,6 +235,11 @@ impl Observations {
         if !inv.roles.is_empty() && portable(raw) {
             let key = identity(raw);
             for role in inv.roles.iter().filter(|v| v["status"] == "complete") {
+                // Ordinary call arguments can carry display text. Only a
+                // confirmed directory slot can turn one into a scan.
+                if usage == Usage::Argument && role["role"] == "scan_root" {
+                    continue;
+                }
                 let role_key = identity(role["path"].as_str().unwrap());
                 let matches = if role["role"] == "test_fixture" {
                     file.domain() == "test" && under(&key, &role_key)

@@ -120,7 +120,7 @@ fn preload_uses_the_source_directory_and_stays_in_res() {
         r#"
         var note = "../game/entry.gd"
         var other = obj.preload("../game/entry.gd")
-        var dynamic = preload("../game/" + name)
+        var dynamic = load("game/" + name)
     "#,
     );
     assert_eq!(p.check(0)["module_dependency_analysis"]["edges"], json!([]));
@@ -128,7 +128,7 @@ fn preload_uses_the_source_directory_and_stays_in_res() {
         "app/run.gd",
         r#"
         var escaped = preload("../../game/entry.gd")
-        var external = preload("user://game/entry.gd")
+        var external = preload("file://game/entry.gd")
         var absolute = preload("/game/entry.gd")
         var ordinary = load("../game/entry.gd")
     "#,
@@ -262,7 +262,7 @@ fn decoded_literals_preserve_raw_backslashes_and_loader_base() {
 }
 
 #[test]
-fn known_directory_namespaces_are_not_unresolved_scan_roots() {
+fn user_data_and_project_root_do_not_imply_a_project_dependency() {
     let mut p = Project::new();
     p.data["architecture"]["path_roles"] = json!([{"role":"scan_root","path":"res://game"}]);
     p.data["architecture"]["modules"][0]["allowed_dependencies"] = json!([]);
@@ -271,6 +271,14 @@ fn known_directory_namespaces_are_not_unresolved_scan_roots() {
         r#"
         var data = DirAccess.open("user://")
         var files = DirAccess.get_files_at(&"user://game")
+        var folders = DirAccess.get_directories_at("user://game")
+        var present = DirAccess.dir_exists_absolute("user://game")
+        var entries = ResourceLoader.list_directory("user://game")
+        var save = load("user://save.tres")
+        var input = preload(r"user://data.tres")
+        var loaded = ResourceLoader.load((&"user://game/saved.tres"))
+        var request = ResourceLoader.load_threaded_request("user://save.tres")
+        var delayed = ResourceLoader.load_threaded_get("user://save.tres")
         var project = DirAccess.open("res://")
     "#,
     );
@@ -278,11 +286,41 @@ fn known_directory_namespaces_are_not_unresolved_scan_roots() {
     let graph = &report["module_dependency_analysis"];
     assert_eq!(graph["complete"], true);
     assert_eq!(graph["path_role_reference_count"], 0);
+    assert_eq!(graph["edges"], json!([]));
+    assert_eq!(graph["unowned_reference_count"], 0);
     p.file("app/run.gd", r#"var data = DirAccess.open("res://game")"#);
     assert_eq!(
         p.check(1)["issues"][0]["code"],
         "undeclared_scan_root_dependency"
     );
+}
+
+#[test]
+fn directory_arguments_are_scoped_and_recursive_forwarding_terminates() {
+    let mut p = Project::new();
+    p.data["architecture"]["path_roles"] = json!([{"role":"scan_root","path":"res://game"}]);
+    p.data["architecture"]["modules"][0]["allowed_dependencies"] = json!([]);
+    p.file(
+        "app/run.gd",
+        r#"extends Node
+class View:
+    func pick(path): return path
+    func load(): return pick("res://game")
+func pick(dir, recurse=false):
+    if recurse: return pick(dir)
+    return DirAccess.get_files_at(dir)
+func render(store, suffix):
+    store.load()
+    print("res://game")
+    pick("res://game" + suffix)
+    return load(pick(&"res://game")[0])
+"#,
+    );
+    let graph = &p.check(1)["module_dependency_analysis"];
+    assert_eq!(graph["complete"], true);
+    assert_eq!(graph["edges"], json!([]));
+    assert_eq!(graph["path_role_reference_count"], 1);
+    assert_eq!(graph["path_role_dependency_violations"][0]["line"], 12);
 }
 
 #[test]
@@ -296,6 +334,12 @@ fn incomplete_fixed_arguments_never_emit_a_prefix_edge() {
         r#"load(("res://game/entry.gd"])"#,
         r#"ResourceLoader.load("res://game/entry.gd", "#,
         r#"DirAccess.get_files_at("res://../game")"#,
+        r#"DirAccess.open("file://game")"#,
+        r#"load("user_other://save.tres")"#,
+        r#"load("user://../outside.tres")"#,
+        r#"preload(PATH)"#,
+        r#"preload((DIR + "file.gd"))"#,
+        r#"preload("res://game" + suffix)"#,
     ] {
         p.file("app/run.gd", &format!("extends Node\nvar x = {expr}\n"));
         let result = p.check(1);

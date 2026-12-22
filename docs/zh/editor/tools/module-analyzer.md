@@ -24,9 +24,11 @@ v6 的 `schema_version` 必须是 JSON 整数 `6`。`6.0` 和 `6e0` 会使契约
 
 在 `load("game/entry.gd")`、`load(&"game/entry.gd")` 和 `ResourceLoader.load` 中，普通字符串与 StringName 都会解码转义。原始字符串 `r"..."` 保留反斜杠，`r"ga\u006de"` 不会得到 `game`。Windows x64 和 Linux x86-64 用各自的 Godot 进程验证反斜杠分隔的资源路径。契约的可移植路径约束保持不变。`preload` 的字面量支持普通字符串和原始字符串。
 
-固定首参数无法解析时（包括纯字面量拼接、项目外路径和 `preload(&"...")`），将得到 `module_dependency_analysis_incomplete`、文件与行号，覆盖状态为 `partial`、`complete=false`。CLI 与 Kit 的 `validate` 返回 1。`context` 沿用现有退出约定，检查其 `snapshot.drift` 和依赖分析字段。此时不能按前缀认定违规。
+`preload` 的目标在编译时就必须确定。检查器不做常量求值。固定路径无法解析时（包括 `preload(PATH)`、`preload(DIR + "entry.gd")`、纯字面量拼接、未识别的命名空间和 `preload(&"...")`），将得到 `module_dependency_analysis_incomplete`、文件与行号，覆盖状态为 `partial`、`complete=false`。CLI 与 Kit 的 `validate` 返回 1。`context` 沿用现有退出约定，检查其 `snapshot.drift` 和依赖分析字段。此时不能按前缀认定违规。
 
-`load("game/%s" % DirAccess.get_files_at("res://game")[0])` 的最终文件需要运行时决定。内层目录调用有独立的参数边界，引用已声明的扫描根时仍按覆盖模块检查权限。分行、内联和容器嵌套保留同一条角色证据。`DirAccess.open("user://")` 访问用户数据目录，和工程根目录 `res://` 本身一样，不会命中项目声明的子目录扫描根。
+`load("game/%s" % DirAccess.get_files_at("res://game")[0])` 的最终文件需要运行时决定。内层目录调用有独立的参数边界，引用已声明的扫描根时仍按覆盖模块检查权限。分行、内联和容器嵌套保留同一条角色证据。同一脚本、同一类中的命名函数也按实参位置判断。若 `pick(folder)` 将该参数直接传给 `DirAccess.get_files_at(folder)`，则分行调用和 `load(pick("res://game"))` 都在传入目录的行记录扫描。支持原样转发参数与 `self` 调用。函数声明、`store.load()` 和仅用于日志、展示的实参都不能证明发生了扫描。此规则不推导跨文件调用、任意对象的类型或变量别名。
+
+资源加载和目录调用中已确认的 `user://` 属于用户数据域，不进入项目模块图。加载存档与加载项目资源可以出现在同一文件中，后者照常检查。用户数据的具体内容由项目负责。工程根目录 `res://` 本身不会命中项目声明的子目录扫描根。
 
 `load("res://features/game" + suffix)` 中的字符串片段可以作为提示保留，不能据此确认访问了 `game`。`complete` 表示扫描覆盖完整，动态目标仍需项目自行确认。两次读取之间会比较实际字节摘要，发生变化时返回工具错误，聚合检查拒绝使用该结果。
 

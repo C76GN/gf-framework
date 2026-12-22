@@ -165,7 +165,7 @@ Context 中的契约与 Snapshot 使用同一次身份固定读取所得到的�
 }
 ```
 
-- `scan_root` 必须是现存安全目录；全部角色声明共享一次分析调用的条目数与总字节预算，根与每个后代目录在枚举期间固定普通目录身份，且不跟随任何符号链接/junction/重解析点。覆盖集合同时从现存条目与位于根下的声明 ownership root 推导，因此尚未生成的 `generated` Module root 也不能绕过依赖许可。普通字符串只有原始字面量本身就是精确 canonical 声明根时才记录角色证据，不会修剪空白或修复分隔符。Module 与 Adapter 共用依赖命名空间，因此兼容字段 `covered_modules` 会按稳定顺序保留两类 owner ID；根所覆盖的每个组件必须是引用来源自身，或已列入该来源的 `allowed_dependencies`。否则 Snapshot 产生有界 `path_role_dependency_violations` 和 error `undeclared_scan_root_dependency`。这项错误不把角色伪造成边：分析可以保持 `complete`，但 Snapshot 绝不能 clean。
+- `scan_root` 必须是现存安全目录；全部角色声明共享一次分析调用的条目数与总字节预算，根与每个后代目录在枚举期间固定普通目录身份，且不跟随任何符号链接/junction/重解析点。覆盖集合同时从现存条目与位于根下的声明 ownership root 推导，因此尚未生成的 `generated` Module root 也不能绕过依赖许可。普通字符串仍须精确匹配声明根。函数实参中的扫描根还要有目录用途证据，例如同一类内按位置原样转交给 `DirAccess.get_files_at` 的参数。日志和展示函数单独收到该字符串不会触发扫描。Module 与 Adapter 共用依赖命名空间，因此兼容字段 `covered_modules` 会按稳定顺序保留两类 owner ID；根所覆盖的每个组件必须是引用来源自身，或已列入该来源的 `allowed_dependencies`。否则 Snapshot 产生有界 `path_role_dependency_violations` 和 error `undeclared_scan_root_dependency`。这项错误不把角色伪造成边：分析可以保持 `complete`，但 Snapshot 绝不能 clean。
 - `test_fixture` 必须是现存安全普通文件或目录，只解释 test source domain 中指向自身或后代的普通字符串；生产来源的同一字符串仍是 advisory，高置信 load/resource 引用仍按原规则处理。
 - `optional_input` 是允许缺失的精确文件身份；存在时必须是安全普通文件，只解释精确普通字符串，不覆盖相似前缀或后代，也不降低高置信引用。
 
@@ -206,7 +206,7 @@ Snapshot v10 的 `project.documentation_reference_analysis` 只递归读取 `arc
 
 模块 `roots` 与 Adapter `project_root` 也是安全边界，因此同样必须采用跨平台规范路径，并以大小写无关方式避开 `res://addons/gf`。Module ID 与 Adapter ID 共用依赖命名空间，不能占用框架保留 token `gf` 或 `godot`。这项限制只作用于契约中的所有权声明和依赖身份；源码里指向合法 Godot 资源（例如文件名含 `[]`）的精确引用仍按普通资源路径解析，不会被误当成通配表达式或静默漏掉依赖边。
 
-模块归属采用 Unicode 17.0.0 的 NFC 和完整大小写折叠。已识别的加载与目录入口分别核对自己的首参数。固定路径解析失败时，按文件和行报告 `module_dependency_analysis_incomplete`。运行时表达式保留内部的确定引用。参见[静态路径和覆盖范围](module-analyzer.md)。
+模块归属采用 Unicode 17.0.0 的 NFC 和完整大小写折叠。`func load()` 和 `store.load()` 不属于内建资源调用。加载和目录入口各自核对首参数，已确认的 `user://` 不进入项目模块图。`preload` 的目标必须固定，未求值的常量或拼接按文件和行报告 `module_dependency_analysis_incomplete`。`load(path)` 允许运行时选取目标，内部的确定引用仍逐项检查。参见[静态路径和覆盖范围](module-analyzer.md)。
 
 分析结果只有在固定路径能解析、普通 Module 来源与 Adapter GDScript 目标共享的文件/字节预算未耗尽、这些来源根与 Adapter 根存在且安全、目录枚举完整、已声明项目资源与路径角色满足各自完整性契约、生成根若存在则目录路径安全、class 身份无歧义时才标记 `complete`。收集阶段按普通文件身份与大小计费并固定每个已收集文件；首遍逐文件读取并释放正文，保留每个文件的摘要和 GDScript 类名索引。资源与 Shader 留到边分析时各词法分析一次；Shader 的 exact `#include` 行前缀使用单遍有穷状态识别，不会为每个字符串重新回扫或复制增长中的整行。第二遍重新读取同一文件，先核对首遍摘要再提取依赖，随后释放正文和 token。两遍内容不一致时不会发布完整结果。最后复核契约和文件身份。收集后新增、因而不在当次枚举快照中的文件留待下一次分析；已收集文件在首读前替换或增长则 fail closed，不能以旧计费读取新内容。非法 UTF-8、两遍之间、读取期间或分析结束前的身份漂移同样 fail closed。裸调用的 raw string 仍是 `resource_load`，其中反斜杠会作为原始路径分隔符保留并交给规范化边界；普通 GDScript 字符串继续使用既有转义语义。相对 Shader `#include` 会先相对当前 Shader 目录解析为项目资源身份。普通来源根或 Adapter 根缺失、非规范或保留路径、链接/重解析穿越、任一参与扫描的子目录枚举失败、文件不可读或超大、总预算截断、重叠所有权或重复 `class_name` 同样会得到 `partial`；未生成的 `generated` 根本身不产生 `declared_module_root_missing`，也不降低分析完整性。Adapter 不产生出边，也不能绕过其根与 GDScript 目标检查。禁止依赖优先于未声明依赖报告；观测到的边、Module 循环、scan-root 越权覆盖或不完整扫描只生成漂移事实，工具不会改写契约中的允许关系。Agent 必须先解决 `forbidden_module_dependency`、`undeclared_module_dependency`、`undeclared_scan_root_dependency`、`observed_module_dependency_cycle` 和 `module_dependency_analysis_incomplete`，不能把不完整快照当成“没有依赖”。
 

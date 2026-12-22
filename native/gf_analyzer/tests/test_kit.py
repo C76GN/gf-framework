@@ -19,7 +19,7 @@ sys.path.insert(0, str(REPO / "tests/gf_core/tools/ai_developer"))
 sys.path.insert(0, str(REPO / "tests/gf_core/tools/project_bootstrap"))
 
 from build_ownership_unicode import check_tables
-from path_cases import LOADS, STATIC_EXPRESSION, directory_cases, script
+from path_cases import CONSTANTS, HELPERS, LOADS, SAVE, STATIC_EXPRESSION, VARIABLE_PRELOAD, directory_cases, script
 from gf_ai import catalog, dependencies, native_modules, ownership_unicode, snapshot
 from v6_reference import reference_report
 
@@ -314,6 +314,58 @@ class AggregateTest(unittest.TestCase):
             self.assertEqual([r["line"] for r in graph["path_role_references"]], expected_lines)
             violations = graph["path_role_dependency_violations"]
             self.assertEqual([r["line"] for r in violations], [] if allowed else expected_lines)
+
+    def test_directory_usage_survives_local_wrappers_without_tracking_display_arguments(self):
+        self.put("game/entry.gd", "extends RefCounted\nconst VALUE = 42\n")
+        self.arch["path_roles"] = [{"role": "scan_root", "path": "res://game"}]
+        self.put("app/view.gd", HELPERS)
+        scans = ('var path := pick(', 'load(pick(', 'load(([self.pick(', 'load(choose("res://game", (')
+        expected = [n for n, line in enumerate(HELPERS.splitlines(), 1) if any(c in line for c in scans)]
+        self.assertEqual(len(expected), 5)
+        for allowed in (False, True):
+            self.app["allowed_dependencies"] = ["game"] if allowed else []
+            self.save()
+            body = self.check_commands(int(not allowed), None if allowed else "undeclared_scan_root_dependency")
+            graph = body["module_dependency_analysis"]
+            self.assertTrue(graph["complete"])
+            self.assertEqual(graph["edges"], [])
+            self.assertEqual([r["line"] for r in graph["path_role_references"]], expected)
+            self.assertEqual([r["line"] for r in graph["path_role_dependency_violations"]],
+                             [] if allowed else expected)
+
+    def test_preload_names_are_never_runtime_paths(self):
+        self.app.update(allowed_dependencies=[], forbidden_dependencies=["game"])
+        self.save()
+        for source in (CONSTANTS, VARIABLE_PRELOAD):
+            self.put("app/view.gd", source)
+            body = self.check_commands(1, "module_dependency_analysis_incomplete")
+            graph = body["module_dependency_analysis"]
+            self.assertFalse(graph["complete"])
+            self.assertEqual(graph["edges"], [])
+            self.assertFalse(any(i["code"] == "forbidden_module_dependency" for i in body["issues"]))
+            for n, line in enumerate(source.splitlines(), 1):
+                if "preload(" in line:
+                    self.assertTrue(any(i["path"] == "res://app/view.gd" and f"view.gd:{n}." in i["message"]
+                                        and "incomplete" in i["message"] for i in body["issues"]))
+
+    def test_save_access_does_not_hide_project_references_in_the_same_script(self):
+        self.app.update(allowed_dependencies=[], forbidden_dependencies=["game"])
+        self.save()
+        self.put("app/view.gd", SAVE)
+        graph = self.check_commands(0)["module_dependency_analysis"]
+        self.assertTrue(graph["complete"])
+        self.assertEqual(graph["edges"], [])
+        self.assertEqual(graph["unowned_reference_count"], 0)
+        self.put("app/view.gd", SAVE + '\nconst Entry = preload("res://game/entry.gd")\n')
+        for allowed in (False, True):
+            self.app.update(allowed_dependencies=["game"] if allowed else [],
+                            forbidden_dependencies=[] if allowed else ["game"])
+            self.save()
+            body = self.check_commands(int(not allowed), None if allowed else "forbidden_module_dependency")
+            graph = body["module_dependency_analysis"]
+            self.assertTrue(graph["complete"])
+            self.assertEqual(graph["edges"][0]["reference_count"], 1)
+            self.assertEqual(graph["edges"][0]["evidence"][0]["target_path"], "res://game/entry.gd")
 
     def test_fixed_unknown_and_dynamic_targets_are_distinct(self):
         self.app.update(allowed_dependencies=[], forbidden_dependencies=["game"])

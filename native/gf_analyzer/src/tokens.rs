@@ -14,6 +14,7 @@ pub struct Token {
     pub kind: Kind,
     pub value: String,
     pub line: usize,
+    indent: usize,
 }
 
 // GDScript \u escapes use four hexadecimal digits and \U uses six.
@@ -46,6 +47,8 @@ pub fn lex(data: &str, ext: &str) -> Vec<Token> {
     let mut out = Vec::new();
     let mut chars = data.char_indices().peekable();
     let mut line = 1;
+    let mut indent = 0;
+    let mut at_start = true;
     // At most one prefix scan per line, even for many consecutive literals.
     let mut shader_start = Some(0);
     while let Some((offset, c)) = chars.next() {
@@ -53,7 +56,16 @@ pub fn lex(data: &str, ext: &str) -> Vec<Token> {
         if c == '\n' {
             line += 1;
             shader_start = Some(offset + 1);
+            indent = 0;
+            at_start = true;
             continue;
+        }
+        if gd && at_start {
+            if matches!(c, ' ' | '\t') {
+                indent += 1;
+                continue;
+            }
+            at_start = false;
         }
         if (!shader && (c == '#' || (!gd && c == ';'))) || (shader && tail.starts_with("//")) {
             while chars.next_if(|(_, ch)| *ch != '\n').is_some() {}
@@ -104,6 +116,7 @@ pub fn lex(data: &str, ext: &str) -> Vec<Token> {
                 kind,
                 value: String::new(),
                 line,
+                indent,
             };
             let mut closed = false;
             while let Some((idx, ch)) = chars.next() {
@@ -155,6 +168,7 @@ pub fn lex(data: &str, ext: &str) -> Vec<Token> {
                 kind: Kind::Name,
                 value: data[offset..end].to_owned(),
                 line,
+                indent,
             });
         } else if gd && (tail.starts_with("\\\n") || tail.starts_with("\\\r\n")) {
             // Preserve the physical line count; a continuation is whitespace.
@@ -164,6 +178,7 @@ pub fn lex(data: &str, ext: &str) -> Vec<Token> {
                 kind: Kind::Punct,
                 value: c.to_string(),
                 line,
+                indent,
             });
         }
     }
@@ -181,6 +196,7 @@ fn is(tokens: &[Token], offset: usize, kind: Kind, value: &str) -> bool {
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Usage {
     String,
+    Argument,
     Fragment,
     Unresolved,
     Directory,
@@ -190,137 +206,12 @@ pub enum Usage {
     Include,
 }
 
-fn path_parameter(before: &[Token]) -> Option<Usage> {
-    let name = before
-        .last()
-        .filter(|t| t.kind == Kind::Name)?
-        .value
-        .as_str();
-    if !is(before, 2, Kind::Punct, ".") {
-        return match name {
-            "preload" => Some(Usage::Preload),
-            "load" => Some(Usage::Load),
-            _ => None,
-        };
-    }
-    if is(before, 4, Kind::Punct, ".") {
-        return None;
-    }
-    if is(before, 3, Kind::Name, "ResourceLoader") {
-        return match name {
-            "load" | "load_threaded_request" | "load_threaded_get" => Some(Usage::Load),
-            "list_directory" => Some(Usage::Directory),
-            _ => None,
-        };
-    }
-    (is(before, 3, Kind::Name, "DirAccess")
-        && matches!(
-            name,
-            "get_files_at" | "get_directories_at" | "open" | "dir_exists_absolute"
-        ))
-    .then_some(Usage::Directory)
-}
-
-// A literal belongs to the innermost path argument that contains it. The
-// parent observes the result of the nested call, never its implementation.
-struct Argument {
-    depth: usize,
-    start: usize,
-    end: Option<usize>,
-    usage: Usage,
-    dynamic: bool,
-}
-
-impl Argument {
-    fn finish(&self, ts: &[Token], close: usize, uses: &mut [Usage]) {
-        let mut end = self.end.unwrap_or(close);
-        if self.dynamic {
-            return;
-        }
-        let mut start = self.start;
-        while end >= start + 2
-            && ts[start].kind == Kind::Punct
-            && ts[start].value == "("
-            && ts[end - 1].kind == Kind::Punct
-            && ts[end - 1].value == ")"
-        {
-            start += 1;
-            end -= 1;
-        }
-        match &ts[start..end] {
-            [t] if matches!(t.kind, Kind::Text | Kind::Raw)
-                || (t.kind == Kind::StringName && self.usage != Usage::Preload) =>
-            {
-                uses[start] = self.usage;
-            }
-            // Fixed but unsupported (including literal concatenation). Point to
-            // the argument, including across line breaks, without inventing an edge.
-            _ => uses[self.start] = Usage::Unresolved,
-        }
-    }
-}
-
-fn script_usages(ts: &[Token], uses: &mut [Usage]) {
-    let mut delimiters = Vec::new();
-    let mut arguments: Vec<Argument> = Vec::new();
-    for (i, token) in ts.iter().enumerate() {
-        if token.kind != Kind::Punct {
-            if let Some(arg) = arguments.last_mut().filter(|arg| arg.end.is_none()) {
-                match token.kind {
-                    // Prefixes on literal tokens were consumed by lex. A name here
-                    // is a variable, property or call outside the literal subset.
-                    Kind::Name => arg.dynamic = true,
-                    Kind::Text | Kind::StringName | Kind::Raw => uses[i] = Usage::Fragment,
-                    _ => (),
-                }
-            }
-            continue;
-        }
-        match token.value.as_str() {
-            "(" => {
-                delimiters.push(")");
-                if let Some(usage) = path_parameter(&ts[..i]) {
-                    arguments.push(Argument {
-                        depth: delimiters.len(),
-                        start: i + 1,
-                        end: None,
-                        usage,
-                        dynamic: false,
-                    });
-                }
-            }
-            "{" => delimiters.push("}"),
-            "[" => delimiters.push("]"),
-            "," => {
-                // Finish only at the matching close, even if we know where the
-                // first argument ended. Nested commas belong to their own frame.
-                if let Some(arg) = arguments.last_mut().filter(|a| a.depth == delimiters.len()) {
-                    arg.end.get_or_insert(i);
-                }
-            }
-            ")" | "}" | "]" => {
-                let depth = delimiters.len();
-                if delimiters.pop() != Some(token.value.as_str()) {
-                    delimiters.clear();
-                    for arg in arguments.drain(..) {
-                        uses[arg.start - 1] = Usage::Unresolved;
-                    }
-                } else if let Some(arg) = arguments.pop_if(|a| a.depth == depth) {
-                    arg.finish(ts, i, uses);
-                }
-            }
-            _ => (),
-        }
-    }
-    for arg in arguments {
-        uses[arg.start - 1] = Usage::Unresolved;
-    }
-}
+mod calls;
 
 pub fn usages(ts: &[Token], ext: &str) -> Vec<Usage> {
     let mut uses = vec![Usage::String; ts.len()];
     if ext == ".gd" {
-        script_usages(ts, &mut uses);
+        calls::classify(ts, &mut uses);
         return uses;
     }
     let mut external = false;
@@ -367,9 +258,9 @@ mod tests {
             results,
             vec![
                 (2, Usage::Load),
-                (2, Usage::String),
-                (3, Usage::String),
-                (4, Usage::String),
+                (2, Usage::Argument),
+                (3, Usage::Argument),
+                (4, Usage::Argument),
                 (5, Usage::Preload)
             ]
         );
