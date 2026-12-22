@@ -864,6 +864,7 @@ func _exercise_module_panel() -> void:
 	_check_disk_settings()
 	_check_startup_sources()
 	_check_cached_entries()
+	_check_other_entry(panel)
 	await _press_module(panel, 1)
 	await _press_module(
 		panel,
@@ -913,6 +914,17 @@ func _exercise_module_panel() -> void:
 			"res://app/boot/boot.tscn"
 		),
 		"Persisted Boot"
+	)
+	_check(
+		is_same(
+			saved.get_value(
+				"application",
+				"run/main_scene.gf_other_build",
+				""
+			),
+			"res://other.tscn"
+		),
+		"Keep other targets unchanged"
 	)
 	panel.queue_free()
 	await _wait_for_filesystem_idle()
@@ -967,6 +979,8 @@ func _check_startup_sources() -> void:
 		["gf/project/installers", "invalid"],
 		["autoload/Gf", "res://addons/gf/kernel/core/gf.gd"],
 		["application/run/main_scene", "res://old.tscn"],
+		["application/run/main_scene." + OS.get_name().to_lower(), "res://old.tscn"],
+		["application/run/main_scene.gf_other_build.editor", "res://old.tscn"],
 	]:
 		var key: String = pair[0]
 		var before: Variant = ProjectSettings.get_setting(key, null)
@@ -988,6 +1002,13 @@ func _check_startup_sources() -> void:
 				false
 			),
 			"Refuse active " + key
+		)
+		_check(
+			is_same(
+				_SCAFFOLD.apply(plan)["status"],
+				"settings_changed"
+			),
+			"Reject stale editor plan " + key
 		)
 		ProjectSettings.set_setting(key, before)
 		var changed: ConfigFile = ConfigFile.new()
@@ -1026,6 +1047,33 @@ func _check_startup_sources() -> void:
 			original.save(path) == OK,
 			"Restore " + key
 		)
+
+
+func _check_other_entry(panel: _PANEL) -> void:
+	var path: String = ProjectSettings.globalize_path("res://project.godot")
+	var config: ConfigFile = ConfigFile.new()
+	_check(
+		config.load(path) == OK,
+		"Read project settings"
+	)
+	config.set_value(
+		"application",
+		"run/main_scene.gf_other_build",
+		"res://other.tscn"
+	)
+	_check(
+		config.save(path) == OK,
+		"Save inactive entry"
+	)
+	panel._mode.select(1)
+	panel._invalidate()
+	panel._preview()
+	_check(
+		not panel._apply.disabled
+		and panel._summary.text.contains("application/run/main_scene.gf_other_build")
+		and panel._summary.text.contains("res://other.tscn"),
+		"Review inactive scene override"
+	)
 
 
 func _check_cached_entries() -> void:

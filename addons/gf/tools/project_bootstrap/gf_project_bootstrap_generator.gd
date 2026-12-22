@@ -352,15 +352,24 @@ static func configure_test_save_error(error: Error) -> void:
 ## [br]
 ## @param disk: 重新从工程文件读取的设置。
 ## [br]
+## @param overrides: 输出在编辑器或磁盘声明的带标签主场景，供预览呈现。
+## [br]
 ## @return 两种来源都允许新项目启动时返回 true。
-static func can_start_new_project(disk: ConfigFile) -> bool:
+static func can_start_new_project(disk: ConfigFile, overrides: Array[String] = []) -> bool:
 	var issues: Array[String] = []
-	var active: Dictionary = _startup_inputs("new_project", issues)
+	var active: Dictionary = _startup_inputs(
+		"new_project",
+		issues,
+		null,
+		overrides
+	)
 	var saved: Dictionary = _startup_inputs(
 		"new_project",
 		issues,
-		disk
+		disk,
+		overrides
 	)
+	overrides.sort()
 	return (
 		not active.is_empty()
 		and not saved.is_empty()
@@ -388,14 +397,57 @@ static func _startup_value(
 	)
 
 
+## 编辑器可能关闭覆盖解析，磁盘也可能在预览后单独变化。按引擎规则任一标签匹配即覆盖。
+## 即使覆盖值为空也会挡住默认 Boot，须在发布前拒绝。
+## [br]
+## @api private
+static func _check_main_overrides(
+	disk: ConfigFile,
+	issues: Array[String],
+	overrides: Array[String]
+) -> void:
+	var keys: Array[String] = []
+	if disk == null:
+		if not str(ProjectSettings.get_setting_with_override(_MAIN_SCENE)).is_empty():
+			issues.append("当前生效的主场景已配置。")
+		for property: Dictionary in ProjectSettings.get_property_list():
+			var name_: String = property["name"]
+			if name_.begins_with(_MAIN_SCENE + "."):
+				keys.append(name_)
+	elif disk.has_section("application"):
+		for name_: String in disk.get_section_keys("application"):
+			if name_.begins_with("run/main_scene."):
+				keys.append("application/" + name_)
+	for key: String in keys:
+		var value: Variant = _startup_value(
+			disk,
+			key,
+			""
+		)
+		var line: String = key + " = " + var_to_str(value)
+		if not overrides.has(line):
+			overrides.append(line)
+		for feature: String in key.trim_prefix(_MAIN_SCENE + ".").split(".", false):
+			if OS.has_feature(feature):
+				issues.append("主场景覆盖与当前环境匹配：" + key)
+				break
+
+
 ## 初始化入口统一检查 Installer、主场景和已启用的 GF 单例。读盘时要求单例与编辑器一致。
 ## [br]
 ## @api private
 static func _startup_inputs(
 	mode: String,
 	issues: Array[String],
-	disk: ConfigFile = null
+	disk: ConfigFile = null,
+	overrides: Array[String] = []
 ) -> Dictionary:
+	if mode == "new_project":
+		_check_main_overrides(
+			disk,
+			issues,
+			overrides
+		)
 	var installers: Variant = _copy_installers(
 		_startup_value(
 			disk,

@@ -16,6 +16,9 @@ func _verify() -> void:
 	if OS.get_environment("GF_SCAFFOLD_PANEL_ROOT") != project:
 		tree.quit(2)
 		return
+	if tree.current_scene == null or tree.current_scene.scene_file_path != "res://app/boot/boot.tscn":
+		tree.quit(7)
+		return
 	var events: Array[InputEvent] = InputMap.action_get_events("scaffold_jump")
 	if (
 		events.size() != 1
@@ -42,6 +45,8 @@ func _verify() -> void:
 		await tree.process_frame
 		if tree.current_scene == null or not tree.current_scene.has_node("Feature"):
 			continue
+		if tree.current_scene.scene_file_path != "res://app/boot/main.tscn":
+			break
 		var button: Button = tree.current_scene.get_node("Feature") as Button
 		if button == null or button.text != "0":
 			break

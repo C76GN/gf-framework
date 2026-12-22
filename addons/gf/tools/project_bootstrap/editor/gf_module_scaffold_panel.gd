@@ -184,6 +184,10 @@ func _preview() -> void:
 	lines.append_array(edges)
 	if _plan["main_scene"] != "":
 		lines.append("application/run/main_scene = " + str(_plan["main_scene"]))
+		var overrides: Array = _plan["main_scene_overrides"]
+		if not overrides.is_empty():
+			lines.append(GFEditorText.text("project_bootstrap.module_overrides"))
+			lines.append_array(overrides)
 	for path: String in _plan["files"]:
 		lines.append("\n" + path)
 		lines.append(_plan["files"][path])

@@ -84,7 +84,7 @@ static var _busy: bool = false
 ## [br]
 ## @return 校验失败的原因或可以交给 apply 的完整预览。
 ## [br]
-## @schema return: Dictionary，含 ok:bool、status:String。失败时可含 path:String。成功时提供 request:Dictionary、files:Dictionary、edges:Array、main_scene:String 与 signature:String。
+## @schema return: Dictionary，含 ok:bool、status:String。失败时可含 path:String。成功时提供 request:Dictionary、files:Dictionary、edges:Array、main_scene:String 与 signature:String。首屏另列出 main_scene_overrides:Array[String]。
 static func preview(request: Dictionary) -> Dictionary:
 	if not Thread.is_main_thread() or not request.get("mode") in [
 		"declare",
@@ -120,7 +120,7 @@ static func preview(request: Dictionary) -> Dictionary:
 		if path.begins_with("res://") and _edited(path):
 			return _reject("unsaved", path)
 	for path: String in files:
-		if not _PUBLISHER.safe_path(path):
+		if not _PUBLISHER.safe_target(path):
 			return _reject("conflict", path)
 		var ignored: String = _PUBLISHER.ignored_at(path)
 		if not ignored.is_empty():
@@ -142,6 +142,7 @@ static func preview(request: Dictionary) -> Dictionary:
 			request,
 			files,
 			report["edges"],
+			report.get("main_scene_overrides", []),
 			observed,
 			setting,
 		]
@@ -380,9 +381,12 @@ static func _render(
 	var roots: Dictionary = policy["roots"]
 	var grants: Dictionary = policy["grants"]
 	var entry: String = ""
+	var overrides: Array[String] = []
 	if mode == "start":
-		if _startup_settings() == null:
-			return _reject("settings_changed", "res://project.godot")
+		if _startup_settings(overrides) == null:
+			var rejected: Dictionary = _reject("settings_changed", "res://project.godot")
+			rejected["main_scene_overrides"] = overrides
+			return rejected
 		if roots.get("res://app") != "app" or roots.get("res://features/game") != "game":
 			return _reject("owner")
 		var startup: Dictionary = _starter(files, observed)
@@ -431,11 +435,14 @@ static func _render(
 				root.path_join(folder).path_join(id),
 				entry
 			)
-	return _RELATIONS.inspect(
+	var report: Dictionary = _RELATIONS.inspect(
 		policy,
 		files,
 		entry
 	)
+	if mode == "start":
+		report["main_scene_overrides"] = overrides
+	return report
 
 
 ## 检查脚本缓冲区、场景与资源编辑记录，不偷偷保存用户内容。
@@ -459,11 +466,11 @@ static func _edited(path: String) -> bool:
 ## 首次预览也要检查磁盘，不能用过期的编辑器设置覆盖已经存在的主场景或其他改动。
 ## [br]
 ## @api private
-static func _startup_settings() -> ConfigFile:
+static func _startup_settings(overrides: Array[String] = []) -> ConfigFile:
 	var disk: ConfigFile = ConfigFile.new()
 	if disk.load(ProjectSettings.globalize_path("res://project.godot")) != OK:
 		return null
-	if not _BOOT.can_start_new_project(disk):
+	if not _BOOT.can_start_new_project(disk, overrides):
 		return null
 	# 主场景写入以磁盘为准。只核对工程身份和启动依赖，不比较 InputEvent 等对象的实例身份。
 	var name_: Variant = disk.get_value(

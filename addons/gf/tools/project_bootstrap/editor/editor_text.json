@@ -204,6 +204,10 @@
     "en": "New file name without extension, such as score",
     "zh_CN": "新文件名，不含扩展名，例如 score"
   },
+  "project_bootstrap.module_overrides": {
+    "en": "Existing scene overrides are preserved. Targets matching these tags can start a different scene.",
+    "zh_CN": "以下主场景覆盖将原样保留。匹配这些标签的目标可能进入其他场景。"
+  },
   "project_bootstrap.module_preview": {
     "en": "Preview files",
     "zh_CN": "预览文件"
@@ -225,8 +229,8 @@
     "zh_CN": "文件已保留。请核对 project.godot 和主场景设置后继续。"
   },
   "project_bootstrap.module_settings_changed": {
-    "en": "A main scene already exists, or the Installer list, Gf AutoLoad or project name conflicts with startup. Check project.godot and reload the project before previewing.",
-    "zh_CN": "主场景或 Installer 列表非空，或 Gf AutoLoad、工程名与编辑器不一致。请核对 project.godot，重新载入工程后再预览。"
+    "en": "A default or active main scene override already exists, or the Installer list, Gf AutoLoad or project name conflicts with startup. Check project.godot and reload the project before previewing.",
+    "zh_CN": "已存在默认主场景、匹配当前环境的主场景覆盖或非空 Installer 列表，或 Gf AutoLoad、工程名与编辑器不一致。请核对 project.godot，重新载入工程后再预览。"
   },
   "project_bootstrap.module_start": {
     "en": "2. Create the first playable screen",

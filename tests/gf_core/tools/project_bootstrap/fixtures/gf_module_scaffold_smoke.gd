@@ -5,6 +5,7 @@ extends SceneTree
 # --- 常量 ---
 
 const _PLANNER = preload("res://addons/gf/tools/project_bootstrap/gf_module_scaffold.gd")
+const _PUBLISHER = preload("res://addons/gf/tools/project_bootstrap/gf_scaffold_publisher.gd")
 const _CONTRACT: String = "res://.gf/project_contract.json"
 const _TEMPLATE: String = "res://addons/gf/tools/project_bootstrap/templates/modules/compose.tscn.txt"
 const _ENTRY: String = "res://features/game/scenes/game.tscn"
@@ -314,6 +315,66 @@ func _check_ownership(saved: String) -> void:
 	_write(_CONTRACT, saved)
 
 
+func _check_target_names() -> void:
+	var request: Dictionary = {
+		"mode": "action",
+		"root": "res://features/game",
+		"id": "normal",
+	}
+	var plan: Dictionary = _PLANNER.preview(request)
+	_check(
+		is_same(
+			plan["ok"],
+			true
+		),
+		"Valid action name"
+	)
+	for id: String in [
+		"nul",
+		"NuL",
+		"NUL",
+		"con",
+		"com1",
+		"lpt9",
+	]:
+		request["id"] = id
+		var stale: Dictionary = plan.duplicate(true)
+		stale["request"] = request
+		for result: Dictionary in [_PLANNER.preview(request), _PLANNER.apply(stale)]:
+			var written: Array = result["written"]
+			_check(
+				is_same(
+					result["ok"],
+					false
+				) and written.is_empty(),
+				"Refuse device name " + id
+			)
+		for extension: String in [
+			".gd",
+			".tscn",
+			".part.tres",
+		]:
+			var target: String = "res://features/game/scripts/" + id + extension
+			_check(
+				not _PUBLISHER.safe_target(target),
+				"Reject reserved stem " + target
+			)
+	var invalid: Dictionary = { "res://features/game/scripts/normal.gd": "extends Node", "res://features/game/scenes/NuL.tscn": "reserved" }
+	var published: Dictionary = _PUBLISHER.publish(invalid)
+	var output: Array = published["written"]
+	_check(
+		is_same(
+			published["ok"],
+			false
+		) and output.is_empty(),
+		"Validate all names before publishing the first file"
+	)
+	_check(
+		not DirAccess.dir_exists_absolute("res://features"),
+		"No rejected target or sibling was published"
+	)
+
+
 func _check_blocked_parent(startup: Dictionary) -> void:
 	var folder: String = "res://features/game/scenes"
 	var action: Dictionary = {
@@ -395,6 +456,7 @@ func _run() -> void:
 	)
 	var saved: String = FileAccess.get_file_as_string(_CONTRACT)
 	_check_version_bytes(saved)
+	_check_target_names()
 	var startup: Dictionary = _PLANNER.preview(_START)
 	_check(
 		is_same(

@@ -4,7 +4,26 @@
 extends RefCounted
 
 
+# --- 常量 ---
+
+## 声明与新建文件使用同一套跨平台名称约束。
+## [br]
+## @api private
+const _IDENTITY = preload("res://addons/gf/tools/project_bootstrap/gf_scaffold_path_identity.gd")
+
+
 # --- 框架内部方法 ---
+
+## 校验渲染后的完整文件名（含扩展名）和父目录，保留对已有资源引用的原有支持。
+## [br]
+## @api framework_internal
+## [br]
+## @param path: 本次生成的实际目标路径。
+## [br]
+## @return 符合可移植路径规则且可安全写入时为 true。
+static func safe_target(path: String) -> bool:
+	return safe_path(path) and not _IDENTITY.ownership_key(path).is_empty()
+
 
 ## 按路径逐段拒绝链接与平台别名，允许尚未建立的项目子目录。
 ## [br]
@@ -108,6 +127,10 @@ static func publish(files: Dictionary, hook: Callable = Callable()) -> Dictionar
 		"retained": retained,
 		"path": "",
 	}
+	for target: String in files:
+		if not safe_target(target):
+			report["path"] = target
+			return report
 	var tool: String = _link_tool()
 	if tool.is_empty() or not FileAccess.file_exists(tool):
 		report["status"] = "unsupported"
