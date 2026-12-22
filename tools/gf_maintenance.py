@@ -560,7 +560,7 @@ PACKAGE_EXTERNAL_COMMAND_AUDIT_ALLOWED_CALLS = (
 		"package_id": "gf.tool.project_bootstrap",
 		"api": "execute",
 		"command": "C:/Windows/System32/fsutil.exe",
-		"reason": "Editor-only Windows createnew and hardlink create reserve and publish files without replacing existing names.",
+		"reason": "Editor-only Windows createnew, queryfileid and hardlink create reserve, identify and publish files without replacing existing names.",
 	},
 	{
 		"path": "addons/gf/tools/project_bootstrap/gf_scaffold_publisher.gd",
@@ -568,6 +568,13 @@ PACKAGE_EXTERNAL_COMMAND_AUDIT_ALLOWED_CALLS = (
 		"api": "execute",
 		"command": "/usr/bin/mktemp",
 		"reason": "Editor-only Linux mktemp reserves a same-volume file without creating a staging directory.",
+	},
+	{
+		"path": "addons/gf/tools/project_bootstrap/gf_scaffold_publisher.gd",
+		"package_id": "gf.tool.project_bootstrap",
+		"api": "execute",
+		"command": "/usr/bin/stat",
+		"reason": "Editor-only Linux stat identifies the original staging file by device and pinned inode before publication and cleanup.",
 	},
 	{
 		"path": "addons/gf/tools/project_bootstrap/gf_scaffold_publisher.gd",

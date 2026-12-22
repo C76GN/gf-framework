@@ -16,6 +16,16 @@ var _root: String
 ## @api private
 var _created_dirs: Array[String] = []
 
+## 暂存名称对应的原始文件标识，发布与清理共用，不能通过重新读取内容补建。
+## [br]
+## @api private
+var _identities: Dictionary[String, String] = {}
+
+## Linux 在最后一个链接消失后可立即复用 inode。保留只读句柄直到本批清理结束。
+## [br]
+## @api private
+var _pins: Array[FileAccess] = []
+
 ## 已发布路径及其对应的暂存文件。
 ## [br]
 ## @api private
@@ -169,7 +179,60 @@ func _regular_file(path: String) -> bool:
 	)
 
 
-## 发布和清理均只接受未变的暂存内容。
+## 同卷比较文件标识。Windows 只读取十六进制编号，不依赖系统输出的语言。
+## [br]
+## @api private
+func _file_id(path: String) -> String:
+	var output: Array = []
+	match _link_tool():
+		"C:/Windows/System32/fsutil.exe":
+			var args: PackedStringArray = [
+				"file",
+				"queryfileid",
+				path,
+			]
+			if OS.execute(
+				"C:/Windows/System32/fsutil.exe",
+				args,
+				output
+			) == 0 and output.size() == 1:
+				var number: RegExMatch = RegEx.create_from_string("0x[0-9a-fA-F]{32}\\z").search(str(output[0]).strip_edges())
+				if number != null:
+					return number.get_string()
+		"/usr/bin/link":
+			var args: PackedStringArray = [
+				"--format=%d:%i",
+				"--",
+				path,
+			]
+			if OS.execute(
+				"/usr/bin/stat",
+				args,
+				output
+			) == 0 and output.size() == 1:
+				var identity: String = str(output[0]).strip_edges()
+				if RegEx.create_from_string("^[0-9]+:[0-9]+\\z").search(identity) != null:
+					return identity
+	return ""
+
+
+## 发布、回滚和删除暂存名称都必须同时证明身份和内容。查询失败时保留现场。
+## [br]
+## @api private
+func _owns(
+	path: String,
+	staged: String,
+	expected: PackedByteArray
+) -> bool:
+	var identity: String = _identities[staged]
+	return (
+		not identity.is_empty()
+		and _matches(path, expected)
+		and _file_id(path) == identity
+	)
+
+
+## 验证文件仍是普通文件且内容未改。
 ## [br]
 ## @api private
 func _matches(path: String, expected: PackedByteArray) -> bool:
@@ -182,6 +245,15 @@ func _matches(path: String, expected: PackedByteArray) -> bool:
 func _stage(path: String, content: PackedByteArray) -> bool:
 	if not _regular_file(path):
 		return false
+	if OS.get_name() == "Linux":
+		var pin: FileAccess = FileAccess.open(path, FileAccess.READ)
+		if pin == null:
+			return false
+		_pins.append(pin)
+	var identity: String = _file_id(path)
+	if identity.is_empty():
+		return false
+	_identities[path] = identity
 	var stream: FileAccess = FileAccess.open(path, FileAccess.READ_WRITE)
 	if stream == null or stream.get_length() != 0:
 		return false
@@ -219,11 +291,17 @@ func _create(
 	if not exclusive.is_empty() and DirAccess.dir_exists_absolute(_root.path_join(exclusive)):
 		result["path"] = _root.path_join(exclusive)
 		return result
-	var missing_reservation_tool: bool = OS.get_name() == "Linux" and not FileAccess.file_exists("/usr/bin/mktemp")
+	var missing_linux_tool: bool = (
+		OS.get_name() == "Linux"
+		and (
+			not FileAccess.file_exists("/usr/bin/mktemp")
+			or not FileAccess.file_exists("/usr/bin/stat")
+		)
+	)
 	if (
 		_link_tool().is_empty()
 		or not FileAccess.file_exists(_link_tool())
-		or missing_reservation_tool
+		or missing_linux_tool
 	):
 		result["status"] = "unsupported"
 		return result
@@ -252,7 +330,11 @@ func _create(
 	for relative: String in sources:
 		var staged: String = sources[relative]
 		var expected: PackedByteArray = files[relative]
-		if _matches(staged, expected):
+		if _owns(
+			staged,
+			staged,
+			expected
+		):
 			_remove(staged)
 		else:
 			_retained.append(staged)
@@ -292,7 +374,11 @@ func _publish(
 		if hook.is_valid():
 			hook.call(path)
 		var expected: PackedByteArray = files[relative]
-		if not _matches(source, expected) or _publish_link(args) != 0:
+		if not _owns(
+			source,
+			source,
+			expected
+		) or _publish_link(args) != 0:
 			return
 		_published[relative] = source
 	result["ok"] = true
@@ -311,7 +397,11 @@ func _rollback(files: Dictionary) -> void:
 		if (
 			directory != null
 			and _regular_file(staged)
-			and _matches(path, expected)
+			and _owns(
+				path,
+				staged,
+				expected
+			)
 			and directory.is_equivalent(path, staged)
 		):
 			_remove(path)
