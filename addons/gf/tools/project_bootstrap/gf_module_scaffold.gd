@@ -215,9 +215,15 @@ static func _declare(
 	var contract: Dictionary = _document(_INTENT, observed)
 	var profile: Dictionary = _document(_LAYOUT, observed)
 	if (
-		contract.get("schema_version") != 6
+		not is_same(
+			contract.get("schema_version"),
+			6
+		)
 		or not contract.get("architecture") is Dictionary
-		or profile.get("schema_version") != 2
+		or not is_same(
+			profile.get("schema_version"),
+			2
+		)
 	):
 		return false
 	var architecture: Dictionary = contract["architecture"]
@@ -457,24 +463,7 @@ static func _startup_settings() -> ConfigFile:
 	var disk: ConfigFile = ConfigFile.new()
 	if disk.load(ProjectSettings.globalize_path("res://project.godot")) != OK:
 		return null
-	if disk.get_value(
-		"application",
-		"run/main_scene",
-		""
-	) != "" or ProjectSettings.get_setting(_MAIN, "") != "":
-		return null
-	# Boot 计划另行检查内存中的 Gf 是否启用且指向核心脚本。磁盘删除也必须阻止提交。
-	var autoload: Variant = disk.get_value(
-		"autoload",
-		"Gf",
-		""
-	)
-	if not autoload is String or is_same(autoload, ""):
-		return null
-	if not is_same(
-		autoload,
-		ProjectSettings.get_setting("autoload/Gf", null)
-	):
+	if not _BOOT.can_start_new_project(disk):
 		return null
 	# 主场景写入以磁盘为准。只核对工程身份和启动依赖，不比较 InputEvent 等对象的实例身份。
 	var name_: Variant = disk.get_value(
@@ -520,10 +509,40 @@ static func _save_main(scene: String, digest: String) -> bool:
 	return true
 
 
-## 从磁盘校验脚本和场景的可加载性，场景树由项目运行测试另行检查。
+## 单独把已确认入口作为加载根，从磁盘读取，不依赖装配场景对外部引用的容错行为。
 ## [br]
 ## @api private
-static func _verify(files: Dictionary) -> String:
+static func _valid_entry(path: String) -> bool:
+	var resource: Resource = ResourceLoader.load(
+		path,
+		"",
+		ResourceLoader.CACHE_MODE_IGNORE
+	)
+	if path.ends_with(".tscn"):
+		var packed: PackedScene = resource as PackedScene
+		return packed != null and packed.can_instantiate()
+	if path.ends_with(".gd"):
+		var script: Script = resource as Script
+		return script != null and script.reload() == OK
+	return resource != null
+
+
+## 只查打包状态中的直接实例。向导不在编辑器运行项目场景的生命周期。
+## [br]
+## @api private
+static func _has_feature(scene: PackedScene) -> bool:
+	var state: SceneState = scene.get_state()
+	for index: int in state.get_node_count():
+		if state.get_node_path(index) == ^"./Feature":
+			var feature: PackedScene = state.get_node_instance(index)
+			return feature != null and feature.can_instantiate()
+	return false
+
+
+## 从磁盘校验脚本和场景，装配产物必须包含可实例化的直接入口。
+## [br]
+## @api private
+static func _verify(files: Dictionary, mode: String) -> String:
 	for path: String in files:
 		if FileAccess.get_sha256(path) != str(files[path]).sha256_text():
 			return path
@@ -532,7 +551,7 @@ static func _verify(files: Dictionary) -> String:
 		var resource: Resource = ResourceLoader.load(
 			path,
 			"",
-			ResourceLoader.CACHE_MODE_IGNORE
+			ResourceLoader.CACHE_MODE_IGNORE_DEEP
 		)
 		if resource == null:
 			return path
@@ -543,8 +562,14 @@ static func _verify(files: Dictionary) -> String:
 				return path
 			if not Engine.is_editor_hint() and not script.can_instantiate():
 				return path
-		if path.ends_with(".tscn") and not resource is PackedScene:
-			return path
+		if path.ends_with(".tscn"):
+			var scene: PackedScene = resource as PackedScene
+			if scene == null or not scene.can_instantiate():
+				return path
+			var startup_scene: bool = mode == "start" and path.ends_with("/main.tscn")
+			var composed: bool = mode == "wire" or startup_scene
+			if composed and not _has_feature(scene):
+				return path
 	return ""
 
 
@@ -561,6 +586,11 @@ static func _commit(plan: Dictionary, hook: Callable) -> Dictionary:
 		return current
 	if current != plan:
 		return _reject("stale")
+	var mode: String = request["mode"]
+	if mode == "wire":
+		var entry: String = request["entry"]
+		if not _valid_entry(entry):
+			return _reject("import_failed", entry)
 	var files: Dictionary = current["files"]
 	var report: Dictionary = _PUBLISHER.publish(files, hook)
 	if report["ok"] != true:
@@ -571,7 +601,7 @@ static func _commit(plan: Dictionary, hook: Callable) -> Dictionary:
 		report["status"] = "settings_failed"
 		report["path"] = "res://project.godot"
 		return report
-	var problem: String = _verify(files)
+	var problem: String = _verify(files, mode)
 	if not problem.is_empty():
 		report["ok"] = false
 		report["status"] = "import_failed"

@@ -108,23 +108,11 @@ static func get_plan(directory: String = _DEFAULT_DIRECTORY, options: Dictionary
 		_AUTOLOAD: _setting_snapshot(_AUTOLOAD),
 	}
 	plan["settings_before"] = before
-	var installers: Variant = _copy_installers(ProjectSettings.get_setting(_INSTALLERS, []))
-	if installers == null:
-		issues.append("gf/project/installers 不是有效的路径数组；请先修复项目设置。")
+	var startup: Dictionary = _startup_inputs(mode, issues)
+	if startup.is_empty():
 		return plan
-	var raw_main_scene: Variant = ProjectSettings.get_setting(_MAIN_SCENE, "")
-	if not raw_main_scene is String and not raw_main_scene is StringName:
-		issues.append("项目主场景设置不是有效的字符串；请先修复项目设置。")
-		return plan
-	var current_main_scene: String = str(raw_main_scene)
-	if (
-		mode == "new_project"
-		and (
-			not current_main_scene.is_empty()
-			or not _installers_empty(installers)
-		)
-	):
-		issues.append("新项目初始化要求主场景与项目 Installer 均为空；已有项目请选择“接入已有项目”。")
+	var installers: Variant = startup["installers"]
+	var current_main_scene: String = startup["main_scene"]
 	var after: Dictionary = {}
 	if mode == "new_project":
 		plan["scene_path"] = path.path_join("boot.tscn")
@@ -185,8 +173,6 @@ static func get_plan(directory: String = _DEFAULT_DIRECTORY, options: Dictionary
 	var project_hash: String = FileAccess.get_sha256("res://project.godot")
 	if project_hash.is_empty():
 		issues.append("无法读取 project.godot 的当前内容。")
-	if not _AUTOLOAD_SCRIPT.is_registered_singleton():
-		issues.append("请先启用指向 GF 核心脚本的 Gf AutoLoad 单例；同名冲突或未启用的配置不会被自动修改。")
 	plan["project_sha256"] = project_hash
 	plan["ok"] = issues.is_empty()
 	if plan["ok"]:
@@ -360,7 +346,97 @@ static func configure_test_save_error(error: Error) -> void:
 	_test_save_error = error
 
 
+## 模块首屏写入前须同时满足当前编辑器和下次启动的全部初始化条件。
+## [br]
+## @api framework_internal
+## [br]
+## @param disk: 重新从工程文件读取的设置。
+## [br]
+## @return 两种来源都允许新项目启动时返回 true。
+static func can_start_new_project(disk: ConfigFile) -> bool:
+	var issues: Array[String] = []
+	var active: Dictionary = _startup_inputs("new_project", issues)
+	var saved: Dictionary = _startup_inputs(
+		"new_project",
+		issues,
+		disk
+	)
+	return (
+		not active.is_empty()
+		and not saved.is_empty()
+		and issues.is_empty()
+	)
+
+
 # --- 私有/辅助方法 ---
+
+## 设置键只在第一个斜杠处分段。磁盘和内存共用键名与缺省语义。
+## [br]
+## @api private
+static func _startup_value(
+	disk: ConfigFile,
+	key: String,
+	fallback: Variant
+) -> Variant:
+	if disk == null:
+		return ProjectSettings.get_setting(key, fallback)
+	var split: int = key.find("/")
+	return disk.get_value(
+		key.left(split),
+		key.substr(split + 1),
+		fallback
+	)
+
+
+## 初始化入口统一检查 Installer、主场景和已启用的 GF 单例。读盘时要求单例与编辑器一致。
+## [br]
+## @api private
+static func _startup_inputs(
+	mode: String,
+	issues: Array[String],
+	disk: ConfigFile = null
+) -> Dictionary:
+	var installers: Variant = _copy_installers(
+		_startup_value(
+			disk,
+			_INSTALLERS,
+			[]
+		)
+	)
+	if installers == null:
+		issues.append("gf/project/installers 不是有效的路径数组；请先修复项目设置。")
+		return {}
+	var raw_main: Variant = _startup_value(
+		disk,
+		_MAIN_SCENE,
+		""
+	)
+	if not raw_main is String and not raw_main is StringName:
+		issues.append("项目主场景设置不是有效的字符串；请先修复项目设置。")
+		return {}
+	var main_scene: String = str(raw_main)
+	if (
+		mode == "new_project"
+		and (
+			not main_scene.is_empty()
+			or not _installers_empty(installers)
+		)
+	):
+		issues.append("新项目初始化要求主场景与项目 Installer 均为空；已有项目请选择“接入已有项目”。")
+	if (
+		not _AUTOLOAD_SCRIPT.is_registered_singleton()
+		or not is_same(
+			_startup_value(
+				disk,
+				_AUTOLOAD,
+				""
+			),
+			ProjectSettings.get_setting(_AUTOLOAD, "")
+		)
+	):
+		issues.append("请先启用指向 GF 核心脚本的 Gf AutoLoad 单例；同名冲突或未启用的配置不会被自动修改。")
+	return { "main_scene": main_scene, "installers": installers }
+
 
 ## 只接受固定模式和两个布尔选项；无效输入保留默认值并追加错误，由上层拒绝整个计划。
 ## [br]

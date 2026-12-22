@@ -31,7 +31,10 @@ const _IDENTITY = preload("res://addons/gf/tools/project_bootstrap/gf_scaffold_p
 ## [br]
 ## @schema return: Dictionary，空字典或包含 roots:Dictionary 和 grants:Dictionary，分别按根路径查归属和按模块标识查直接许可。
 static func read_policy(contract: Dictionary) -> Dictionary:
-	if contract.get("schema_version") != 6 or not contract.get("architecture") is Dictionary:
+	if not is_same(
+		contract.get("schema_version"),
+		6
+	) or not contract.get("architecture") is Dictionary:
 		return {}
 	var architecture: Dictionary = contract["architecture"]
 	if not contract.get("framework") is Dictionary:

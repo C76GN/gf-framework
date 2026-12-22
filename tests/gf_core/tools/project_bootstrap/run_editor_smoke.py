@@ -109,8 +109,6 @@ def run_phase(
 	except (OSError, RuntimeError, UnicodeError) as error:
 		issues.append(str(error))
 	combined = "\n".join((result.stdout, result.stderr, log_text))
-	if maintenance.has_godot_script_error(combined, "") or maintenance.has_gdscript_reload_warning(combined, ""):
-		issues.append("Godot reported a script error or reload warning.")
 	diagnostics = {
 		channel: [line.strip() for line in text.splitlines() if "ERROR:" in line or "WARNING:" in line]
 		for channel, text in (("stdout", result.stdout), ("stderr", result.stderr), ("godot_log", log_text))
@@ -120,8 +118,26 @@ def run_phase(
 		# 额外或遗漏均视为失败。
 		if diagnostics != {"stdout": [], "stderr": [EXPECTED_BOOT_FAILURE], "godot_log": [EXPECTED_BOOT_FAILURE]}:
 			issues.append("The real Boot failure must produce exactly the expected stderr/log diagnostic and no other diagnostics.")
+	elif name == "scaffold_editor":
+		# Two deliberately malformed direct entries. Never suppress unrelated import failures.
+		expected_errors = [
+			line
+			for target in ("res://features/game/cold.tscn", "res://features/game/warm.tscn")
+			for line in (
+				f"ERROR: {target}:3 - Parse Error: Unexpected end of file.",
+				f"ERROR: Failed loading resource: {target}.",
+				f"ERROR: Error loading resource: '{target}'.",
+			)
+		]
+		if diagnostics != {"stdout": [], "stderr": expected_errors, "godot_log": expected_errors}:
+			issues.append("Expected exactly the cold and cached invalid entry diagnostics.")
+		else:
+			# The generic checker also matches the two expected scene parse errors.
+			combined = "\n".join(line for line in combined.splitlines() if line.strip() not in expected_errors)
 	elif any(diagnostics.values()):
 		issues.append("Godot reported an unexpected error or warning.")
+	if maintenance.has_godot_script_error(combined, "") or maintenance.has_gdscript_reload_warning(combined, ""):
+		issues.append("Godot reported a script error or reload warning.")
 	if any(token in combined for token in ("GF_PROJECT_BOOTSTRAP_EDITOR_SMOKE_FAILED", "GF_PROJECT_BOOTSTRAP_RUNTIME_SMOKE_FAILED")):
 		issues.append("A fixture assertion failed.")
 	fixture: dict[str, object] = {}
@@ -270,6 +286,8 @@ def configure_runtime_observer(project: Path, *, empty: bool) -> None:
 
 
 def main() -> int:
+	from build_ownership_unicode import check_tables
+	check_tables()
 	"""在临时工程中依次核验插件引导与生成场景，输出带失败阶段的报告。"""
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--keep-logs", action="store_true")
@@ -349,7 +367,8 @@ def main() -> int:
 				entry.parent.mkdir(parents=True)
 				entry.write_text("extends RefCounted\n", encoding="utf-8")
 				write_project(panel, False)
-				panel_env = dict(environment, GF_SCAFFOLD_PANEL_ROOT=panel.resolve().as_posix())
+				panel_env = dict(environment, GF_SCAFFOLD_PANEL_ROOT=panel.resolve().as_posix(),
+								 GF_SCAFFOLD_COMPOSITION="res://app/scenes/composition.tscn")
 				editor = [godot, "--headless", "--editor", "--path", str(panel), "--audio-driver", "Dummy"]
 				phases.append(run_phase("scaffold_editor_import", [*editor, "--import"], panel, panel_env, logs))
 				if phases[-1]["ok"]:

@@ -862,6 +862,8 @@ func _exercise_module_panel() -> void:
 	EditorInterface.get_base_control().add_child(panel)
 	await _press_module(panel, 0)
 	_check_disk_settings()
+	_check_startup_sources()
+	_check_cached_entries()
 	await _press_module(panel, 1)
 	await _press_module(
 		panel,
@@ -943,6 +945,148 @@ func _press_module(
 			panel._summary.text
 		)
 	await _wait_for_filesystem_idle()
+
+
+func _check_startup_sources() -> void:
+	var path: String = ProjectSettings.globalize_path("res://project.godot")
+	var original: ConfigFile = ConfigFile.new()
+	_check(
+		original.load(path) == OK,
+		"Read original project"
+	)
+	var request: Dictionary = { "mode": "start" }
+	for pair: Array in [
+		[
+			"gf/project/installers",
+			["res://missing_installer.gd"],
+		],
+		[
+			"gf/project/installers",
+			PackedStringArray(["res://missing_installer.gd"]),
+		],
+		["gf/project/installers", "invalid"],
+		["autoload/Gf", "res://addons/gf/kernel/core/gf.gd"],
+		["application/run/main_scene", "res://old.tscn"],
+	]:
+		var key: String = pair[0]
+		var before: Variant = ProjectSettings.get_setting(key, null)
+		var plan: Dictionary = _SCAFFOLD.preview(request)
+		_check(
+			is_same(
+				plan["ok"],
+				true
+			),
+			"Clean startup " + key
+		)
+		ProjectSettings.set_setting(
+			key,
+			pair[1]
+		)
+		_check(
+			is_same(
+				_SCAFFOLD.preview(request)["ok"],
+				false
+			),
+			"Refuse active " + key
+		)
+		ProjectSettings.set_setting(key, before)
+		var changed: ConfigFile = ConfigFile.new()
+		_check(
+			changed.load(path) == OK,
+			"Load disk " + key
+		)
+		changed.set_value(
+			key.get_slice("/", 0),
+			key.substr(key.find("/") + 1),
+			pair[1]
+		)
+		_check(
+			changed.save(path) == OK,
+			"Conflict only on disk " + key
+		)
+		var digest: String = FileAccess.get_sha256(path)
+		for result: Dictionary in [_SCAFFOLD.apply(plan), _SCAFFOLD.preview(request)]:
+			_check(
+				is_same(
+					result["status"],
+					"settings_changed"
+				),
+				"Reject changed " + key
+			)
+			_check(
+				FileAccess.get_sha256(path) == digest,
+				"Unchanged settings " + key
+			)
+			for target: String in plan["files"]:
+				_check(
+					not FileAccess.file_exists(target),
+					"No partial startup " + key
+				)
+		_check(
+			original.save(path) == OK,
+			"Restore " + key
+		)
+
+
+func _check_cached_entries() -> void:
+	for id: String in ["cold", "warm"]:
+		var entry: String = "res://features/game/" + id + ".tscn"
+		var held: Resource = null
+		if id == "warm":
+			_put_scene(entry, '[gd_scene format=3]\n\n[node name="Good" type="Node"]\n')
+			held = ResourceLoader.load(entry)
+			_check(
+				held != null and ResourceLoader.has_cached(entry),
+				"Hold original PackedScene"
+			)
+		else:
+			_check(
+				not ResourceLoader.has_cached(entry),
+				"Start without cached scene"
+			)
+		_put_scene(entry, '[gd_scene format=3]\n\n[node name="Incomplete"')
+		var wire: Dictionary = {
+			"mode": "wire",
+			"id": id,
+			"root": "res://app",
+			"entry": entry,
+		}
+		var plan: Dictionary = _SCAFFOLD.preview(wire)
+		_check(
+			is_same(
+				plan["ok"],
+				true
+			),
+			"Preview selected " + id
+		)
+		var report: Dictionary = _SCAFFOLD.apply(plan)
+		_check(
+			is_same(
+				report["status"],
+				"import_failed"
+			) and is_same(
+				report["path"],
+				entry
+			),
+			"Invalid scene " + id
+		)
+		_check(
+			not FileAccess.file_exists("res://app/scenes/" + id + ".tscn"),
+			"No broken composition"
+		)
+		_check(
+			DirAccess.remove_absolute(entry) == OK,
+			"Remove deliberate damage"
+		)
+
+
+func _put_scene(path: String, content: String) -> void:
+	var stream: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	_check(
+		stream != null and stream.store_string(content),
+		"Write fixture scene " + path
+	)
+	stream.close()
 
 
 func _check_disk_settings() -> void:

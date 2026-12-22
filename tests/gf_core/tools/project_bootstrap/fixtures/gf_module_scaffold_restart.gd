@@ -24,6 +24,20 @@ func _verify() -> void:
 	):
 		tree.quit(3)
 		return
+	var target: String = OS.get_environment("GF_SCAFFOLD_COMPOSITION")
+	var scene: PackedScene = load(target) as PackedScene
+	if scene == null:
+		tree.quit(5)
+		return
+	var assembled: Node = scene.instantiate()
+	if (
+		assembled == null
+		or assembled.get_child_count() != 1
+		or not assembled.get_node_or_null("Feature") is Button
+	):
+		tree.quit(6)
+		return
+	assembled.free()
 	for frame: int in 300:
 		await tree.process_frame
 		if tree.current_scene == null or not tree.current_scene.has_node("Feature"):

@@ -193,8 +193,8 @@
     "zh_CN": "入口或目标位于被忽略的目录中，模块检查无法覆盖。请选择可扫描的路径，或由项目手工接入。"
   },
   "project_bootstrap.module_import_failed": {
-    "en": "Could not load a generated resource. Files and saved settings remain. Fix the reported path and reimport.",
-    "zh_CN": "生成资源加载失败，文件和已保存设置保留。请修复所示路径并重新导入。"
+    "en": "Could not load the entry or generated resource. Check the reported path and list of written files before retrying.",
+    "zh_CN": "入口或生成资源加载失败。请核对所示路径及已写入文件清单，修复后重新导入。"
   },
   "project_bootstrap.module_manual": {
     "en": "Confirm the public entry with the owner. Wire it manually in project startup after initialization if it cannot be confirmed here.",
@@ -225,8 +225,8 @@
     "zh_CN": "文件已保留。请核对 project.godot 和主场景设置后继续。"
   },
   "project_bootstrap.module_settings_changed": {
-    "en": "A main scene already exists, or the saved Gf AutoLoad or project name differs from the editor. Check project.godot and reload the project before previewing.",
-    "zh_CN": "主场景已存在，或磁盘中的 Gf AutoLoad、工程名与编辑器不一致。请核对 project.godot，重新载入工程后再预览。"
+    "en": "A main scene already exists, or the Installer list, Gf AutoLoad or project name conflicts with startup. Check project.godot and reload the project before previewing.",
+    "zh_CN": "主场景或 Installer 列表非空，或 Gf AutoLoad、工程名与编辑器不一致。请核对 project.godot，重新载入工程后再预览。"
   },
   "project_bootstrap.module_start": {
     "en": "2. Create the first playable screen",

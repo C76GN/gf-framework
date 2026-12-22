@@ -55,8 +55,71 @@ func _replace_after_publish(path: String) -> void:
 		_write("res://features/game/scripts/drift.gd", "# later project edit")
 
 
+func _parse_contract(source: String) -> Dictionary:
+	var result: Dictionary = GFJsonDocumentReader.parse_text(
+		source,
+		GFJsonDocumentReader.Root.OBJECT,
+		{ "exact_integers": true, "reject_duplicate_members": true }
+	)
+	_check(
+		is_same(
+			result["ok"],
+			true
+		),
+		"Read contract without changing numeric types"
+	)
+	return result["data"]
+
+
+func _check_version_bytes(saved: String) -> void:
+	var fixtures: String = "res://tests/gf_core/tools/project_bootstrap/fixtures"
+	var valid: String = FileAccess.get_file_as_string(fixtures.path_join("v6_integer.json"))
+	var decimal: String = FileAccess.get_file_as_string(fixtures.path_join("v6_decimal.json"))
+	_check(
+		saved == valid.replace("\r\n", "\n"),
+		"Saved declaration matches the integer fixture"
+	)
+	var action: Dictionary = {
+		"mode": "action",
+		"root": "res://app",
+		"id": "version_probe",
+	}
+	_write(_CONTRACT, valid)
+	var accepted: Dictionary = _PLANNER.preview(action)
+	_check(
+		is_same(
+			accepted["ok"],
+			true
+		),
+		"Raw integer v6"
+	)
+	for rejected: String in [
+		decimal,
+		valid.replace('"schema_version": 6,', '"schema_version": 6e0,'),
+		valid.replace('"schema_version": 6,', '"schema_version": "6",'),
+	]:
+		_write(_CONTRACT, rejected)
+		for report: Dictionary in [_PLANNER.preview(action), _PLANNER.apply(accepted)]:
+			_check(
+				is_same(
+					report["status"],
+					"contract"
+				),
+				"Reject non-integer version"
+			)
+			_check(
+				FileAccess.get_file_as_string(_CONTRACT) == rejected,
+				"Preserve original bytes"
+			)
+			_check(
+				not DirAccess.dir_exists_absolute("res://app"),
+				"No output on version mismatch"
+			)
+	_write(_CONTRACT, saved)
+
+
 func _check_policy(saved: String) -> void:
-	var contract: Dictionary = JSON.parse_string(saved)
+	var contract: Dictionary = _parse_contract(saved)
 	var adapters: Array = contract["framework"]["adapter_boundaries"]
 	adapters.append({ "id": "game", "project_root": "res://sdk" })
 	_write(
@@ -174,11 +237,11 @@ func _check_ownership(saved: String) -> void:
 	)
 	_write(entry, "extends RefCounted\n")
 	_check(
-		cases.size() >= 11,
+		cases.size() >= 14,
 		"Shared ownership cases"
 	)
 	for row: Dictionary in cases:
-		var contract: Dictionary = JSON.parse_string(saved)
+		var contract: Dictionary = _parse_contract(saved)
 		var modules: Array = contract["architecture"]["modules"]
 		modules[0]["allowed_dependencies"] = ["game"] if is_same(
 			row["allow"],
@@ -312,7 +375,7 @@ func _run() -> void:
 	var declare: Dictionary = _PLANNER.preview({ "mode": "declare" })
 	_check_ignored(declare, "res://.gf/.gdignore")
 	var draft_text: String = declare["files"][_CONTRACT]
-	var draft: Dictionary = JSON.parse_string(draft_text)
+	var draft: Dictionary = _parse_contract(draft_text)
 	var allowed: Array = draft["architecture"]["modules"][0]["allowed_dependencies"]
 	_check(
 		allowed.is_empty(),
@@ -331,6 +394,7 @@ func _run() -> void:
 		"Save initial declaration"
 	)
 	var saved: String = FileAccess.get_file_as_string(_CONTRACT)
+	_check_version_bytes(saved)
 	var startup: Dictionary = _PLANNER.preview(_START)
 	_check(
 		is_same(
@@ -352,7 +416,7 @@ func _run() -> void:
 	)
 	_write(_CONTRACT, saved)
 	var content: String = FileAccess.get_file_as_string(_TEMPLATE)
-	var contract: Dictionary = JSON.parse_string(saved)
+	var contract: Dictionary = _parse_contract(saved)
 	var modules: Array = contract["architecture"]["modules"]
 	modules.append(
 		{

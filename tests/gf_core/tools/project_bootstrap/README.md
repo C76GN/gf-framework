@@ -20,11 +20,13 @@ EditorPlugin 验证真实页面默认一键初始化与已有项目接入、自�
 
 两个 runtime 阶段均正常启动 Godot 项目，由隔离项目的观察 AutoLoad 验收实际 `application/run/main_scene`；不使用 `-s` 替换启动流程。已有项目仍从原主场景显式调用 `Gf.init()`，验证真实 Installer 顺序和空模块注册表。空项目从原始生成 Boot 启动，测试专用延迟 Installer 证明初始化完成前不进入 Main；之后验证 Main 进入时架构已 READY、Boot 正常退出不销毁全局架构，以及异步初始化期间销毁 Boot 后的迟到回调不会抢占后续场景。每个运行时等待至多 10 秒。
 
-`runtime_empty` 还会临时将真实 `Gf` AutoLoad 从树中移除、保留其节点，让实际生成 Boot 调用真实 `Gf.init()` 并观察失败后留在 Boot；随后将节点交还场景树正常清理。该故障注入**只允许一条精确的产品错误**：`ERROR: [GFProjectBootstrap][project_bootstrap.init_failed] GF initialization did not complete; startup was stopped.`。它必须分别在 stderr 和独立 Godot 日志中恰好出现一次，stdout 不得出现诊断；报告保留各 channel 原始诊断。缺失、重复、额外错误、所有脚本错误和警告均失败，其他阶段继续要求零错误和警告。成功标记还必须证明失败 Boot 实际执行、Main 进入次数未增加以及退役回调保护，不能仅凭进程退出码或预期错误判定成功。
+`runtime_empty` 还会临时将真实 `Gf` AutoLoad 从树中移除、保留其节点，让实际生成 Boot 调用真实 `Gf.init()` 并观察失败后留在 Boot；随后将节点交还场景树正常清理。该故障注入**只允许一条精确的产品错误**：`ERROR: [GFProjectBootstrap][project_bootstrap.init_failed] GF initialization did not complete; startup was stopped.`。它必须分别在 stderr 和独立 Godot 日志中恰好出现一次，stdout 不得出现诊断；报告保留各 channel 原始诊断。缺失、重复、额外错误、所有脚本错误和警告均失败，模块面板的两次故障注入另见下文。其余阶段要求零错误和警告。成功标记还必须证明失败 Boot 实际执行、Main 进入次数未增加以及退役回调保护，不能仅凭进程退出码或预期错误判定成功。
+
+模块面板测试在编辑器运行期间分别更改磁盘和内存中的 Installer、AutoLoad 与主场景。损坏的冷入口和已缓存入口各自必须准确报告路径、解析错误与两条加载错误，stderr 和引擎日志都要完全匹配。报告必须拒绝生成且不留装配文件。正常对照须由独立进程实例化接线场景，检查唯一的 Feature 按钮。
 
 模块面板在编辑器中连续应用声明、起点、新交互、脚本接线和场景接线。磁盘先于预览改名或更改主场景时必须拒绝，且没有新文件。注册的类名出现在入口目录时允许接线，代码中真正引用该类时仍核对归属。编辑器运行时从磁盘删除 Gf 会阻止新预览与旧计划提交。恢复后用原有空格键映射生成，重启后验证映射和首屏按钮实际从 0 变到 1。运行时另验重复生成、父目录占位、未声明引用、无效许可与忽略目录。
 
-`fixtures/v6_module_ownership.json` 为向导、Kit 和原生检查器提供同一批归属与许可输入。运行时只用 Godot。维护者在升级 Unicode 数据时可运行 `python tests/gf_core/tools/project_bootstrap/build_ownership_unicode.py`，并核对表摘要和三端回归结果。
+`fixtures/v6_integer.json` 和 `fixtures/v6_decimal.json` 保留原始数字写法。测试要求向导实际保存的首份契约与整数样本一致，并用浮点样本验证拒绝后零写入。`fixtures/v6_module_ownership.json` 为向导、Kit 和原生检查器提供同一批归属与许可输入。运行时只用 Godot。维护者在升级 Unicode 数据时可运行 `python tests/gf_core/tools/project_bootstrap/build_ownership_unicode.py`，并核对表摘要和三端回归结果。
 
 所有阶段均拒绝超时、截断输出、缺失日志、stdout／日志不一致或重复成功标记。
 

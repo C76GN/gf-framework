@@ -9,5 +9,8 @@
   {"name":"ligature","allow":true,"roots":["res://coffee","res://coﬀee"],"owned":[],"issue":"ownership_root_overlap"},
   {"name":"canonical","allow":true,"roots":["res://café","res://café"],"owned":[],"issue":"ownership_root_overlap"},
   {"name":"hangul","allow":true,"roots":["res://한","res://한"],"owned":[],"issue":"ownership_root_overlap"},
-  {"name":"sibling","allow":true,"roots":["res://features/game_ui"],"owned":[],"issue":""}
+  {"name":"sibling","allow":true,"roots":["res://features/game_ui"],"owned":[],"issue":""},
+  {"name":"georgian","allow":true,"roots":["res://extra/ა","res://extra/Ა"],"owned":[],"issue":"ownership_root_overlap"},
+  {"name":"cyrillic","allow":true,"roots":["res://extra/Ᲊ","res://extra/ᲊ"],"owned":[],"issue":"ownership_root_overlap"},
+  {"name":"boundary","allow":true,"roots":["res://extra/ga","res://extra/ga_ui"],"owned":[],"issue":""}
 ]
