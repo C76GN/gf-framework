@@ -8,8 +8,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .constants import CONTRACT_SCHEMA_VERSION, DEFAULT_CONTRACT_PATH, TOOL_VERSION
-from .contract import contract_path, validate_contract_data
+from .constants import CONTRACT_SCHEMA_VERSION, DEFAULT_CONTRACT_PATH, MIGRATABLE_CONTRACT_VERSIONS, TOOL_VERSION
+from .contract import contract_path, retired_policy_issues, validate_contract_data
 from .paths import CompareExchangeError, atomic_compare_exchange_json, read_json_object, sha256_json
 
 
@@ -51,7 +51,7 @@ def plan_contract_migration(
 		if any(issue.get("severity") == "error" for issue in validation_issues):
 			return {"ok": False, "status": "blocked", **base, "issues": validation_issues}
 		return {"ok": True, "status": "up_to_date", **base, "issues": validation_issues}
-	if source_version not in (1, 2, 3, 4, 5) or CONTRACT_SCHEMA_VERSION != 6:
+	if source_version not in MIGRATABLE_CONTRACT_VERSIONS:
 		return {
 			"ok": False,
 			"status": "blocked",
@@ -62,6 +62,8 @@ def plan_contract_migration(
 				f"No migration exists from contract schema v{source_version} to v{CONTRACT_SCHEMA_VERSION}.",
 			)],
 		}
+	if retired := retired_policy_issues(source):
+		return {"ok": False, "status": "blocked", **base, "issues": retired}
 	candidate = copy.deepcopy(source)
 	conversion_issues: list[dict[str, str]] = []
 	changes: list[dict[str, str]] = []
@@ -89,7 +91,7 @@ def plan_contract_migration(
 				),
 			},
 		))
-	if not conversion_issues:
+	if source_version <= 5 and not conversion_issues:
 		candidate, conversion_issues = _migrate_v5_to_v6(candidate)
 		changes.append({
 			"code": "package_presence_initialized",
@@ -98,6 +100,12 @@ def plan_contract_migration(
 		})
 	if conversion_issues:
 		return {"ok": False, "status": "blocked", **base, "candidate": candidate, "issues": conversion_issues}
+	candidate["schema_version"] = CONTRACT_SCHEMA_VERSION
+	changes.append({
+		"code": "project_owned_audits",
+		"path": "$.schema_version",
+		"message": "GF no longer checks project sources, module boundaries or resource ownership. Verify project checks before upgrading.",
+	})
 	validation_issues = validate_contract_data(candidate, project_root)
 	if len((json.dumps(candidate, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")) > _MAX_CONTRACT_BYTES:
 		validation_issues.append(_issue(

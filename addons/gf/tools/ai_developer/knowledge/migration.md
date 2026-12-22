@@ -23,6 +23,13 @@ The CLI prints the complete candidate and requires the exact phrase `MIGRATE <pl
 
 The v1-to-v2 migration converts each legacy required capability into one owner-bound requirement with `decision_state: pending_review`, `owner: project`, and empty Recipe, acceptance, and notes fields. Snapshot drift remains blocked until a human chooses a valid owner and advertised Recipe, writes project-owned acceptance conditions, and changes the state to `confirmed`.
 
-Kit 11 keeps the optional v6 intent format. Earlier declarations remain project data. Migrations initialize the Markdown roots when needed, preserve optional package ids and carry forward required and forbidden installations. They never add a module graph or source classification.
+## Project policies
 
-Project snapshots are generated evidence. They cannot amend project intent. Snapshot v11 drops game source analysis, resource ownership and API adoption reports. Review consumers before upgrading. Missing reports cannot establish compliance. Archive previous outputs separately and generate a new snapshot.
+Kit 12 reads intent v8 and produces snapshot v12. Intent v7 and snapshot v11 identify incompatible experimental formats. Keep older tools pinned until each project has migrated its checks.
+
+1. Preserve the original intent and generated evidence. Run the plan on a copy with `--contract .gf/intent-review.json`. The same path is required for review, apply and validation.
+2. For v1 through v6, any occurrence of `framework.package_usage`, `architecture.modules`, `architecture.path_roles`, `architecture.owned_resources` or `architecture.source_domains` blocks migration with `retired_project_policy`. The plan names each field. No plan hash authorizes discarding those declarations. Deal with even empty fields explicitly.
+3. Review downstream consumers. Move rules that still matter into project checks. If ownership is required, exercise both a covered resource and a deliberately unowned one. A missing report never establishes coverage.
+4. Remove the retired fields only from the reviewed copy. Keep its original schema version and run the plan again. Older migrations initialize Markdown roots as needed, preserve optional package ids and carry forward required and forbidden installations. Review the candidate and approve the same path and digest. Switch consumers only after verification. Experimental intent v7 requires manual review.
+
+Project snapshots are generated evidence. They cannot amend project intent. Snapshot v12 drops game source analysis, resource ownership and API adoption reports. Archive previous outputs separately and generate a new snapshot.

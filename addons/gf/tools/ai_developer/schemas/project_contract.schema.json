@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://gf-framework.dev/schemas/project-contract-v6.json",
+  "$id": "https://gf-framework.dev/schemas/project-contract-v8.json",
   "title": "GF Project Intent Contract",
   "type": "object",
   "additionalProperties": false,
@@ -18,7 +18,7 @@
   "properties": {
     "schema_version": {
       "type": "integer",
-      "const": 6
+      "const": 8
     },
     "project": {
       "type": "object",
@@ -96,9 +96,6 @@
               }
             }
           }
-        },
-        "package_usage": {
-          "description": "Optional legacy project data. GF does not interpret this field."
         },
         "capability_requirements": {
           "type": "array",
@@ -186,18 +183,6 @@
       "additionalProperties": false,
       "required": ["documentation_roots", "global_rules", "project_profile_path"],
       "properties": {
-        "modules": {
-          "description": "Optional legacy project data. GF does not interpret this field."
-        },
-        "owned_resources": {
-          "description": "Optional legacy project data. GF does not interpret this field."
-        },
-        "path_roles": {
-          "description": "Optional legacy project data. GF does not interpret this field."
-        },
-        "source_domains": {
-          "description": "Optional legacy project data. GF does not interpret this field."
-        },
         "documentation_roots": {
           "type": "array",
           "maxItems": 100,

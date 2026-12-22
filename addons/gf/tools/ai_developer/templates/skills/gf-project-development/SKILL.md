@@ -21,7 +21,7 @@ Start with the installed GF version, project instructions and application entry 
    python <gf-ai-cli> context --project-root .
    ```
 
-3. If the project has opted into the Kit, read `.gf/project_contract.json`. Review a supported migration before writing.
+3. If the project has opted into the Kit, read `.gf/project_contract.json`. Review a supported migration before writing. For legacy contracts, preserve the original and use a separate copy. Resolve every `retired_project_policy` in project-owned checks before removing it from that copy. Missing ownership results cannot be counted as zero violations.
 
 	```powershell
 	python <gf-ai-cli> contract-migration-plan --project-root .

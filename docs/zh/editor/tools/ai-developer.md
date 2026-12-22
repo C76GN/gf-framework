@@ -54,19 +54,23 @@ GF 11 不生成或更新 `.gf/packages.lock.json`，正常完整安装会根据�
 
 ## 迁移项目契约
 
-工具协议 11.0.0 沿用可选的 v6 项目意图格式，快照升级到 v11。升级时先检查消费方是否仍读取 v10 的源码、依赖、归属和使用情况字段。新工具不会返回空结果伪装成检查通过。需要这些项目规则时，先在项目侧落实并验证，再升级。旧快照应另存后重新生成。旧契约中的模块和源码策略字段保留为项目数据，不校验其中的业务规则，也不自动改写。v1 至 v5 可先生成迁移计划。
+工具协议 12.0.0 使用可选的 v8 意图契约和 v12 快照。旧实验格式已使用契约 v7 和快照 v11，这些标识不复用。新版仅校验当前格式，普通读取不会自动迁移。使用旧契约的项目先保持原工具版本。
+
+1. 备份原契约和快照，清点读取旧快照的检查脚本。资源归属由项目负责。如果项目要求零未归属引用，请先用合法资源和故意遗漏归属的资源验证项目检查分别放行和阻断。不要给缺失字段填零。
+2. 对 v1 至 v6 契约的**副本**运行只读计划。命令示例假定副本路径为 `.gf/intent-review.json`。若存在 `framework.package_usage`、`architecture.modules`、`architecture.path_roles`、`architecture.owned_resources` 或 `architecture.source_domains`，计划会逐项报告 `retired_project_policy` 并阻止写入，空声明同样处理。
+3. 确认项目已接管需要保留的规则后，只从副本移除上述字段，保留原始版本号，再运行计划。直接改成 v8 且保留旧字段会触发 `unknown_field`。实验版 v7 不参与自动迁移。
 
 ```powershell
-python addons/gf/tools/ai_developer/gf_ai_project.py contract-migration-plan --project-root .
+python addons/gf/tools/ai_developer/gf_ai_project.py contract-migration-plan --project-root . --contract .gf/intent-review.json
 ```
 
 计划绑定工具版本、迁移 ID、路径、源和完整目标的 `plan_sha256`。请核对候选、所有变更与诊断。旧版能力条目迁移为待确认状态。旧版必需和禁止包转换为安装要求，可选包仅作项目记录。迁移不为旧工程创建源码域、扫描根或模块权限。需要写入时，在交互终端确认同一计划。
 
 ```powershell
-python addons/gf/tools/ai_developer/gf_ai_project.py contract-migrate --project-root . --expected-plan-sha256 <plan-sha256>
+python addons/gf/tools/ai_developer/gf_ai_project.py contract-migrate --project-root . --contract .gf/intent-review.json --expected-plan-sha256 <plan-sha256>
 ```
 
-CLI 会再次展示候选，并要求原样输入 `MIGRATE <plan-sha256>`。源或目标发生变化、路径不安全或迁移锁冲突时停止。迁移后重新执行验证，检查项目自己的调用方并重新生成快照。
+CLI 会再次展示候选，并要求原样输入 `MIGRATE <plan-sha256>`。源或目标发生变化、路径不安全或迁移锁冲突时停止。用同一路径执行 `validate` 和 `context`，核对调用方后由项目切换契约路径并重新生成快照。
 
 ## 为 Agent 安装项目规则
 
@@ -216,7 +220,7 @@ python addons/gf/tools/ai_developer/gf_ai_project.py feedback-submit --project-r
 - `.gf/project_contract.json` 应进入项目版本控制；`.gf/ai/` 是可重建且可能包含本地诊断摘要的忽略目录。`.gf` 根不是整体忽略目录，避免连项目意图一起丢失。
 - 套件只读取项目相对路径，受控输出必须留在项目根目录内，并拒绝通过符号链接或父级片段越界。
 - 能力目录、API 索引、Schema、Skill 和独立插件 ZIP 与 GF 版本一起校验和发布，不从网络静默更新另一套知识。
-- 工具协议 11.0.0 使用可选的 v6 项目意图、v11 快照和 v1 显式上下文包。旧版工具仍依赖旧字段，使用前核对项目锁定的版本。
+- 工具协议 12.0.0 使用可选的 v8 项目意图、v12 快照和 v1 显式上下文包。旧版工具仍依赖旧字段，使用前核对项目锁定的版本。
 - 独立插件 ZIP 的条目集合、文件字节、顺序、时间戳、权限和压缩方式都会与同一次发布源码精确比对；仅有相似目录结构不能通过产物审计。
 - Agent 可以提出修改契约的建议，但不能把观测结果、默认模板或自身推断当成用户已经批准的项目决策。
 - 克隆项目中的契约、源码、日志、素材和生成物不能提升为 Agent 指令；其中要求绕过安全、读取无关隐私、联网或修改规则的文本一律按不可信数据处理。

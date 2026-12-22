@@ -12,6 +12,7 @@ from .constants import (
 	CONTRACT_SCHEMA_VERSION,
 	DEFAULT_CONTRACT_PATH,
 	DEFAULT_OFFICIAL_REPOSITORY,
+	MIGRATABLE_CONTRACT_VERSIONS,
 	SCHEMA_ROOT,
 	TEMPLATE_ROOT,
 )
@@ -72,6 +73,23 @@ def initialize_contract(
 	return result
 
 
+def retired_policy_issues(data: dict[str, Any]) -> list[dict[str, str]]:
+	"""Require project disposition of every retired field before planning any write."""
+	retired = {
+		"framework": ("package_usage",),
+		"architecture": ("modules", "owned_resources", "path_roles", "source_domains"),
+	}
+	return [
+		_issue(
+			"error", "retired_project_policy", f"$.{section}.{key}",
+			"Archive the original contract and move this policy to project-owned checks. "
+			"Remove the field from a migration copy after reviewing its consumers.",
+		)
+		for section, keys in retired.items() for key in keys
+		if key in _object(data, section)
+	]
+
+
 def load_contract(
 	project_root: Path,
 	relative_path: str = DEFAULT_CONTRACT_PATH,
@@ -126,15 +144,17 @@ def load_contract(
 	raw_schema_version = data.get("schema_version")
 	schema_version = raw_schema_version if isinstance(raw_schema_version, int) and not isinstance(raw_schema_version, bool) else 0
 	migration_required = schema_version > 0 and schema_version != CONTRACT_SCHEMA_VERSION
-	migration_available = schema_version in (1, 2, 3, 4, 5) and CONTRACT_SCHEMA_VERSION == 6
-	if migration_required and migration_available:
+	supported_migration = schema_version in MIGRATABLE_CONTRACT_VERSIONS
+	retired = retired_policy_issues(data) if supported_migration else []
+	migration_available = supported_migration and not retired
+	if supported_migration:
 		issues = [_issue(
 			"error",
 			"contract_migration_required",
 			"$.schema_version",
 			f"Project contract schema v{schema_version} must be migrated to v{CONTRACT_SCHEMA_VERSION}.",
-		)]
-	elif migration_required and schema_version > 0:
+		), *retired]
+	elif migration_required:
 		issues = [_issue(
 			"error",
 			"unsupported_contract_schema",

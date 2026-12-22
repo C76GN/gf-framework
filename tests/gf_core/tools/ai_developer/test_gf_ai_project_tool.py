@@ -334,11 +334,6 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		legacy_fields = {"modules", "path_roles", "owned_resources", "source_domains"}
 		self.assertTrue(legacy_fields.isdisjoint(data["architecture"]))
 		self.assertNotIn("package_usage", data["framework"])
-		data["architecture"]["modules"] = [{
-			"id": "app", "roots": ["res://absent"], "forbidden_dependencies": ["game"],
-		}]
-		data["framework"]["package_usage"] = {"forbidden": ["gf.kernel"]}
-		path.write_text(json.dumps(data), encoding="utf-8")
 		before = path.read_bytes()
 		(self.project_root / "main.gd").write_text(
 			'extends Node\nvar item = preload("res://game/entry.gd")\n', encoding="utf-8",
@@ -352,15 +347,96 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 				self.assertEqual(validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"), [])
 		self.assertEqual(path.read_bytes(), before)
 
+	def test_retired_fields_are_not_current_contract_extensions(self) -> None:
+		path = self.project_root / DEFAULT_CONTRACT_PATH
+		base = read_json_object(path)
+		for section, key, value in (
+			("framework", "package_usage", False),
+			("architecture", "modules", 42),
+			("architecture", "owned_resources", {}),
+			("architecture", "path_roles", True),
+			("architecture", "source_domains", "text"),
+		):
+			for payload in (value, []):
+				with self.subTest(field=key, value=payload):
+					data = copy.deepcopy(base)
+					data[section][key] = payload
+					path.write_text(json.dumps(data), encoding="utf-8")
+					before = path.read_bytes()
+					plan = migration.plan_contract_migration(self.project_root)
+					self.assertEqual(plan["status"], "blocked")
+					self.assertIn(("unknown_field", f"$.{section}.{key}"), {
+						(issue["code"], issue["path"]) for issue in plan["issues"]
+					})
+					self.assertFalse(snapshot.inspect_project(self.project_root).validation_result()["ok"])
+					self.assertEqual(path.read_bytes(), before)
+
+	def test_old_policies_block_cli_and_mcp_until_disposed_by_project(self) -> None:
+		path = self.project_root / DEFAULT_CONTRACT_PATH
+		data = read_json_object(path)
+		data["schema_version"] = 6
+		data["architecture"].update(
+			modules=[{"id": "app", "forbidden_dependencies": ["game"]}],
+			path_roles=[], owned_resources=[], source_domains=[],
+		)
+		data["framework"]["package_usage"] = {"allowed": [], "forbidden": []}
+		path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+		original = path.read_bytes()
+		(self.project_root / "main.gd").write_text('extends Node\nconst Game = preload("res://game/entry.gd")\n', encoding="utf-8")
+		for op in ("init-contract", "validate", "context", "contract-migration-plan"):
+			result = subprocess.run(
+				[sys.executable, str(ADDON_ROOT / "gf_ai_project.py"), op, "--project-root", str(self.project_root)],
+				capture_output=True, encoding="utf-8", timeout=30, check=False,
+			)
+			report = json.loads(result.stdout)
+			self.assertFalse(report["ok"], op)
+			self.assertNotEqual(result.returncode, 0, op)
+			self.assertIn("retired_project_policy", result.stdout)
+			self.assertEqual(path.read_bytes(), original)
+		plan = mcp.handle_message({
+			"jsonrpc": "2.0", "method": "tools/call", "id": 1,
+			"params": {"name": "gf_contract_migration_plan", "arguments": {"project_root": str(self.project_root)}},
+		})["result"]["structuredContent"]
+		self.assertEqual(plan["status"], "blocked")
+		self.assertEqual(plan["candidate"], {})
+		self.assertFalse(plan["plan_sha256"])
+		self.assertEqual({item["path"] for item in plan["issues"]}, {
+			"$.framework.package_usage", "$.architecture.modules", "$.architecture.owned_resources",
+			"$.architecture.source_domains", "$.architecture.path_roles",
+		})
+		self.assertFalse(load_contract(self.project_root)["migration_available"])
+		self.assertFalse(migration.apply_contract_migration(self.project_root, "0" * 64, human_approved=True)["ok"])
+		self.assertEqual(path.read_bytes(), original)
+
+	def test_v6_copy_requires_review_even_when_retired_fields_are_absent(self) -> None:
+		path = self.project_root / DEFAULT_CONTRACT_PATH
+		current = read_json_object(path)
+		copy_path = ".gf/migration.json"
+		data = {**current, "schema_version": 6}
+		path.write_text(json.dumps(data), encoding="utf-8")
+		original = path.read_bytes()
+		(self.project_root / copy_path).write_bytes(original)
+		self.assertFalse(load_contract(self.project_root)["ok"])
+		plan = migration.plan_contract_migration(self.project_root, copy_path)
+		self.assertEqual(plan["status"], "ready", plan)
+		self.assertEqual(plan["migration_id"], "project-contract-v6-to-v8")
+		self.assertEqual(plan["candidate"], current)
+		self.assertIn("project_owned_audits", {item["code"] for item in plan["changes"]})
+		self.assertFalse(migration.apply_contract_migration(self.project_root, plan["plan_sha256"], copy_path)["ok"])
+		self.assertTrue(migration.apply_contract_migration(
+			self.project_root, plan["plan_sha256"], copy_path, human_approved=True,
+		)["ok"])
+		self.assertEqual(path.read_bytes(), original)
+		self.assertEqual(migration.plan_contract_migration(self.project_root, copy_path)["status"], "up_to_date")
+		for unsupported in (6.0, 7, 8.0):
+			path.write_text(json.dumps({**current, "schema_version": unsupported}), encoding="utf-8")
+			self.assertFalse(load_contract(self.project_root)["ok"])
+			self.assertEqual(migration.plan_contract_migration(self.project_root)["status"], "blocked")
+
 	def test_only_installed_package_presence_is_enforced(self) -> None:
 		path = self.project_root / DEFAULT_CONTRACT_PATH
 		data = json.loads(path.read_text(encoding="utf-8"))
-		data["schema_version"] = 6
 		framework = data["framework"]
-		for field in ("required_packages", "forbidden_packages"):
-			framework.pop(field, None)
-		framework["package_presence"] = {"required": ["gf.kernel"], "forbidden": []}
-		framework["package_usage"] = {"allowed": ["gf.kernel"], "forbidden": ["gf.tool.project_layout"]}
 		self.assertFalse([issue for issue in validate_contract_data(data, self.project_root) if issue["severity"] == "error"])
 		path.write_text(json.dumps(data), encoding="utf-8")
 		package_report = catalog.installed_package_report(self.project_root)
@@ -1705,7 +1781,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		plan = migration.plan_contract_migration(self.project_root)
 
 		self.assertTrue(plan["ok"], plan)
-		self.assertEqual(plan["migration_id"], "project-contract-v4-to-v6")
+		self.assertEqual(plan["migration_id"], "project-contract-v4-to-v8")
 		self.assertEqual(plan["candidate"]["architecture"]["documentation_roots"], [])
 		self.assertIn("documentation_roots_initialized", {item["code"] for item in plan["changes"]})
 		self.assertEqual(contract_path.read_bytes(), original_bytes)
@@ -2610,10 +2686,10 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		report = snapshot.build_snapshot(self.project_root)
 		analysis = report["project"]["documentation_reference_analysis"]
 		codes = {item["code"] for item in report["drift"]["issues"]}
-		self.assertEqual(TOOL_VERSION, "11.0.0")
-		self.assertEqual(CONTRACT_SCHEMA_VERSION, 6)
-		self.assertEqual(SNAPSHOT_SCHEMA_VERSION, 11)
-		self.assertEqual(report["schema_version"], 11)
+		self.assertEqual(TOOL_VERSION, "12.0.0")
+		self.assertEqual(CONTRACT_SCHEMA_VERSION, 8)
+		self.assertEqual(SNAPSHOT_SCHEMA_VERSION, 12)
+		self.assertEqual(report["schema_version"], 12)
 		self.assertEqual(analysis["status"], "complete")
 		self.assertEqual(analysis["actionable_count"], 2)
 		self.assertEqual(analysis["advisory_count"], 1)
@@ -2665,7 +2741,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 	def test_issue_122_protocol_versions_are_frozen(self) -> None:
 		self.assertEqual(
 			(TOOL_VERSION, SNAPSHOT_SCHEMA_VERSION, CONTRACT_SCHEMA_VERSION),
-			("11.0.0", 11, 6),
+			("12.0.0", 12, 8),
 		)
 
 	def test_issue_122_schema_identifiers_and_closed_protocol_enums_are_frozen(self) -> None:
@@ -2674,16 +2750,16 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 
 		self.assertEqual(
 			(contract_schema["$id"], contract_schema["properties"]["schema_version"]["const"]),
-			("https://gf-framework.dev/schemas/project-contract-v6.json", 6),
+			("https://gf-framework.dev/schemas/project-contract-v8.json", 8),
 		)
 		self.assertEqual(
 			(snapshot_schema["$id"], snapshot_schema["properties"]["schema_version"]["const"]),
-			("https://gf-framework.dev/schemas/project-snapshot-v11.json", 11),
+			("https://gf-framework.dev/schemas/project-snapshot-v12.json", 12),
 		)
 		self.assertEqual(
 			snapshot_schema["properties"]["contract"]["properties"]
 			["current_schema_version"]["const"],
-			6,
+			8,
 		)
 		documentation_schema = (
 			snapshot_schema["properties"]["project"]["properties"]

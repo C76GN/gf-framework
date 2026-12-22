@@ -6,9 +6,11 @@ import json
 from pathlib import Path
 
 
-TOOL_VERSION = "11.0.0"
-CONTRACT_SCHEMA_VERSION = 6
-SNAPSHOT_SCHEMA_VERSION = 11
+TOOL_VERSION = "12.0.0"
+# v7 intent and v11 snapshots already identify incompatible, archived draft formats.
+CONTRACT_SCHEMA_VERSION = 8
+MIGRATABLE_CONTRACT_VERSIONS = frozenset({1, 2, 3, 4, 5, 6})
+SNAPSHOT_SCHEMA_VERSION = 12
 FEEDBACK_SCHEMA_VERSION = 1
 CONTEXT_BUNDLE_SCHEMA_VERSION = 1
 DEFAULT_OFFICIAL_REPOSITORY = "C76GN/gf-framework"
