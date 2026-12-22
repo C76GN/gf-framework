@@ -114,6 +114,122 @@ func test_preflight_blocks_the_entire_batch_for_a_late_invalid_target() -> void:
 		assert_true(temp.get_files().is_empty())
 
 
+func test_startup_references_must_be_present_in_the_payload() -> void:
+	var files: Dictionary = _TEMPLATES.files("project", "")
+	assert_eq(
+		_TEMPLATES.startup_issue(files),
+		""
+	)
+	for path: String in [
+		"addons/gf/kernel/core/gf.gd",
+		"app/main.tscn",
+		"addons/gf/plugin.cfg",
+	]:
+		var incomplete: Dictionary = files.duplicate()
+		assert_true(incomplete.erase(path))
+		assert_eq(
+			_TEMPLATES.startup_issue(incomplete),
+			"res://" + path
+		)
+	var original: PackedByteArray = files["project.godot"]
+	var config: String = original.get_string_from_utf8()
+	files["project.godot"] = config.replace("core/gf.gd", "core/other.gd").to_utf8_buffer()
+	assert_eq(
+		_TEMPLATES.startup_issue(files),
+		"res://addons/gf/kernel/core/other.gd"
+	)
+
+
+func test_rollback_never_deletes_a_reused_directory_name() -> void:
+	if OS.get_name() not in ["Linux", "Windows"]:
+		pending("Exclusive creation requires a supported editor host.")
+		return
+	for replacement: String in [
+		"file",
+		"empty",
+		"populated",
+	]:
+		var temp: DirAccess = DirAccess.create_temp("gf_creator")
+		var root: String = temp.get_current_dir()
+		var slot: String = root.path_join("game/models")
+		var foreign: String = slot if replacement == "file" else slot.path_join("foreign")
+		var writer: Callable = func(path: String) -> void:
+			if path.ends_with("systems/.gitkeep"):
+				assert_eq(
+					DirAccess.make_dir_absolute(path),
+					OK
+				)
+				return
+			if path != slot.path_join(".gitkeep"):
+				return
+			assert_eq(
+				DirAccess.remove_absolute(slot),
+				OK
+			)
+			if replacement != "file":
+				assert_eq(
+					DirAccess.make_dir_absolute(slot),
+					OK
+				)
+			if replacement != "empty":
+				var stream: FileAccess = FileAccess.open(foreign, FileAccess.WRITE)
+				assert_true(stream.store_string("other writer"))
+				stream.close()
+		var result: Dictionary = _PUBLISHER.publish(
+			root,
+			_TEMPLATES.files("module", "game"),
+			"game",
+			writer
+		)
+		assert_false(_succeeded(result))
+		var retained: Array = result["retained"]
+		assert_has(retained, slot)
+		if replacement != "file":
+			assert_true(DirAccess.dir_exists_absolute(slot))
+		if replacement != "empty":
+			assert_eq(
+				FileAccess.get_file_as_string(foreign),
+				"other writer"
+			)
+		assert_false(temp.file_exists("game/entry.gd"))
+
+
+func test_changed_staging_files_are_not_published_or_deleted() -> void:
+	if OS.get_name() not in ["Linux", "Windows"]:
+		pending("Exclusive creation requires a supported editor host.")
+		return
+	var temp: DirAccess = DirAccess.create_temp("gf_creator")
+	temp.include_hidden = true
+	var root: String = temp.get_current_dir()
+	var writer: Callable = func(_path: String) -> void:
+		for file: String in temp.get_files():
+			if file.begins_with(".gf-stage-"):
+				var stream: FileAccess = FileAccess.open(
+					root.path_join(file),
+					FileAccess.WRITE
+				)
+				assert_true(stream.store_string("other writer"))
+				stream.close()
+	var result: Dictionary = _PUBLISHER.publish(
+		root,
+		{ "target.gd": "planned".to_utf8_buffer(), },
+		"",
+		writer
+	)
+	assert_false(_succeeded(result))
+	assert_false(temp.file_exists("target.gd"))
+	var retained: Array = result["retained"]
+	assert_eq(
+		retained.size(),
+		1
+	)
+	for path: String in retained:
+		assert_eq(
+			FileAccess.get_file_as_string(path),
+			"other writer"
+		)
+
+
 func test_late_write_failure_preserves_a_concurrent_edit() -> void:
 	if OS.get_name() not in ["Linux", "Windows"]:
 		pending("Exclusive creation requires a supported editor host.")

@@ -56,6 +56,7 @@ func _run() -> void:
 		DirAccess.get_files_at(output).is_empty(),
 		"retired page"
 	)
+	_check_incomplete_install(output)
 	dock.set_editor_context(GFEditorToolContext.from_plugin(self))
 	create.pressed.emit()
 	while create.disabled:
@@ -111,6 +112,7 @@ func _run() -> void:
 	)
 	dock.free()
 	_check_existing()
+	_check_nested_host()
 	_check_rollback(output + "-race")
 	for frame: int in 5:
 		await get_tree().process_frame
@@ -121,6 +123,67 @@ func _run() -> void:
 	get_tree().call_deferred(
 		&"quit",
 		1 if _failed else 0
+	)
+
+
+func _check_incomplete_install(output: String) -> void:
+	var source: String = "res://addons/gf/kernel/core/gf.gd"
+	var held: String = source + ".held"
+	_check(
+		DirAccess.rename_absolute(source, held) == OK,
+		"hold kernel input"
+	)
+	var report: Dictionary = _GENERATOR.create("project", output)
+	_check(
+		DirAccess.rename_absolute(held, source) == OK,
+		"restore kernel input"
+	)
+	_check(
+		str(report["status"]) == "missing_source" and str(report["path"]) == source,
+		"missing startup input"
+	)
+	var directory: DirAccess = DirAccess.open(output)
+	directory.include_hidden = true
+	_check(
+		directory.get_files().is_empty() and directory.get_directories().is_empty(),
+		"incomplete installation wrote files"
+	)
+
+
+func _check_nested_host() -> void:
+	var nested: String = "res://examples/other_project"
+	var module: String = nested.path_join("modules/game")
+	_check(
+		DirAccess.make_dir_recursive_absolute(module) == OK,
+		"nested module fixture"
+	)
+	_write(
+		nested.path_join("project.godot"),
+		"config_version=5\n"
+	)
+	for kind: String in [
+		"module",
+		"model",
+		"system",
+		"command",
+	]:
+		var parent: String = nested.path_join("extra/modules") if kind == "module" else module
+		var result: Dictionary = _GENERATOR.create(
+			kind,
+			parent,
+			"score"
+		)
+		_check(
+			str(result["status"]) == "conflict" and str(result["path"]).ends_with("other_project/project.godot"),
+			"nested project " + kind
+		)
+	_check(
+		not DirAccess.dir_exists_absolute(nested.path_join("extra")),
+		"nested module parent created"
+	)
+	_check(
+		DirAccess.get_directories_at(module).is_empty() and DirAccess.get_files_at(module).is_empty(),
+		"nested role created"
 	)
 
 

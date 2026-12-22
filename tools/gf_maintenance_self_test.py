@@ -8662,15 +8662,27 @@ def _maintenance_self_test_body() -> dict[str, Any]:
 	publisher = "addons/gf/tools/project_bootstrap/gf_scaffold_publisher.gd"
 	link_issues = audit_package_external_command_source(
 		'OS.execute("/usr/bin/link", args)\nOS.execute("C:/Windows/System32/fsutil.exe", args)\n'
+		'OS.execute(\n\t"/usr/bin/mktemp",\n\targs,\n\toutput\n)\n'
+		'OS.execute("mktemp", args)\nOS.execute(program, ["/usr/bin/mktemp"])\n'
+		'OS.execute("/usr/bin/mktemp" + suffix, args)\n'
 		'OS.execute("link", args)\nOS.execute(program, args)\nOS.create_process("/usr/bin/link", args)',
 		publisher, "gf.tool.project_bootstrap",
 	)
 	record_result(
 		"bootstrap_only_uses_fixed_publish_commands",
-		len(link_issues) == 3 and bool(audit_package_external_command_source(
+		len(link_issues) == 6 and bool(audit_package_external_command_source(
 			'OS.execute("/usr/bin/link", args)', "addons/gf/tools/project_bootstrap/other.gd", "gf.tool.project_bootstrap",
 		)),
-		f"Only the editor publisher may call the two absolute hard-link tools: {link_issues}",
+		f"Only the editor publisher may call the fixed reservation and hard-link tools: {link_issues}",
+	)
+	worksheet_calls = audit_package_external_command_source(
+		'OS.create_process(\n\t"powershell.exe",\n\targs\n)\nOS.create_process(program, args)',
+		"addons/gf/tools/config_pipeline/editor/gf_config_workbench_dock.gd", "gf.tool.config_pipeline",
+	)
+	record_result(
+		"workbench_cell_navigation_requires_its_declared_executable",
+		len(worksheet_calls) == 1 and worksheet_calls[0]["line"] == 5,
+		f"Only the declared executable may open the selected cell: {worksheet_calls}",
 	)
 	package_editor_shell_open_issues = audit_package_external_command_source(
 		"func open(url: String) -> void:\n\tOS.shell_open(url)",

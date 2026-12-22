@@ -42,10 +42,11 @@ static func create(
 	if kind == "project":
 		if not _empty_external_directory(target, host):
 			return _failure("empty_required", target)
-		return _PUBLISHER.publish(
-			target,
-			_TEMPLATES.files(kind, "")
-		)
+		var project_files: Dictionary = _TEMPLATES.files(kind, "")
+		var missing: String = _TEMPLATES.startup_issue(project_files)
+		if not missing.is_empty():
+			return _failure("missing_source", missing)
+		return _PUBLISHER.publish(target, project_files)
 	if kind != "module" and not _TEMPLATES.ROLES.has(kind):
 		return _failure("invalid", kind)
 	if not _PUBLISHER.valid_name(name) or RegEx.create_from_string("^[a-z][a-z0-9_]*\\z").search(name) == null:

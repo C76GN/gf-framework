@@ -90,6 +90,61 @@ static func files(kind: String, name: String) -> Dictionary:
 	return result
 
 
+## 在发布清单里逐项核对新工程自身的启动设置。不能通过宿主缓存或磁盘中的其他文件补齐。
+## [br]
+## @api framework_internal
+## [br]
+## @param payload: 即将发布的工程文件。
+## [br]
+## @schema payload: Dictionary，键是相对路径 String，值是 PackedByteArray。
+## [br]
+## @return 缺失的资源路径或配置项，全部就绪时为空。
+static func startup_issue(payload: Dictionary) -> String:
+	var config: ConfigFile = ConfigFile.new()
+	var raw: PackedByteArray = payload.get(
+		"project.godot",
+		PackedByteArray()
+	)
+	if raw.is_empty() or config.parse(raw.get_string_from_utf8()) != OK:
+		return "project.godot"
+	var main: Variant = config.get_value(
+		"application",
+		"run/main_scene",
+		""
+	)
+	if not main is String or str(main).is_empty():
+		return "application/run/main_scene"
+	var required: PackedStringArray = [str(main)]
+	if not config.has_section_key("autoload", "Gf"):
+		return "autoload/Gf"
+	for key: String in config.get_section_keys("autoload"):
+		var entry: Variant = config.get_value("autoload", key)
+		if not entry is String:
+			return "autoload/" + key
+		var autoload: String = entry
+		if key == "Gf" and not autoload.begins_with("*"):
+			return "autoload/Gf"
+		var _added: bool = required.append(autoload.trim_prefix("*"))
+	var plugins: Variant = config.get_value(
+		"editor_plugins",
+		"enabled",
+		PackedStringArray()
+	)
+	if not plugins is PackedStringArray or "res://addons/gf/plugin.cfg" not in plugins:
+		return "editor_plugins/enabled"
+	var enabled: PackedStringArray = plugins
+	required.append_array(enabled)
+	for resource_path: String in required:
+		var path: String = resource_path.trim_prefix("res://")
+		var content: PackedByteArray = payload.get(
+			path,
+			PackedByteArray()
+		)
+		if not resource_path.begins_with("res://") or content.is_empty():
+			return resource_path if not resource_path.is_empty() else "project.godot"
+	return ""
+
+
 # --- 私有/辅助方法 ---
 
 ## 只接收内核和创建器的发行文件，拒绝沿链接带出其他目录。

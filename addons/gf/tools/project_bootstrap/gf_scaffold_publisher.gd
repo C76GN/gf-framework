@@ -11,7 +11,7 @@ extends RefCounted
 ## @api private
 var _root: String
 
-## 只有本次实际创建的目录才有清理资格。
+## 记录创建位置用于独占判断和失败报告。目录路径不能证明身份，禁止据此删除。
 ## [br]
 ## @api private
 var _created_dirs: Array[String] = []
@@ -102,6 +102,8 @@ func _conflict(relative: String) -> String:
 				return path
 			if directory.file_exists(".gdignore"):
 				return parent.path_join(".gdignore")
+			if parent != _root and directory.file_exists("project.godot"):
+				return parent.path_join("project.godot")
 			if path == target and directory.dir_exists(part):
 				return path
 		parent = path
@@ -125,20 +127,67 @@ func _ensure_parent(relative: String, exclusive: String) -> bool:
 	return true
 
 
-## 暂存目录中的每个文件都使用内部序号。先核实实际写入的内容。
+## 在同卷排他预留普通文件。整个发布过程无需创建或删除暂存目录。
+## [br]
+## @api private
+func _reserve() -> String:
+	var prefix: String = _root.path_join(".gf-stage-")
+	match _link_tool():
+		"C:/Windows/System32/fsutil.exe":
+			var path: String = prefix + Crypto.new().generate_random_bytes(16).hex_encode()
+			var args: PackedStringArray = [
+				"file",
+				"createnew",
+				path,
+				"0",
+			]
+			if OS.execute("C:/Windows/System32/fsutil.exe", args) == 0:
+				return path
+		"/usr/bin/link":
+			var output: Array = []
+			var args: PackedStringArray = [prefix + "XXXXXXXXXXXXXXXX"]
+			if OS.execute(
+				"/usr/bin/mktemp",
+				args,
+				output
+			) == 0 and output.size() == 1:
+				var path: String = str(output[0]).trim_suffix("\n")
+				if path.begins_with(prefix) and path.get_base_dir() == _root:
+					return path
+	return ""
+
+
+## 暂存文件被替换成目录或链接时必须停止使用。
+## [br]
+## @api private
+func _regular_file(path: String) -> bool:
+	var directory: DirAccess = DirAccess.open(_root)
+	return (
+		directory != null
+		and not directory.is_link(path)
+		and FileAccess.file_exists(path)
+	)
+
+
+## 发布和清理均只接受未变的暂存内容。
+## [br]
+## @api private
+func _matches(path: String, expected: PackedByteArray) -> bool:
+	return _regular_file(path) and FileAccess.get_file_as_bytes(path) == expected
+
+
+## 先核实实际暂存的内容。
 ## [br]
 ## @api private
 func _stage(path: String, content: PackedByteArray) -> bool:
-	var stream: FileAccess = FileAccess.open(path, FileAccess.WRITE)
-	if stream == null:
+	if not _regular_file(path):
+		return false
+	var stream: FileAccess = FileAccess.open(path, FileAccess.READ_WRITE)
+	if stream == null or stream.get_length() != 0:
 		return false
 	var stored: bool = stream.store_buffer(content)
 	stream.close()
-	return (
-		stored
-		and FileAccess.file_exists(path)
-		and FileAccess.get_file_as_bytes(path) == content
-	)
+	return stored and _matches(path, content)
 
 
 ## 所有退出路径都收敛到同一处清理逻辑。
@@ -170,36 +219,43 @@ func _create(
 	if not exclusive.is_empty() and DirAccess.dir_exists_absolute(_root.path_join(exclusive)):
 		result["path"] = _root.path_join(exclusive)
 		return result
-	if _link_tool().is_empty() or not FileAccess.file_exists(_link_tool()):
+	var missing_reservation_tool: bool = OS.get_name() == "Linux" and not FileAccess.file_exists("/usr/bin/mktemp")
+	if (
+		_link_tool().is_empty()
+		or not FileAccess.file_exists(_link_tool())
+		or missing_reservation_tool
+	):
 		result["status"] = "unsupported"
 		return result
-	var temp: String = _root.path_join(".gf-stage-" + Crypto.new().generate_random_bytes(16).hex_encode())
 	result["status"] = "write_failed"
-	if DirAccess.make_dir_absolute(temp) != OK:
-		return result
 	var sources: Dictionary = {}
 	for relative: String in files:
-		var staged: String = temp.path_join(str(sources.size()))
 		result["path"] = _root.path_join(relative)
+		var staged: String = _reserve()
+		if staged.is_empty():
+			break
 		var payload: PackedByteArray = files[relative]
 		if not _stage(staged, payload):
-			if FileAccess.file_exists(staged):
-				_remove(staged)
+			_retained.append(staged)
 			break
 		sources[relative] = staged
 	if sources.size() == files.size():
 		_publish(
 			sources,
+			files,
 			exclusive,
 			hook,
 			result
 		)
 	if not result["ok"]:
 		_rollback(files)
-	for staged: String in sources.values():
-		if FileAccess.file_exists(staged):
+	for relative: String in sources:
+		var staged: String = sources[relative]
+		var expected: PackedByteArray = files[relative]
+		if _matches(staged, expected):
 			_remove(staged)
-	_remove(temp)
+		else:
+			_retained.append(staged)
 	return result
 
 
@@ -208,6 +264,7 @@ func _create(
 ## @api private
 func _publish(
 	sources: Dictionary,
+	files: Dictionary,
 	exclusive: String,
 	hook: Callable,
 	result: Dictionary
@@ -228,37 +285,40 @@ func _publish(
 					source,
 				]
 			)
-		if not _conflict(relative).is_empty():
+		var conflict: String = _conflict(relative)
+		if not conflict.is_empty():
+			result["path"] = conflict
 			return
 		if hook.is_valid():
 			hook.call(path)
-		if _publish_link(args) != 0:
+		var expected: PackedByteArray = files[relative]
+		if not _matches(source, expected) or _publish_link(args) != 0:
 			return
 		_published[relative] = source
 	result["ok"] = true
 	result["status"] = "created"
 
 
-## 其他进程替换或改写的文件均留给项目处理。只移除空目录。
+## 仅撤回可以确认的文件链接。目录可能已被替换，交给项目核对。
 ## [br]
 ## @api private
 func _rollback(files: Dictionary) -> void:
 	var directory: DirAccess = DirAccess.open(_root)
 	for relative: String in _published:
 		var staged: String = _published[relative]
+		var expected: PackedByteArray = files[relative]
 		var path: String = _root.path_join(relative)
 		if (
 			directory != null
-			and not directory.is_link(relative)
+			and _regular_file(staged)
+			and _matches(path, expected)
 			and directory.is_equivalent(path, staged)
-			and FileAccess.get_file_as_bytes(path) == files[relative]
 		):
 			_remove(path)
 		else:
 			_retained.append(path)
-	_created_dirs.reverse()
 	for folder: String in _created_dirs:
-		_remove(folder)
+		_retained.append(folder)
 
 
 ## 只尝试单路径移除，失败时保留准确位置。
