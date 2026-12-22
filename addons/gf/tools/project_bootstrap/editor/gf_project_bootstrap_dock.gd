@@ -11,6 +11,16 @@ extends VBoxContainer
 ## @api private
 const _GENERATOR = preload("res://addons/gf/tools/project_bootstrap/gf_project_bootstrap_generator.gd")
 
+## 工程发布任务由编辑器持有，页面重新打开时可继续观察。
+## [br]
+## @api private
+const _JOB = preload("res://addons/gf/tools/project_bootstrap/editor/gf_project_creation_job.gd")
+
+## 编辑器中在途任务的位置。
+## [br]
+## @api private
+const _JOB_NAME: String = "GFProjectCreationJob"
+
 ## 工作区说明文字样式。
 ## [br]
 ## @api private
@@ -65,11 +75,6 @@ var _result: Label
 ## @api private
 var _dialog: EditorFileDialog
 
-## 创建独立项目需要复制内核，文件发布放到工作线程。
-## [br]
-## @api private
-var _worker: Thread = Thread.new()
-
 ## 发布期间禁用重复提交。
 ## [br]
 ## @api private
@@ -117,14 +122,18 @@ func _ready() -> void:
 	var _dialog_link: int = _dialog.dir_selected.connect(_select_directory)
 	add_child(_dialog)
 	_select(0)
+	var job: _JOB = EditorInterface.get_base_control().get_node_or_null(_JOB_NAME) as _JOB
+	if job != null and not job.is_queued_for_deletion():
+		_observe(job)
 
 
-## 页面卸载时等待本次发布完成，避免在工作线程仍写入时销毁上下文。
+## 卸载只解除订阅，编辑器继续持有正在写入的任务。
 ## [br]
 ## @api private
 func _exit_tree() -> void:
-	if _worker.is_started():
-		_worker.wait_to_finish()
+	var job: _JOB = EditorInterface.get_base_control().get_node_or_null(_JOB_NAME) as _JOB
+	if job != null and job.completed.is_connected(_project_finished):
+		job.completed.disconnect(_project_finished)
 
 
 # --- 框架内部方法 ---
@@ -216,31 +225,61 @@ func _create() -> void:
 	if not _active() or _submit.disabled:
 		return
 	var kind: String = _KINDS[_kind.selected]
-	var report: Dictionary
 	if kind == "project":
-		if _worker.start(_GENERATOR.create.bind(kind, _directory.text)) != OK:
+		var host: Control = EditorInterface.get_base_control()
+		var running: Node = host.get_node_or_null(_JOB_NAME)
+		if running != null:
+			if running is _JOB and not running.is_queued_for_deletion():
+				_observe(running as _JOB)
+			else:
+				_result.text = GFEditorText.text("project_bootstrap.not_ready")
+			return
+		var job: _JOB = _JOB.new()
+		job.name = _JOB_NAME
+		if not job.start(_directory.text):
+			job.free()
 			_result.text = GFEditorText.text("project_bootstrap.write_failed")
 			return
-		_submit.disabled = true
-		_kind.disabled = true
-		_result.text = GFEditorText.text("project_bootstrap.creating")
-		while _worker.is_alive():
-			await get_tree().process_frame
-		if not _worker.is_started():
-			return
-		report = _worker.wait_to_finish()
-		_submit.disabled = false
-		_kind.disabled = false
-	else:
-		report = _GENERATOR.create(
-			kind,
-			_directory.text,
-			_identifier.text
-		)
+		host.add_child(job)
+		_observe(job)
+		return
+	var report: Dictionary = _GENERATOR.create(
+		kind,
+		_directory.text,
+		_identifier.text
+	)
+	_show_result(report)
+	if report["ok"]:
+		EditorInterface.get_resource_filesystem().scan()
+
+
+## 同一时刻只观察一个编辑器任务，重开页面也不能重复提交。
+## [br]
+## @api private
+func _observe(job: _JOB) -> void:
+	_submit.disabled = true
+	_kind.disabled = true
+	_result.text = GFEditorText.text("project_bootstrap.creating")
+	var _link: int = job.completed.connect(_project_finished, CONNECT_ONE_SHOT)
+
+
+## 结果只交给仍在使用的页面。
+## [br]
+## @api private
+func _project_finished(report: Dictionary) -> void:
+	if not _active():
+		return
+	_submit.disabled = false
+	_kind.disabled = false
+	_show_result(report)
+
+
+## 提示创建位置和需要人工确认的路径。
+## [br]
+## @api private
+func _show_result(report: Dictionary) -> void:
 	var key: String = "ok" if report["ok"] else str(report["status"])
 	_result.text = GFEditorText.text("project_bootstrap." + key) + "\n" + str(report["path"])
 	var retained: Array = report["retained"]
 	if not retained.is_empty():
 		_result.text += "\n" + GFEditorText.text("project_bootstrap.retained") + "\n" + "\n".join(retained)
-	if kind != "project" and report["ok"]:
-		EditorInterface.get_resource_filesystem().scan()

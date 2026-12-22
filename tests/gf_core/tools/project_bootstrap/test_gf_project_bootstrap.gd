@@ -133,6 +133,11 @@ func test_startup_references_must_be_present_in_the_payload() -> void:
 		)
 	var original: PackedByteArray = files["project.godot"]
 	var config: String = original.get_string_from_utf8()
+	files["project.godot"] = config.replace("[application]", "[application]\nrun/main_scene.custom=\"res://app/missing.tscn\"").to_utf8_buffer()
+	assert_eq(
+		_TEMPLATES.startup_issue(files),
+		"project.godot"
+	)
 	files["project.godot"] = config.replace("core/gf.gd", "core/other.gd").to_utf8_buffer()
 	assert_eq(
 		_TEMPLATES.startup_issue(files),
@@ -192,6 +197,88 @@ func test_rollback_never_deletes_a_reused_directory_name() -> void:
 				"other writer"
 			)
 		assert_false(temp.file_exists("game/entry.gd"))
+
+
+func test_rollback_preserves_replacements_even_when_the_payload_is_identical() -> void:
+	if OS.get_name() not in ["Linux", "Windows"]:
+		pending("Exclusive creation requires a supported editor host.")
+		return
+	for mode: String in [
+		"target-same",
+		"stage-different",
+		"stage-same",
+		"before-publish",
+	]:
+		var temp: DirAccess = DirAccess.create_temp("gf_creator")
+		temp.include_hidden = true
+		var root: String = temp.get_current_dir()
+		var first: String = root.path_join("first.txt")
+		var saved: String = root.path_join("original")
+		var replacement: Array[String] = []
+		var content: String = "changed" if mode == "stage-different" else "first"
+		var writer: Callable = func(path: String) -> void:
+			if (path == first) != (mode == "before-publish"):
+				return
+			for file: String in temp.get_files():
+				if not file.begins_with(".gf-stage-"):
+					continue
+				var stage: String = root.path_join(file)
+				if FileAccess.get_file_as_string(stage) != "first":
+					continue
+				var slot: String = first if mode == "target-same" else stage
+				assert_eq(
+					DirAccess.rename_absolute(slot, saved),
+					OK
+				)
+				var stream: FileAccess = FileAccess.open(slot, FileAccess.WRITE)
+				assert_true(stream.store_string(content))
+				stream.close()
+				assert_false(temp.is_equivalent(saved, slot))
+				replacement.append(slot)
+				break
+			if path != first:
+				var competitor: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+				assert_true(competitor.store_string("other writer"))
+				competitor.close()
+		var result: Dictionary = _PUBLISHER.publish(
+			root,
+			{ "first.txt": "first".to_utf8_buffer(), "second.txt": "second".to_utf8_buffer() },
+			"",
+			writer
+		)
+		assert_false(
+			_succeeded(result),
+			mode
+		)
+		assert_eq(
+			replacement.size(),
+			1,
+			mode
+		)
+		var retained: Array = result["retained"]
+		for slot: String in replacement:
+			assert_has(
+				retained,
+				slot,
+				mode
+			)
+			assert_true(
+				FileAccess.file_exists(slot),
+				mode
+			)
+			if FileAccess.file_exists(slot):
+				assert_eq(
+					FileAccess.get_file_as_string(slot),
+					content,
+					mode
+				)
+		if mode == "before-publish":
+			assert_false(temp.file_exists("first.txt"))
+		else:
+			assert_eq(
+				FileAccess.get_file_as_string(root.path_join("second.txt")),
+				"other writer"
+			)
 
 
 func test_changed_staging_files_are_not_published_or_deleted() -> void:

@@ -59,6 +59,26 @@ func _run() -> void:
 	_check_incomplete_install(output)
 	dock.set_editor_context(GFEditorToolContext.from_plugin(self))
 	create.pressed.emit()
+	_check(create.disabled, "start publish")
+	dock.queue_free()
+	await get_tree().process_frame
+	_check(
+		not is_instance_valid(dock),
+		"page released while publishing"
+	)
+	_check(
+		not FileAccess.file_exists(output.path_join("project.godot")),
+		"page cleanup waited for publication"
+	)
+	dock = _DOCK.new()
+	dock.set_editor_context(GFEditorToolContext.from_plugin(self))
+	EditorInterface.get_base_control().add_child(dock)
+	create = dock.find_child(
+		"CreateFiles",
+		true,
+		false
+	)
+	_check(create.disabled, "reopened page must follow the existing job")
 	while create.disabled:
 		await get_tree().process_frame
 	var label: Label = dock.find_child(
@@ -67,7 +87,7 @@ func _run() -> void:
 		false
 	)
 	_check(
-		FileAccess.file_exists(output.path_join("project.godot")),
+		FileAccess.file_exists(output.path_join("project.godot")) and label.text.contains("project.godot"),
 		label.text
 	)
 	_check(
@@ -142,6 +162,27 @@ func _check_incomplete_install(output: String) -> void:
 		str(report["status"]) == "missing_source" and str(report["path"]) == source,
 		"missing startup input"
 	)
+	var template: String = "res://addons/gf/tools/project_bootstrap/templates/project.godot.txt"
+	var original: String = FileAccess.get_file_as_string(template)
+	for feature: String in [
+		"windows",
+		"linux",
+		"custom_target",
+	]:
+		var override_key: String = "run/main_scene.%s=\"res://app/missing.tscn\"" % feature
+		_write(
+			template,
+			original.replace(
+				"[application]",
+				"[application]\n" + override_key
+			)
+		)
+		report = _GENERATOR.create("project", output)
+		_write(template, original)
+		_check(
+			str(report["status"]) == "missing_source" and str(report["path"]) == "project.godot",
+			"unsupported startup override " + feature
+		)
 	var directory: DirAccess = DirAccess.open(output)
 	directory.include_hidden = true
 	_check(

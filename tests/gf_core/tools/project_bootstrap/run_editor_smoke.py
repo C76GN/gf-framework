@@ -146,6 +146,12 @@ def write_project(project: Path, enabled: bool) -> None:
 
 def write_runtime_fixtures(project: Path) -> None:
 	"""Seed existing files, including an active platform setting and a separate override."""
+	backup = project / "addons/gf/kernel/old_copy"
+	backup.mkdir()
+	(backup / ".gdignore").touch()
+	(backup / "model.gd").write_text("class_name GFModel\nextends RefCounted\n", encoding="utf-8")
+	(backup / "local.json").write_text("{}\n", encoding="utf-8")
+	(project / "addons/gf/kernel/local.json").write_text("{}\n", encoding="utf-8")
 	(project / "empty").mkdir()
 	(project / "ignored").mkdir()
 	(project / "ignored/.gdignore").touch()
@@ -154,8 +160,19 @@ def write_runtime_fixtures(project: Path) -> None:
 	(project / "override.cfg").write_text('[application]\nrun/main_scene="res://old.tscn"\n', encoding="utf-8")
 
 
-def check_products(project: Path, output: Path) -> None:
+def check_products(project: Path, output: Path, sources: dict[str, str]) -> None:
 	"""The isolated consumer receives just the installed kernel, creator and sample."""
+	# Compare with the clean repository inventory, never the installed host after adding fixtures.
+	expected = {
+		name for name in sources if name.startswith(("kernel/", "tools/project_bootstrap/"))
+		and name.endswith((".gd", ".gd.uid", ".json", ".txt"))
+	}
+	bundled = capture.inventory(output / "addons/gf")
+	actual = {name for name in bundled if name.startswith(("kernel/", "tools/"))}
+	if expected != actual or any(sources[name] != bundled[name] for name in expected):
+		raise ValueError(f"Release inputs differ from the clean inventory: {sorted(expected ^ actual)}")
+	if (project / "addons/gf/kernel/old_copy/model.gd.uid").exists() or (output / "addons/gf/kernel/old_copy").exists():
+		raise ValueError("Ignored backup was activated.")
 	if (output / ".gf").exists() or (project / ".gf/project_contract.json").exists():
 		raise ValueError("Creation must not write a project contract.")
 	if set(path.name for path in (output / "addons/gf/tools").iterdir()) != {"project_bootstrap"}:
@@ -219,7 +236,7 @@ def main() -> int:
 				phases.append(run_phase("editor", common, project, environment, logs, EDITOR_SUCCESS))
 			if phases[-1]["ok"]:
 				if (output / "project.godot").is_file():
-					check_products(project, output)
+					check_products(project, output, gf_hashes)
 				report["generated_readability"] = audit_generated_scripts(output)
 				if report["generated_readability"]["ok"]:
 					consumer = [godot, "--headless", "--path", str(output), "--audio-driver", "Dummy"]
