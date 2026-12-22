@@ -262,6 +262,30 @@ fn decoded_literals_preserve_raw_backslashes_and_loader_base() {
 }
 
 #[test]
+fn known_directory_namespaces_are_not_unresolved_scan_roots() {
+    let mut p = Project::new();
+    p.data["architecture"]["path_roles"] = json!([{"role":"scan_root","path":"res://game"}]);
+    p.data["architecture"]["modules"][0]["allowed_dependencies"] = json!([]);
+    p.file(
+        "app/run.gd",
+        r#"
+        var data = DirAccess.open("user://")
+        var files = DirAccess.get_files_at(&"user://game")
+        var project = DirAccess.open("res://")
+    "#,
+    );
+    let report = p.check(0);
+    let graph = &report["module_dependency_analysis"];
+    assert_eq!(graph["complete"], true);
+    assert_eq!(graph["path_role_reference_count"], 0);
+    p.file("app/run.gd", r#"var data = DirAccess.open("res://game")"#);
+    assert_eq!(
+        p.check(1)["issues"][0]["code"],
+        "undeclared_scan_root_dependency"
+    );
+}
+
+#[test]
 fn incomplete_fixed_arguments_never_emit_a_prefix_edge() {
     let mut p = Project::new();
     p.data["architecture"]["modules"][0]["allowed_dependencies"] = json!([]);

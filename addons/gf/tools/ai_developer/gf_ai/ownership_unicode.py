@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import functools
 import json
-from pathlib import Path
 import unicodedata
+
+from .constants import KNOWLEDGE_ROOT
 
 
 _VERSION = "17.0.0"
@@ -13,7 +14,7 @@ _VERSION = "17.0.0"
 
 @functools.cache
 def _tables() -> dict:
-	data = json.loads((Path(__file__).resolve().parents[1] / "knowledge/ownership_unicode.json").read_bytes())
+	data = json.loads((KNOWLEDGE_ROOT / "ownership_unicode.json").read_bytes())
 	if data["unicode_version"] != _VERSION:
 		raise ValueError("Unexpected Unicode version for v6 ownership")
 	return data

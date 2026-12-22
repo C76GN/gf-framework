@@ -161,6 +161,11 @@ impl Observations {
         line: usize,
         usage: Usage,
     ) {
+        // A directory in Godot's user data namespace is resolved, but can never
+        // name a v6 project scan root. The project root itself has no owner.
+        if usage == Usage::Directory && (raw.starts_with("user://") || raw == "res://") {
+            return;
+        }
         let kind = match usage {
             Usage::Preload | Usage::Load => Some("resource_load"),
             Usage::ExternalResource => Some("resource_field"),

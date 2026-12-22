@@ -10840,6 +10840,21 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			build_gf_ai_developer_kit.build_plugin_archive(archive_path, version)
 			with zipfile.ZipFile(archive_path, "r") as archive:
 				archive.extractall(plugin_root)
+			# Force the bundled database even on a host whose Unicode version matches.
+			folding = subprocess.run(
+				[
+					sys.executable, "-I", "-B", "-X", "utf8", "-c",
+					"import sys, unicodedata\n"
+					"sys.path.insert(0, sys.argv[1])\n"
+					"from gf_ai.ownership_unicode import ownership_key\n"
+					"unicodedata.unidata_version = 'other'\n"
+					"print(ownership_key('Ა/Ᲊ/straße/e\\u0301'))\n",
+					str(plugin_root / "runtime"),
+				],
+				capture_output=True, text=True, encoding="utf-8", timeout=30, check=False,
+			)
+			self.assertEqual(folding.returncode, 0, folding.stderr)
+			self.assertEqual(folding.stdout.strip(), "ა/ᲊ/strasse/é")
 			completed = subprocess.run(
 				[
 					sys.executable,

@@ -26,7 +26,7 @@ v6 的 `schema_version` 必须是 JSON 整数 `6`。`6.0` 和 `6e0` 会使契约
 
 固定首参数无法解析时（包括纯字面量拼接、项目外路径和 `preload(&"...")`），将得到 `module_dependency_analysis_incomplete`、文件与行号，覆盖状态为 `partial`、`complete=false`。CLI 与 Kit 的 `validate` 返回 1。`context` 沿用现有退出约定，检查其 `snapshot.drift` 和依赖分析字段。此时不能按前缀认定违规。
 
-`load("game/%s" % DirAccess.get_files_at("res://game")[0])` 的最终文件需要运行时决定。内层目录调用有独立的参数边界，引用已声明的扫描根时仍按覆盖模块检查权限。分行、内联和容器嵌套保留同一条角色证据。
+`load("game/%s" % DirAccess.get_files_at("res://game")[0])` 的最终文件需要运行时决定。内层目录调用有独立的参数边界，引用已声明的扫描根时仍按覆盖模块检查权限。分行、内联和容器嵌套保留同一条角色证据。`DirAccess.open("user://")` 访问用户数据目录，和工程根目录 `res://` 本身一样，不会命中项目声明的子目录扫描根。
 
 `load("res://features/game" + suffix)` 中的字符串片段可以作为提示保留，不能据此确认访问了 `game`。`complete` 表示扫描覆盖完整，动态目标仍需项目自行确认。两次读取之间会比较实际字节摘要，发生变化时返回工具错误，聚合检查拒绝使用该结果。
 
