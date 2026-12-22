@@ -1,0 +1,18 @@
+config_version=5
+
+[application]
+
+config/name="GF Starter"
+run/main_scene="res://app/main.tscn"
+
+[autoload]
+
+Gf="*res://addons/gf/kernel/core/gf.gd"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/gf/plugin.cfg")
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"

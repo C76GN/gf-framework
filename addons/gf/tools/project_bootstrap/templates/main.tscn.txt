@@ -1,0 +1,20 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://app/main.gd" id="1_main"]
+
+[node name="Counter" type="Button"]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -100.0
+offset_top = -44.0
+offset_right = 100.0
+offset_bottom = 44.0
+grow_horizontal = 2
+grow_vertical = 2
+disabled = true
+text = "0"
+theme_override_font_sizes/font_size = 32
+script = ExtResource("1_main")

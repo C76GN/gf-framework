@@ -1751,8 +1751,8 @@ func test_template_sources_participate_in_the_same_contract_scan() -> void:
 		"Adapter 模板必须进入源码契约扫描。"
 	)
 	assert_true(
-		paths.has("res://addons/gf/tools/project_bootstrap/templates/empty_project/integration_snippet.gd.txt"),
-		"函数体片段也必须进入受控模板渲染与扫描。"
+		paths.has("res://addons/gf/tools/project_bootstrap/templates/command.gd.txt"),
+		"项目角色模板也必须进入源码契约扫描。"
 	)
 	var issues: Array[String] = []
 	var missing_paths: Array[String] = CONTRACT_SOURCES.collect_files("res://does-not-exist-comment-contract", issues)
@@ -1961,28 +1961,6 @@ func test_template_declarations_use_the_same_visibility_and_parameter_contract()
 		source.replace("## 只读取输入。\n## [br]\n## @api private\n", ""),
 		"missing API doc",
 		path
-	)
-	var integration: String = CONTRACT_SOURCES.render_source("var initialized: bool = await Gf.init()\nif not initialized:\n\treturn\n", CONTRACT_SOURCES.INTEGRATION_SNIPPET_PATH)
-	var declarations: Array[Dictionary] = _parse_declarations(integration, CONTRACT_SOURCES.INTEGRATION_SNIPPET_PATH)
-	assert_eq(
-		declarations.size(),
-		1,
-		"函数体片段的局部变量不应成为成员；承载函数本身仍接受契约检查。"
-	)
-	_assert_invalid_at_path(
-		"func _hidden() -> void:\n\tpass\n",
-		"function-body template cannot introduce",
-		CONTRACT_SOURCES.INTEGRATION_SNIPPET_PATH
-	)
-	_assert_invalid_at_path(
-		"static var _cache: int = 0\n",
-		"function-body template cannot introduce",
-		CONTRACT_SOURCES.INTEGRATION_SNIPPET_PATH
-	)
-	_assert_invalid_at_path(
-		"var _cache: int:\n\tget:\n\t\treturn 0\n",
-		"function-body template cannot introduce",
-		CONTRACT_SOURCES.INTEGRATION_SNIPPET_PATH
 	)
 
 
@@ -2386,7 +2364,7 @@ func _collect_api_surface_issues_with_type_visibility(
 	type_inheritance: Dictionary = {},
 	contract_owners: Dictionary = {}
 ) -> Array[String]:
-	var strict_issues: Array[String] = _collect_template_fragment_issues(source, path)
+	var strict_issues: Array[String] = []
 	source = CONTRACT_SOURCES.render_source(source, path)
 	var declarations: Array[Dictionary] = _parse_declarations(source, path)
 	var allows_top_level_public_api: bool = _has_top_level_class_name(declarations)
@@ -2780,25 +2758,6 @@ func _is_gut_runner_entry(declaration: Dictionary) -> bool:
 		if GF_VARIANT_ACCESS.get_option_string(method, "name") == method_name:
 			return true
 	return false
-
-
-func _collect_template_fragment_issues(source: String, path: String) -> Array[String]:
-	var issues: Array[String] = []
-	if path != CONTRACT_SOURCES.INTEGRATION_SNIPPET_PATH:
-		return issues
-	for declaration: Dictionary in _parse_declarations(source, path):
-		if (
-			declaration["kind"] not in ["var", "const"]
-			or GF_VARIANT_ACCESS.get_option_bool(declaration, "is_export")
-			or GF_VARIANT_ACCESS.get_option_bool(declaration, "is_onready")
-			or GF_VARIANT_ACCESS.get_option_bool(declaration, "is_static")
-			or GF_VARIANT_ACCESS.get_option_bool(declaration, "has_accessors")
-		):
-			issues.append(
-				"%s function-body template cannot introduce a member declaration %s"
-				% [_format_location(declaration), declaration["name"]]
-			)
-	return issues
 
 
 func _collect_file_structure_issues(

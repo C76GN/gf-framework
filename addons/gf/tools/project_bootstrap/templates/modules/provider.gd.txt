@@ -1,9 +1,0 @@
-extends RefCounted
-
-
-# --- 常量 ---
-
-## 项目选定的入口。由调用方决定何时创建、使用和释放对象。
-## [br]
-## @api framework_internal
-const ENTRY = preload("__ENTRY__")

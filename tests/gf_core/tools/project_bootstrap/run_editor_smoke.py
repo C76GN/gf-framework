@@ -20,7 +20,6 @@ ROOT = next(
 )
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "tools"))
-from build_ownership_unicode import check_tables
 import gf_maintenance as maintenance
 import gf_gdscript_readability as readability
 import gf_path_security as path_security
@@ -37,15 +36,13 @@ _SPEC.loader.exec_module(capture)
 FIXTURES = Path("tests/gf_core/tools/project_bootstrap/fixtures")
 EDITOR_SUCCESS = "GF_PROJECT_BOOTSTRAP_EDITOR_SMOKE_OK"
 RUNTIME_SUCCESS = "GF_PROJECT_BOOTSTRAP_RUNTIME_SMOKE_OK"
-EXPECTED_BOOT_FAILURE = (
-	"ERROR: [GFProjectBootstrap][project_bootstrap.init_failed] "
-	"GF initialization did not complete; startup was stopped."
-)
 LOG_LIMIT = 4 * 1024 * 1024
 GENERATED_SCRIPTS = (
-	"app/boot.gd",
-	"app/project_installer.gd",
-	"integration/project_installer.gd",
+	"app/main.gd",
+	"modules/game/entry.gd",
+	"modules/game/models/score_model.gd",
+	"modules/game/systems/score_system.gd",
+	"modules/game/commands/score_command.gd",
 )
 
 
@@ -115,93 +112,23 @@ def run_phase(
 		channel: [line.strip() for line in text.splitlines() if "ERROR:" in line or "WARNING:" in line]
 		for channel, text in (("stdout", result.stdout), ("stderr", result.stderr), ("godot_log", log_text))
 	}
-	if name == "runtime_empty":
-		# 此阶段刻意移除实际的 Gf AutoLoad。两个输出通道都应各出现一次预期诊断，措辞不同、
-		# 额外或遗漏均视为失败。
-		if diagnostics != {"stdout": [], "stderr": [EXPECTED_BOOT_FAILURE], "godot_log": [EXPECTED_BOOT_FAILURE]}:
-			issues.append("The real Boot failure must produce exactly the expected stderr/log diagnostic and no other diagnostics.")
-	elif name == "scaffold_editor":
-		# Two deliberately malformed direct entries. Never suppress unrelated import failures.
-		expected_errors = [
-			line
-			for target in ("res://features/game/cold.tscn", "res://features/game/warm.tscn")
-			for line in (
-				f"ERROR: {target}:3 - Parse Error: Unexpected end of file.",
-				f"ERROR: Failed loading resource: {target}.",
-				f"ERROR: Error loading resource: '{target}'.",
-			)
-		]
-		if diagnostics != {"stdout": [], "stderr": expected_errors, "godot_log": expected_errors}:
-			issues.append("Expected exactly the cold and cached invalid entry diagnostics.")
-		else:
-			# The generic checker also matches the two expected scene parse errors.
-			combined = "\n".join(line for line in combined.splitlines() if line.strip() not in expected_errors)
-	elif any(diagnostics.values()):
+	if any(diagnostics.values()):
 		issues.append("Godot reported an unexpected error or warning.")
 	if maintenance.has_godot_script_error(combined, "") or maintenance.has_gdscript_reload_warning(combined, ""):
 		issues.append("Godot reported a script error or reload warning.")
 	if any(token in combined for token in ("GF_PROJECT_BOOTSTRAP_EDITOR_SMOKE_FAILED", "GF_PROJECT_BOOTSTRAP_RUNTIME_SMOKE_FAILED")):
 		issues.append("A fixture assertion failed.")
-	fixture: dict[str, object] = {}
-	scaffold_markers = {
-		"scaffold": "GF_MODULE_SCAFFOLD_OK ",
-		"scaffold_editor": "GF_MODULE_PANEL_OK ",
-		"scaffold_restart": "GF_MODULE_RESTART_OK 0 -> 1",
-	}
-	if name in scaffold_markers:
-		expected = scaffold_markers[name]
-		for evidence in (result.stdout, log_text):
-			if evidence.count(expected) != 1:
-				issues.append("Missing interactive scaffold evidence.")
 	if marker:
-		try:
-			if result.stdout.count(marker) != 1 or log_text.count(marker) != 1:
-				raise ValueError("Expected exactly one success marker in stdout and the required log.")
-			stdout_marker = next(line for line in result.stdout.splitlines() if line.startswith(marker + " "))
-			log_marker = next(line for line in log_text.splitlines() if line.startswith(marker + " "))
-			if stdout_marker != log_marker:
-				raise ValueError("Stdout and Godot log evidence disagree.")
-			fixture = json.loads(stdout_marker[len(marker) + 1:])
-			if type(fixture) is not dict or type(fixture.get("assertions")) is not int or fixture["assertions"] < 1:
-				raise ValueError("Fixture must prove a positive assertion count.")
-			if fixture.get("native_private_directories_verified") is not True:
-				raise ValueError("Native private directory observations are missing.")
-			if marker == EDITOR_SUCCESS:
-				keys = (
-					"new_project_default_created", "existing_preserves_main_and_installers", "refreshed_existing_main_is_current",
-					"guidance_only_no_writes", "readme_only_no_settings_save", "settings_failure_compensated",
-					"create_only_and_preview_stale", "retired_callbacks_rejected", "recovery_ui_preserved",
-					"legacy_sample_preserved", "canonical_autoload_guarded", "plugin_autoload_ownership_verified",
-					"failed_retained_sidecar_scan_requested", "failed_creation_does_not_open_scene", "unsaved_entry_rejected",
-				)
-			elif name == "runtime_empty":
-				keys = (
-					"normal_project_entry_used", "no_counter_modules", "boot_waits_for_init_before_main",
-					"boot_exit_preserves_global_gf", "owner_retired_no_late_switch", "failure_stays_on_boot",
-				)
-				for key, expected in (("boot_entry_count", 3), ("main_entry_count", 1), ("expected_boot_failure_count", 1)):
-					if type(fixture.get(key)) is not int or fixture[key] != expected:
-						raise ValueError("Incomplete actual Boot lifecycle observation: " + key)
-			else:
-				keys = (
-					"normal_project_entry_used", "no_counter_modules", "existing_entry_preserved",
-					"existing_installer_order_preserved", "empty_installer_registers_no_business",
-				)
-			for key in keys:
-				if fixture.get(key) is not True:
-					raise ValueError("Missing actual fixture observation: " + key)
-		except (StopIteration, TypeError, ValueError) as error:
-			issues.append(str(error))
+		for channel in (result.stdout, log_text):
+			if channel.splitlines().count(marker) != 1:
+				issues.append(f"Missing or duplicated fixture marker {marker}.")
 	elif EDITOR_SUCCESS in combined or RUNTIME_SUCCESS in combined:
 		issues.append("A fixture ran during import instead of explicit activation.")
 	return {
 		"phase": name, "ok": not issues, "issues": issues, "return_code": result.return_code,
 		"duration_seconds": result.duration_seconds, "process_boundary_quiescent": True,
-		"fixture_report": fixture,
 		"diagnostics": diagnostics,
-		"expected_boot_failure_verified": name == "runtime_empty" and diagnostics == {
-			"stdout": [], "stderr": [EXPECTED_BOOT_FAILURE], "godot_log": [EXPECTED_BOOT_FAILURE],
-		},
+		"marker": marker,
 	}
 
 
@@ -209,7 +136,7 @@ def write_project(project: Path, enabled: bool) -> None:
 	"""写入临时项目配置，按 enabled 决定是否加载真实插件。"""
 	plugins = '"res://addons/bootstrap_smoke/plugin.cfg"' if enabled else ""
 	(project / "project.godot").write_text(
-		'config_version=5\n\n[application]\nconfig/name="GF Project Bootstrap Smoke"\n\n'
+		'config_version=5\n\n[application]\nconfig/name="GF Project Bootstrap Smoke"\nrun/main_scene.editor_runtime="res://old.tscn"\n\n'
 		'[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n\n'
 		'[rendering]\nrenderer/rendering_method="gl_compatibility"\n\n'
 		f"[editor_plugins]\nenabled=PackedStringArray({plugins})\n",
@@ -218,78 +145,38 @@ def write_project(project: Path, enabled: bool) -> None:
 
 
 def write_runtime_fixtures(project: Path) -> None:
-	"""Seed only the disposable project's existing application and test observers."""
-	for name, label in (("existing_installer.gd", "one"), ("legacy_counter_installer.gd", "legacy")):
-		(project / name).write_text(
-			'extends GFInstaller\n\n\n# --- Public methods ---\n\n'
-			'func install(_architecture: GFArchitecture, _scope: GFAsyncScope) -> void:\n'
-			'\tvar tree: SceneTree = Engine.get_main_loop()\n'
-			'\tvar observer: Node = tree.root.get_node("BootstrapObserver")\n'
-			f'\tvar _observed: Variant = observer.call(&"record_installer", "{label}")\n',
-			encoding="utf-8", newline="\n",
-		)
-	(project / "delayed_installer.gd").write_text(
-		'extends GFInstaller\n\n\n# --- Public methods ---\n\n'
-		'func install(architecture: GFArchitecture, _scope: GFAsyncScope) -> void:\n'
-		'\tvar tree: SceneTree = Engine.get_main_loop()\n'
-		'\tvar observer: Node = tree.root.get_node("BootstrapObserver")\n'
-		'\tvar _held: Variant = await observer.call(&"hold_installer", architecture)\n',
-		encoding="utf-8", newline="\n",
-	)
-	(project / "existing.gd").write_text(
-		'extends Node\n\n\n# --- Godot callbacks ---\n\n'
-		'func _ready() -> void:\n'
-		'\tvar observer: Node = get_tree().root.get_node("BootstrapObserver")\n'
-		'\tvar _started: Variant = observer.call(&"observe_existing_start")\n'
-		'\tvar initialized: bool = await Gf.init()\n'
-		'\tvar _finished: Variant = observer.call(&"observe_existing_complete", initialized)\n',
-		encoding="utf-8", newline="\n",
-	)
-	(project / "existing.tscn").write_text(
-		'[gd_scene load_steps=2 format=3]\n\n'
-		'[ext_resource type="Script" path="res://existing.gd" id="1"]\n\n'
-		'[node name="Existing" type="Node"]\nscript = ExtResource("1")\n',
-		encoding="utf-8", newline="\n",
-	)
-	(project / "sentinel.tscn").write_text(
-		'[gd_scene format=3]\n\n[node name="Sentinel" type="Node"]\n',
-		encoding="utf-8", newline="\n",
-	)
-	(project / "other_existing.tscn").write_text(
-		'[gd_scene format=3]\n\n[node name="OtherExisting" type="Node"]\n',
-		encoding="utf-8", newline="\n",
-	)
+	"""Seed existing files, including an active platform setting and a separate override."""
+	(project / "empty").mkdir()
+	(project / "ignored").mkdir()
+	(project / "ignored/.gdignore").touch()
+	(project / "occupied").write_text("keep", encoding="utf-8")
+	(project / "old.tscn").write_text('[gd_scene format=3]\n\n[node name="Old" type="Node"]\n', encoding="utf-8")
+	(project / "override.cfg").write_text('[application]\nrun/main_scene="res://old.tscn"\n', encoding="utf-8")
 
 
-def configure_runtime_observer(project: Path, *, empty: bool) -> None:
-	"""Activate the observer after import; retain the real project startup path."""
-	path = project / "project.godot"
-	lines = path.read_text(encoding="utf-8").splitlines()
-
-	def set_value(section: str, key: str, value: str) -> None:
-		headers = [index for index, line in enumerate(lines) if line == f"[{section}]"]
-		if len(headers) != 1:
-			raise RuntimeError("The fixture project must have one settings section: " + section)
-		start = headers[0] + 1
-		end = next((index for index in range(start, len(lines)) if lines[index].startswith("[")), len(lines))
-		matches = [index for index in range(start, end) if lines[index].startswith(key + "=")]
-		if len(matches) > 1:
-			raise RuntimeError("The fixture project has duplicate settings: " + key)
-		if matches:
-			lines[matches[0]] = key + "=" + value
-		else:
-			lines.insert(end, key + "=" + value)
-
-	set_value("autoload", "BootstrapObserver", '"*res://' + FIXTURES.as_posix() + '/gf_project_bootstrap_runtime_smoke.gd"')
-	if empty:
-		set_value("application", "run/main_scene", '"res://app/boot.tscn"')
-		set_value("gf", "project/installers", '["res://app/project_installer.gd"]')
-	path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+def check_products(project: Path, output: Path) -> None:
+	"""The isolated consumer receives just the installed kernel, creator and sample."""
+	if (output / ".gf").exists() or (project / ".gf/project_contract.json").exists():
+		raise ValueError("Creation must not write a project contract.")
+	if set(path.name for path in (output / "addons/gf/tools").iterdir()) != {"project_bootstrap"}:
+		raise ValueError("Unexpected bundled tool.")
+	if (project / "override.cfg").read_text(encoding="utf-8") != '[application]\nrun/main_scene="res://old.tscn"\n':
+		raise ValueError("Host override changed.")
+	for path in (project, output, output.with_name("starter-race")):
+		if list(path.rglob(".gf-stage-*")):
+			raise ValueError("Unrecovered staging directory.")
+	for relative in GENERATED_SCRIPTS[1:]:
+		source = path_security.read_pinned_regular_file(project, relative, max_bytes=readability.MAX_SOURCE_BYTES)
+		if b"class_name" in source:
+			raise ValueError("An internal script registered a global name.")
+		# Bring the consumer's files into the disposable runtime test only.
+		target = output / relative
+		target.parent.mkdir(parents=True, exist_ok=True)
+		target.write_bytes(source)
 
 
 def main() -> int:
 	"""在临时工程中依次核验插件引导与生成场景，输出带失败阶段的报告。"""
-	check_tables()
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--keep-logs", action="store_true")
 	args = parser.parse_args()
@@ -302,10 +189,6 @@ def main() -> int:
 	report: dict[str, object] = {"ok": False, "phases": phases, "log_directory": str(logs)}
 	try:
 		gf_hashes = capture.inventory(ROOT / "addons/gf")
-		for canonical in ("tools/ai_developer/templates/gf_project_contract.json", "tools/project_layout/profiles/feature_cohesive_v2.json"):
-			bundled = "tools/project_bootstrap/templates/modules/" + Path(canonical).name
-			if gf_hashes.get(canonical) != gf_hashes.get(bundled):
-				raise ValueError(f"Refresh the project bootstrap template from {canonical}.")
 		fixture_hashes = capture.inventory(ROOT / FIXTURES)
 		source_payload = json.dumps({"gf": gf_hashes, "fixtures": fixture_hashes}, sort_keys=True)
 		report["source_snapshot_sha256"] = hashlib.sha256(source_payload.encode("utf-8")).hexdigest()
@@ -321,7 +204,12 @@ def main() -> int:
 				(plugin / target).write_bytes(path_security.read_pinned_regular_file(project / FIXTURES, source, max_bytes=capture.MAX_FILE_BYTES))
 			write_runtime_fixtures(project)
 			environment = maintenance.make_core_plugin_bootstrap_smoke_environment(base, "resource_preview_translation", base_environment=frozen_environment.values())
-			environment["GF_PROJECT_BOOTSTRAP_SMOKE_PRIVATE_ROOT"] = str(base / "resource_preview_translation/user")
+			output = base / "starter"
+			for suffix in ("", "-race", "-hidden", "-nested"):
+				(output.parent / ("starter" + suffix)).mkdir(parents=True)
+			(base / "starter-hidden/.keep").touch()
+			(base / "starter-nested/project.godot").write_text("config_version=5\n", encoding="utf-8")
+			environment["GF_CREATOR_OUTPUT"] = str(output)
 			godot = maintenance.resolve_godot_executable(environment=environment, cwd=ROOT)
 			common = [godot, "--headless", "--editor", "--path", str(project), "--audio-driver", "Dummy"]
 			write_project(project, False)
@@ -330,62 +218,21 @@ def main() -> int:
 				write_project(project, True)
 				phases.append(run_phase("editor", common, project, environment, logs, EDITOR_SUCCESS))
 			if phases[-1]["ok"]:
-				report["generated_readability"] = audit_generated_scripts(project)
-			if phases[-1]["ok"] and report.get("generated_readability", {}).get("ok"):
-				phases.append(run_phase("generated_import", [*common, "--import", "--quit"], project, environment, logs))
-			if phases[-1]["ok"] and report.get("generated_readability", {}).get("ok"):
-				configure_runtime_observer(project, empty=False)
-				runtime = [godot, "--headless", "--path", str(project), "--audio-driver", "Dummy"]
-				phases.append(run_phase("runtime", runtime, project, environment, logs, RUNTIME_SUCCESS))
-				if phases[-1]["ok"]:
-					configure_runtime_observer(project, empty=True)
-					# 引擎选项（包括 log-file）必须放在用户参数分隔符之前。
-					empty_runtime = [*runtime, "--", "--empty-project"]
-					phases.append(run_phase("runtime_empty", empty_runtime, project, environment, logs, RUNTIME_SUCCESS))
-			if len(phases) == 5 and phases[-1]["ok"]:
-				# A fresh, separate project permits deliberate contract and template drift.
-				disposable = base / "module-smoke"
-				capture.copy_inventory(ROOT / "addons/gf", disposable / "addons/gf", gf_hashes)
-				capture.copy_inventory(ROOT / FIXTURES, disposable / FIXTURES, fixture_hashes)
-				write_project(disposable, False)
-				scaffold_env = dict(environment, GF_SCAFFOLD_DISPOSABLE_ROOT=disposable.resolve().as_posix())
-				base_command = [godot, "--headless", "--path", str(disposable), "--audio-driver", "Dummy"]
-				phases.append(run_phase("scaffold_import", [*base_command, "--import"], disposable, scaffold_env, logs))
-				if phases[-1]["ok"]:
-					script = "res://" + (FIXTURES / "gf_module_scaffold_smoke.gd").as_posix()
-					phases.append(run_phase("scaffold", [*base_command, "-s", script], disposable, scaffold_env, logs))
-			if len(phases) == 7 and phases[-1]["ok"]:
-				# The editor forbids instantiation of runtime scripts even when they compile.
-				panel = base / "module-editor"
-				capture.copy_inventory(ROOT / "addons/gf", panel / "addons/gf", gf_hashes)
-				panel_plugin = panel / "addons/bootstrap_smoke"
-				panel_plugin.mkdir(parents=True)
-				for target in ("plugin.cfg", "gf_project_bootstrap_editor_smoke.gd"):
-					(panel_plugin / target).write_bytes(path_security.read_pinned_regular_file(plugin, target, max_bytes=capture.MAX_FILE_BYTES))
-				(panel / "shared").mkdir()
-				(panel / "shared/inventory.gd").write_text("class_name Inventory\nextends RefCounted\n", encoding="utf-8")
-				entry = panel / "features/game/Inventory/entry.gd"
-				entry.parent.mkdir(parents=True)
-				entry.write_text("extends RefCounted\n", encoding="utf-8")
-				write_project(panel, False)
-				panel_env = dict(environment, GF_SCAFFOLD_PANEL_ROOT=panel.resolve().as_posix(),
-								 GF_SCAFFOLD_COMPOSITION="res://app/scenes/composition.tscn")
-				editor = [godot, "--headless", "--editor", "--path", str(panel), "--audio-driver", "Dummy"]
-				phases.append(run_phase("scaffold_editor_import", [*editor, "--import"], panel, panel_env, logs))
-				if phases[-1]["ok"]:
-					write_project(panel, True)
-					observer = "gf_module_scaffold_restart.gd"
-					(panel / observer).write_bytes(path_security.read_pinned_regular_file(project / FIXTURES, observer, max_bytes=capture.MAX_FILE_BYTES))
-					settings = panel / "project.godot"
-					config = settings.read_text(encoding="utf-8").replace(
-						"[autoload]\n", f'[autoload]\nScaffoldObserver="*res://{observer}"\n',
-					)
-					config += '\n[input]\nscaffold_jump={\n"deadzone": 0.5,\n"events": [Object(InputEventKey,"keycode":32)]\n}\n'
-					settings.write_text(config, encoding="utf-8", newline="\n")
-					phases.append(run_phase("scaffold_editor", editor, panel, panel_env, logs))
+				if (output / "project.godot").is_file():
+					check_products(project, output)
+				report["generated_readability"] = audit_generated_scripts(output)
+				if report["generated_readability"]["ok"]:
+					consumer = [godot, "--headless", "--path", str(output), "--audio-driver", "Dummy"]
+					phases.append(run_phase("open_starter", [*consumer, "--editor", "--import"], output, environment, logs))
 					if phases[-1]["ok"]:
-						restart = [godot, "--headless", "--path", str(panel), "--audio-driver", "Dummy", "--quit-after", "600"]
-						phases.append(run_phase("scaffold_restart", restart, panel, panel_env, logs))
+						observer = "gf_project_bootstrap_runtime_smoke.gd"
+						(output / observer).write_bytes(path_security.read_pinned_regular_file(project / FIXTURES, observer, max_bytes=capture.MAX_FILE_BYTES))
+						settings = output / "project.godot"
+						config = settings.read_text(encoding="utf-8").replace(
+							"[autoload]\n", f'[autoload]\nObserver="*res://{observer}"\n',
+						)
+						settings.write_text(config, encoding="utf-8", newline="\n")
+						phases.append(run_phase("restart", [*consumer, "--quit-after", "600"], output, environment, logs, RUNTIME_SUCCESS + " 0 -> 1"))
 			report["source_fixtures_unchanged"] = capture.inventory(ROOT / FIXTURES) == fixture_hashes
 			report["gf_sources_unchanged"] = capture.inventory(ROOT / "addons/gf") == gf_hashes
 			report["copied_sources_unchanged"] = all(
@@ -394,7 +241,7 @@ def main() -> int:
 				for name, digest in hashes.items()
 			)
 			report["ok"] = (
-				len(phases) == 10
+				len(phases) == 4
 				and all(phase["ok"] for phase in phases)
 				and report.get("generated_readability", {}).get("ok") is True
 				and all(report[key] for key in (

@@ -1,124 +1,138 @@
-# 空项目固定文本模板。只读取并展开文本，不加载或实例化生成的项目脚本。
+@tool
+
+# 只从本工具和已安装的 GF 内核复制基础文件，不读取项目业务目录。
 extends RefCounted
 
 
 # --- 常量 ---
 
-## 空项目模板族的稳定身份，随 manifest 纳入预览签名以绑定用户确认的产物来源。
+## 角色到目录的固定映射。
 ## [br]
-## @api private
-const _TEMPLATE_ID: String = "gf.empty_project"
-
-## 当前固定模板版本；与实际文本一同进入计划签名，不只依赖版本号判断内容是否变化。
+## @api framework_internal
 ## [br]
-## @api private
-const _TEMPLATE_VERSION: int = 1
-
-## 随工具分发的文本模板目录；生成器不从用户输出目录加载可执行模板。
-## [br]
-## @api private
-const _TEMPLATE_ROOT: String = "res://addons/gf/tools/project_bootstrap/templates/empty_project/"
-
-## 相对产物名到固定文本模板的有序映射；选项只筛选该清单，不接收任意文件名。
-## [br]
-## @api private
-const _FILE_TEMPLATES: Dictionary = {
-	"boot.gd": "boot.gd.txt",
-	"boot.tscn": "boot.tscn.txt",
-	"main.tscn": "main.tscn.txt",
-	"project_installer.gd": "project_installer.gd.txt",
-	"README.md": "README.md.txt",
+## @schema ROLES: Dictionary，键为角色名 String，值为模块内目录 String。
+const ROLES: Dictionary = {
+	"model": "models",
+	"system": "systems",
+	"command": "commands",
 }
+
+## GF 的安装根。
+## [br]
+## @api private
+const _GF: String = "addons/gf"
+
+## 只携带创建器与内核使用的插件文件。
+## [br]
+## @api private
+const _PLUGIN: PackedStringArray = [
+	"plugin.cfg",
+	"plugin.gd",
+	"plugin.gd.uid",
+	"LICENSE.md",
+	"icon.png",
+	"editor_text_catalogs.json",
+	"editor_extension_text.json",
+	"gf_builtin_tool_contributions.json",
+]
 
 
 # --- 框架内部方法 ---
 
-## 声明本版本固定支持的文件，并按显式选项选择本次产物。
+## 获取一次创建的文件清单。模板缺失时不返回部分结果。
 ## [br]
 ## @api framework_internal
 ## [br]
-## @param options: 已由生成器校验的选项；省略时使用新项目默认值。
+## @param kind: project、module 或一种脚本角色。
 ## [br]
-## @schema options: Dictionary，mode:String 默认 new_project，create_installer:bool 默认 true，include_readme:bool 默认 false。
+## @param name: 模块或功能的本地名称。
 ## [br]
-## @return 固定模板身份及本次有序文件清单。
+## @return 以创建目录为基准的文件内容。
 ## [br]
-## @schema return: Dictionary，包含 id:String、version:int 和 file_names:PackedStringArray。
-static func get_manifest(options: Dictionary = {}) -> Dictionary:
-	var mode: String = options.get("mode", "new_project")
-	var create_installer: bool = options.get("create_installer", true)
-	var include_readme: bool = options.get("include_readme", false)
-	var names: PackedStringArray = PackedStringArray()
-	for file_name: String in _FILE_TEMPLATES:
-		if file_name == "project_installer.gd":
-			if not create_installer:
-				continue
-		elif file_name == "README.md":
-			if not include_readme:
-				continue
-		elif mode != "new_project":
-			continue
-		var _appended: bool = names.append(file_name)
-	return {
-		"id": _TEMPLATE_ID,
-		"version": _TEMPLATE_VERSION,
-		"file_names": names,
-	}
-
-
-## 读取固定文件并替换原文占位符；不会递归解释用户目录里的占位符文字。
-## [br]
-## @api framework_internal
-## [br]
-## @param directory: 已验证的项目资源目录。
-## [br]
-## @param options: 已由生成器校验的选项；省略时使用新项目默认值。
-## [br]
-## @schema options: Dictionary，mode:String 默认 new_project，create_installer:bool 默认 true，include_readme:bool 默认 false。
-## [br]
-## @return 相对文件名到 UTF-8 文本的映射；任何模板缺失或不可读时返回空字典。
-## [br]
-## @schema return: Dictionary[String, String]，键来自 get_manifest() 的 file_names，值为实际生成内容。
-static func render(directory: String, options: Dictionary = {}) -> Dictionary:
-	var manifest: Dictionary = get_manifest(options)
-	var names: PackedStringArray = manifest["file_names"]
-	var mode: String = options.get("mode", "new_project")
-	var create_installer: bool = options.get("create_installer", true)
-	var mode_guidance: String = ("运行项目时先进入 boot.tscn；GF 初始化成功后才打开空 main.tscn。按 F5 运行项目，或打开 boot.tscn 后按 F6；直接按 F6 运行 main.tscn 会绕过启动页。")
-	if mode == "existing_project":
-		mode_guidance = "既有主场景与用户脚本保持不变。请把工作区提供的初始化片段合并到项目自己的启动入口，并在初始化成功后继续业务流程。"
-	var installer_guidance: String = "未创建 Installer。需要装配项目模块时，可显式新建并登记项目 Installer。"
-	if create_installer:
-		installer_guidance = "project_installer.gd 是已登记的空装配入口。仅在项目需要时添加自己的模块，不包含预设业务逻辑。"
+## @schema return: Dictionary，键是相对路径 String，值是 PackedByteArray，空字典表示源文件不完整。
+static func files(kind: String, name: String) -> Dictionary:
 	var result: Dictionary = {}
-	for file_name: String in names:
-		var template_name: String = _FILE_TEMPLATES[file_name]
-		var content: String = _read_template(template_name)
+	var templates: Dictionary = {}
+	if kind == "project":
+		for file: String in _PLUGIN:
+			if not _copy_source(
+				result,
+				_GF.path_join(file)
+			):
+				return {}
+		for folder: String in ["kernel", "tools/project_bootstrap"]:
+			if not _include_folder(
+				result,
+				_GF.path_join(folder)
+			):
+				return {}
+		templates = {
+			"app/main.gd": "main.gd",
+			"app/main.tscn": "main.tscn",
+			"README.md": "README.md",
+			"project.godot": "project.godot",
+		}
+		result["modules/.gitkeep"] = PackedByteArray()
+		result["shared/.gitkeep"] = PackedByteArray()
+	elif kind == "module":
+		templates[name.path_join("entry.gd")] = "entry.gd"
+		for folder: String in ROLES.values():
+			result[name.path_join(folder).path_join(".gitkeep")] = PackedByteArray()
+	elif ROLES.has(kind):
+		var script_path: String = str(ROLES[kind]).path_join(name + "_" + kind + ".gd")
+		templates[script_path] = kind + ".gd"
+	for target: String in templates:
+		var template: String = "res://addons/gf/tools/project_bootstrap/templates/%s.txt" % templates[target]
+		var content: PackedByteArray = FileAccess.get_file_as_bytes(template)
 		if content.is_empty():
 			return {}
-		var parts: PackedStringArray = content.split("__ROOT__")
-		for index: int in range(parts.size()):
-			parts[index] = (parts[index].replace("__MODE_GUIDANCE__", mode_guidance).replace("__INSTALLER_GUIDANCE__", installer_guidance))
-		result[file_name] = directory.join(parts)
+		result[target] = content
 	return result
-
-
-## 提供已有项目手工合并的初始化片段；不扫描或改写用户脚本。
-## [br]
-## @api framework_internal
-## [br]
-## @return 接入片段；模板缺失或不可读时为空。
-static func get_integration_snippet() -> String:
-	return _read_template("integration_snippet.gd.txt")
 
 
 # --- 私有/辅助方法 ---
 
-## 从固定模板根读取文本；缺失或读取为空时让上层拒绝不完整产物，不加载脚本资源。
+## 只接收内核和创建器的发行文件，拒绝沿链接带出其他目录。
 ## [br]
 ## @api private
-static func _read_template(file_name: String) -> String:
-	var path: String = _TEMPLATE_ROOT.path_join(file_name)
-	if not FileAccess.file_exists(path):
-		return ""
-	return FileAccess.get_file_as_string(path)
+static func _include_folder(result: Dictionary, folder: String) -> bool:
+	var path: String = "res://" + folder
+	var directory: DirAccess = DirAccess.open(path)
+	if directory == null or directory.is_link(path):
+		return false
+	for file: String in directory.get_files():
+		if (
+			file.get_extension() in ["gd", "json"]
+			or file.ends_with(".gd.uid")
+			or (
+				folder.ends_with("/templates")
+				and file.ends_with(".txt")
+			)
+		):
+			if directory.is_link(file) or not _copy_source(
+				result,
+				folder.path_join(file)
+			):
+				return false
+	for child: String in directory.get_directories():
+		if directory.is_link(child) or not _include_folder(
+			result,
+			folder.path_join(child)
+		):
+			return false
+	return true
+
+
+## 读取安装文件的原始字节，包括图标和脚本 UID。
+## [br]
+## @api private
+static func _copy_source(result: Dictionary, path: String) -> bool:
+	var source: String = "res://" + path
+	var directory: DirAccess = DirAccess.open(source.get_base_dir())
+	if directory == null or directory.is_link(source.get_file()):
+		return false
+	var content: PackedByteArray = FileAccess.get_file_as_bytes(source)
+	if content.is_empty():
+		return false
+	result[path] = content
+	return true

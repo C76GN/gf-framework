@@ -1,7 +1,0 @@
-[gd_scene load_steps=2 format=3]
-
-[ext_resource type="PackedScene" path="__ENTRY__" id="1"]
-
-[node name="Main" type="Node" unique_id=1]
-
-[node name="Feature" parent="." unique_id=2 instance=ExtResource("1")]

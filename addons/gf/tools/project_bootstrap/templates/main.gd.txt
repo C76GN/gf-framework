@@ -1,0 +1,21 @@
+# 项目持有启动顺序。示例只启动 GF 和本场景。
+extends Button
+
+
+# --- Godot 回调方法 ---
+
+## 准备好框架后才开放交互。
+## [br]
+## @api private
+func _ready() -> void:
+	if await Gf.init():
+		disabled = false
+	else:
+		push_error("GF initialization failed.")
+
+
+## 使用按钮自身的输入回调，避免额外注册模块或事件。
+## [br]
+## @api private
+func _pressed() -> void:
+	text = str(text.to_int() + 1)

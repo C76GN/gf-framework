@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "00d63306425b3c332e941982880177ec5b0facb7de216270a8b78ea8d1d84bc0",
+  "source_digest": "b80e5f4740af170ec6e5dad3d2305a66e80d45ceb8a03f09d4bf180062579b62",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -588,7 +588,7 @@
       "dependencies": [
         "gf.kernel"
       ],
-      "representative_path": "addons/gf/tools/project_bootstrap/editor/gf_module_scaffold_panel.gd"
+      "representative_path": "addons/gf/tools/project_bootstrap/editor/gf_project_bootstrap_dock.gd"
     },
     {
       "id": "gf.tool.project_layout",

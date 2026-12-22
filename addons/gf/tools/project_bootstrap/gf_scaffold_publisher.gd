@@ -1,171 +1,273 @@
 @tool
 
-# 只发布新文件。由文件系统的硬链接创建操作排他占用最终名称。
+# 同卷暂存，排他创建最终名称。失败时只撤回仍指向原暂存文件且内容未改的链接。
 extends RefCounted
 
 
-# --- 常量 ---
+# --- 私有变量 ---
 
-## 声明与新建文件使用同一套跨平台名称约束。
+## 这次调用的根目录及目标，路径全部相对于这个已存在的目录。
 ## [br]
 ## @api private
-const _IDENTITY = preload("res://addons/gf/tools/project_bootstrap/gf_scaffold_path_identity.gd")
+var _root: String
+
+## 只有本次实际创建的目录才有清理资格。
+## [br]
+## @api private
+var _created_dirs: Array[String] = []
+
+## 已发布路径及其对应的暂存文件。
+## [br]
+## @api private
+var _published: Dictionary = {}
+
+## 失败后需要项目手动复核的位置。
+## [br]
+## @api private
+var _retained: Array[String] = []
 
 
 # --- 框架内部方法 ---
 
-## 校验渲染后的完整文件名（含扩展名）和父目录，保留对已有资源引用的原有支持。
+## 对每个目录段和最终文件名应用相同的可移植名称限制。
 ## [br]
 ## @api framework_internal
 ## [br]
-## @param path: 本次生成的实际目标路径。
+## @param part: 单个路径段。
 ## [br]
-## @return 符合可移植路径规则且可安全写入时为 true。
-static func safe_target(path: String) -> bool:
-	return safe_path(path) and not _IDENTITY.ownership_key(path).is_empty()
-
-
-## 按路径逐段拒绝链接与平台别名，允许尚未建立的项目子目录。
-## [br]
-## @api framework_internal
-## [br]
-## @param path: 待检查的项目资源绝对路径。
-## [br]
-## @return 路径可在项目业务目录中使用且无已知链接或别名风险时为 true。
-static func safe_path(path: String) -> bool:
-	if not path.begins_with("res://") or path.length() > 240:
+## @return 名称可以原样用于创建时返回 true。
+static func valid_name(part: String) -> bool:
+	if (
+		not part.is_valid_filename()
+		or part != part.strip_edges()
+		or part.ends_with(".")
+	):
 		return false
-	var parts: PackedStringArray = path.trim_prefix("res://").split("/")
-	if parts[0].to_lower() in [
-		"addons",
-		".godot",
-		".git",
-	]:
-		return false
-	var parent: String = "res://"
-	for part: String in parts:
-		if (
-			not part.is_valid_filename()
-			or part in [".", ".."]
-			or part != part.strip_edges()
-			or part.ends_with(".")
-			or part.contains("'")
-		):
-			return false
-		var folder: DirAccess = DirAccess.open(parent)
-		if folder != null and folder.is_link(part):
-			return false
-		parent = parent.path_join(part)
-	return true
+	var reserved: RegEx = RegEx.create_from_string("(?i)^(aux|con|nul|prn|com[1-9¹²³]|lpt[1-9¹²³]) *(\\.|\\z)|[\\x00-\\x1f\\x7f]")
+	return reserved.search(part) == null
 
 
-## 定位已被占用的目标名或本应为目录的普通文件。只检查，不建目录。
+## 预检整批文件，成功暂存后才逐一发布。每次调用独立持有回滚记录。
 ## [br]
 ## @api framework_internal
 ## [br]
-## @param path: 已经校验的项目文件路径。
+## @param root: 已存在的绝对目录。
 ## [br]
-## @return 实际冲突路径，无冲突返回空字符串。
-static func conflict_at(path: String) -> String:
-	if DirAccess.dir_exists_absolute(path):
-		return path
-	var current: String = path
-	while current.begins_with("res://") and current != "res://":
-		if FileAccess.file_exists(current):
-			return current
-		current = current.get_base_dir()
-	return ""
-
-
-## 按 v6 扫描器的跳过目录和 Godot 忽略标记检查目标的全部父目录。
+## @param files: 本次全部文件。
 ## [br]
-## @api framework_internal
+## @schema files: Dictionary，键是相对路径 String，值是 PackedByteArray。
 ## [br]
-## @param path: 已经校验的项目文件路径。
+## @param exclusive: 新模块必须独占的相对目录，其他模式留空。
 ## [br]
-## @return 实际被排除的目录或标记文件路径，未被忽略返回空字符串。
-static func ignored_at(path: String) -> String:
-	var directory: String = path.get_base_dir()
-	while directory.begins_with("res://"):
-		if directory.get_file() in [
-			".git",
-			".godot",
-			".import",
-			"__pycache__",
-			"node_modules",
-		]:
-			return directory
-		var marker: String = directory.path_join(".gdignore")
-		if FileAccess.file_exists(marker):
-			return marker
-		if directory == "res://":
-			break
-		directory = directory.get_base_dir()
-	return ""
-
-
-## 不回删已公开的路径，部分失败时交还准确的文件与暂存物清单。
+## @param hook: 仅测试时在发布前接收目标绝对路径。
 ## [br]
-## @api framework_internal
+## @return 整批结果，失败时包含阻断路径和需人工复核的位置。
 ## [br]
-## @param files: 本次计划要新增的文件。
-## [br]
-## @schema files: Dictionary，键为 res:// 路径 String，值为渲染后的 UTF-8 文本 String。
-## [br]
-## @param hook: 每次发布前接收目标路径 String 的可选测试回调。生产调用留空。
-## [br]
-## @return 本次发布的结果。失败时保留已成功创建的内容。
-## [br]
-## @schema return: Dictionary，含 ok:bool、status:String、path:String、written:Array 和 retained:Array。后两项列出已发布及尚未清理的路径。
-static func publish(files: Dictionary, hook: Callable = Callable()) -> Dictionary:
-	var written: Array[String] = []
-	var retained: Array[String] = []
-	var report: Dictionary = {
-		"ok": false,
-		"status": "write_failed",
-		"written": written,
-		"retained": retained,
-		"path": "",
-	}
-	for target: String in files:
-		if not safe_target(target):
-			report["path"] = target
-			return report
-	var tool: String = _link_tool()
-	if tool.is_empty() or not FileAccess.file_exists(tool):
-		report["status"] = "unsupported"
-		return report
-	for path: String in files:
-		report["path"] = path
-		if not safe_path(path):
-			return report
-		var folder: String = path.get_base_dir()
-		if DirAccess.make_dir_recursive_absolute(folder) != OK or not safe_path(path):
-			return report
-		var temp: String = folder.path_join(".gf-stage-" + Crypto.new().generate_random_bytes(16).hex_encode())
-		if DirAccess.make_dir_absolute(temp) != OK:
-			return report
-		var staged: String = temp.path_join("payload")
-		var result: Error = _install(
-			path,
-			str(files[path]),
-			staged,
-			hook
-		)
-		if FileAccess.file_exists(staged) and DirAccess.remove_absolute(staged) != OK:
-			retained.append(staged)
-		if DirAccess.remove_absolute(temp) != OK:
-			retained.append(temp)
-		if result != OK:
-			return report
-		written.append(path)
-	report["ok"] = true
-	report["path"] = ""
-	report["status"] = "published"
-	return report
+## @schema return: Dictionary，含 ok:bool、status:String、path:String、retained:Array[String]。
+static func publish(
+	root: String,
+	files: Dictionary,
+	exclusive: String = "",
+	hook: Callable = Callable()
+) -> Dictionary:
+	return new()._create(
+		root,
+		files,
+		exclusive,
+		hook
+	)
 
 
 # --- 私有/辅助方法 ---
+
+## 校验所有父目录，拒绝忽略标志、链接、路径别名和已知冲突。
+## [br]
+## @api private
+func _conflict(relative: String) -> String:
+	var parent: String = _root
+	var target: String = _root.path_join(relative)
+	for part: String in relative.split("/"):
+		var path: String = parent.path_join(part)
+		if not valid_name(part):
+			return path
+		if part.begins_with(".") and part != ".gitkeep":
+			return path
+		if DirAccess.dir_exists_absolute(parent):
+			var directory: DirAccess = DirAccess.open(parent)
+			if (
+				directory == null
+				or directory.is_link(part)
+				or directory.file_exists(part)
+			):
+				return path
+			if directory.file_exists(".gdignore"):
+				return parent.path_join(".gdignore")
+			if path == target and directory.dir_exists(part):
+				return path
+		parent = path
+	return ""
+
+
+## 排他创建新模块根。共享的中间目录只登记本次成功创建的部分。
+## [br]
+## @api private
+func _ensure_parent(relative: String, exclusive: String) -> bool:
+	var path: String = _root
+	for part: String in relative.get_base_dir().split("/", false):
+		path = path.path_join(part)
+		if DirAccess.dir_exists_absolute(path):
+			if path == _root.path_join(exclusive) and path not in _created_dirs:
+				return false
+			continue
+		if DirAccess.make_dir_absolute(path) != OK:
+			return false
+		_created_dirs.append(path)
+	return true
+
+
+## 暂存目录中的每个文件都使用内部序号。先核实实际写入的内容。
+## [br]
+## @api private
+func _stage(path: String, content: PackedByteArray) -> bool:
+	var stream: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	if stream == null:
+		return false
+	var stored: bool = stream.store_buffer(content)
+	stream.close()
+	return (
+		stored
+		and FileAccess.file_exists(path)
+		and FileAccess.get_file_as_bytes(path) == content
+	)
+
+
+## 所有退出路径都收敛到同一处清理逻辑。
+## [br]
+## @api private
+func _create(
+	root: String,
+	files: Dictionary,
+	exclusive: String,
+	hook: Callable
+) -> Dictionary:
+	_root = root
+	var result: Dictionary = {
+		"ok": false,
+		"status": "conflict",
+		"path": _root,
+		"retained": _retained,
+	}
+	if files.is_empty():
+		result["status"] = "missing_source"
+		return result
+	if not DirAccess.dir_exists_absolute(_root):
+		return result
+	for relative: String in files:
+		var conflict: String = _conflict(relative)
+		if not conflict.is_empty():
+			result["path"] = conflict
+			return result
+	if not exclusive.is_empty() and DirAccess.dir_exists_absolute(_root.path_join(exclusive)):
+		result["path"] = _root.path_join(exclusive)
+		return result
+	if _link_tool().is_empty() or not FileAccess.file_exists(_link_tool()):
+		result["status"] = "unsupported"
+		return result
+	var temp: String = _root.path_join(".gf-stage-" + Crypto.new().generate_random_bytes(16).hex_encode())
+	result["status"] = "write_failed"
+	if DirAccess.make_dir_absolute(temp) != OK:
+		return result
+	var sources: Dictionary = {}
+	for relative: String in files:
+		var staged: String = temp.path_join(str(sources.size()))
+		result["path"] = _root.path_join(relative)
+		var payload: PackedByteArray = files[relative]
+		if not _stage(staged, payload):
+			if FileAccess.file_exists(staged):
+				_remove(staged)
+			break
+		sources[relative] = staged
+	if sources.size() == files.size():
+		_publish(
+			sources,
+			exclusive,
+			hook,
+			result
+		)
+	if not result["ok"]:
+		_rollback(files)
+	for staged: String in sources.values():
+		if FileAccess.file_exists(staged):
+			_remove(staged)
+	_remove(temp)
+	return result
+
+
+## 只把最终名称传给排他链接操作，不用检查后重命名。
+## [br]
+## @api private
+func _publish(
+	sources: Dictionary,
+	exclusive: String,
+	hook: Callable,
+	result: Dictionary
+) -> void:
+	for relative: String in sources:
+		var path: String = _root.path_join(relative)
+		result["path"] = path
+		if not _conflict(relative).is_empty() or not _ensure_parent(relative, exclusive):
+			return
+		var source: String = sources[relative]
+		var args: PackedStringArray = PackedStringArray([source, path])
+		if OS.get_name() == "Windows":
+			args = PackedStringArray(
+				[
+					"hardlink",
+					"create",
+					path,
+					source,
+				]
+			)
+		if not _conflict(relative).is_empty():
+			return
+		if hook.is_valid():
+			hook.call(path)
+		if _publish_link(args) != 0:
+			return
+		_published[relative] = source
+	result["ok"] = true
+	result["status"] = "created"
+
+
+## 其他进程替换或改写的文件均留给项目处理。只移除空目录。
+## [br]
+## @api private
+func _rollback(files: Dictionary) -> void:
+	var directory: DirAccess = DirAccess.open(_root)
+	for relative: String in _published:
+		var staged: String = _published[relative]
+		var path: String = _root.path_join(relative)
+		if (
+			directory != null
+			and not directory.is_link(relative)
+			and directory.is_equivalent(path, staged)
+			and FileAccess.get_file_as_bytes(path) == files[relative]
+		):
+			_remove(path)
+		else:
+			_retained.append(path)
+	_created_dirs.reverse()
+	for folder: String in _created_dirs:
+		_remove(folder)
+
+
+## 只尝试单路径移除，失败时保留准确位置。
+## [br]
+## @api private
+func _remove(path: String) -> void:
+	if DirAccess.remove_absolute(path) != OK:
+		_retained.append(path)
+
 
 ## 返回系统的单目标链接命令。缺失时拒绝发布，不降级到重命名。
 ## [br]
@@ -192,42 +294,3 @@ static func _publish_link(args: PackedStringArray) -> int:
 		"/usr/bin/link":
 			return OS.execute("/usr/bin/link", args)
 	return -1
-
-
-## 在独占的同卷暂存目录内写入，最终名称只传给拒绝覆盖的链接操作。
-## [br]
-## @api private
-static func _install(
-	path: String,
-	content: String,
-	staged: String,
-	hook: Callable
-) -> Error:
-	var stream: FileAccess = FileAccess.open(staged, FileAccess.WRITE)
-	if stream == null:
-		return FileAccess.get_open_error()
-	var stored: bool = stream.store_buffer(content.to_utf8_buffer())
-	stream.close()
-	if not stored or FileAccess.get_sha256(staged) != content.sha256_text():
-		return ERR_FILE_CANT_WRITE
-	var target: String = ProjectSettings.globalize_path(path)
-	var source: String = ProjectSettings.globalize_path(staged)
-	var args: PackedStringArray = PackedStringArray([source, target])
-	if OS.get_name() == "Windows":
-		args = PackedStringArray(
-			[
-				"hardlink",
-				"create",
-				target,
-				source,
-			]
-		)
-	if hook.is_valid():
-		hook.call(path)
-	if not safe_path(path):
-		return ERR_INVALID_PARAMETER
-	if not ignored_at(path).is_empty():
-		return ERR_INVALID_PARAMETER
-	if _publish_link(args) != 0:
-		return ERR_CANT_CREATE
-	return OK

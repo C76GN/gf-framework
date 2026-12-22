@@ -1,0 +1,2 @@
+# Keep module state and invariants here.
+extends GFModel
