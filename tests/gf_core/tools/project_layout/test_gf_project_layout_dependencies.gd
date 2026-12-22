@@ -61,6 +61,43 @@ func test_static_closure_cycles_and_startup_budgets() -> void:
 	)
 
 
+func test_report_versions_change_together_without_relabeling_the_inventory() -> void:
+	var snapshot: Dictionary = _snapshot()
+	assert_eq(
+		GFVariantData.get_option_int(snapshot, "schema_version"),
+		2
+	)
+	for include_dependencies: bool in [false, true]:
+		if include_dependencies:
+			snapshot["dependencies"] = _make_dependency_input(snapshot)
+		var report: Dictionary = GFProjectLayoutAnalyzer.new().analyze_snapshot(snapshot)
+		var graph: Dictionary = report["graph"]
+		assert_eq(
+			GFVariantData.get_option_int(report, "schema_version"),
+			3
+		)
+		assert_eq(
+			GFVariantData.get_option_int(graph, "schema_version"),
+			3
+		)
+		for old: String in [
+			"analysis",
+			"graph",
+			"both",
+		]:
+			var stale: Dictionary = report.duplicate(true)
+			if old != "graph":
+				stale["schema_version"] = 2
+			if old != "analysis":
+				var stale_graph: Dictionary = stale["graph"]
+				stale_graph["schema_version"] = 2
+			var validation: Dictionary = CONTRACT_SCRIPT.new().validate_and_index(stale)
+			assert_false(
+				GFVariantData.get_option_bool(validation, "valid"),
+				old
+			)
+
+
 func test_impact_follows_reverse_edges_but_never_claims_dynamic_coverage() -> void:
 	var snapshot: Dictionary = _snapshot()
 	snapshot["dependencies"] = _make_dependency_input(snapshot)

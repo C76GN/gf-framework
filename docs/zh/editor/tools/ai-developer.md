@@ -64,7 +64,7 @@ GF 11 不生成或更新 `.gf/packages.lock.json`，正常完整安装会根据�
 python addons/gf/tools/ai_developer/gf_ai_project.py contract-migration-plan --project-root . --contract .gf/intent-review.json
 ```
 
-计划绑定工具版本、迁移 ID、路径、源和完整目标的 `plan_sha256`。请核对候选、所有变更与诊断。旧版能力条目迁移为待确认状态。旧版必需和禁止包转换为安装要求，可选包仅作项目记录。迁移不为旧工程创建源码域、扫描根或模块权限。需要写入时，在交互终端确认同一计划。
+计划绑定工具版本、迁移 ID、路径、源和完整目标的 `plan_sha256`。请核对候选、所有变更与诊断。旧版能力条目迁移为待确认状态。旧版必需和禁止包转换为安装要求。v8 不接收 `framework.optional_packages`。可选包需要记录时由项目另行归档。v1 到 v5 须在已审阅副本将该列表置空，后续版本移除该键。仍含选择的旧契约会收到 `retired_optional_packages`，不会生成可执行摘要。迁移不为旧工程创建源码域、扫描根或模块权限。需要写入时，在交互终端确认同一计划。
 
 ```powershell
 python addons/gf/tools/ai_developer/gf_ai_project.py contract-migrate --project-root . --contract .gf/intent-review.json --expected-plan-sha256 <plan-sha256>

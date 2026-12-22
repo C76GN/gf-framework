@@ -48,7 +48,7 @@ func open_profile_text( text: String, source_path: String, options: Dictionary =
 | `source_path` | 根内真实 Profile 文件路径。 |
 | `options` | 有限捕获配置。 |
 
-返回：闭合 v2 analysis report。
+返回：闭合 v3 analysis report。
 
 结构：
 
@@ -75,7 +75,7 @@ func open_profile(profile: Dictionary, options: Dictionary = {}) -> Dictionary:
 | `profile` | 闭合 schema v2 Profile。 |
 | `options` | 与 open_profile_text 相同的有限捕获选项。 |
 
-返回：与 open_profile_text 相同的闭合 v2 analysis report。
+返回：与 open_profile_text 相同的闭合 v3 analysis report。
 
 结构：
 
@@ -102,7 +102,7 @@ func observe(options: Dictionary = {}) -> Dictionary:
 |---|---|
 | `options` | 有限来源捕获选项。 |
 
-返回：闭合 v2 analysis report，rule_results 为空。
+返回：闭合 v3 analysis report，rule_results 为空。
 
 结构：
 

@@ -651,7 +651,7 @@ func plan_compiled_profile_analysis(
 ## [br]
 ## @param source_analysis: Session 独占的完整冻结 report。
 ## [br]
-## @schema source_analysis: Dictionary，完整 v2 analysis contract。
+## @schema source_analysis: Dictionary，完整 v3 analysis contract。
 ## [br]
 ## @param validation: 对同一独占 report 完整验证一次后的索引。
 ## [br]

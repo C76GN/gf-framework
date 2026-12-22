@@ -79,7 +79,7 @@ def retired_policy_issues(data: dict[str, Any]) -> list[dict[str, str]]:
 		"framework": ("package_usage",),
 		"architecture": ("modules", "owned_resources", "path_roles", "source_domains"),
 	}
-	return [
+	issues = [
 		_issue(
 			"error", "retired_project_policy", f"$.{section}.{key}",
 			"Archive the original contract and move this policy to project-owned checks. "
@@ -88,6 +88,15 @@ def retired_policy_issues(data: dict[str, Any]) -> list[dict[str, str]]:
 		for section, keys in retired.items() for key in keys
 		if key in _object(data, section)
 	]
+	framework = _object(data, "framework")
+	# Through v5 the list was required. An empty list is the reviewed copy's explicit disposition.
+	if "optional_packages" in framework and (data["schema_version"] >= 6 or framework["optional_packages"] != []):
+		issues.append(_issue(
+			"error", "retired_optional_packages", "$.framework.optional_packages",
+			"Archive optional package choices outside GF. Use an empty list in a reviewed v1-v5 copy "
+			"or remove the field from newer copies. GF will not discard or promote package choices.",
+		))
+	return issues
 
 
 def load_contract(

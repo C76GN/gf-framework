@@ -352,6 +352,9 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		base = read_json_object(path)
 		for section, key, value in (
 			("framework", "package_usage", False),
+			("framework", "optional_packages", ["gf.kernel", "gf.kernel"]),
+			("framework", "optional_packages", ["gf.standard.settings"]),
+			("framework", "optional_packages", ["not a package"]),
 			("architecture", "modules", 42),
 			("architecture", "owned_resources", {}),
 			("architecture", "path_roles", True),
@@ -451,7 +454,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			report = snapshot.build_snapshot(self.project_root)
 		self.assertIn("forbidden_payload_present", {issue["code"] for issue in report["drift"]["issues"]})
 
-	def test_v5_migration_preserves_installation_policy_and_optional_metadata(self) -> None:
+	def test_v5_migration_requires_project_disposition_of_optional_metadata(self) -> None:
 		path = self.project_root / DEFAULT_CONTRACT_PATH
 		legacy = json.loads(path.read_text(encoding="utf-8"))
 		legacy["schema_version"] = 5
@@ -462,10 +465,26 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		path.write_text(json.dumps(legacy), encoding="utf-8")
 		original = path.read_bytes()
 		self.assertTrue(load_contract(self.project_root)["migration_required"])
-		plan = migration.plan_contract_migration(self.project_root)
+		for choices in (["gf.standard.settings"], ["not a package"], [""], ["gf.kernel"] * 2, [{}], False):
+			with self.subTest(choices=choices):
+				framework["optional_packages"] = choices
+				path.write_text(json.dumps(legacy), encoding="utf-8")
+				before = path.read_bytes()
+				plan = migration.plan_contract_migration(self.project_root)
+				self.assertEqual(plan["status"], "blocked")
+				self.assertEqual(plan["issues"][0]["code"], "retired_optional_packages")
+				self.assertFalse(plan["candidate"] or plan["plan_sha256"])
+				self.assertFalse(load_contract(self.project_root)["migration_available"])
+				self.assertFalse(migration.apply_contract_migration(self.project_root, "0" * 64, human_approved=True)["ok"])
+				self.assertEqual(path.read_bytes(), before)
+		path.write_bytes(original)
+		framework["optional_packages"] = []
+		reviewed = ".gf/intent-review.json"
+		(self.project_root / reviewed).write_text(json.dumps(legacy), encoding="utf-8")
+		plan = migration.plan_contract_migration(self.project_root, reviewed)
 		self.assertEqual(plan["status"], "ready", plan)
 		self.assertEqual(plan["candidate"]["framework"]["package_presence"], {"required": ["gf.kernel"], "forbidden": ["gf.tool.project_layout"]})
-		self.assertEqual(plan["candidate"]["framework"]["optional_packages"], ["gf.standard.settings"])
+		self.assertNotIn("optional_packages", plan["candidate"]["framework"])
 		self.assertEqual(plan["candidate"]["decisions"], legacy["decisions"])
 		self.assertEqual(path.read_bytes(), original)
 
@@ -497,9 +516,9 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		for field, value in (
 			("package_presence", {"required": ["gf.kernel"], "forbidden": []}),
 			("required_packages", ["gf.kernel", "gf.kernel"]),
-			("optional_packages", ["gf.kernel"]),
+			("required_packages", "gf.kernel"),
 			("forbidden_packages", ["gf.kernel"]),
-			("optional_packages", [{}]),
+			("forbidden_packages", [{}]),
 		):
 			with self.subTest(field=field, value=value):
 				legacy = copy.deepcopy(base)

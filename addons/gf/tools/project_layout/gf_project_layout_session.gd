@@ -87,7 +87,7 @@ var _validation: Dictionary = {}
 ## [br]
 ## @schema options: Dictionary，可包含 root_path、source_root、capture_scope、profile_source_path、include_hidden、max_scanned_files、max_scanned_directories、max_scan_depth 和 allow_missing_root；profile_source_path 若给出必须等于 source_path。
 ## [br]
-## @return 闭合 v2 analysis report。
+## @return 闭合 v3 analysis report。
 ## [br]
 ## @schema return: Dictionary，精确包含 schema_version、kind、evaluation_status、evaluation_complete、input_complete、success、profile_id、root_path、input_digest、file_count、directory_count、graph、issues、findings、error_count、warning_count、info_count、rule_results、capabilities 和 effects。
 func open_profile_text(
@@ -169,7 +169,7 @@ func open_profile_text(
 ## [br]
 ## @schema options: Dictionary，可包含 root_path、source_root、capture_scope、include_hidden、max_scanned_files、max_scanned_directories、max_scan_depth 和 allow_missing_root；不允许 profile_source_path。
 ## [br]
-## @return 与 open_profile_text 相同的闭合 v2 analysis report。
+## @return 与 open_profile_text 相同的闭合 v3 analysis report。
 ## [br]
 ## @schema return: Dictionary，精确包含 schema_version、kind、evaluation_status、evaluation_complete、input_complete、success、profile_id、root_path、input_digest、file_count、directory_count、graph、issues、findings、error_count、warning_count、info_count、rule_results、capabilities 和 effects。
 func open_profile(profile: Dictionary, options: Dictionary = {}) -> Dictionary:
@@ -197,7 +197,7 @@ func open_profile(profile: Dictionary, options: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @schema options: Dictionary，与 open_profile 的捕获字段相同。
 ## [br]
-## @return 闭合 v2 analysis report，rule_results 为空。
+## @return 闭合 v3 analysis report，rule_results 为空。
 ## [br]
 ## @schema return: Dictionary，精确包含 schema_version、kind、evaluation_status、evaluation_complete、input_complete、success、profile_id、root_path、input_digest、file_count、directory_count、graph、issues、findings、error_count、warning_count、info_count、rule_results、capabilities 和 effects。
 func observe(options: Dictionary = {}) -> Dictionary:
@@ -342,7 +342,7 @@ func close() -> void:
 ## [br]
 ## @param analysis: 当前代际新建且不再修改的完整 report。
 ## [br]
-## @schema analysis: Dictionary，闭合 v2 analysis report。
+## @schema analysis: Dictionary，闭合 v3 analysis report。
 func adopt_owned_analysis(compilation: Dictionary, analysis: Dictionary) -> void:
 	close()
 	_compilation = compilation
@@ -357,7 +357,7 @@ func adopt_owned_analysis(compilation: Dictionary, analysis: Dictionary) -> void
 ## [br]
 ## @param analysis: 只读借用 report。
 ## [br]
-## @schema analysis: Dictionary，闭合 v2 analysis report。
+## @schema analysis: Dictionary，闭合 v3 analysis report。
 ## [br]
 ## @return 是否相同容器身份。
 func owns_analysis_for_framework(analysis: Dictionary) -> bool:

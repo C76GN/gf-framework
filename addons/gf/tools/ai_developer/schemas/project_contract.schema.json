@@ -174,8 +174,7 @@
               }
             }
           }
-        },
-        "optional_packages": {"type": "array", "items": {"type": "string"}, "maxItems": 100}
+        }
       }
     },
     "architecture": {

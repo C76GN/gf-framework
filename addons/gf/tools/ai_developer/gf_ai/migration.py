@@ -96,7 +96,7 @@ def plan_contract_migration(
 		changes.append({
 			"code": "package_presence_initialized",
 			"path": "$.framework",
-			"message": "Converted package installation requirements. Optional package ids are retained as project notes only.",
+			"message": "Converted required and forbidden installations after reviewing the legacy package list.",
 		})
 	if conversion_issues:
 		return {"ok": False, "status": "blocked", **base, "candidate": candidate, "issues": conversion_issues}
@@ -273,14 +273,12 @@ def _migrate_v5_to_v6(source: dict[str, Any]) -> tuple[dict[str, Any], list[dict
 		if not isinstance(value, list) or len(value) > 100 or any(not isinstance(item, str) for item in value) or len(set(value)) != len(value):
 			return candidate, [_issue("invalid_legacy_package_policy", f"$.framework.{field}", "Legacy package policy must contain a bounded list of unique strings.")]
 		groups[field] = value
-	required, optional, forbidden = (groups[field] for field in ("required_packages", "optional_packages", "forbidden_packages"))
-	if set(required) & set(optional) or (set(required) | set(optional)) & set(forbidden):
+	required, forbidden = groups["required_packages"], groups["forbidden_packages"]
+	if set(required) & set(forbidden):
 		return candidate, [_issue("invalid_legacy_package_policy", "$.framework", "Legacy package policy groups must be disjoint.")]
 	for field in groups:
 		del framework[field]
 	framework["package_presence"] = {"required": required, "forbidden": forbidden}
-	if optional:
-		framework["optional_packages"] = optional
 	candidate["schema_version"] = 6
 	return candidate, []
 

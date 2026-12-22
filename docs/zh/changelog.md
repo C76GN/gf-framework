@@ -148,9 +148,9 @@
 
 ### 🔧 API 变动说明 (API Changes)
 
-- [Project Layout](editor/tools/project-layout-dependencies.md) 移除 `dependency_policy.owners`、重复归属、跨归属引用和分组体积诊断。旧配置请移除该字段后重新生成报告。启动预算和移动、删除影响预览保留。
+- [Project Layout](editor/tools/project-layout-dependencies.md) 分析报告与内嵌图升级为 v3。移除 `dependency_policy.owners`、重复归属、跨归属引用和分组体积诊断。旧配置请移除该字段后重新生成报告。启动预算和移动、删除影响预览保留。
 
-- [AI Developer Kit 12](editor/tools/ai-developer.md) 使用 v8 项目契约。旧策略需先由项目接管，含退役字段的迁移会停止并保留原文。快照 v12 移除框架对业务源码、调用关系、模块依赖和资源归属的分析以及使用情况字段。保留项目意图、安装状态、能力查询、显式验证要求、可选文档检查和供项目工具调用的分词接口。
+- [AI Developer Kit 12](editor/tools/ai-developer.md) 使用 v8 项目契约，移除 `optional_packages`，旧可选包信息由项目归档。旧策略需先由项目接管，含退役字段的迁移会停止并保留原文。快照 v12 移除框架对业务源码、调用关系、模块依赖和资源归属的分析以及使用情况字段。保留项目意图、安装状态、能力查询、显式验证要求、可选文档检查和供项目工具调用的分词接口。
 
 - 注册历史服务后，[全局保存](kernel/architecture/snapshots-infrastructure.md#saving-while-busy)要求服务提供只读的 `get_global_history_state()`。两种异步保存可通过 `history_wait` 显式选择有限等待。
 - [撤销快照](standard/input-flow/command-sequence/undo-history.md)移除 `set_snapshot(data)`。同步写入必须传入 `try_set_snapshot(data, budget)` 所需的执行预算，或用 `try_set_snapshot_blocking(data)` 显式允许阻塞。跨帧操作通过 `begin_set_snapshot()` 交出独占来源，为每次推进分配独立额度。单次读回保留共享容器，预算按每次出现计费。写入的 `GFExecutionBudget` 从预检开始生效。共享索引按块读取文本和定宽 Packed 数组，减少等长但内容不同的记录之间的身份比较。复制时逐步释放候选索引。提交前复核单次和整次预算的取消令牌。恢复历史时，任一命令的撤销数据未就绪都会阻止替换原栈。需要完整计量时单独调用 `check_snapshot()`。空的对象类型容器也会被拒绝。
