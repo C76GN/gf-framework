@@ -27,19 +27,13 @@ ROOT = Path(__file__).resolve().parents[4]
 ADDON_ROOT = ROOT / "addons/gf/tools/ai_developer"
 TOOLS_ROOT = ROOT / "tools"
 FIXTURE_PATH = Path(__file__).with_name("fixtures") / "evaluation_cases.json"
-ISSUE_96_FIXTURE_ROOT = Path(__file__).with_name("fixtures") / "issue_96"
-ISSUE_96_CONTRACT_FIXTURE_PATH = ISSUE_96_FIXTURE_ROOT / "project_contract_v3.json"
-ISSUE_96_ANALYSIS_FIXTURE_PATH = ISSUE_96_FIXTURE_ROOT / "module_dependency_analysis_v6.json"
-ISSUE_121_FIXTURE_ROOT = Path(__file__).with_name("fixtures") / "issue_121"
-ISSUE_121_CONTRACT_FIXTURE_PATH = ISSUE_121_FIXTURE_ROOT / "project_contract_v4.json"
-ISSUE_121_ANALYSIS_FIXTURE_PATH = ISSUE_121_FIXTURE_ROOT / "api_package_policy_analysis_v7.json"
 ISSUE_122_FIXTURE_ROOT = Path(__file__).with_name("fixtures") / "issue_122"
 ISSUE_122_CONTRACT_FIXTURE_PATH = ISSUE_122_FIXTURE_ROOT / "project_contract_v5.json"
 ISSUE_122_ANALYSIS_FIXTURE_PATH = ISSUE_122_FIXTURE_ROOT / "documentation_reference_analysis_v8.json"
 sys.path.insert(0, str(ADDON_ROOT))
 sys.path.insert(0, str(TOOLS_ROOT))
 
-from gf_ai import adapters, api_policy, catalog, cli, context_bundle, contract as contract_module, dependencies, documentation, feedback, mcp, migration, paths, schema, snapshot  # noqa: E402
+from gf_ai import adapters, catalog, cli, context_bundle, contract as contract_module, dependencies, documentation, feedback, mcp, migration, paths, schema, snapshot  # noqa: E402
 from gf_ai.constants import (  # noqa: E402
 	ARTIFACT_POLICY_PATH,
 	CONTRACT_SCHEMA_VERSION,
@@ -62,10 +56,9 @@ def _legacy_package_policy(data: dict[str, Any]) -> None:
 	"""Build historical fixtures explicitly; production never accepts mixed schemas."""
 	framework = data["framework"]
 	presence = framework.pop("package_presence")
-	usage = framework.pop("package_usage")
 	framework["required_packages"] = presence["required"]
-	framework["optional_packages"] = [item for item in usage["allowed"] if item not in presence["required"]]
-	framework["forbidden_packages"] = sorted(set(presence["forbidden"]) | set(usage["forbidden"]))
+	framework["optional_packages"] = []
+	framework["forbidden_packages"] = presence["forbidden"]
 
 
 class GFAIValidationPerformanceTests(unittest.TestCase):
@@ -321,12 +314,50 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		function = matches[0]
 		return "\n".join(structural_lines[function["start_line"] - 1:function["end_line"]])
 
-	def test_package_presence_and_usage_are_independent_closed_axes(self) -> None:
+	def test_adapter_roots_remain_project_paths_without_a_module_graph(self) -> None:
+		adapter = self._adapter("sample")
+		self._set_adapter_boundaries([adapter])
+		self.assertTrue(load_contract(self.project_root)["ok"])
+		self._set_adapter_boundaries([adapter, adapter])
+		self.assertFalse(load_contract(self.project_root)["ok"])
+		real = self.project_root / "real-adapter"
+		real.mkdir()
+		create_directory_link_fixture(real, self.project_root / "linked-adapter")
+		for root in ("res://linked-adapter", "res://addons/gf", "res://../external"):
+			with self.subTest(root=root):
+				self._set_adapter_boundaries([{**adapter, "project_root": root}])
+				self.assertFalse(load_contract(self.project_root)["ok"])
+
+	def test_intent_and_snapshot_do_not_discover_or_classify_project_sources(self) -> None:
+		path = self.project_root / DEFAULT_CONTRACT_PATH
+		data = json.loads(path.read_text(encoding="utf-8"))
+		legacy_fields = {"modules", "path_roles", "owned_resources", "source_domains"}
+		self.assertTrue(legacy_fields.isdisjoint(data["architecture"]))
+		self.assertNotIn("package_usage", data["framework"])
+		data["architecture"]["modules"] = [{
+			"id": "app", "roots": ["res://absent"], "forbidden_dependencies": ["game"],
+		}]
+		data["framework"]["package_usage"] = {"forbidden": ["gf.kernel"]}
+		path.write_text(json.dumps(data), encoding="utf-8")
+		before = path.read_bytes()
+		(self.project_root / "main.gd").write_text(
+			'extends Node\nvar item = preload("res://game/entry.gd")\n', encoding="utf-8",
+		)
+		(self.project_root / "bad.tscn").write_bytes(b"\xff")
+		with mock.patch.object(dependencies, "lex_gdscript", side_effect=AssertionError("source audit")):
+			result = snapshot.inspect_project(self.project_root)
+			self.assertTrue(result.validation_result()["ok"], result.validation_result()["drift"])
+			for report in (result.snapshot_result(), snapshot.project_context(self.project_root)["snapshot"]):
+				self.assertEqual(set(report["project"]), {"godot_features", "documentation_reference_analysis"})
+				self.assertEqual(validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"), [])
+		self.assertEqual(path.read_bytes(), before)
+
+	def test_only_installed_package_presence_is_enforced(self) -> None:
 		path = self.project_root / DEFAULT_CONTRACT_PATH
 		data = json.loads(path.read_text(encoding="utf-8"))
 		data["schema_version"] = 6
 		framework = data["framework"]
-		for field in ("required_packages", "optional_packages", "forbidden_packages"):
+		for field in ("required_packages", "forbidden_packages"):
 			framework.pop(field, None)
 		framework["package_presence"] = {"required": ["gf.kernel"], "forbidden": []}
 		framework["package_usage"] = {"allowed": ["gf.kernel"], "forbidden": ["gf.tool.project_layout"]}
@@ -338,19 +369,13 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			report = snapshot.build_snapshot(self.project_root)
 		self.assertNotIn("forbidden_payload_present", {issue["code"] for issue in report["drift"]["issues"]})
 		(self.project_root / "main.gd").write_text("extends Node\nvar value := GFProjectLayoutAnalyzer.new()\n", encoding="utf-8")
-		analysis = api_policy.analyze_api_package_policy(self.project_root, load_contract(self.project_root))
-		self.assertEqual(analysis["observations"][0]["policy"], "forbidden")
 		framework["package_presence"]["forbidden"] = ["gf.tool.project_layout"]
 		path.write_text(json.dumps(data), encoding="utf-8")
 		with mock.patch.object(catalog, "installed_package_report", return_value=package_report):
 			report = snapshot.build_snapshot(self.project_root)
 		self.assertIn("forbidden_payload_present", {issue["code"] for issue in report["drift"]["issues"]})
-		framework["package_usage"]["allowed"].append("gf.tool.project_layout")
-		issues = validate_contract_data(data, self.project_root)
-		self.assertIn("package_usage_overlap", {issue["code"] for issue in issues})
-		self.assertTrue(any(issue["path"].startswith("$.framework.package_usage") for issue in issues))
 
-	def test_v5_migration_preserves_both_old_forbidden_meanings(self) -> None:
+	def test_v5_migration_preserves_installation_policy_and_optional_metadata(self) -> None:
 		path = self.project_root / DEFAULT_CONTRACT_PATH
 		legacy = json.loads(path.read_text(encoding="utf-8"))
 		legacy["schema_version"] = 5
@@ -364,39 +389,37 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		plan = migration.plan_contract_migration(self.project_root)
 		self.assertEqual(plan["status"], "ready", plan)
 		self.assertEqual(plan["candidate"]["framework"]["package_presence"], {"required": ["gf.kernel"], "forbidden": ["gf.tool.project_layout"]})
-		self.assertEqual(plan["candidate"]["framework"]["package_usage"], {"allowed": ["gf.kernel", "gf.standard.settings"], "forbidden": ["gf.tool.project_layout"]})
+		self.assertEqual(plan["candidate"]["framework"]["optional_packages"], ["gf.standard.settings"])
 		self.assertEqual(plan["candidate"]["decisions"], legacy["decisions"])
 		self.assertEqual(path.read_bytes(), original)
 
-	def test_package_axes_reject_mixed_legacy_unknown_and_overlapping_fields(self) -> None:
+	def test_package_presence_rejects_mixed_legacy_unknown_and_overlapping_fields(self) -> None:
 		path = self.project_root / DEFAULT_CONTRACT_PATH
 		base = json.loads(path.read_text(encoding="utf-8"))
-		for axis, positive in (("package_presence", "required"), ("package_usage", "allowed")):
-			for kind in ("unknown", "duplicate", "overlap"):
-				with self.subTest(axis=axis, kind=kind):
-					candidate = copy.deepcopy(base)
-					policy = candidate["framework"][axis]
-					if kind == "unknown":
-						policy["unexpected"] = []
-					elif kind == "duplicate":
-						policy[positive].append("gf.kernel")
-					else:
-						policy["forbidden"] = ["gf.kernel"]
-					issues = validate_contract_data(candidate, self.project_root)
-					self.assertTrue(any(issue["severity"] == "error" and issue["path"].startswith("$.framework." + axis) for issue in issues))
-		for field in ("required_packages", "optional_packages", "forbidden_packages"):
+		for kind in ("unknown", "duplicate", "overlap"):
+			with self.subTest(kind=kind):
+				candidate = copy.deepcopy(base)
+				policy = candidate["framework"]["package_presence"]
+				if kind == "unknown":
+					policy["unexpected"] = []
+				elif kind == "duplicate":
+					policy["required"].append("gf.kernel")
+				else:
+					policy["forbidden"] = ["gf.kernel"]
+				issues = validate_contract_data(candidate, self.project_root)
+				self.assertTrue(any(issue["severity"] == "error" and issue["path"].startswith("$.framework.package_presence") for issue in issues))
+		for field in ("required_packages", "forbidden_packages"):
 			candidate = copy.deepcopy(base)
 			candidate["framework"][field] = []
 			self.assertTrue(any(issue["code"] == "unknown_field" and issue["path"] == "$.framework." + field for issue in validate_contract_data(candidate, self.project_root)))
 
-	def test_v5_migration_rejects_predeclared_axes_and_invalid_legacy_lists(self) -> None:
+	def test_v5_migration_rejects_predeclared_presence_and_invalid_legacy_lists(self) -> None:
 		path = self.project_root / DEFAULT_CONTRACT_PATH
 		base = json.loads(path.read_text(encoding="utf-8"))
 		_legacy_package_policy(base)
 		base["schema_version"] = 5
 		for field, value in (
 			("package_presence", {"required": ["gf.kernel"], "forbidden": []}),
-			("package_usage", {"allowed": ["gf.kernel"], "forbidden": []}),
 			("required_packages", ["gf.kernel", "gf.kernel"]),
 			("optional_packages", ["gf.kernel"]),
 			("forbidden_packages", ["gf.kernel"]),
@@ -420,7 +443,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self.assertTrue((self.project_root / DEFAULT_CONTRACT_PATH).is_file())
 		self.assertFalse((self.project_root / "gf_project_contract.json").exists())
 
-	def test_prerequisite_invalid_contract_keeps_evidence_without_policy_cascades(self) -> None:
+	def test_invalid_contract_does_not_emit_documentation_cascades(self) -> None:
 		contract_path = self.project_root / DEFAULT_CONTRACT_PATH
 		original = json.loads(contract_path.read_text(encoding="utf-8"))
 		(self.project_root / "observed.gd").write_text(
@@ -440,17 +463,8 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 					candidate["verification"]["checks"] *= 2
 				contract_path.write_text(json.dumps(candidate), encoding="utf-8")
 				report = snapshot.project_context(self.project_root)
-				analysis = report["snapshot"]["project"]["api_package_policy_analysis"]
 				self.assertFalse(report["ok"])
-				self.assertEqual(analysis["status"], "contract_invalid")
-				self.assertEqual(analysis["actionable_count"], 0)
-				self.assertEqual(analysis["actionable_observations"], [])
-				self.assertEqual(analysis["observation_count"], 2)
-				self.assertEqual({item["policy"] for item in analysis["observations"]}, {"unclassified"})
-				self.assertEqual({item["source_domain"] for item in analysis["observations"]}, {"unknown"})
 				codes = {item["code"] for item in report["snapshot"]["drift"]["issues"]}
-				self.assertNotIn("undeclared_gf_api_package_reference", codes)
-				self.assertNotIn("api_package_policy_analysis_incomplete", codes)
 				self.assertNotIn("documentation_reference_analysis_incomplete", codes)
 				self.assertEqual(validate_schema_file(report["snapshot"], SCHEMA_ROOT / "project_snapshot.schema.json"), [])
 
@@ -511,12 +525,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 				else:
 					contract_path.write_bytes(raw)
 				report = snapshot.project_context(self.project_root)
-				analysis = report["snapshot"]["project"]["api_package_policy_analysis"]
 				self.assertFalse(report["ok"])
-				self.assertEqual(analysis["status"], "contract_invalid")
-				self.assertEqual(analysis["actionable_count"], 0)
-				self.assertEqual(analysis["observations"][0]["policy"], "unclassified")
-				self.assertEqual(analysis["observations"][0]["source_domain"], "unknown")
 				self.assertEqual(report["snapshot"]["framework"]["capability_readiness"], [])
 				self.assertEqual(validate_schema_file(report["snapshot"], SCHEMA_ROOT / "project_snapshot.schema.json"), [])
 
@@ -532,38 +541,6 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self.assertEqual(inspection.validation_result(), expected)
 		self.assertEqual(inspection.contract_result()["sha256"], inspection.snapshot_result()["contract"]["sha256"])
 
-	def test_prerequisite_partial_keeps_verified_real_policy_violation(self) -> None:
-		(self.project_root / "a.gd").write_text(
-			"extends Node\nvar value := GFProjectLayoutAnalyzer.new()\n", encoding="utf-8",
-		)
-		(self.project_root / "z.gd").write_text("extends Node\n", encoding="utf-8")
-		with mock.patch.object(snapshot, "_MAX_PROJECT_SCRIPTS", 1):
-			report = snapshot.build_snapshot(self.project_root)
-		analysis = report["project"]["api_package_policy_analysis"]
-		self.assertEqual(analysis["status"], "partial")
-		self.assertEqual(analysis["actionable_count"], 1)
-		self.assertEqual(analysis["actionable_observations"][0]["source_path"], "res://a.gd")
-		codes = {item["code"] for item in report["drift"]["issues"]}
-		self.assertIn("undeclared_gf_api_package_reference", codes)
-		self.assertIn("api_package_policy_analysis_incomplete", codes)
-
-	def test_prerequisite_catalog_invalid_retains_only_unclassified_lexical_evidence(self) -> None:
-		(self.project_root / "observed.gd").write_text(
-			"extends Node\nvar value := GFProjectLayoutAnalyzer.new()\n", encoding="utf-8",
-		)
-		index = copy.deepcopy(catalog.load_api_index())
-		index["source_digest"] = "0" * 64
-		analysis = api_policy.analyze_api_package_policy(self.project_root, load_contract(self.project_root), api_index=index)
-		self.assertEqual(analysis["status"], "catalog_invalid")
-		self.assertEqual(analysis["actionable_count"], 0)
-		self.assertEqual(analysis["observations"], [])
-		self.assertEqual(analysis["advisory_count"], 1)
-		self.assertEqual(analysis["advisories"][0]["reason"], "unclassified_identifier")
-		(self.project_root / "addons/gf/plugin.cfg").write_text('[plugin]\nversion="99.0.0"\n', encoding="utf-8")
-		analysis = api_policy.analyze_api_package_policy(self.project_root, load_contract(self.project_root))
-		self.assertEqual(analysis["status"], "catalog_invalid")
-		self.assertEqual(analysis["actionable_count"], 0)
-
 	def test_prerequisite_invalid_package_state_does_not_infer_package_absence(self) -> None:
 		(self.project_root / ".gf/packages.lock.json").write_text('{"invalid": true}', encoding="utf-8")
 		(self.project_root / "observed.gd").write_text(
@@ -576,7 +553,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self.assertIn("package_state_invalid", codes)
 		self.assertNotIn("required_package_missing", codes)
 		self.assertNotIn("required_capability_unavailable", codes)
-		self.assertIn("undeclared_gf_api_package_reference", codes)
+		self.assertNotIn("undeclared_gf_api_package_reference", codes)
 
 	def test_verification_capacity_is_flat_finite_and_reports_actual_limit(self) -> None:
 		base = load_contract(self.project_root)["contract"]
@@ -723,28 +700,10 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 
 		self.assertEqual(issues[0]["code"], "unsupported_schema_keyword")
 
-	def test_contract_rejects_unknown_packages_and_module_cycles(self) -> None:
+	def test_contract_rejects_unknown_packages_in_package_presence(self) -> None:
 		contract_path = self.project_root / ".gf/project_contract.json"
 		contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		contract["framework"]["package_usage"]["allowed"] = list(dict.fromkeys(contract["framework"]["package_presence"]["required"] + ["gf.standard.not_real"]))
-		contract["architecture"]["modules"] = [
-			{
-				"id": "first",
-				"responsibility": "First module",
-				"roots": ["res://first"],
-				"allowed_dependencies": ["second"],
-				"forbidden_dependencies": [],
-				"ownership": "project",
-			},
-			{
-				"id": "second",
-				"responsibility": "Second module",
-				"roots": ["res://second"],
-				"allowed_dependencies": ["first"],
-				"forbidden_dependencies": [],
-				"ownership": "project",
-			},
-		]
+		contract["framework"]["package_presence"]["required"].append("gf.standard.not_real")
 		contract_path.write_text(json.dumps(contract), encoding="utf-8")
 
 		result = load_contract(self.project_root)
@@ -752,9 +711,8 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 
 		self.assertFalse(result["ok"])
 		self.assertIn("unknown_package", codes)
-		self.assertIn("module_dependency_cycle", codes)
 
-	def test_contract_requires_capability_package_owner_and_advertised_recipe(self) -> None:
+	def test_contract_requires_capability_package_and_advertised_recipe(self) -> None:
 		contract_path = self.project_root / ".gf/project_contract.json"
 		contract = json.loads(contract_path.read_text(encoding="utf-8"))
 		contract["framework"]["capability_requirements"].append({
@@ -771,7 +729,6 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		codes = {item["code"] for item in result["issues"]}
 
 		self.assertFalse(result["ok"])
-		self.assertIn("unknown_capability_owner", codes)
 		self.assertIn("capability_package_not_required", codes)
 		self.assertIn("capability_recipe_mismatch", codes)
 
@@ -782,8 +739,6 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		legacy["schema_version"] = 1
 		_legacy_package_policy(legacy)
 		legacy["architecture"] = dict(current["architecture"])
-		legacy["architecture"].pop("path_roles")
-		legacy["architecture"].pop("source_domains")
 		legacy["architecture"].pop("documentation_roots")
 		legacy["framework"] = dict(current["framework"])
 		legacy["framework"]["required_capabilities"] = [
@@ -857,98 +812,11 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self.assertFalse(plan["ok"])
 		self.assertEqual(plan["issues"][0]["code"], "unsafe_contract_path")
 
-	def test_issue_96_contract_v2_migration_initializes_closed_path_roles(self) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		legacy = json.loads(contract_path.read_text(encoding="utf-8"))
-		legacy["schema_version"] = 2
-		_legacy_package_policy(legacy)
-		legacy["architecture"].pop("path_roles")
-		legacy["architecture"].pop("source_domains")
-		legacy["architecture"].pop("documentation_roots")
-		contract_path.write_text(json.dumps(legacy, ensure_ascii=False), encoding="utf-8")
-		original_bytes = contract_path.read_bytes()
-
-		loaded = load_contract(self.project_root)
-		plan = migration.plan_contract_migration(self.project_root)
-
-		self.assertFalse(loaded["ok"])
-		self.assertTrue(loaded["migration_required"])
-		self.assertTrue(loaded["migration_available"])
-		self.assertEqual(loaded["schema_version"], 2)
-		self.assertTrue(plan["ok"], plan)
-		self.assertEqual(plan["status"], "ready")
-		self.assertEqual(plan["migration_id"], "project-contract-v2-to-v6")
-		self.assertEqual(
-			[item["code"] for item in plan["changes"]],
-			[
-				"path_roles_initialized",
-				"source_domains_initialized",
-				"declare_source_domain_roots",
-				"documentation_roots_initialized",
-				"declare_documentation_roots",
-				"package_policy_axes_separated",
-			],
-		)
-		self.assertEqual(plan["candidate"]["architecture"]["path_roles"], [])
-		self.assertEqual(plan["candidate"]["architecture"]["source_domains"], [])
-		self.assertEqual(plan["candidate"]["architecture"]["documentation_roots"], [])
-		self.assertEqual(contract_path.read_bytes(), original_bytes)
-
-		applied = migration.apply_contract_migration(
-			self.project_root,
-			plan["plan_sha256"],
-			human_approved=True,
-		)
-
-		self.assertTrue(applied["ok"], applied)
-		migrated_contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		self.assertEqual(migrated_contract["schema_version"], 6)
-		self.assertEqual(migrated_contract["architecture"]["path_roles"], [])
-		self.assertEqual(migrated_contract["architecture"]["source_domains"], [])
-		self.assertEqual(migrated_contract["architecture"]["documentation_roots"], [])
-		self.assertTrue(load_contract(self.project_root)["ok"])
-
-	def test_issue_96_contract_migration_rejects_legacy_path_roles_without_writing(self) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		legacy = json.loads(contract_path.read_text(encoding="utf-8"))
-		legacy["schema_version"] = 2
-		_legacy_package_policy(legacy)
-		legacy["architecture"].pop("source_domains")
-		legacy["architecture"].pop("documentation_roots")
-		legacy["architecture"]["path_roles"] = [{
-			"path": "res://config/local.override.json",
-			"role": "optional_input",
-		}]
-		contract_path.write_text(json.dumps(legacy, ensure_ascii=False), encoding="utf-8")
-		original_bytes = contract_path.read_bytes()
-
-		plan = migration.plan_contract_migration(self.project_root)
-		blocked_apply = migration.apply_contract_migration(
-			self.project_root,
-			"0" * 64,
-			human_approved=True,
-		)
-
-		expected_issue = {
-			"severity": "error",
-			"code": "invalid_legacy_path_roles",
-			"path": "$.architecture.path_roles",
-			"message": "Legacy contract schemas must not predeclare schema v3 path_roles.",
-		}
-		self.assertFalse(plan["ok"])
-		self.assertEqual(plan["status"], "blocked")
-		self.assertEqual(plan["issues"], [expected_issue])
-		self.assertFalse(blocked_apply["ok"])
-		self.assertEqual(blocked_apply["issues"], [expected_issue])
-		self.assertEqual(contract_path.read_bytes(), original_bytes)
-
 	def test_contract_migration_rejects_invalid_or_unsupported_sources_without_writing(self) -> None:
 		contract_path = self.project_root / ".gf/project_contract.json"
 		legacy = json.loads(contract_path.read_text(encoding="utf-8"))
 		legacy["schema_version"] = 1
 		_legacy_package_policy(legacy)
-		legacy["architecture"].pop("path_roles")
-		legacy["architecture"].pop("source_domains")
 		legacy["architecture"].pop("documentation_roots")
 		legacy["framework"]["required_capabilities"] = ["architecture", "architecture"]
 		del legacy["framework"]["capability_requirements"]
@@ -977,8 +845,6 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		legacy = json.loads(contract_path.read_text(encoding="utf-8"))
 		legacy["schema_version"] = 1
 		_legacy_package_policy(legacy)
-		legacy["architecture"].pop("path_roles")
-		legacy["architecture"].pop("source_domains")
 		legacy["architecture"].pop("documentation_roots")
 		legacy["framework"]["required_capabilities"] = [
 			item["id"] for item in legacy["framework"].pop("capability_requirements")
@@ -1004,8 +870,6 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		current = json.loads((self.project_root / ".gf/project_contract.json").read_text(encoding="utf-8"))
 		current["schema_version"] = 1
 		_legacy_package_policy(current)
-		current["architecture"].pop("path_roles")
-		current["architecture"].pop("source_domains")
 		current["architecture"].pop("documentation_roots")
 		current["framework"]["required_capabilities"] = [
 			item["id"] for item in current["framework"].pop("capability_requirements")
@@ -1070,8 +934,6 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		legacy = json.loads(contract_path.read_text(encoding="utf-8"))
 		legacy["schema_version"] = 1
 		_legacy_package_policy(legacy)
-		legacy["architecture"].pop("path_roles")
-		legacy["architecture"].pop("source_domains")
 		legacy["architecture"].pop("documentation_roots")
 		legacy["framework"]["required_capabilities"] = [
 			item["id"] for item in legacy["framework"].pop("capability_requirements")
@@ -1355,44 +1217,6 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		):
 			self.assertFalse(cli._confirm_contract_migration(plan, plan_sha256))
 
-	def test_contract_rejects_ambiguous_component_ids_and_ownership_roots(self) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		contract["architecture"]["modules"] = [
-			{
-				"id": "platform",
-				"responsibility": "Project platform facade",
-				"roots": ["res://features"],
-				"allowed_dependencies": [],
-				"forbidden_dependencies": [],
-				"ownership": "project",
-			},
-			{
-				"id": "ui",
-				"responsibility": "Project UI",
-				"roots": ["res://features/ui"],
-				"allowed_dependencies": [],
-				"forbidden_dependencies": [],
-				"ownership": "project",
-			},
-		]
-		contract["framework"]["adapter_boundaries"] = [
-			{
-				"id": "platform",
-				"provider": "example",
-				"project_root": "res://adapters/example",
-				"responsibility": "External provider integration",
-			}
-		]
-		contract_path.write_text(json.dumps(contract), encoding="utf-8")
-
-		result = load_contract(self.project_root)
-		codes = {item["code"] for item in result["issues"]}
-
-		self.assertFalse(result["ok"])
-		self.assertIn("ambiguous_component_id", codes)
-		self.assertIn("ownership_root_overlap", codes)
-
 	def test_contract_rejects_unsafe_paths_and_legacy_shell_commands(self) -> None:
 		contract_path = self.project_root / ".gf/project_contract.json"
 		contract = json.loads(contract_path.read_text(encoding="utf-8"))
@@ -1417,16 +1241,6 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		contract_path = self.project_root / ".gf/project_contract.json"
 		contract = json.loads(contract_path.read_text(encoding="utf-8"))
 		contract["framework"]["package_presence"]["required"].append("gf.standard.storage")
-		contract["architecture"]["modules"] = [
-			{
-				"id": "gameplay",
-				"responsibility": "Project gameplay",
-				"roots": ["res://features/gameplay"],
-				"allowed_dependencies": [],
-				"forbidden_dependencies": [],
-				"ownership": "project",
-			}
-		]
 		contract_path.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
 
 		report = snapshot.build_snapshot(self.project_root)
@@ -1434,7 +1248,6 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 
 		self.assertFalse(report["drift"]["ok"])
 		self.assertIn("required_package_missing", codes)
-		self.assertIn("declared_module_root_missing", codes)
 		self.assertEqual(
 			validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"),
 			[],
@@ -1461,7 +1274,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self.assertEqual(report["generator_version"], TOOL_VERSION)
 		self.assertEqual(report["contract"]["schema_version"], CONTRACT_SCHEMA_VERSION)
 		self.assertFalse(report["contract"]["migration_required"])
-		self.assertEqual(readiness["architecture"]["status"], "available_unobserved")
+		self.assertEqual(readiness["architecture"]["status"], "available")
 		self.assertEqual(readiness["storage-save"]["status"], "unavailable")
 		self.assertEqual(readiness["storage-save"]["owner"], "project")
 		self.assertEqual(readiness["storage-save"]["recipes"], ["save-profile"])
@@ -1470,15 +1283,8 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self.assertIn("required_capability_unavailable", {item["code"] for item in report["drift"]["issues"]})
 		self.assertEqual(validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"), [])
 
-	def test_capability_readiness_bounds_recipe_package_and_class_evidence(self) -> None:
-		class_names = [f"GFStress{index}" for index in range(100)]
+	def test_capability_readiness_bounds_recipe_package_evidence(self) -> None:
 		package_ids = [f"gf.test.package_{index}" for index in range(50)]
-		api_index = {
-			"classes": {
-				class_name: {"package_id": package_ids[index % len(package_ids)]}
-				for index, class_name in enumerate(class_names)
-			}
-		}
 		contract_data = {
 			"framework": {
 				"capability_requirements": [{
@@ -1493,29 +1299,23 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		}
 		with (
 			mock.patch.object(catalog, "capability_records_by_id", return_value={
-				"stress": {"packages": ["gf.kernel"], "primary_classes": class_names},
+				"stress": {"packages": ["gf.kernel"]},
 			}),
 			mock.patch.object(catalog, "recipe_records_by_id", return_value={
 				"stress-recipe": {
-					"primary_classes": class_names,
 					"package_requirements": {"all_of": package_ids, "any_of": []},
 				},
 			}),
-			mock.patch.object(catalog, "load_api_index", return_value=api_index),
 		):
 			readiness = snapshot._build_capability_readiness(
 				{"ok": True},
 				contract_data,
 				["gf.kernel", *package_ids],
-				{"gf_api_usage": class_names, "source_scan_complete": True},
 			)[0]
 
 		self.assertEqual(readiness["recipe_all_of_package_count"], 50)
 		self.assertEqual(len(readiness["recipe_all_of_packages"]), 40)
 		self.assertTrue(readiness["recipe_all_of_packages_truncated"])
-		self.assertEqual(readiness["observed_class_count"], 100)
-		self.assertEqual(len(readiness["observed_classes"]), 80)
-		self.assertTrue(readiness["observed_classes_truncated"])
 
 	def test_provider_backend_recipe_accepts_one_explicit_provider_package(self) -> None:
 		contract_data = {
@@ -1535,10 +1335,9 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			{"ok": True},
 			contract_data,
 			["gf.standard.audio"],
-			{"gf_api_usage": [], "source_scan_complete": True},
 		)[0]
 
-		self.assertEqual(readiness["status"], "available_unobserved")
+		self.assertEqual(readiness["status"], "available")
 		self.assertEqual(readiness["recipe_all_of_packages"], [])
 		self.assertEqual(
 			readiness["recipe_any_of_package_groups"],
@@ -1894,560 +1693,6 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			"\n".join(report["issues"]),
 		)
 
-	def test_snapshot_source_scan_prunes_framework_and_reports_budget_truncation(self) -> None:
-		source_root = self.project_root / "src"
-		source_root.mkdir()
-		(source_root / "a.gd").write_text(
-			'extends Node\nvar value := GFArchitecture.new()\n'
-			'# GFSettingsUtility must not count from a comment.\n'
-			'var label := "GFStorageUtility"\n',
-			encoding="utf-8",
-		)
-		(source_root / "b.gd").write_text("extends Node\n", encoding="utf-8")
-		(self.project_root / "addons/gf/ignored.gd").write_text("class_name GFShouldNotBeScanned\n", encoding="utf-8")
-
-		with mock.patch.object(snapshot, "_MAX_PROJECT_SCRIPTS", 1):
-			report = snapshot.build_snapshot(self.project_root)
-
-		self.assertEqual(report["project"]["script_count"], 1)
-		self.assertEqual(report["project"]["scanned_script_count"], 1)
-		self.assertTrue(report["project"]["source_scan_truncated"])
-		self.assertEqual(report["project"]["source_scan_truncation_reason"], "script_count")
-		self.assertFalse(report["project"]["source_scan_complete"])
-		self.assertIn("GFArchitecture", report["project"]["gf_api_usage"])
-		self.assertNotIn("GFSettingsUtility", report["project"]["gf_api_usage"])
-		self.assertNotIn("GFStorageUtility", report["project"]["gf_api_usage"])
-
-	def test_snapshot_source_scan_has_a_total_byte_budget(self) -> None:
-		source_root = self.project_root / "src"
-		source_root.mkdir()
-		(source_root / "a.gd").write_text("extends Node\nvar first := GFArchitecture.new()\n", encoding="utf-8")
-		(source_root / "b.gd").write_text("extends Node\nvar second := GFStorageUtility.new()\n", encoding="utf-8")
-		first_size = (source_root / "a.gd").stat().st_size
-
-		with mock.patch.object(snapshot, "_MAX_SOURCE_SCAN_BYTES", first_size):
-			report = snapshot.build_snapshot(self.project_root)
-
-		self.assertTrue(report["project"]["source_scan_truncated"])
-		self.assertEqual(report["project"]["source_scan_truncation_reason"], "byte_budget")
-		self.assertEqual(report["project"]["scanned_script_count"], 1)
-		self.assertEqual(report["project"]["scanned_script_bytes"], first_size)
-		self.assertEqual(report["project"]["gf_api_usage"], ["GFArchitecture"])
-		self.assertFalse(report["project"]["source_scan_complete"])
-
-	def test_snapshot_source_scan_separates_tests_and_fails_closed_on_skipped_sources(self) -> None:
-		source_root = self.project_root / "src"
-		test_root = self.project_root / "Tests"
-		source_root.mkdir()
-		test_root.mkdir()
-		(source_root / "large.gd").write_text(
-			"extends Node\nvar architecture := GFArchitecture.new()\n" + ("# padding\n" * 20),
-			encoding="utf-8",
-		)
-		(test_root / "test_architecture.gd").write_text(
-			"extends Node\nvar architecture := GFArchitecture.new()\n",
-			encoding="utf-8",
-		)
-		contract_path = self.project_root / ".gf/project_contract.json"
-		contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		contract["architecture"]["source_domains"] = [{"root": "res://Tests", "domain": "test"}]
-		contract_path.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
-
-		with mock.patch.object(snapshot, "_MAX_SCRIPT_BYTES", 80):
-			report = snapshot.build_snapshot(self.project_root)
-
-		readiness = {item["id"]: item for item in report["framework"]["capability_readiness"]}
-		self.assertEqual(report["project"]["script_count"], 2)
-		self.assertEqual(report["project"]["scanned_script_count"], 1)
-		self.assertEqual(report["project"]["test_script_count"], 1)
-		self.assertEqual(report["project"]["skipped_large_script_count"], 1)
-		self.assertFalse(report["project"]["source_scan_complete"])
-		self.assertEqual(report["project"]["gf_api_usage"], [])
-		self.assertEqual(report["project"]["test_gf_api_usage"], ["GFArchitecture"])
-		self.assertEqual(readiness["architecture"]["status"], "evidence_incomplete")
-
-	def test_issue_121_contract_v3_migration_initializes_closed_source_domains(self) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		legacy = json.loads(contract_path.read_text(encoding="utf-8"))
-		legacy["schema_version"] = 3
-		_legacy_package_policy(legacy)
-		legacy["architecture"].pop("source_domains", None)
-		legacy["architecture"].pop("documentation_roots", None)
-		contract_path.write_text(json.dumps(legacy, ensure_ascii=False), encoding="utf-8")
-
-		plan = migration.plan_contract_migration(self.project_root)
-
-		self.assertTrue(plan["ok"], plan)
-		self.assertEqual(plan["migration_id"], "project-contract-v3-to-v6")
-		self.assertEqual(plan["candidate"]["architecture"]["source_domains"], [])
-		self.assertEqual(plan["candidate"]["architecture"]["documentation_roots"], [])
-		self.assertIn("source_domains_initialized", {item["code"] for item in plan["changes"]})
-		self.assertIn("documentation_roots_initialized", {item["code"] for item in plan["changes"]})
-		self.assertIn("declare_source_domain_roots", {item["code"] for item in plan["changes"]})
-		self.assertIn("unmatched", " ".join(item["message"] for item in plan["changes"]).casefold())
-		applied = migration.apply_contract_migration(
-			self.project_root,
-			plan["plan_sha256"],
-			human_approved=True,
-		)
-		self.assertTrue(applied["ok"], applied)
-		self.assertEqual(applied["status"], "applied")
-		self.assertEqual(
-			json.loads(contract_path.read_text(encoding="utf-8")),
-			plan["candidate"],
-		)
-
-		legacy["architecture"]["source_domains"] = []
-		contract_path.write_text(json.dumps(legacy, ensure_ascii=False), encoding="utf-8")
-		blocked = migration.plan_contract_migration(self.project_root)
-		self.assertFalse(blocked["ok"])
-		self.assertEqual(blocked["issues"][0]["code"], "invalid_legacy_source_domains")
-
-	def test_issue_121_source_domains_are_closed_portable_and_deepest_match_wins(self) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		contract["architecture"]["source_domains"] = [
-			{"root": "res://src", "domain": "runtime"},
-			{"root": "res://src/tests", "domain": "test"},
-			{"root": "res://src/tools", "domain": "tool"},
-			{"root": "res://src/tools/editor", "domain": "editor"},
-			{"root": "res://src/tools/editor/runtime", "domain": "runtime"},
-		]
-		for root in ("src", "src/tests", "src/tools", "src/tools/editor", "src/tools/editor/runtime"):
-			(self.project_root / root).mkdir(parents=True, exist_ok=True)
-		self.assertFalse(any(
-			item["severity"] == "error"
-			for item in validate_contract_data(contract, self.project_root)
-		))
-
-		for source_path, expected_domain in (
-			("src/main.gd", "runtime"),
-			("src/tests/case.gd", "test"),
-			("src/tools/build.gd", "tool"),
-			("src/tools/editor/dock.gd", "editor"),
-			("src/tools/editor/runtime/preview.gd", "runtime"),
-			("unmatched.gd", "runtime"),
-		):
-			path = self.project_root / source_path
-			path.parent.mkdir(parents=True, exist_ok=True)
-			path.write_text("extends Node\nvar value := GFArchitecture.new()\n", encoding="utf-8")
-		contract_path.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
-		analysis = api_policy.analyze_api_package_policy(self.project_root, load_contract(self.project_root))
-		observed = {(item["source_path"], item["source_domain"]) for item in analysis["observations"]}
-		for source_path, expected_domain in (
-			("res://src/main.gd", "runtime"),
-			("res://src/tests/case.gd", "test"),
-			("res://src/tools/build.gd", "tool"),
-			("res://src/tools/editor/dock.gd", "editor"),
-			("res://src/tools/editor/runtime/preview.gd", "runtime"),
-			("res://unmatched.gd", "runtime"),
-		):
-			self.assertIn((source_path, expected_domain), observed)
-
-		contract["architecture"]["source_domains"].append({"root": "res://SRC", "domain": "test"})
-		issues = validate_contract_data(contract, self.project_root)
-		self.assertIn("duplicate_source_domain_root", {item["code"] for item in issues})
-		contract["architecture"]["source_domains"][-1] = {"root": "res://addons/GF", "domain": "test"}
-		issues = validate_contract_data(contract, self.project_root)
-		self.assertIn("reserved_source_domain_root", {item["code"] for item in issues})
-		contract["architecture"]["source_domains"][-1] = {"root": "res://src/build/generated", "domain": "test"}
-		issues = validate_contract_data(contract, self.project_root)
-		self.assertIn("excluded_source_domain_root", {item["code"] for item in issues})
-		prevalidated = {"ok": True, "contract": contract, "error_count": 0}
-		excluded = api_policy.analyze_api_package_policy(self.project_root, prevalidated)
-		self.assertEqual(
-			next(item for item in excluded["source_domains"] if item["root"] == "res://src/build/generated")["status"],
-			"excluded",
-		)
-		self.assertEqual(excluded["status"], "partial")
-
-		contract["architecture"]["modules"] = [self._module(
-			"generated_reports",
-			ownership="generated",
-			root="res://generated/reports",
-		)]
-		contract["architecture"]["source_domains"][-1] = {
-			"root": "res://generated/reports/preview",
-			"domain": "editor",
-		}
-		issues = validate_contract_data(contract, self.project_root)
-		self.assertIn("generated_source_domain_root", {item["code"] for item in issues})
-		generated = api_policy.analyze_api_package_policy(
-			self.project_root,
-			{"ok": True, "contract": contract, "error_count": 0},
-		)
-		self.assertEqual(
-			next(item for item in generated["source_domains"] if item["root"] == "res://generated/reports/preview")["status"],
-			"generated",
-		)
-		self.assertEqual(generated["status"], "partial")
-
-	def test_issue_121_package_policy_maps_exact_classes_and_autoloads_without_install_state(self) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		contract["framework"]["package_presence"]["required"] = ["gf.kernel", "gf.standard.settings"]
-		contract["framework"]["package_usage"]["allowed"] = list(dict.fromkeys(contract["framework"]["package_presence"]["required"] + ["gf.standard.settings.storage"]))
-		contract["framework"]["package_usage"]["forbidden"] = ["gf.tool.project_layout"]
-		contract["architecture"]["source_domains"] = [
-			{"root": "res://tests", "domain": "test"},
-			{"root": "res://tools", "domain": "tool"},
-			{"root": "res://tools/editor", "domain": "editor"},
-		]
-		for root in ("runtime", "tests", "tools", "tools/editor"):
-			(self.project_root / root).mkdir(parents=True, exist_ok=True)
-		(self.project_root / "runtime/main.gd").write_text(
-			"extends Node\nvar a := GFSettingsUtility.new()\nvar b := GFActivationTransaction.new()\nvar c := Gf\n",
-			encoding="utf-8",
-		)
-		(self.project_root / "tests/case.gd").write_text(
-			"extends Node\nvar optional := GFStorageSettingsStoreUtility.new()\n",
-			encoding="utf-8",
-		)
-		(self.project_root / "tools/build.gd").write_text(
-			"extends Node\nvar outside := GFAssetCatalog.new()\n",
-			encoding="utf-8",
-		)
-		(self.project_root / "tools/editor/dock.gd").write_text(
-			"extends Node\nvar forbidden := GFProjectLayoutAnalyzer.new()\n",
-			encoding="utf-8",
-		)
-		contract_path.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
-
-		without_lock = api_policy.analyze_api_package_policy(self.project_root, load_contract(self.project_root))
-		(self.project_root / ".gf/packages.lock.json").unlink()
-		(self.project_root / "addons/gf/vendor_complete.gd").write_text(
-			"class_name GFProjectLayoutAnalyzer\n",
-			encoding="utf-8",
-		)
-		with_vendoring = api_policy.analyze_api_package_policy(self.project_root, load_contract(self.project_root))
-
-		self.assertEqual(without_lock, with_vendoring)
-		self.assertEqual(without_lock["status"], "complete")
-		self.assertTrue(without_lock["complete"])
-		by_name = {item["owner_name"]: item for item in without_lock["observations"]}
-		self.assertEqual(by_name["GFSettingsUtility"]["policy"], "allowed")
-		self.assertEqual(by_name["GFActivationTransaction"]["policy"], "allowed")
-		self.assertEqual(by_name["GFStorageSettingsStoreUtility"]["policy"], "allowed")
-		self.assertEqual(by_name["Gf"]["owner_kind"], "autoload")
-		self.assertEqual(by_name["GFAssetCatalog"]["policy"], "outside_policy")
-		self.assertEqual(by_name["GFProjectLayoutAnalyzer"]["policy"], "forbidden")
-		self.assertEqual(without_lock["actionable_count"], 2)
-		self.assertEqual(
-			[item["domain"] for item in without_lock["domains"]],
-			["runtime", "test", "tool", "editor", "unknown"],
-		)
-
-	def test_issue_121_dynamic_references_are_advisory_and_violations_survive_observation_budget(self) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		contract["framework"]["package_presence"]["required"] = ["gf.kernel"]
-		contract["framework"]["package_usage"]["allowed"] = list(dict.fromkeys(contract["framework"]["package_presence"]["required"] + []))
-		contract["framework"]["package_usage"]["forbidden"] = ["gf.tool.project_layout"]
-		contract_path.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
-		(self.project_root / "policy.gd").write_text(
-			"extends Node\n"
-			"# GFProjectLayoutAnalyzer is only a comment.\n"
-			"var a := GFArchitecture.new()\n"
-			"var b := GFArchitecture.new()\n"
-			"var dynamic_name := \"GFProjectLayoutAnalyzer\"\n"
-			"var unknown_dynamic := \"GFNotInCatalog\"\n"
-			"var forbidden := GFProjectLayoutAnalyzer.new()\n",
-			encoding="utf-8",
-		)
-
-		with mock.patch.object(api_policy, "MAX_OBSERVATION_EVIDENCE", 1):
-			analysis = api_policy.analyze_api_package_policy(self.project_root, load_contract(self.project_root))
-
-		self.assertEqual(analysis["observation_count"], 3)
-		self.assertTrue(analysis["observations_truncated"])
-		self.assertEqual(analysis["actionable_count"], 1)
-		self.assertEqual(analysis["actionable_observations"][0]["owner_name"], "GFProjectLayoutAnalyzer")
-		self.assertEqual(analysis["advisory_count"], 2)
-		self.assertEqual(analysis["advisories"][0]["reason"], "dynamic_api_reference")
-		self.assertEqual(analysis["advisories"][1]["reason"], "unknown_dynamic_gf_symbol")
-
-	def test_issue_121_gdignore_other_addons_and_fail_closed_inputs(self) -> None:
-		contract_result = load_contract(self.project_root)
-		(self.project_root / "addons/custom").mkdir(parents=True)
-		(self.project_root / "addons/custom/plugin.gd").write_text(
-			"extends Node\nvar value := GFArchitecture.new()\n",
-			encoding="utf-8",
-		)
-		(self.project_root / "ignored").mkdir()
-		(self.project_root / "ignored/.gdignore").write_text("", encoding="utf-8")
-		(self.project_root / "ignored/not_project.gd").write_text(
-			"var value := GFProjectLayoutAnalyzer.new()\n",
-			encoding="utf-8",
-		)
-		(self.project_root / "broken.gd").write_bytes(b"\xff")
-
-		analysis = api_policy.analyze_api_package_policy(self.project_root, contract_result)
-
-		self.assertEqual(analysis["status"], "partial")
-		self.assertFalse(analysis["complete"])
-		self.assertEqual(analysis["ignored_directory_count"], 1)
-		self.assertGreaterEqual(analysis["unreadable_script_count"], 1)
-		self.assertIn("res://addons/custom/plugin.gd", {item["source_path"] for item in analysis["observations"]})
-		self.assertNotIn("GFProjectLayoutAnalyzer", {item["owner_name"] for item in analysis["observations"]})
-
-	def test_issue_121_catalog_cycle_and_digest_failure_are_catalog_invalid(self) -> None:
-		api_index = copy.deepcopy(catalog.load_api_index())
-		packages = {item["id"]: item for item in api_index["packages"]}
-		packages["gf.kernel"]["dependencies"] = ["gf.standard.base"]
-		payload = {key: value for key, value in api_index.items() if key != "source_digest"}
-		api_index["source_digest"] = paths.sha256_bytes(paths.canonical_json_bytes(payload))
-
-		cycle = api_policy.analyze_api_package_policy(
-			self.project_root,
-			load_contract(self.project_root),
-			api_index=api_index,
-		)
-		self.assertEqual(cycle["status"], "catalog_invalid")
-		self.assertGreater(cycle["catalog_issue_count"], 0)
-
-		api_index = copy.deepcopy(catalog.load_api_index())
-		api_index["source_digest"] = "0" * 64
-		digest = api_policy.analyze_api_package_policy(
-			self.project_root,
-			load_contract(self.project_root),
-			api_index=api_index,
-		)
-		self.assertEqual(digest["status"], "catalog_invalid")
-
-		api_index = copy.deepcopy(catalog.load_api_index())
-		api_index["catalog_version"] = "2.0.1"
-		api_index["source_digest"] = api_policy.canonical_api_index_digest(api_index)
-		version = api_policy.analyze_api_package_policy(
-			self.project_root,
-			load_contract(self.project_root),
-			api_index=api_index,
-		)
-		self.assertEqual(version["status"], "catalog_invalid")
-
-		api_index = copy.deepcopy(catalog.load_api_index())
-		api_index["autoloads"]["Gf"]["package_id"] = ""
-		api_index["source_digest"] = api_policy.canonical_api_index_digest(api_index)
-		owner = api_policy.analyze_api_package_policy(
-			self.project_root,
-			load_contract(self.project_root),
-			api_index=api_index,
-		)
-		self.assertEqual(owner["status"], "catalog_invalid")
-
-		with mock.patch.object(catalog, "load_api_index", side_effect=ValueError("broken catalog")):
-			report = snapshot.build_snapshot(self.project_root)
-		self.assertEqual(
-			report["project"]["api_package_policy_analysis"]["status"],
-			"catalog_invalid",
-		)
-		self.assertFalse(report["project"]["api_package_policy_analysis"]["complete"])
-		self.assertFalse(report["drift"]["ok"])
-		self.assertEqual(
-			validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"),
-			[],
-		)
-
-	def test_issue_121_forbidden_precedes_the_allowed_transitive_closure(self) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		contract["framework"]["package_presence"]["required"] = ["gf.kernel", "gf.standard.settings"]
-		contract["framework"]["package_usage"]["allowed"] = list(dict.fromkeys(contract["framework"]["package_presence"]["required"] + []))
-		contract["framework"]["package_usage"]["forbidden"] = ["gf.standard.storage"]
-		contract_path.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
-		(self.project_root / "forbidden.gd").write_text(
-			"extends Node\nvar history := GFCommandHistoryUtility.new()\n",
-			encoding="utf-8",
-		)
-
-		analysis = api_policy.analyze_api_package_policy(self.project_root, load_contract(self.project_root))
-
-		self.assertIn("gf.standard.storage", analysis["allowed_packages"])
-		self.assertEqual(analysis["actionable_count"], 1)
-		self.assertEqual(analysis["actionable_observations"][0]["policy"], "forbidden")
-
-	def test_issue_121_source_domain_root_states_fail_closed_without_invalidating_intent(self) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		(self.project_root / "not-a-directory").write_text("file\n", encoding="utf-8")
-		outside = self.project_root.parent / f"{self.project_root.name}-linked-domain"
-		outside.mkdir(exist_ok=True)
-		linked = self.project_root / "linked-domain"
-		create_directory_link_fixture(outside, linked)
-		try:
-			contract["architecture"]["source_domains"] = [
-				{"root": "res://missing-domain", "domain": "test"},
-				{"root": "res://not-a-directory", "domain": "tool"},
-				{"root": "res://linked-domain", "domain": "editor"},
-			]
-			contract_path.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
-			contract_result = load_contract(self.project_root)
-			analysis = api_policy.analyze_api_package_policy(self.project_root, contract_result)
-		finally:
-			if linked.exists() or linked.is_symlink():
-				linked.unlink() if linked.is_symlink() else os.rmdir(linked)
-			outside.rmdir()
-
-		self.assertTrue(contract_result["ok"], contract_result)
-		self.assertEqual(analysis["status"], "partial")
-		self.assertEqual(
-			{item["root"]: item["status"] for item in analysis["source_domains"]},
-			{
-				"res://linked-domain": "unsafe",
-				"res://missing-domain": "missing",
-				"res://not-a-directory": "not_directory",
-			},
-		)
-
-	def test_issue_121_each_source_budget_and_read_identity_failure_is_partial(self) -> None:
-		(self.project_root / "a.gd").write_text(
-			"extends Node\nvar a := GFArchitecture.new()\n",
-			encoding="utf-8",
-		)
-		(self.project_root / "b.gd").write_text(
-			"extends Node\nvar b := GFArchitecture.new()\n",
-			encoding="utf-8",
-		)
-		contract_result = load_contract(self.project_root)
-		first_size = (self.project_root / "a.gd").stat().st_size
-
-		count_limited = api_policy.analyze_api_package_policy(
-			self.project_root, contract_result, max_scripts=1,
-		)
-		single_limited = api_policy.analyze_api_package_policy(
-			self.project_root, contract_result, max_script_bytes=first_size - 1,
-		)
-		total_limited = api_policy.analyze_api_package_policy(
-			self.project_root, contract_result, max_source_bytes=first_size,
-		)
-		with mock.patch.object(
-			api_policy,
-			"read_bounded_bytes",
-			side_effect=ValueError("File identity changed while it was read."),
-		):
-			identity_drift = api_policy.analyze_api_package_policy(self.project_root, contract_result)
-
-		self.assertEqual(count_limited["status"], "partial")
-		self.assertEqual(count_limited["source_scan_truncation_reason"], "script_count")
-		self.assertEqual(single_limited["status"], "partial")
-		self.assertEqual(single_limited["skipped_large_script_count"], 2)
-		self.assertEqual(total_limited["status"], "partial")
-		self.assertEqual(total_limited["source_scan_truncation_reason"], "byte_budget")
-		self.assertEqual(identity_drift["status"], "partial")
-		self.assertEqual(identity_drift["unreadable_script_count"], 2)
-
-	def test_issue_121_source_domain_identity_drift_is_partial(self) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		(self.project_root / "tests").mkdir()
-		contract["architecture"]["source_domains"] = [{"root": "res://tests", "domain": "test"}]
-		contract_path.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
-		contract_result = load_contract(self.project_root)
-		roots, states, pins = api_policy._source_domain_roots(self.project_root, contract["architecture"])
-		drifted_pins = dict(pins)
-		drifted_pins["res://tests"] = (0, 0, 0, 0, 0)
-
-		with mock.patch.object(
-			api_policy,
-			"_source_domain_roots",
-			side_effect=[(roots, copy.deepcopy(states), pins), (roots, copy.deepcopy(states), drifted_pins)],
-		):
-			analysis = api_policy.analyze_api_package_policy(self.project_root, contract_result)
-
-		self.assertEqual(analysis["status"], "partial")
-		self.assertEqual(analysis["source_domains"][0]["status"], "drifted")
-
-	def test_issue_121_domain_observations_remain_independent_and_deterministic(self) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		contract["architecture"]["source_domains"] = [
-			{"root": "res://domains/test", "domain": "test"},
-			{"root": "res://domains/tool", "domain": "tool"},
-			{"root": "res://domains/editor", "domain": "editor"},
-		]
-		for domain in ("runtime", "test", "tool", "editor"):
-			path = self.project_root / f"domains/{domain}/same.gd"
-			path.parent.mkdir(parents=True, exist_ok=True)
-			path.write_text("extends Node\nvar value := GFArchitecture.new()\n", encoding="utf-8")
-		contract_path.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
-
-		first = api_policy.analyze_api_package_policy(self.project_root, load_contract(self.project_root))
-		second = api_policy.analyze_api_package_policy(self.project_root, load_contract(self.project_root))
-
-		self.assertEqual(first, second)
-		self.assertEqual(first["observation_count"], 4)
-		self.assertEqual(
-			{item["source_domain"] for item in first["observations"]},
-			{"runtime", "test", "tool", "editor"},
-		)
-		self.assertEqual([item["observation_count"] for item in first["domains"]], [1, 1, 1, 1, 0])
-
-	def test_issue_121_api_policy_remains_closed_in_snapshot_v8(self) -> None:
-		(self.project_root / "violation.gd").write_text(
-			"extends Node\nvar value := GFProjectLayoutAnalyzer.new()\n",
-			encoding="utf-8",
-		)
-
-		report = snapshot.build_snapshot(self.project_root)
-
-		self.assertEqual(TOOL_VERSION, "10.0.0")
-		self.assertEqual(CONTRACT_SCHEMA_VERSION, 6)
-		self.assertEqual(SNAPSHOT_SCHEMA_VERSION, 10)
-		self.assertEqual(report["schema_version"], 10)
-		self.assertEqual(validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"), [])
-		codes = {item["code"] for item in report["drift"]["issues"]}
-		self.assertIn("undeclared_gf_api_package_reference", codes)
-		self.assertFalse(report["drift"]["ok"])
-
-		contract_path = self.project_root / ".gf/project_contract.json"
-		invalid_contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		invalid_contract["framework"]["package_presence"]["required"] = ["not-a-gf-package"]
-		invalid_contract["architecture"]["source_domains"] = [
-			{"root": "not-a-resource-path", "domain": "unknown"},
-		]
-		contract_path.write_text(json.dumps(invalid_contract, ensure_ascii=False), encoding="utf-8")
-		invalid_report = snapshot.build_snapshot(self.project_root)
-		invalid_analysis = invalid_report["project"]["api_package_policy_analysis"]
-		self.assertEqual(invalid_analysis["status"], "contract_invalid")
-		self.assertEqual(invalid_analysis["declared_usage_packages"], [])
-		self.assertEqual(invalid_analysis["source_domains"], [])
-		self.assertEqual(
-			validate_schema_file(invalid_report, SCHEMA_ROOT / "project_snapshot.schema.json"),
-			[],
-		)
-
-	def test_issue_121_v4_contract_and_v7_analysis_fixtures_are_hash_frozen(self) -> None:
-		contract = json.loads(ISSUE_121_CONTRACT_FIXTURE_PATH.read_text(encoding="utf-8"))
-		analysis = json.loads(ISSUE_121_ANALYSIS_FIXTURE_PATH.read_text(encoding="utf-8"))
-		report = snapshot.build_snapshot(self.project_root)
-		self.assertIn("source_entry_count", report["project"])
-		self.assertIn("script_identity_drift_count", report["project"])
-		self.assertIn("source_entry_count", report["project"]["api_package_policy_analysis"])
-		self.assertIn("script_identity_drift_count", report["project"]["api_package_policy_analysis"])
-		self.assertEqual(validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"), [])
-		report["project"]["api_package_policy_analysis"] = analysis
-
-		legacy_schema_issues = validate_schema_file(contract, SCHEMA_ROOT / "project_contract.schema.json")
-		self.assertIn("const_mismatch", {item["code"] for item in legacy_schema_issues})
-		self.assertIn("missing_required", {item["code"] for item in legacy_schema_issues})
-		# 保留旧版样本的原始字节，以验证 v9 会拒绝旧的领域结构。
-		snapshot_issues = validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json")
-		self.assertTrue(any(item["code"] == "min_items" and item["path"].endswith(".domains") for item in snapshot_issues))
-		self.assertTrue(any(item["code"] == "missing_required" and item["path"].endswith(".unclassified_count") for item in snapshot_issues))
-		self.assertEqual(
-			paths.sha256_json(contract),
-			"b595d39e90cca3d868e583c422aea37c527c015881273eb67ec663ab77504c10",
-		)
-		self.assertEqual(
-			paths.sha256_json(analysis),
-			"72dedffcb5d3522a63c90111d22117bfa531d27949a33b1db7e27b8c4c7a05e8",
-		)
-		contract_path = self.project_root / ".gf/project_contract.json"
-		contract_path.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
-		plan = migration.plan_contract_migration(self.project_root)
-		self.assertTrue(plan["ok"], plan)
-		self.assertEqual(plan["migration_id"], "project-contract-v4-to-v6")
-		self.assertEqual(plan["candidate"]["architecture"]["documentation_roots"], [])
-
 	def test_issue_122_contract_v4_migration_initializes_documentation_roots_and_is_cas_bound(self) -> None:
 		contract_path = self.project_root / ".gf/project_contract.json"
 		legacy = json.loads(contract_path.read_text(encoding="utf-8"))
@@ -2493,7 +1738,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self.assertFalse(invalid["ok"])
 		self.assertEqual(invalid["issues"][0]["code"], "invalid_legacy_documentation_roots")
 
-	def test_issue_122_documentation_roots_are_closed_portable_and_non_generated(self) -> None:
+	def test_issue_122_documentation_roots_are_closed_portable_and_non_overlapping(self) -> None:
 		contract_path = self.project_root / ".gf/project_contract.json"
 		contract = json.loads(contract_path.read_text(encoding="utf-8"))
 		(self.project_root / "docs/architecture").mkdir(parents=True)
@@ -2525,22 +1770,6 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		noncanonical = copy.deepcopy(contract)
 		noncanonical["architecture"]["documentation_roots"] = ["res://docs/../docs"]
 		fixtures.append(("noncanonical", noncanonical, "non_canonical_documentation_root"))
-		generated = copy.deepcopy(contract)
-		generated["architecture"]["modules"] = [self._module(
-			"generated_docs",
-			ownership="generated",
-			root="res://generated/docs",
-		)]
-		generated["architecture"]["documentation_roots"] = ["res://generated/docs/reference"]
-		fixtures.append(("generated", generated, "generated_documentation_root"))
-		generated_descendant = copy.deepcopy(contract)
-		generated_descendant["architecture"]["modules"] = [self._module(
-			"generated_docs",
-			ownership="generated",
-			root="res://docs/generated-reference",
-		)]
-		generated_descendant["architecture"]["documentation_roots"] = ["res://docs"]
-		fixtures.append(("generated-descendant", generated_descendant, "generated_documentation_root"))
 
 		for label, candidate, expected_code in fixtures:
 			with self.subTest(label=label):
@@ -3381,10 +2610,10 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		report = snapshot.build_snapshot(self.project_root)
 		analysis = report["project"]["documentation_reference_analysis"]
 		codes = {item["code"] for item in report["drift"]["issues"]}
-		self.assertEqual(TOOL_VERSION, "10.0.0")
+		self.assertEqual(TOOL_VERSION, "11.0.0")
 		self.assertEqual(CONTRACT_SCHEMA_VERSION, 6)
-		self.assertEqual(SNAPSHOT_SCHEMA_VERSION, 10)
-		self.assertEqual(report["schema_version"], 10)
+		self.assertEqual(SNAPSHOT_SCHEMA_VERSION, 11)
+		self.assertEqual(report["schema_version"], 11)
 		self.assertEqual(analysis["status"], "complete")
 		self.assertEqual(analysis["actionable_count"], 2)
 		self.assertEqual(analysis["advisory_count"], 1)
@@ -3420,1219 +2649,6 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			"4ae0fa1900b4d6d4679a349fbe66d0af1144d1c0e334b4c6fa55ad36a160cafa",
 		)
 
-	def test_module_dependency_analysis_accepts_declared_class_and_resource_edges(self) -> None:
-		self._set_modules([
-			self._module("core", allowed=["shared"]),
-			self._module("shared"),
-		])
-		shared_root = self.project_root / "features/shared"
-		(shared_root / "shared_type.gd").write_text(
-			"class_name SharedType\nextends RefCounted\n",
-			encoding="utf-8",
-		)
-		(shared_root / "data.tres").write_text("[gd_resource format=3]\n", encoding="utf-8")
-		(self.project_root / "features/core/use_shared.gd").write_text(
-			'extends Node\nvar value: SharedType\nconst DATA = preload("res://features/shared/data.tres")\n',
-			encoding="utf-8",
-		)
-
-		report = snapshot.build_snapshot(self.project_root)
-		analysis = report["project"]["module_dependency_analysis"]
-
-		self.assertEqual(analysis["status"], "complete")
-		self.assertEqual(len(analysis["edges"]), 1)
-		self.assertEqual(analysis["edges"][0]["source_module"], "core")
-		self.assertEqual(analysis["edges"][0]["target_module"], "shared")
-		self.assertEqual(analysis["edges"][0]["kinds"], ["class_name", "resource_load"])
-		self.assertNotIn("undeclared_module_dependency", {item["code"] for item in report["drift"]["issues"]})
-		self.assertEqual(validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"), [])
-
-	def test_module_dependency_analysis_accepts_absent_generated_output_targets(self) -> None:
-		generated_root = "res://generated/reports"
-		self._set_modules([
-			self._module("tools", allowed=["generated_reports"]),
-			self._module(
-				"generated_reports",
-				ownership="generated",
-				root=generated_root,
-			),
-		])
-		(self.project_root / "generated/reports").rmdir()
-		(self.project_root / "features/tools/write_reports.gd").write_text(
-			"extends Node\n"
-			'const REPORT := "res://generated/reports/daily/report.json"\n'
-			'const SCREENSHOT := "res://generated/reports/screenshots/frame.png"\n'
-			'const ADJACENT := "res://generated/reports-other/report.json"\n',
-			encoding="utf-8",
-		)
-
-		contract_result = load_contract(self.project_root)
-		report = snapshot.build_snapshot(self.project_root)
-		analysis = report["project"]["module_dependency_analysis"]
-		edge = analysis["edges"][0]
-		drift_codes = {item["code"] for item in report["drift"]["issues"]}
-		module_counts = {
-			item["module_id"]: item
-			for item in analysis["module_file_counts"]
-		}
-
-		self.assertTrue(contract_result["ok"], contract_result)
-		self.assertEqual(analysis["status"], "complete")
-		self.assertTrue(analysis["complete"])
-		self.assertEqual(analysis["missing_root_count"], 0)
-		self.assertEqual(analysis["scanned_file_count"], 1)
-		self.assertEqual(module_counts["generated_reports"]["file_count"], 0)
-		self.assertEqual(module_counts["generated_reports"]["class_name_count"], 0)
-		self.assertEqual(edge["source_module"], "tools")
-		self.assertEqual(edge["target_module"], "generated_reports")
-		self.assertEqual(edge["reference_count"], 2)
-		self.assertEqual(edge["kinds"], ["generated_output"])
-		self.assertFalse(edge["evidence_truncated"])
-		self.assertEqual(
-			[item["target_path"] for item in edge["evidence"]],
-			[
-				"res://generated/reports/daily/report.json",
-				"res://generated/reports/screenshots/frame.png",
-			],
-		)
-		self.assertTrue(all(item["kind"] == "generated_output" for item in edge["evidence"]))
-		self.assertEqual(analysis["unowned_reference_count"], 0)
-		self.assertEqual(
-			analysis["advisory_reference_count"],
-			1,
-		)
-		self.assertEqual(
-			analysis["advisory_references"][0]["target_path"],
-			"res://generated/reports-other/report.json",
-		)
-		self.assertNotIn(
-			"module_dependency_analysis_incomplete",
-			drift_codes,
-		)
-		self.assertNotIn("declared_module_root_missing", drift_codes)
-		self.assertTrue(report["drift"]["ok"], report["drift"])
-		self.assertEqual(validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"), [])
-
-		with mock.patch.object(dependencies, "MAX_EDGE_EVIDENCE", 1):
-			bounded_report = snapshot.build_snapshot(self.project_root)
-		bounded_edge = bounded_report["project"]["module_dependency_analysis"]["edges"][0]
-
-		self.assertEqual(bounded_edge["reference_count"], 2)
-		self.assertEqual(len(bounded_edge["evidence"]), 1)
-		self.assertTrue(bounded_edge["evidence_truncated"])
-		self.assertEqual(
-			validate_schema_file(bounded_report, SCHEMA_ROOT / "project_snapshot.schema.json"),
-			[],
-		)
-
-	def test_generated_output_edges_keep_dependency_policy_precedence(self) -> None:
-		generated_module = self._module(
-			"generated_reports",
-			ownership="generated",
-			root="res://generated/reports",
-		)
-		self._set_modules([self._module("tools"), generated_module])
-		(self.project_root / "features/tools/write_reports.gd").write_text(
-			"extends Node\n"
-			'const REPORT := "res://generated/reports/daily/report.json"\n',
-			encoding="utf-8",
-		)
-		fixtures = (
-			("undeclared", self._module("tools"), "undeclared_module_dependency"),
-			(
-				"forbidden",
-				self._module("tools", forbidden=["generated_reports"]),
-				"forbidden_module_dependency",
-			),
-			(
-				"allowed",
-				self._module("tools", allowed=["generated_reports"]),
-				"",
-			),
-		)
-		for name, source_module, expected_code in fixtures:
-			with self.subTest(name=name):
-				self._set_modules([source_module, generated_module])
-
-				report = snapshot.build_snapshot(self.project_root)
-				analysis = report["project"]["module_dependency_analysis"]
-				drift_codes = {item["code"] for item in report["drift"]["issues"]}
-
-				self.assertEqual(len(analysis["edges"]), 1)
-				self.assertEqual(analysis["edges"][0]["kinds"], ["generated_output"])
-				self.assertEqual(
-					analysis["edges"][0]["target_module"],
-					"generated_reports",
-				)
-				if expected_code:
-					self.assertIn(expected_code, drift_codes)
-				else:
-					self.assertNotIn("forbidden_module_dependency", drift_codes)
-					self.assertNotIn("undeclared_module_dependency", drift_codes)
-				if name == "forbidden":
-					self.assertNotIn("undeclared_module_dependency", drift_codes)
-
-	def test_absent_generated_output_root_rejects_a_linked_existing_prefix(self) -> None:
-		generated_root = "res://generated/reports"
-		modules = [
-			self._module("tools", allowed=["generated_reports"]),
-			self._module(
-				"generated_reports",
-				ownership="generated",
-				root=generated_root,
-			),
-		]
-		self._set_modules(modules)
-		generated_parent = self.project_root / "generated"
-		(generated_parent / "reports").rmdir()
-		generated_parent.rmdir()
-		linked_target = self.project_root / "generated-link-target"
-		linked_target.mkdir()
-		create_directory_link_fixture(linked_target, generated_parent)
-		contract = {
-			"architecture": {"modules": modules, "owned_resources": []},
-			"framework": {"adapter_boundaries": []},
-		}
-
-		try:
-			analysis = dependencies.analyze_module_dependencies(
-				self.project_root,
-				contract,
-				contract_valid=True,
-			)
-		finally:
-			if os.path.lexists(generated_parent):
-				if os.name == "nt":
-					generated_parent.rmdir()
-				else:
-					generated_parent.unlink()
-
-		self.assertEqual(analysis["status"], "partial")
-		self.assertFalse(analysis["complete"])
-		self.assertEqual(analysis["unsafe_path_count"], 1)
-		self.assertEqual(analysis["missing_root_count"], 0)
-		self.assertEqual(analysis["edges"], [])
-
-	def test_module_dependency_analysis_does_not_scan_present_generated_output_roots(self) -> None:
-		generated_root = "res://generated/reports"
-		self._set_modules([
-			self._module("tools", allowed=["generated_reports"]),
-			self._module(
-				"generated_reports",
-				ownership="generated",
-				root=generated_root,
-			),
-		])
-		(self.project_root / "features/tools/write_reports.gd").write_text(
-			"class_name ToolReportWriter\n"
-			"extends Node\n"
-			'const REPORT := "res://generated/reports/ignored/nested/report.json"\n',
-			encoding="utf-8",
-		)
-		generated_path = self.project_root / "generated/reports"
-		(generated_path / "generated_type.gd").write_text(
-			"class_name ToolReportWriter\n"
-			"extends RefCounted\n"
-			"var architecture := GFArchitecture.new()\n",
-			encoding="utf-8",
-		)
-		(generated_path / "data.tres").write_text("[gd_resource format=3]\n", encoding="utf-8")
-		ignored_path = generated_path / "ignored"
-		ignored_path.mkdir()
-		(ignored_path / ".gdignore").write_text("", encoding="utf-8")
-		(ignored_path / "hidden.gd").write_text(
-			"class_name HiddenGeneratedType\n"
-			"extends RefCounted\n"
-			"var writer: ToolReportWriter\n"
-			'const SOURCE := "res://features/tools/write_reports.gd"\n',
-			encoding="utf-8",
-		)
-		ignored_nested_path = ignored_path / "nested"
-		ignored_nested_path.mkdir()
-		(ignored_nested_path / "report.json").write_text("{}\n", encoding="utf-8")
-
-		report = snapshot.build_snapshot(self.project_root)
-		analysis = report["project"]["module_dependency_analysis"]
-		module_counts = {
-			item["module_id"]: item
-			for item in analysis["module_file_counts"]
-		}
-
-		self.assertEqual(analysis["status"], "complete")
-		self.assertEqual(analysis["scanned_file_count"], 1)
-		self.assertEqual(report["project"]["script_count"], 1)
-		self.assertEqual(report["project"]["scanned_script_count"], 1)
-		self.assertEqual(report["project"]["gf_api_usage"], [])
-		self.assertEqual(analysis["ambiguous_class_name_count"], 0)
-		self.assertEqual(module_counts["tools"]["file_count"], 1)
-		self.assertEqual(module_counts["tools"]["class_name_count"], 1)
-		self.assertEqual(module_counts["generated_reports"]["file_count"], 0)
-		self.assertEqual(module_counts["generated_reports"]["class_name_count"], 0)
-		self.assertEqual(len(analysis["edges"]), 1)
-		self.assertEqual(analysis["edges"][0]["source_module"], "tools")
-		self.assertEqual(analysis["edges"][0]["target_module"], "generated_reports")
-		self.assertEqual(analysis["edges"][0]["kinds"], ["generated_output"])
-		self.assertEqual(
-			analysis["edges"][0]["evidence"][0]["target_path"],
-			"res://generated/reports/ignored/nested/report.json",
-		)
-		self.assertEqual(analysis["cycles"], [])
-		self.assertEqual(validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"), [])
-
-	def test_generated_output_file_root_never_consumes_source_scan_budget(self) -> None:
-		generated_root = "res://generated/output.gd"
-		self._set_modules([
-			self._module("tools"),
-			self._module(
-				"generated_output",
-				ownership="generated",
-				root=generated_root,
-			),
-		])
-		(self.project_root / "features/tools/main.gd").write_text(
-			"extends Node\n",
-			encoding="utf-8",
-		)
-		generated_path = self.project_root / "generated/output.gd"
-		generated_path.rmdir()
-		generated_path.write_text(
-			"extends Node\nvar architecture := GFArchitecture.new()\n",
-			encoding="utf-8",
-		)
-
-		contract_result = load_contract(self.project_root)
-		with mock.patch.object(snapshot, "_MAX_PROJECT_SCRIPTS", 1):
-			report = snapshot.build_snapshot(self.project_root)
-		analysis = report["project"]["module_dependency_analysis"]
-
-		self.assertTrue(contract_result["ok"], contract_result)
-		self.assertEqual(analysis["status"], "partial")
-		self.assertEqual(analysis["unsafe_path_count"], 1)
-		self.assertEqual(report["project"]["script_count"], 1)
-		self.assertEqual(report["project"]["scanned_script_count"], 1)
-		self.assertFalse(report["project"]["source_scan_truncated"])
-		self.assertEqual(report["project"]["gf_api_usage"], [])
-
-	def test_invalid_contract_cannot_hide_generated_source_scan_evidence(self) -> None:
-		generated_module = self._module(
-			"generated_reports",
-			ownership="generated",
-			root="res://generated/reports",
-		)
-		self._set_modules([
-			self._module("tools", allowed=["missing_module"]),
-			generated_module,
-		])
-		(self.project_root / "features/tools/main.gd").write_text(
-			"extends Node\n",
-			encoding="utf-8",
-		)
-		(self.project_root / "generated/reports/poison.gd").write_text(
-			"extends Node\nvar architecture := GFArchitecture.new()\n",
-			encoding="utf-8",
-		)
-
-		report = snapshot.build_snapshot(self.project_root)
-
-		self.assertFalse(report["contract"]["valid"])
-		self.assertEqual(
-			report["project"]["module_dependency_analysis"]["status"],
-			"contract_invalid",
-		)
-		self.assertEqual(report["project"]["script_count"], 2)
-		self.assertEqual(report["project"]["scanned_script_count"], 2)
-		self.assertIn("GFArchitecture", report["project"]["gf_api_usage"])
-
-	def test_architecture_external_adapter_modules_remain_source_scanned(self) -> None:
-		self._set_modules([
-			self._module("bridge", allowed=["shared"], ownership="external_adapter"),
-			self._module("shared"),
-		])
-		(self.project_root / "features/shared/shared_type.gd").write_text(
-			"class_name SharedAdapterInput\nextends RefCounted\n",
-			encoding="utf-8",
-		)
-		(self.project_root / "features/bridge/client.gd").write_text(
-			"class_name ProjectExternalAdapter\n"
-			"extends RefCounted\n"
-			"var input: SharedAdapterInput\n"
-			"var architecture := GFArchitecture.new()\n",
-			encoding="utf-8",
-		)
-
-		report = snapshot.build_snapshot(self.project_root)
-		analysis = report["project"]["module_dependency_analysis"]
-		module_counts = {
-			item["module_id"]: item
-			for item in analysis["module_file_counts"]
-		}
-
-		self.assertEqual(analysis["status"], "complete")
-		self.assertEqual(analysis["scanned_file_count"], 2)
-		self.assertEqual(report["project"]["script_count"], 2)
-		self.assertEqual(report["project"]["scanned_script_count"], 2)
-		self.assertIn("GFArchitecture", report["project"]["gf_api_usage"])
-		self.assertEqual(module_counts["bridge"]["file_count"], 1)
-		self.assertEqual(module_counts["bridge"]["class_name_count"], 1)
-		self.assertEqual(analysis["edges"][0]["source_module"], "bridge")
-		self.assertEqual(analysis["edges"][0]["target_module"], "shared")
-		self.assertEqual(analysis["edges"][0]["kinds"], ["class_name"])
-		self.assertEqual(validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"), [])
-
-	def test_generated_module_roots_keep_ownership_safety_limits(self) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		base_contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		fixtures = {
-			"non_canonical": (
-				[
-					self._module("generated_traversal", ownership="generated", root="res://generated/../reports"),
-				],
-				"non_canonical_ownership_root",
-			),
-			"overlap": (
-				[
-					self._module("generated_parent", ownership="generated", root="res://generated/reports"),
-					self._module("generated_child", ownership="generated", root="res://generated/reports/daily"),
-				],
-				"ownership_root_overlap",
-			),
-			"reserved": (
-				[
-					self._module("generated_framework", ownership="generated", root="res://Addons/GF/generated"),
-				],
-				"framework_ownership_root",
-			),
-			"root_count": (
-				[{
-					**self._module("generated_many", ownership="generated"),
-					"roots": [f"res://generated/output_{index:02d}" for index in range(21)],
-				}],
-				"max_items",
-			),
-		}
-		for name, (modules, expected_code) in fixtures.items():
-			with self.subTest(name=name):
-				contract = copy.deepcopy(base_contract)
-				contract["architecture"]["modules"] = modules
-				contract_path.write_text(
-					json.dumps(contract, ensure_ascii=False),
-					encoding="utf-8",
-				)
-
-				result = load_contract(self.project_root)
-
-				self.assertFalse(result["ok"])
-				self.assertIn(expected_code, {item["code"] for item in result["issues"]})
-
-	def test_module_dependency_analysis_accepts_adapter_targets_without_emitting_adapter_source_edges(
-		self,
-	) -> None:
-		self._set_modules([self._module("core", allowed=["platform_adapter"])])
-		self._set_adapter_boundaries([self._adapter("platform_adapter")])
-		adapter_root = self.project_root / "adapters/platform_adapter"
-		adapter_root.mkdir(parents=True)
-		(adapter_root / "client.gd").write_text(
-			"class_name PlatformAdapterClient\n"
-			"extends RefCounted\n"
-			"var project_type: CoreProjectType\n",
-			encoding="utf-8",
-		)
-		(adapter_root / "settings.tres").write_text(
-			"[gd_resource format=3]\n",
-			encoding="utf-8",
-		)
-		(self.project_root / "features/core/use_adapter.gd").write_text(
-			"class_name CoreProjectType\n"
-			"extends Node\n"
-			"var client: PlatformAdapterClient\n"
-			'const SETTINGS = preload("res://adapters/platform_adapter/settings.tres")\n',
-			encoding="utf-8",
-		)
-
-		report = snapshot.build_snapshot(self.project_root)
-		analysis = report["project"]["module_dependency_analysis"]
-		drift_codes = {item["code"] for item in report["drift"]["issues"]}
-
-		self.assertEqual(analysis["status"], "complete")
-		self.assertEqual(
-			analysis["edges"],
-			[{
-				"source_module": "core",
-				"target_module": "platform_adapter",
-				"reference_count": 2,
-				"kinds": ["class_name", "resource_load"],
-				"evidence_truncated": False,
-				"evidence": [
-					{
-						"source_path": "res://features/core/use_adapter.gd",
-						"target_path": "res://adapters/platform_adapter/client.gd",
-						"kind": "class_name",
-						"symbol": "PlatformAdapterClient",
-						"line": 3,
-					},
-					{
-						"source_path": "res://features/core/use_adapter.gd",
-						"target_path": "res://adapters/platform_adapter/settings.tres",
-						"kind": "resource_load",
-						"symbol": "res://adapters/platform_adapter/settings.tres",
-						"line": 4,
-					},
-				],
-			}],
-		)
-		self.assertEqual(analysis["cycles"], [])
-		self.assertEqual(analysis["unowned_reference_count"], 0)
-		self.assertNotIn("undeclared_module_dependency", drift_codes)
-		self.assertNotIn("unowned_project_resource_reference", drift_codes)
-		self.assertEqual(validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"), [])
-
-	def test_module_dependency_analysis_enforces_adapter_dependency_policy(self) -> None:
-		self._set_modules([self._module("core")])
-		self._set_adapter_boundaries([self._adapter("platform_adapter")])
-		adapter_root = self.project_root / "adapters/platform_adapter"
-		adapter_root.mkdir(parents=True)
-		(adapter_root / "client.gd").write_text(
-			"class_name PlatformAdapterClient\nextends RefCounted\n",
-			encoding="utf-8",
-		)
-		(self.project_root / "features/core/use_adapter.gd").write_text(
-			"extends Node\nvar client: PlatformAdapterClient\n",
-			encoding="utf-8",
-		)
-
-		undeclared_report = snapshot.build_snapshot(self.project_root)
-		undeclared_codes = {item["code"] for item in undeclared_report["drift"]["issues"]}
-		undeclared_analysis = undeclared_report["project"]["module_dependency_analysis"]
-
-		self.assertEqual(undeclared_analysis["edges"][0]["target_module"], "platform_adapter")
-		self.assertEqual(undeclared_analysis["unowned_reference_count"], 0)
-		self.assertIn("undeclared_module_dependency", undeclared_codes)
-		self.assertNotIn("unowned_project_resource_reference", undeclared_codes)
-
-		self._set_modules([self._module("core", forbidden=["platform_adapter"])])
-		forbidden_report = snapshot.build_snapshot(self.project_root)
-		forbidden_codes = {item["code"] for item in forbidden_report["drift"]["issues"]}
-
-		self.assertIn("forbidden_module_dependency", forbidden_codes)
-		self.assertNotIn("undeclared_module_dependency", forbidden_codes)
-
-		self._set_modules([self._module("core", allowed=["platform_adapter"])])
-		allowed_report = snapshot.build_snapshot(self.project_root)
-		allowed_codes = {item["code"] for item in allowed_report["drift"]["issues"]}
-
-		self.assertNotIn("forbidden_module_dependency", allowed_codes)
-		self.assertNotIn("undeclared_module_dependency", allowed_codes)
-
-	def test_dependency_namespace_rejects_reserved_module_and_adapter_ids(self) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		base_contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		for component_kind in ("module", "adapter"):
-			for reserved_id in ("gf", "godot"):
-				with self.subTest(component_kind=component_kind, reserved_id=reserved_id):
-					contract = copy.deepcopy(base_contract)
-					modules = [self._module(reserved_id)] if component_kind == "module" else []
-					adapters = [self._adapter(reserved_id)] if component_kind == "adapter" else []
-					contract["architecture"]["modules"] = modules
-					contract["framework"]["adapter_boundaries"] = adapters
-					contract_path.write_text(
-						json.dumps(contract, ensure_ascii=False),
-						encoding="utf-8",
-					)
-
-					result = load_contract(self.project_root)
-					plan = dependencies.TargetOwnershipPlan(modules, adapters)
-					reserved_issues = [
-						item for item in result["issues"]
-						if item["code"] == "reserved_dependency_id"
-					]
-
-					self.assertFalse(result["ok"])
-					self.assertEqual(
-						[item["path"] for item in reserved_issues],
-						[
-							"$.architecture.modules[0].id"
-							if component_kind == "module"
-							else "$.framework.adapter_boundaries[0].id"
-						],
-					)
-					self.assertEqual(plan.unsafe_path_count, 1)
-					self.assertEqual(plan.roots, ())
-					self.assertEqual(plan.module_ids, frozenset())
-
-	def test_target_ownership_plan_rejects_duplicate_dependency_ids(self) -> None:
-		fixtures = {
-			"duplicate_module": (
-				[self._module("shared"), self._module("shared")],
-				[],
-				frozenset({"shared"}),
-			),
-			"duplicate_adapter": (
-				[],
-				[self._adapter("shared"), self._adapter("shared")],
-				frozenset(),
-			),
-			"module_adapter_collision": (
-				[self._module("shared")],
-				[self._adapter("shared")],
-				frozenset({"shared"}),
-			),
-		}
-		for name, (modules, adapters, expected_module_ids) in fixtures.items():
-			with self.subTest(name=name):
-				plan = dependencies.TargetOwnershipPlan(modules, adapters)
-
-				self.assertEqual(plan.unsafe_path_count, 1)
-				self.assertEqual(plan.roots, ())
-				self.assertEqual(plan.module_ids, expected_module_ids)
-
-	def test_module_dependency_analysis_keeps_adapter_roots_fail_closed(self) -> None:
-		self._set_modules([self._module("core", allowed=["missing_adapter"])])
-		self._set_adapter_boundaries([self._adapter("missing_adapter")])
-
-		missing_report = snapshot.build_snapshot(self.project_root)
-		missing_analysis = missing_report["project"]["module_dependency_analysis"]
-
-		self.assertEqual(missing_analysis["status"], "partial")
-		self.assertFalse(missing_analysis["complete"])
-		self.assertEqual(missing_analysis["missing_root_count"], 1)
-		self.assertIn(
-			"module_dependency_analysis_incomplete",
-			{item["code"] for item in missing_report["drift"]["issues"]},
-		)
-
-		unsafe_contract = {
-			"architecture": {
-				"modules": [self._module("core", allowed=["unsafe_adapter"])],
-				"owned_resources": [],
-			},
-			"framework": {
-				"adapter_boundaries": [{
-					**self._adapter("unsafe_adapter"),
-					"project_root": "res://Addons/GF",
-				}],
-			},
-		}
-		unsafe_analysis = dependencies.analyze_module_dependencies(
-			self.project_root,
-			unsafe_contract,
-			contract_valid=True,
-		)
-
-		self.assertEqual(unsafe_analysis["status"], "partial")
-		self.assertFalse(unsafe_analysis["complete"])
-		self.assertEqual(unsafe_analysis["unsafe_path_count"], 1)
-
-		overlap_contract = {
-			"architecture": {
-				"modules": [self._module("core", allowed=["overlap_adapter"])],
-				"owned_resources": [],
-			},
-			"framework": {
-				"adapter_boundaries": [{
-					**self._adapter("overlap_adapter"),
-					"project_root": "res://features/core/adapter",
-				}],
-			},
-		}
-		overlap_analysis = dependencies.analyze_module_dependencies(
-			self.project_root,
-			overlap_contract,
-			contract_valid=True,
-		)
-
-		self.assertEqual(overlap_analysis["status"], "partial")
-		self.assertFalse(overlap_analysis["complete"])
-		self.assertEqual(overlap_analysis["unsafe_path_count"], 1)
-		self.assertEqual(overlap_analysis["scanned_file_count"], 0)
-		self.assertEqual(
-			dependencies.TargetOwnershipPlan(
-				overlap_contract["architecture"]["modules"],
-				overlap_contract["framework"]["adapter_boundaries"],
-			).owner_of("res://features/core/adapter/client.gd"),
-			"",
-		)
-
-	def test_module_dependency_analysis_adapter_resources_do_not_consume_scan_budget(
-		self,
-	) -> None:
-		self._set_modules([self._module("core", allowed=["platform_adapter"])])
-		self._set_adapter_boundaries([self._adapter("platform_adapter")])
-		adapter_root = self.project_root / "adapters/platform_adapter"
-		adapter_root.mkdir(parents=True)
-		(adapter_root / "large.tres").write_text("x" * 256, encoding="utf-8")
-		(self.project_root / "features/core/source.gd").write_text(
-			"extends Node\n",
-			encoding="utf-8",
-		)
-
-		with mock.patch.object(dependencies, "MAX_DEPENDENCY_FILE_BYTES", 32):
-			report = snapshot.build_snapshot(self.project_root)
-		analysis = report["project"]["module_dependency_analysis"]
-
-		self.assertEqual(analysis["status"], "complete")
-		self.assertEqual(analysis["scanned_file_count"], 1)
-		self.assertEqual(analysis["oversized_file_count"], 0)
-
-		(adapter_root / "large.gd").write_text("x" * 256, encoding="utf-8")
-		with mock.patch.object(dependencies, "MAX_DEPENDENCY_FILE_BYTES", 32):
-			oversized_report = snapshot.build_snapshot(self.project_root)
-			oversized_analysis = oversized_report["project"]["module_dependency_analysis"]
-
-		self.assertEqual(oversized_analysis["status"], "partial")
-		self.assertFalse(oversized_analysis["complete"])
-		self.assertTrue(oversized_analysis["truncated"])
-		self.assertEqual(oversized_analysis["oversized_file_count"], 1)
-
-	def test_module_dependency_analysis_records_adapter_descendant_walk_errors(self) -> None:
-		module = self._module("core", allowed=["platform_adapter"])
-		adapter = self._adapter("platform_adapter")
-		self._set_modules([module])
-		self._set_adapter_boundaries([adapter])
-		adapter_root = self.project_root / "adapters/platform_adapter"
-		blocked_root = adapter_root / "blocked"
-		blocked_root.mkdir(parents=True)
-		(blocked_root / "client.gd").write_text(
-			"class_name BlockedAdapterClient\nextends RefCounted\n",
-			encoding="utf-8",
-		)
-		(self.project_root / "features/core/use_adapter.gd").write_text(
-			"extends Node\nvar client: BlockedAdapterClient\n",
-			encoding="utf-8",
-		)
-		contract = {
-			"architecture": {"modules": [module], "owned_resources": []},
-			"framework": {"adapter_boundaries": [adapter]},
-		}
-		real_scandir = os.scandir
-
-		def fail_blocked_scandir(path: object) -> os.ScandirIterator:
-			if Path(os.fspath(path)) == blocked_root:
-				raise PermissionError(
-					13,
-					"simulated descendant enumeration failure",
-					os.fspath(path),
-				)
-			return real_scandir(path)
-
-		with mock.patch.object(dependencies.os, "scandir", side_effect=fail_blocked_scandir):
-			analysis = dependencies.analyze_module_dependencies(
-				self.project_root,
-				contract,
-				contract_valid=True,
-			)
-
-		self.assertEqual(analysis["status"], "partial")
-		self.assertFalse(analysis["complete"])
-		self.assertEqual(analysis["unsafe_path_count"], 1)
-		self.assertEqual(analysis["scanned_file_count"], 1)
-		self.assertEqual(analysis["edges"], [])
-
-	def test_module_dependency_analysis_honors_adapter_root_gdignore(self) -> None:
-		self._set_modules([self._module("core", allowed=["platform_adapter"])])
-		self._set_adapter_boundaries([self._adapter("platform_adapter")])
-		adapter_root = self.project_root / "adapters/platform_adapter"
-		adapter_root.mkdir(parents=True)
-		(adapter_root / ".gdignore").write_text("", encoding="utf-8")
-		(adapter_root / "client.gd").write_text(
-			"class_name IgnoredAdapterClient\nextends RefCounted\n",
-			encoding="utf-8",
-		)
-		(self.project_root / "features/core/use_adapter.gd").write_text(
-			"extends Node\nvar client: IgnoredAdapterClient\n",
-			encoding="utf-8",
-		)
-
-		report = snapshot.build_snapshot(self.project_root)
-		analysis = report["project"]["module_dependency_analysis"]
-
-		self.assertEqual(analysis["status"], "complete")
-		self.assertEqual(analysis["scanned_file_count"], 1)
-		self.assertEqual(analysis["edges"], [])
-		self.assertNotIn(
-			"undeclared_module_dependency",
-			{item["code"] for item in report["drift"]["issues"]},
-		)
-
-	def test_module_dependency_analysis_rejects_broken_gdignore_marker(self) -> None:
-		module = self._module("core")
-		self._set_modules([module])
-		module_root = self.project_root / "features/core"
-		(module_root / "visible.gd").write_text(
-			"extends Node\n",
-			encoding="utf-8",
-		)
-		marker_target = self.project_root / "gdignore-target"
-		marker_target.mkdir()
-		marker_path = module_root / ".gdignore"
-		create_directory_link_fixture(marker_target, marker_path)
-		marker_target.rmdir()
-		self.assertTrue(os.path.lexists(marker_path))
-		self.assertFalse(marker_path.exists())
-
-		contract = {
-			"architecture": {"modules": [module], "owned_resources": []},
-			"framework": {"adapter_boundaries": []},
-		}
-
-		try:
-			if os.name == "nt":
-				# Windows 把失效的 junction 留在 directory_names 中。
-				# 这里用 POSIX 的 file_names 分类呈现它的重解析身份。
-				with mock.patch.object(
-					dependencies.os,
-					"walk",
-					return_value=[(
-						os.fspath(module_root),
-						[],
-						[".gdignore", "visible.gd"],
-					)],
-				):
-					analysis = dependencies.analyze_module_dependencies(
-						self.project_root,
-						contract,
-						contract_valid=True,
-					)
-			else:
-				analysis = dependencies.analyze_module_dependencies(
-					self.project_root,
-					contract,
-					contract_valid=True,
-				)
-		finally:
-			if os.path.lexists(marker_path):
-				if os.name == "nt":
-					marker_path.rmdir()
-				else:
-					marker_path.unlink()
-
-		self.assertEqual(analysis["status"], "partial")
-		self.assertFalse(analysis["complete"])
-		self.assertEqual(analysis["unsafe_path_count"], 1)
-		self.assertEqual(analysis["scanned_file_count"], 1)
-
-	def test_module_dependency_analysis_honors_adapter_descendant_gdignore(self) -> None:
-		self._set_modules([self._module("core", allowed=["platform_adapter"])])
-		self._set_adapter_boundaries([self._adapter("platform_adapter")])
-		adapter_root = self.project_root / "adapters/platform_adapter"
-		ignored_root = adapter_root / "ignored"
-		ignored_root.mkdir(parents=True)
-		(adapter_root / "visible.gd").write_text(
-			"class_name VisibleAdapterClient\nextends RefCounted\n",
-			encoding="utf-8",
-		)
-		(ignored_root / ".gdignore").write_text("", encoding="utf-8")
-		(ignored_root / "hidden.gd").write_text(
-			"class_name HiddenAdapterClient\nextends RefCounted\n",
-			encoding="utf-8",
-		)
-		(self.project_root / "features/core/use_adapter.gd").write_text(
-			"extends Node\n"
-			"var visible: VisibleAdapterClient\n"
-			"var hidden: HiddenAdapterClient\n",
-			encoding="utf-8",
-		)
-
-		report = snapshot.build_snapshot(self.project_root)
-		analysis = report["project"]["module_dependency_analysis"]
-
-		self.assertEqual(analysis["status"], "complete")
-		self.assertEqual(analysis["scanned_file_count"], 2)
-		self.assertEqual(len(analysis["edges"]), 1)
-		self.assertEqual(analysis["edges"][0]["target_module"], "platform_adapter")
-		self.assertEqual(analysis["edges"][0]["reference_count"], 1)
-		self.assertEqual(
-			analysis["edges"][0]["evidence"][0]["symbol"],
-			"VisibleAdapterClient",
-		)
-
-	def test_module_dependency_analysis_honors_module_descendant_gdignore(self) -> None:
-		self._set_modules([self._module("core", allowed=["platform_adapter"])])
-		self._set_adapter_boundaries([self._adapter("platform_adapter")])
-		adapter_root = self.project_root / "adapters/platform_adapter"
-		adapter_root.mkdir(parents=True)
-		(adapter_root / "client.gd").write_text(
-			"class_name PlatformAdapterClient\nextends RefCounted\n",
-			encoding="utf-8",
-		)
-		module_root = self.project_root / "features/core"
-		ignored_root = module_root / "ignored"
-		ignored_root.mkdir()
-		(ignored_root / ".gdignore").write_text("", encoding="utf-8")
-		(ignored_root / "ignored_source.gd").write_text(
-			"extends Node\nvar client: PlatformAdapterClient\n",
-			encoding="utf-8",
-		)
-		(module_root / "visible_source.gd").write_text(
-			"extends Node\n",
-			encoding="utf-8",
-		)
-
-		report = snapshot.build_snapshot(self.project_root)
-		analysis = report["project"]["module_dependency_analysis"]
-
-		self.assertEqual(analysis["status"], "complete")
-		self.assertEqual(analysis["scanned_file_count"], 2)
-		self.assertEqual(analysis["module_file_counts"][0]["file_count"], 1)
-		self.assertEqual(analysis["edges"], [])
-
-	def test_module_dependency_analysis_honors_module_root_gdignore(self) -> None:
-		self._set_modules([self._module("core", allowed=["platform_adapter"])])
-		self._set_adapter_boundaries([self._adapter("platform_adapter")])
-		adapter_root = self.project_root / "adapters/platform_adapter"
-		adapter_root.mkdir(parents=True)
-		(adapter_root / "client.gd").write_text(
-			"class_name PlatformAdapterClient\nextends RefCounted\n",
-			encoding="utf-8",
-		)
-		module_root = self.project_root / "features/core"
-		(module_root / ".gdignore").write_text("", encoding="utf-8")
-		(module_root / "ignored_source.gd").write_text(
-			"extends Node\nvar client: PlatformAdapterClient\n",
-			encoding="utf-8",
-		)
-
-		report = snapshot.build_snapshot(self.project_root)
-		analysis = report["project"]["module_dependency_analysis"]
-
-		self.assertEqual(analysis["status"], "complete")
-		self.assertEqual(analysis["scanned_file_count"], 1)
-		self.assertEqual(analysis["module_file_counts"][0]["file_count"], 0)
-		self.assertEqual(analysis["edges"], [])
-
-	def test_module_dependency_analysis_preserves_unowned_evidence_with_adapters(self) -> None:
-		self._set_modules([self._module("core", allowed=["platform_adapter"])])
-		self._set_adapter_boundaries([self._adapter("platform_adapter")])
-		(self.project_root / "adapters/platform_adapter").mkdir(parents=True)
-		(self.project_root / "features/core/unowned.gd").write_text(
-			'extends Node\nconst DATA = preload("res://outside/data.tres")\n',
-			encoding="utf-8",
-		)
-
-		report = snapshot.build_snapshot(self.project_root)
-		analysis = report["project"]["module_dependency_analysis"]
-
-		self.assertEqual(analysis["status"], "complete")
-		self.assertEqual(analysis["unowned_reference_count"], 1)
-		self.assertEqual(
-			analysis["unowned_references"],
-			[{
-				"source_path": "res://features/core/unowned.gd",
-				"target_path": "res://outside/data.tres",
-				"line": 2,
-			}],
-		)
-		self.assertIn(
-			"unowned_project_resource_reference",
-			{item["code"] for item in report["drift"]["issues"]},
-		)
-
-		(self.project_root / "features/core/unowned.gd").write_text(
-			"extends Node\n"
-			'const FIRST = preload("res://outside/first.tres")\n'
-			'const SECOND = preload("res://outside/second.tres")\n',
-			encoding="utf-8",
-		)
-		with mock.patch.object(dependencies, "MAX_UNOWNED_REFERENCE_EVIDENCE", 1):
-			bounded_report = snapshot.build_snapshot(self.project_root)
-			bounded_analysis = bounded_report["project"]["module_dependency_analysis"]
-
-		self.assertEqual(bounded_analysis["unowned_reference_count"], 2)
-		self.assertEqual(len(bounded_analysis["unowned_references"]), 1)
-		self.assertTrue(bounded_analysis["unowned_references_truncated"])
-
-	def test_module_dependency_analysis_preserves_literal_resource_path_characters(self) -> None:
-		self._set_modules([
-			self._module("core", allowed=["shared"]),
-			self._module("shared"),
-		])
-		(self.project_root / "features/shared/[data].tres").write_text(
-			"[gd_resource format=3]\n",
-			encoding="utf-8",
-		)
-		(self.project_root / "features/core/use_shared.gd").write_text(
-			'extends Node\nconst DATA = preload("res://features/shared/[data].tres")\n',
-			encoding="utf-8",
-		)
-
-		report = snapshot.build_snapshot(self.project_root)
-		analysis = report["project"]["module_dependency_analysis"]
-
-		self.assertEqual(analysis["status"], "complete")
-		self.assertEqual(len(analysis["edges"]), 1)
-		self.assertEqual(analysis["edges"][0]["source_module"], "core")
-		self.assertEqual(analysis["edges"][0]["target_module"], "shared")
-		self.assertEqual(analysis["edges"][0]["kinds"], ["resource_load"])
-		self.assertEqual(validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"), [])
-
-	def test_module_dependency_analysis_ignores_bare_resource_root(self) -> None:
-		self._set_modules([self._module("core")])
-		(self.project_root / "features/core/scan_root.gd").write_text(
-			'extends Node\nconst SCAN_ROOT := "res://"\n',
-			encoding="utf-8",
-		)
-
-		report = snapshot.build_snapshot(self.project_root)
-		analysis = report["project"]["module_dependency_analysis"]
-
-		self.assertEqual(analysis["unowned_reference_count"], 0)
-		self.assertEqual(analysis["unowned_references"], [])
-		self.assertEqual(validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"), [])
-
-	def test_module_dependency_analysis_ignores_case_equivalent_reserved_framework_paths(
-		self,
-	) -> None:
-		self._set_modules([self._module("core")])
-		(self.project_root / "features/core/framework_paths.gd").write_text(
-			"extends Node\n"
-			"const FRAMEWORK_PATHS := [\n"
-			'\t"res://addons/gf",\n'
-			'\t"res://ADDONS/GF",\n'
-			'\t"res://addons/gf/plugin.cfg",\n'
-			'\t"res://AdDoNs/Gf/plugin.cfg",\n'
-			"]\n",
-			encoding="utf-8",
-		)
-
-		report = snapshot.build_snapshot(self.project_root)
-		analysis = report["project"]["module_dependency_analysis"]
-
-		self.assertEqual(analysis["status"], "complete")
-		self.assertEqual(analysis["unowned_reference_count"], 0)
-		self.assertEqual(analysis["unowned_references"], [])
-		self.assertNotIn(
-			"unowned_project_resource_reference",
-			{item["code"] for item in report["drift"]["issues"]},
-		)
-		self.assertEqual(validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"), [])
-
-	def test_module_dependency_analysis_accepts_auditable_owned_resource_references(self) -> None:
-		self._set_modules([self._module("core")])
-		(self.project_root / "export_presets.cfg").write_text("[preset.0]\n", encoding="utf-8")
-		self._set_owned_resources(["res://project.godot", "res://export_presets.cfg"])
-		(self.project_root / "features/core/project_metadata.gd").write_text(
-			'extends Node\nconst PROJECT_FILE := "res://project.godot"\n'
-			'const EXPORT_PRESETS := "res://export_presets.cfg"\n',
-			encoding="utf-8",
-		)
-
-		contract_result = load_contract(self.project_root)
-		report = snapshot.build_snapshot(self.project_root)
-		analysis = report["project"]["module_dependency_analysis"]
-		drift_codes = {item["code"] for item in report["drift"]["issues"]}
-
-		self.assertTrue(contract_result["ok"], contract_result)
-		self.assertEqual(analysis["status"], "complete")
-		self.assertEqual(analysis["declared_owned_resource_count"], 2)
-		self.assertEqual(analysis["missing_owned_resource_count"], 0)
-		self.assertEqual(analysis["unsafe_owned_resource_count"], 0)
-		self.assertEqual(
-			analysis["owned_resources"],
-			[
-				{"path": "res://export_presets.cfg", "status": "available"},
-				{"path": "res://project.godot", "status": "available"},
-			],
-		)
-		self.assertEqual(analysis["owned_resource_reference_count"], 2)
-		self.assertFalse(analysis["owned_resource_references_truncated"])
-		self.assertEqual(
-			analysis["owned_resource_references"],
-			[
-				{
-					"source_path": "res://features/core/project_metadata.gd",
-					"target_path": "res://project.godot",
-					"line": 2,
-				},
-				{
-					"source_path": "res://features/core/project_metadata.gd",
-					"target_path": "res://export_presets.cfg",
-					"line": 3,
-				},
-			],
-		)
-		self.assertEqual(analysis["unowned_reference_count"], 0)
-		self.assertEqual(analysis["edges"], [])
-		self.assertNotIn("unowned_project_resource_reference", drift_codes)
-		self.assertEqual(validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"), [])
-
-		with mock.patch.object(dependencies, "MAX_OWNED_RESOURCE_REFERENCE_EVIDENCE", 1):
-			bounded_analysis = snapshot.build_snapshot(self.project_root)["project"]["module_dependency_analysis"]
-		self.assertEqual(bounded_analysis["owned_resource_reference_count"], 2)
-		self.assertEqual(len(bounded_analysis["owned_resource_references"]), 1)
-		self.assertTrue(bounded_analysis["owned_resource_references_truncated"])
-
-	def test_module_dependency_analysis_fails_closed_for_invalid_owned_resources(self) -> None:
-		self._set_modules([self._module("core")])
-		(self.project_root / "governance").mkdir()
-		(self.project_root / "features/core/project_metadata.gd").write_text(
-			'extends Node\nconst MISSING := "res://missing.cfg"\n',
-			encoding="utf-8",
-		)
-		self._set_owned_resources(["res://missing.cfg", "res://governance"])
-
-		report = snapshot.build_snapshot(self.project_root)
-		analysis = report["project"]["module_dependency_analysis"]
-
-		self.assertEqual(analysis["status"], "partial")
-		self.assertFalse(analysis["complete"])
-		self.assertEqual(analysis["missing_owned_resource_count"], 1)
-		self.assertEqual(analysis["unsafe_owned_resource_count"], 1)
-		self.assertEqual(
-			analysis["owned_resources"],
-			[
-				{"path": "res://governance", "status": "unsafe"},
-				{"path": "res://missing.cfg", "status": "missing"},
-			],
-		)
-		self.assertEqual(analysis["owned_resource_reference_count"], 0)
-		self.assertEqual(analysis["unowned_reference_count"], 0)
-		self.assertEqual(analysis["advisory_reference_count"], 1)
-		self.assertEqual(
-			analysis["advisory_references"][0]["target_path"],
-			"res://missing.cfg",
-		)
-		self.assertIn("module_dependency_analysis_incomplete", {item["code"] for item in report["drift"]["issues"]})
-		self.assertEqual(validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"), [])
-
-	def test_contract_rejects_bare_or_overlapping_owned_resources(self) -> None:
-		self._set_modules([self._module("core")])
-		self._set_owned_resources(["res://"])
-
-		bare_result = load_contract(self.project_root)
-
-		self.assertFalse(bare_result["ok"])
-		self.assertTrue(any("owned_resources" in item["path"] for item in bare_result["issues"]))
-
-		contract_path = self.project_root / ".gf/project_contract.json"
-		contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		contract["architecture"]["owned_resources"] = []
-		contract["architecture"]["modules"][0]["roots"] = ["res://"]
-		contract_path.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
-		bare_module_result = load_contract(self.project_root)
-
-		self.assertFalse(bare_module_result["ok"])
-		self.assertTrue(any(".roots[0]" in item["path"] for item in bare_module_result["issues"]))
-
-		self._set_modules([self._module("core")])
-		self._set_owned_resources(["res://governance//rules.cfg"])
-		non_canonical_result = load_contract(self.project_root)
-
-		self.assertFalse(non_canonical_result["ok"])
-		self.assertIn("non_canonical_owned_resource_path", {item["code"] for item in non_canonical_result["issues"]})
-
-		self._set_owned_resources(["res://governance/line\nbreak.cfg"])
-		control_character_result = load_contract(self.project_root)
-		control_character_snapshot = snapshot.build_snapshot(self.project_root)
-
-		self.assertFalse(control_character_result["ok"])
-		self.assertTrue(any("owned_resources" in item["path"] for item in control_character_result["issues"]))
-		self.assertEqual(
-			validate_schema_file(control_character_snapshot, SCHEMA_ROOT / "project_snapshot.schema.json"),
-			[],
-		)
-
-		self._set_owned_resources(["res://Addons/GF/project.godot"])
-		framework_result = load_contract(self.project_root)
-
-		self.assertFalse(framework_result["ok"])
-		self.assertIn("framework_owned_resource", {item["code"] for item in framework_result["issues"]})
-
-		for unsafe_alias in (
-			"res://governance/*.cfg",
-			"res://governance/?.cfg",
-			"res://governance/[rules].cfg",
-			"res://addons./gf/plugin.cfg",
-			"res://addons/gf./plugin.cfg",
-			"res://addons/gf/plugin.cfg.",
-			"res://governance/data:stream",
-			"res://CON/settings.cfg",
-		):
-			with self.subTest(unsafe_alias=unsafe_alias):
-				self._set_owned_resources([unsafe_alias])
-				alias_result = load_contract(self.project_root)
-				self.assertFalse(alias_result["ok"])
-				self.assertTrue(
-					{item["code"] for item in alias_result["issues"]}.intersection({
-						"non_canonical_owned_resource_path",
-						"pattern_mismatch",
-					}),
-				)
-
-		self._set_owned_resources(["res://features/core/settings.cfg"])
-		overlap_result = load_contract(self.project_root)
-
-		self.assertFalse(overlap_result["ok"])
-		self.assertIn("ownership_resource_overlap", {item["code"] for item in overlap_result["issues"]})
-
-	def test_contract_rejects_owned_resources_and_adapter_roots_through_linked_parent(self) -> None:
-		self._set_modules([self._module("core")])
-		real_root = self.project_root / "governance-real"
-		real_root.mkdir()
-		(real_root / "rules.cfg").write_text("[rules]\n", encoding="utf-8")
-		linked_root = self.project_root / "governance-link"
-		create_directory_link_fixture(real_root, linked_root)
-		self._set_owned_resources(["res://governance-link/rules.cfg"])
-
-		owned_resource_result = load_contract(self.project_root)
-		report = snapshot.build_snapshot(self.project_root)
-
-		self.assertFalse(owned_resource_result["ok"])
-		self.assertIn("unsafe_project_path", {item["code"] for item in owned_resource_result["issues"]})
-		self.assertEqual(report["project"]["module_dependency_analysis"]["status"], "contract_invalid")
-		self.assertEqual(validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"), [])
-
-		self._set_owned_resources(["res://governance-real/rules.cfg"])
-		contract_path = self.project_root / ".gf/project_contract.json"
-		contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		contract["framework"]["adapter_boundaries"] = [{
-			"id": "governance_adapter",
-			"provider": "test",
-			"project_root": "res://governance-link",
-			"responsibility": "Test linked adapter boundary",
-		}]
-		contract_path.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
-
-		adapter_result = load_contract(self.project_root)
-
-		self.assertFalse(adapter_result["ok"])
-		self.assertIn("unsafe_project_path", {item["code"] for item in adapter_result["issues"]})
-
-	def test_contract_rejects_nonportable_or_reserved_ownership_roots(self) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		for unsafe_root, expected_code in (
-			("res://Addons/GF", "framework_ownership_root"),
-			("res://addons./gf", "non_canonical_ownership_root"),
-			("res://addons/gf.", "non_canonical_ownership_root"),
-			("res://CON", "non_canonical_ownership_root"),
-		):
-			with self.subTest(unsafe_root=unsafe_root):
-				contract = json.loads(contract_path.read_text(encoding="utf-8"))
-				contract["architecture"]["modules"] = [{
-					**self._module("unsafe"),
-					"roots": [unsafe_root],
-				}]
-				contract_path.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
-
-				result = load_contract(self.project_root)
-				report = snapshot.build_snapshot(self.project_root)
-
-				self.assertFalse(result["ok"])
-				self.assertIn(expected_code, {item["code"] for item in result["issues"]})
-				self.assertEqual(report["project"]["module_dependency_analysis"]["status"], "contract_invalid")
-
-		contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		contract["architecture"]["modules"] = []
-		contract["framework"]["adapter_boundaries"] = [{
-			"id": "unsafe_adapter",
-			"provider": "test",
-			"project_root": "res://Addons/GF",
-			"responsibility": "Must not alias the framework boundary",
-		}]
-		contract_path.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
-
-		adapter_result = load_contract(self.project_root)
-		self.assertFalse(adapter_result["ok"])
-		self.assertIn("framework_ownership_root", {item["code"] for item in adapter_result["issues"]})
-
 	def test_portable_ownership_path_identity_normalizes_case_and_unicode(self) -> None:
 		composed = "res://adapters/platform/Café/Provider.gdextension"
 		decomposed = "res://adapters/platform/cafe\u0301/provider.gdextension"
@@ -4646,198 +2662,10 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			"",
 		)
 
-	def test_dependency_core_rejects_reserved_framework_root_when_contract_is_prevalidated(self) -> None:
-		(self.project_root / "addons/gf/unsafe.gd").write_text(
-			"extends Node\n",
-			encoding="utf-8",
-		)
-		unsafe_module = {
-			**self._module("unsafe"),
-			"roots": ["res://Addons/GF"],
-		}
-		contract_data = {
-			"architecture": {
-				"modules": [unsafe_module],
-				"owned_resources": [],
-			},
-		}
-
-		analysis = dependencies.analyze_module_dependencies(
-			self.project_root,
-			contract_data,
-			contract_valid=True,
-		)
-
-		self.assertEqual(analysis["status"], "partial")
-		self.assertFalse(analysis["complete"])
-		self.assertEqual(analysis["scanned_file_count"], 0)
-		self.assertEqual(analysis["unsafe_path_count"], 1)
-		self.assertEqual(
-			dependencies.TargetOwnershipPlan([unsafe_module]).owner_of("res://Addons/GF/unsafe.gd"),
-			"",
-		)
-
-	def test_module_dependency_analysis_keeps_missing_module_roots_fail_closed(self) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		contract["architecture"]["modules"] = [self._module("missing")]
-		contract_path.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
-
-		analysis = snapshot.build_snapshot(self.project_root)["project"]["module_dependency_analysis"]
-
-		self.assertEqual(analysis["status"], "partial")
-		self.assertEqual(analysis["missing_root_count"], 1)
-
-	def test_module_dependency_analysis_enforces_forbidden_before_undeclared_edges(self) -> None:
-		self._set_modules([
-			self._module("core", forbidden=["shared"]),
-			self._module("shared"),
-		])
-		(self.project_root / "features/shared/shared_type.gd").write_text(
-			"class_name SharedType\nextends RefCounted\n",
-			encoding="utf-8",
-		)
-		(self.project_root / "features/core/use_shared.gd").write_text(
-			"extends Node\nvar value: SharedType\n",
-			encoding="utf-8",
-		)
-
-		forbidden_report = snapshot.build_snapshot(self.project_root)
-		forbidden_codes = {item["code"] for item in forbidden_report["drift"]["issues"]}
-		self.assertIn("forbidden_module_dependency", forbidden_codes)
-		self.assertNotIn("undeclared_module_dependency", forbidden_codes)
-
-		self._set_modules([self._module("core"), self._module("shared")])
-		undeclared_report = snapshot.build_snapshot(self.project_root)
-		undeclared_issues = [
-			item for item in undeclared_report["drift"]["issues"]
-			if item["code"] == "undeclared_module_dependency"
-		]
-		self.assertEqual(len(undeclared_issues), 1)
-		self.assertIn("res://features/core/use_shared.gd:2", undeclared_issues[0]["message"])
-
-	def test_module_dependency_analysis_ignores_comments_and_ordinary_strings(self) -> None:
-		self._set_modules([self._module("core"), self._module("shared")])
-		(self.project_root / "features/shared/shared_type.gd").write_text(
-			"class_name SharedType\nextends RefCounted\n",
-			encoding="utf-8",
-		)
-		(self.project_root / "features/core/no_dependency.gd").write_text(
-			'# SharedType\nvar label := "SharedType"\n',
-			encoding="utf-8",
-		)
-
-		analysis = snapshot.build_snapshot(self.project_root)["project"]["module_dependency_analysis"]
-
-		self.assertEqual(analysis["status"], "complete")
-		self.assertEqual(analysis["edges"], [])
-
-	def test_module_dependency_analysis_reports_observed_cycles_and_ambiguous_classes(self) -> None:
-		self._set_modules([self._module("first"), self._module("second")])
-		(self.project_root / "features/first/first_type.gd").write_text(
-			"class_name FirstType\nextends RefCounted\nvar peer: SecondType\n",
-			encoding="utf-8",
-		)
-		(self.project_root / "features/second/second_type.gd").write_text(
-			"class_name SecondType\nextends RefCounted\nvar peer: FirstType\n",
-			encoding="utf-8",
-		)
-
-		cycle_report = snapshot.build_snapshot(self.project_root)
-		self.assertEqual(
-			cycle_report["project"]["module_dependency_analysis"]["cycles"],
-			[["first", "second"]],
-		)
-		self.assertIn("observed_module_dependency_cycle", {item["code"] for item in cycle_report["drift"]["issues"]})
-
-		(self.project_root / "features/first/duplicate.gd").write_text(
-			"class_name SecondType\nextends RefCounted\n",
-			encoding="utf-8",
-		)
-		ambiguous_report = snapshot.build_snapshot(self.project_root)
-		analysis = ambiguous_report["project"]["module_dependency_analysis"]
-		self.assertEqual(analysis["status"], "partial")
-		self.assertEqual(analysis["ambiguous_class_name_count"], 1)
-		self.assertIn("ambiguous_project_class_name", {item["code"] for item in ambiguous_report["drift"]["issues"]})
-
-	def test_cycle_diagnostic_reports_members_without_implying_unobserved_edges(self) -> None:
-		self._set_modules([self._module(name) for name in ("a", "b", "c")])
-		for source, target in (("a", "c"), ("c", "b"), ("b", "a")):
-			(self.project_root / f"features/{source}/item.gd").write_text(
-				f'extends Node\nfunc sample():\n\treturn load("res://features/{target}/item.gd")\n', encoding="utf-8",
-			)
-		for cyclic in (True, False):
-			with self.subTest(cyclic=cyclic):
-				if not cyclic:
-					(self.project_root / "features/b/item.gd").write_text("extends Node\n", encoding="utf-8")
-				report = snapshot.build_snapshot(self.project_root)
-				graph = report["project"]["module_dependency_analysis"]
-				self.assertTrue(graph["complete"])
-				edges = {(edge["source_module"], edge["target_module"]) for edge in graph["edges"]}
-				self.assertEqual(edges, {("a", "c"), ("c", "b")} | ({("b", "a")} if cyclic else set()))
-				self.assertEqual(graph["cycles"], [["a", "b", "c"]] if cyclic else [])
-				messages = [item["message"] for item in report["drift"]["issues"] if item["code"] == "observed_module_dependency_cycle"]
-				self.assertEqual(messages, ["Observed module dependency cycle members: a, b, c."] if cyclic else [])
-
-	def test_issue_96_dependency_budget_truncation_is_partial(self) -> None:
-		self._set_modules([self._module("core"), self._module("shared")])
-		(self.project_root / "features/core/a.gd").write_text("extends Node\n", encoding="utf-8")
-		(self.project_root / "features/shared/b.gd").write_text("extends Node\n", encoding="utf-8")
-
-		with mock.patch.object(dependencies, "MAX_DEPENDENCY_FILES", 1):
-			report = snapshot.build_snapshot(self.project_root)
-
-		analysis = report["project"]["module_dependency_analysis"]
-		self.assertEqual(analysis["status"], "partial")
-		self.assertFalse(analysis["complete"])
-		self.assertTrue(analysis["truncated"])
-		self.assertIn("module_dependency_analysis_incomplete", {item["code"] for item in report["drift"]["issues"]})
-		self.assertEqual(
-			validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"),
-			[],
-		)
-
-	def test_issue_96_declared_generated_output_file_literal_remains_high_confidence(self) -> None:
-		modules = [
-			self._module("tools", allowed=["generated_report"]),
-			self._module(
-				"generated_report",
-				ownership="generated",
-				root="res://generated/report.json",
-			),
-		]
-		tools_root = self.project_root / "features/tools"
-		tools_root.mkdir(parents=True)
-		(tools_root / "writer.gd").write_text(
-			"extends Node\n"
-			'const OUTPUT := "res://generated/report.json"\n'
-			'const ADJACENT := "res://generated/report.json.bak"\n',
-			encoding="utf-8",
-		)
-
-		analysis = dependencies.analyze_module_dependencies(
-			self.project_root,
-			self._issue_96_dependency_contract(modules, []),
-			contract_valid=True,
-		)
-
-		self.assertEqual(analysis["status"], "complete")
-		self.assertEqual(len(analysis["edges"]), 1)
-		self.assertEqual(analysis["edges"][0]["source_module"], "tools")
-		self.assertEqual(analysis["edges"][0]["target_module"], "generated_report")
-		self.assertEqual(analysis["edges"][0]["kinds"], ["generated_output"])
-		self.assertEqual(analysis["edges"][0]["reference_count"], 1)
-		self.assertEqual(analysis["unowned_reference_count"], 0)
-		self.assertEqual(analysis["advisory_reference_count"], 1)
-		self.assertEqual(
-			analysis["advisory_references"][0]["target_path"],
-			"res://generated/report.json.bak",
-		)
-
 	def test_issue_122_protocol_versions_are_frozen(self) -> None:
 		self.assertEqual(
 			(TOOL_VERSION, SNAPSHOT_SCHEMA_VERSION, CONTRACT_SCHEMA_VERSION),
-			("10.0.0", 10, 6),
+			("11.0.0", 11, 6),
 		)
 
 	def test_issue_122_schema_identifiers_and_closed_protocol_enums_are_frozen(self) -> None:
@@ -4850,44 +2678,16 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		)
 		self.assertEqual(
 			(snapshot_schema["$id"], snapshot_schema["properties"]["schema_version"]["const"]),
-			("https://gf-framework.dev/schemas/project-snapshot-v10.json", 10),
+			("https://gf-framework.dev/schemas/project-snapshot-v11.json", 11),
 		)
 		self.assertEqual(
 			snapshot_schema["properties"]["contract"]["properties"]
 			["current_schema_version"]["const"],
 			6,
 		)
-		path_role_schema = (
-			contract_schema["properties"]["architecture"]["properties"]["path_roles"]
-			["items"]
-		)
-		source_domain_schema = (
-			contract_schema["properties"]["architecture"]["properties"]["source_domains"]
-			["items"]
-		)
-		analysis_schema = (
-			snapshot_schema["properties"]["project"]["properties"]
-			["module_dependency_analysis"]
-		)
-		api_policy_schema = (
-			snapshot_schema["properties"]["project"]["properties"]
-			["api_package_policy_analysis"]
-		)
 		documentation_schema = (
 			snapshot_schema["properties"]["project"]["properties"]
 			["documentation_reference_analysis"]
-		)
-		self.assertEqual(
-			set(path_role_schema["properties"]["role"]["enum"]),
-			{"scan_root", "test_fixture", "optional_input"},
-		)
-		self.assertEqual(
-			set(source_domain_schema["properties"]["domain"]["enum"]),
-			{"runtime", "test", "tool", "editor"},
-		)
-		self.assertEqual(
-			set(api_policy_schema["properties"]["status"]["enum"]),
-			{"contract_invalid", "catalog_invalid", "complete", "partial"},
 		)
 		self.assertEqual(
 			set(documentation_schema["properties"]["status"]["enum"]),
@@ -4904,1091 +2704,6 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			),
 			{"unknown_owner", "unknown_member"},
 		)
-		self.assertEqual(
-			set(
-				api_policy_schema["properties"]["actionable_observations"]["items"]
-				["properties"]["policy"]["enum"]
-			),
-			{"outside_policy", "forbidden"},
-		)
-		self.assertEqual(
-			set(analysis_schema["properties"]["status"]["enum"]),
-			{"not_configured", "contract_invalid", "complete", "partial"},
-		)
-		self.assertEqual(
-			set(
-				analysis_schema["properties"]["advisory_references"]["items"]
-				["properties"]["source_domain"]["enum"]
-			),
-			{"project", "test"},
-		)
-		self.assertEqual(
-			set(
-				analysis_schema["properties"]["path_role_references"]["items"]
-				["properties"]["source_domain"]["enum"]
-			),
-			{"project", "test"},
-		)
-		self.assertEqual(
-			analysis_schema["properties"]["path_roles"]["items"]["properties"]
-			["covered_modules"]["maxItems"],
-			160,
-		)
-		self.assertEqual(
-			set(
-				analysis_schema["properties"]["edges"]["items"]["properties"]
-				["kinds"]["items"]["enum"]
-			),
-			{
-				"class_name",
-				"resource_load",
-				"resource_field",
-				"shader_include",
-				"generated_output",
-			},
-		)
-
-	def test_issue_96_fixture_shapes_and_canonical_hashes_are_stable(self) -> None:
-		contract = json.loads(ISSUE_96_CONTRACT_FIXTURE_PATH.read_text(encoding="utf-8"))
-		analysis = json.loads(ISSUE_96_ANALYSIS_FIXTURE_PATH.read_text(encoding="utf-8"))
-		path_roles = contract["architecture"]["path_roles"]
-		expected_analysis_fields = {
-			"status",
-			"complete",
-			"truncated",
-			"supported_extensions",
-			"scanned_file_count",
-			"scanned_byte_count",
-			"oversized_file_count",
-			"unreadable_file_count",
-			"missing_root_count",
-			"unsafe_path_count",
-			"declared_owned_resource_count",
-			"missing_owned_resource_count",
-			"unsafe_owned_resource_count",
-			"owned_resources",
-			"owned_resource_reference_count",
-			"owned_resource_references_truncated",
-			"owned_resource_references",
-			"declared_path_role_count",
-			"partial_path_role_count",
-			"path_roles",
-			"path_role_reference_count",
-			"path_role_references_truncated",
-			"path_role_references",
-			"path_role_dependency_violation_count",
-			"path_role_dependency_violations_truncated",
-			"path_role_dependency_violations",
-			"advisory_reference_count",
-			"advisory_references_truncated",
-			"advisory_references",
-			"unowned_reference_count",
-			"unowned_references_truncated",
-			"unowned_references",
-			"module_file_counts",
-			"ambiguous_class_name_count",
-			"ambiguous_class_names_truncated",
-			"ambiguous_class_names",
-			"edges",
-			"cycles",
-		}
-
-		self.assertEqual(contract["schema_version"], 3)
-		self.assertEqual(
-			contract["framework"]["adapter_boundaries"],
-			[{
-				"id": "platform_adapter",
-				"provider": "fixture",
-				"project_root": "res://features/platform_adapter",
-				"responsibility": "Issue #96 Adapter coverage fixture.",
-			}],
-		)
-		self.assertEqual(
-			path_roles,
-			[
-				{"path": "res://features", "role": "scan_root"},
-				{"path": "res://tests/fixtures", "role": "test_fixture"},
-				{"path": "res://config/local.override.json", "role": "optional_input"},
-			],
-		)
-		self.assertTrue(all(set(item) == {"path", "role"} for item in path_roles))
-		self.assertEqual(set(analysis), expected_analysis_fields)
-		self.assertEqual(
-			{item["role"] for item in analysis["path_roles"]},
-			{"scan_root", "test_fixture", "optional_input"},
-		)
-		scan_root_record = next(
-			item for item in analysis["path_roles"] if item["role"] == "scan_root"
-		)
-		self.assertEqual(
-			scan_root_record["covered_modules"],
-			["core", "platform_adapter", "shared"],
-		)
-		self.assertTrue(
-			all(
-				set(item) == {"path", "role", "status", "exists", "covered_modules"}
-				for item in analysis["path_roles"]
-			),
-		)
-		self.assertTrue(
-			all(
-				set(item) == {"source_path", "target_path", "source_domain", "role", "line"}
-				for item in analysis["path_role_references"]
-			),
-		)
-		self.assertTrue(
-			all(
-				set(item) == {"source_path", "target_path", "source_domain", "line"}
-				for item in analysis["advisory_references"]
-			),
-		)
-		self.assertTrue(
-			all(
-				set(item) == {
-					"source_path",
-					"source_module",
-					"target_path",
-					"target_module",
-					"line",
-				}
-				for item in analysis["path_role_dependency_violations"]
-			),
-		)
-		self.assertEqual(
-			paths.sha256_json(contract),
-			"88fc9b137f8f16781d2f1686ade03e19e92830fd66a14c5718c320c3c39fcce0",
-		)
-		self.assertEqual(
-			paths.sha256_json(analysis),
-			"995801eb1ced29b037407768db7e60e2adb9a88f2e79184b91d75d3514d0725d",
-		)
-
-	def test_issue_96_v3_contract_requires_migration_while_v6_analysis_remains_embeddable(self) -> None:
-		contract = json.loads(ISSUE_96_CONTRACT_FIXTURE_PATH.read_text(encoding="utf-8"))
-		analysis = json.loads(ISSUE_96_ANALYSIS_FIXTURE_PATH.read_text(encoding="utf-8"))
-		report = snapshot.build_snapshot(self.project_root)
-		report["project"]["module_dependency_analysis"] = analysis
-
-		with self.subTest(fixture="contract_v3"):
-			issues = validate_schema_file(contract, SCHEMA_ROOT / "project_contract.schema.json")
-			self.assertIn("const_mismatch", {item["code"] for item in issues})
-			self.assertIn("missing_required", {item["code"] for item in issues})
-		with self.subTest(fixture="snapshot_v6"):
-			self.assertEqual(
-				validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"),
-				[],
-			)
-
-	def test_issue_96_schemas_keep_roles_and_source_domains_closed(self) -> None:
-		contract = json.loads(ISSUE_96_CONTRACT_FIXTURE_PATH.read_text(encoding="utf-8"))
-		unknown_role = copy.deepcopy(contract)
-		unknown_role["architecture"]["path_roles"][0]["role"] = "ignore"
-		role_metadata = copy.deepcopy(contract)
-		role_metadata["architecture"]["path_roles"][0]["glob"] = "**/*.gd"
-
-		unknown_role_issues = validate_schema_file(
-			unknown_role,
-			SCHEMA_ROOT / "project_contract.schema.json",
-		)
-		metadata_issues = validate_schema_file(
-			role_metadata,
-			SCHEMA_ROOT / "project_contract.schema.json",
-		)
-
-		self.assertIn(
-			("enum_mismatch", "$.architecture.path_roles[0].role"),
-			{(item["code"], item["path"]) for item in unknown_role_issues},
-		)
-		self.assertIn(
-			("unknown_field", "$.architecture.path_roles[0].glob"),
-			{(item["code"], item["path"]) for item in metadata_issues},
-		)
-
-		analysis = json.loads(ISSUE_96_ANALYSIS_FIXTURE_PATH.read_text(encoding="utf-8"))
-		analysis["advisory_references"][0]["source_domain"] = "runtime"
-		report = snapshot.build_snapshot(self.project_root)
-		report["schema_version"] = 6
-		report["generator_version"] = "6.0.0"
-		report["contract"]["current_schema_version"] = 3
-		report["project"]["module_dependency_analysis"] = analysis
-		domain_issues = validate_schema_file(
-			report,
-			SCHEMA_ROOT / "project_snapshot.schema.json",
-		)
-
-		self.assertIn(
-			(
-				"enum_mismatch",
-				"$.project.module_dependency_analysis.advisory_references[0].source_domain",
-			),
-			{(item["code"], item["path"]) for item in domain_issues},
-		)
-
-	def test_issue_96_contract_rejects_noncanonical_reserved_or_overlapping_path_roles(self) -> None:
-		base = json.loads(ISSUE_96_CONTRACT_FIXTURE_PATH.read_text(encoding="utf-8"))
-		framework = base["framework"]
-		required = framework.pop("required_packages")
-		optional = framework.pop("optional_packages")
-		forbidden = framework.pop("forbidden_packages")
-		framework["package_presence"] = {"required": required, "forbidden": forbidden}
-		framework["package_usage"] = {"allowed": sorted(set(required) | set(optional)), "forbidden": forbidden.copy()}
-		base["schema_version"] = CONTRACT_SCHEMA_VERSION
-		base["architecture"]["source_domains"] = []
-		base["architecture"]["documentation_roots"] = []
-		for relative in (
-			"features/core",
-			"features/platform_adapter",
-			"features/shared",
-			"tests/verification",
-			"tests/fixtures",
-		):
-			(self.project_root / relative).mkdir(parents=True, exist_ok=True)
-
-		base_issues = validate_contract_data(base, self.project_root)
-		self.assertEqual(
-			[item for item in base_issues if item["severity"] == "error"],
-			[],
-			base_issues,
-		)
-
-		fixtures: list[tuple[str, dict[str, Any], str, str]] = []
-		duplicate = copy.deepcopy(base)
-		duplicate["architecture"]["path_roles"].append(
-			copy.deepcopy(duplicate["architecture"]["path_roles"][0])
-		)
-		fixtures.append(("exact_duplicate", duplicate, "duplicate_item", "$.architecture.path_roles"))
-		same_path = copy.deepcopy(base)
-		same_path["architecture"]["path_roles"].append({
-			"path": "res://features",
-			"role": "test_fixture",
-		})
-		fixtures.append(("same_path", same_path, "path_role_overlap", "$.architecture.path_roles"))
-		portable_alias = copy.deepcopy(base)
-		portable_alias["architecture"]["path_roles"].append({
-			"path": "res://FEATURES",
-			"role": "scan_root",
-		})
-		fixtures.append(("portable_alias", portable_alias, "path_role_overlap", "$.architecture.path_roles"))
-		unicode_alias = copy.deepcopy(base)
-		unicode_alias["architecture"]["path_roles"][1]["path"] = "res://tests/Café"
-		unicode_alias["architecture"]["path_roles"].append({
-			"path": "res://tests/cafe\u0301",
-			"role": "scan_root",
-		})
-		fixtures.append(("unicode_alias", unicode_alias, "path_role_overlap", "$.architecture.path_roles"))
-		ancestor = copy.deepcopy(base)
-		ancestor["architecture"]["path_roles"].append({
-			"path": "res://tests",
-			"role": "scan_root",
-		})
-		fixtures.append(("ancestor", ancestor, "path_role_overlap", "$.architecture.path_roles"))
-		traversal = copy.deepcopy(base)
-		traversal["architecture"]["path_roles"][0]["path"] = "res://features/../features"
-		fixtures.append((
-			"traversal",
-			traversal,
-			"non_canonical_path_role_path",
-			"$.architecture.path_roles[0].path",
-		))
-		reserved = copy.deepcopy(base)
-		reserved["architecture"]["path_roles"][0]["path"] = "res://Addons/GF"
-		fixtures.append((
-			"reserved",
-			reserved,
-			"framework_path_role",
-			"$.architecture.path_roles[0].path",
-		))
-		wildcard = copy.deepcopy(base)
-		wildcard["architecture"]["path_roles"][0]["path"] = "res://features/*.gd"
-		fixtures.append((
-			"wildcard",
-			wildcard,
-			"non_canonical_path_role_path",
-			"$.architecture.path_roles[0].path",
-		))
-
-		for name, candidate, expected_code, expected_path in fixtures:
-			with self.subTest(name=name):
-				issues = validate_contract_data(candidate, self.project_root)
-				self.assertIn(
-					(expected_code, expected_path),
-					{(item["code"], item["path"]) for item in issues},
-					issues,
-				)
-
-	def test_issue_96_known_resource_apis_and_resource_fields_are_high_confidence(self) -> None:
-		modules = [
-			self._module("core", allowed=["shared"]),
-			self._module("shared"),
-		]
-		self._set_modules(modules)
-		(self.project_root / "features/shared/data.tres").write_text(
-			"[gd_resource format=3]\n",
-			encoding="utf-8",
-		)
-		(self.project_root / "features/core/main.gd").write_text(
-			"extends Node\n"
-			'const PRELOADED = preload("res://features/shared/data.tres")\n'
-			'var loaded = load("res://features/shared/data.tres")\n'
-			'var direct = ResourceLoader.load("res://features/shared/data.tres")\n'
-			'var request = ResourceLoader.load_threaded_request("res://features/shared/data.tres")\n'
-			'var threaded = ResourceLoader.load_threaded_get("res://features/shared/data.tres")\n'
-			'var custom = custom_loader.load("res://features/shared/data.tres")\n'
-			'const LABEL := "res://features/shared/advisory.tres"\n'
-			'const HELP := "res://docs/help.txt"\n',
-			encoding="utf-8",
-		)
-		(self.project_root / "features/core/scene.tscn").write_text(
-			"[gd_scene load_steps=2 format=3]\n"
-			'[ext_resource type="Resource" path="res://features/shared/data.tres" id="1"]\n'
-			'[node name="Core" type="Node"]\n'
-			'metadata/advisory = "res://docs/scene-note.txt"\n',
-			encoding="utf-8",
-		)
-		contract = self._issue_96_dependency_contract(modules, [])
-
-		analysis = dependencies.analyze_module_dependencies(
-			self.project_root,
-			contract,
-			contract_valid=True,
-		)
-		edge = analysis["edges"][0]
-
-		self.assertEqual(analysis["status"], "complete")
-		self.assertTrue(analysis["complete"])
-		self.assertEqual(len(analysis["edges"]), 1)
-		self.assertEqual((edge["source_module"], edge["target_module"]), ("core", "shared"))
-		self.assertEqual(edge["reference_count"], 6)
-		self.assertEqual(edge["kinds"], ["resource_field", "resource_load"])
-		self.assertEqual(
-			[item["kind"] for item in edge["evidence"]].count("resource_load"),
-			5,
-		)
-		self.assertEqual(
-			[item["kind"] for item in edge["evidence"]].count("resource_field"),
-			1,
-		)
-		self.assertEqual(analysis["unowned_reference_count"], 0)
-		self.assertEqual(analysis["advisory_reference_count"], 4)
-		self.assertEqual(
-			[item["target_path"] for item in analysis["advisory_references"]],
-			[
-				"res://features/shared/data.tres",
-				"res://features/shared/advisory.tres",
-				"res://docs/help.txt",
-				"res://docs/scene-note.txt",
-			],
-		)
-		self.assertTrue(
-			all(item["source_domain"] == "project" for item in analysis["advisory_references"])
-		)
-
-	def test_issue_96_shader_includes_are_high_confidence_only_for_exact_directives(self) -> None:
-		self._set_modules([
-			self._module("core", allowed=["shared"]),
-			self._module("shared"),
-		])
-		shared_root = self.project_root / "features/shared"
-		for name in ("common.gdshaderinc", "nested.gdshaderinc"):
-			(shared_root / name).write_text("#define GF_SHARED 1\n", encoding="utf-8")
-		(self.project_root / "features/core/effect.gdshader").write_text(
-			"shader_type canvas_item;\n"
-			'  #include  "res://features/shared/common.gdshaderinc"\n'
-			'// #include "res://features/shared/commented.gdshaderinc"\n'
-			'/* #include "res://features/shared/block-commented.gdshaderinc" */\n'
-			'#define GF_PATH "res://features/shared/macro-value.gdshaderinc"\n'
-			'#include_suffix "res://features/shared/not-an-include.gdshaderinc"\n'
-			"#include 'res://features/shared/single-quoted.gdshaderinc'\n",
-			encoding="utf-8",
-		)
-		(self.project_root / "features/core/bridge.gdshaderinc").write_text(
-			'#include "res://features/shared/nested.gdshaderinc"\n',
-			encoding="utf-8",
-		)
-
-		report = snapshot.build_snapshot(self.project_root)
-		analysis = report["project"]["module_dependency_analysis"]
-		edge = analysis["edges"][0]
-
-		self.assertEqual(analysis["status"], "complete")
-		self.assertTrue(analysis["complete"])
-		self.assertEqual(len(analysis["edges"]), 1)
-		self.assertEqual((edge["source_module"], edge["target_module"]), ("core", "shared"))
-		self.assertEqual(edge["reference_count"], 2)
-		self.assertEqual(edge["kinds"], ["shader_include"])
-		self.assertEqual(
-			[
-				(item["source_path"], item["target_path"], item["kind"])
-				for item in edge["evidence"]
-			],
-			[
-				(
-					"res://features/core/bridge.gdshaderinc",
-					"res://features/shared/nested.gdshaderinc",
-					"shader_include",
-				),
-				(
-					"res://features/core/effect.gdshader",
-					"res://features/shared/common.gdshaderinc",
-					"shader_include",
-				),
-			],
-		)
-		self.assertEqual(analysis["unowned_reference_count"], 0)
-		self.assertEqual(
-			[item["target_path"] for item in analysis["advisory_references"]],
-			[
-				"res://features/shared/macro-value.gdshaderinc",
-				"res://features/shared/not-an-include.gdshaderinc",
-				"res://features/shared/single-quoted.gdshaderinc",
-			],
-		)
-		self.assertTrue(report["drift"]["ok"], report["drift"])
-		self.assertEqual(
-			validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"),
-			[],
-		)
-
-	def test_issue_96_shader_include_edges_enforce_module_dependency_policy(self) -> None:
-		self._set_modules([self._module("core"), self._module("shared")])
-		(self.project_root / "features/shared/policy.gdshaderinc").write_text(
-			"#define GF_POLICY 1\n",
-			encoding="utf-8",
-		)
-		(self.project_root / "features/core/policy.gdshader").write_text(
-			"shader_type canvas_item;\n"
-			'#include "res://features/shared/policy.gdshaderinc"\n',
-			encoding="utf-8",
-		)
-		cases = (
-			("allowed", self._module("core", allowed=["shared"]), ""),
-			("undeclared", self._module("core"), "undeclared_module_dependency"),
-			(
-				"forbidden",
-				self._module("core", forbidden=["shared"]),
-				"forbidden_module_dependency",
-			),
-		)
-
-		for name, core_module, expected_code in cases:
-			with self.subTest(name=name):
-				self._set_modules([core_module, self._module("shared")])
-				report = snapshot.build_snapshot(self.project_root)
-				analysis = report["project"]["module_dependency_analysis"]
-				drift_codes = {item["code"] for item in report["drift"]["issues"]}
-
-				self.assertEqual(analysis["edges"][0]["kinds"], ["shader_include"])
-				self.assertEqual(analysis["edges"][0]["reference_count"], 1)
-				if expected_code:
-					self.assertIn(expected_code, drift_codes)
-				else:
-					self.assertNotIn("undeclared_module_dependency", drift_codes)
-					self.assertNotIn("forbidden_module_dependency", drift_codes)
-				if name == "forbidden":
-					self.assertNotIn("undeclared_module_dependency", drift_codes)
-
-	def test_issue_96_advisory_strings_do_not_enter_dependency_closure_or_fail_clean(self) -> None:
-		self._set_modules([self._module("core"), self._module("shared")])
-		(self.project_root / "features/shared/data.tres").write_text(
-			"[gd_resource format=3]\n",
-			encoding="utf-8",
-		)
-		(self.project_root / "features/core/labels.gd").write_text(
-			"extends Node\n"
-			'const SHARED_LABEL := "res://features/shared/data.tres"\n'
-			'const HELP_LABEL := "res://docs/help.txt"\n',
-			encoding="utf-8",
-		)
-
-		report = snapshot.build_snapshot(self.project_root)
-		analysis = report["project"]["module_dependency_analysis"]
-		drift_codes = {item["code"] for item in report["drift"]["issues"]}
-
-		self.assertEqual(analysis["status"], "complete")
-		self.assertTrue(analysis["complete"])
-		self.assertEqual(analysis["edges"], [])
-		self.assertEqual(analysis["unowned_reference_count"], 0)
-		self.assertEqual(analysis["advisory_reference_count"], 2)
-		self.assertNotIn("undeclared_module_dependency", drift_codes)
-		self.assertNotIn("unowned_project_resource_reference", drift_codes)
-		self.assertTrue(report["drift"]["ok"], report["drift"])
-		self.assertEqual(
-			validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"),
-			[],
-		)
-
-	def test_issue_96_reserved_framework_references_stay_out_of_all_project_observations(self) -> None:
-		modules = [self._module("core")]
-		self._set_modules(modules)
-		(self.project_root / "features/core/framework_paths.gd").write_text(
-			"extends Node\n"
-			'const ROOT = preload("res://addons/gf")\n'
-			'var plugin = load("res://ADDONS/GF/plugin.cfg")\n'
-			'var catalog = ResourceLoader.load("res://AdDoNs/Gf/knowledge/api_index.json")\n'
-			'const ORDINARY := "res://addons/gf/plugin.cfg"\n',
-			encoding="utf-8",
-		)
-
-		analysis = dependencies.analyze_module_dependencies(
-			self.project_root,
-			self._issue_96_dependency_contract(modules, []),
-			contract_valid=True,
-		)
-
-		self.assertEqual(analysis["status"], "complete")
-		self.assertEqual(analysis["edges"], [])
-		self.assertEqual(analysis["unowned_reference_count"], 0)
-		self.assertIn("advisory_reference_count", analysis)
-		self.assertIn("path_role_reference_count", analysis)
-		self.assertEqual(analysis["advisory_reference_count"], 0)
-		self.assertEqual(analysis["path_role_reference_count"], 0)
-
-	def test_issue_96_scan_root_requires_an_existing_directory_with_closed_ownership(self) -> None:
-		modules = [
-			self._module("core"),
-			self._module("shared"),
-			self._module("verification", allowed=["core", "shared"], root="res://tests/verification"),
-		]
-		self._set_modules(modules)
-		(self.project_root / "features/core/main.gd").write_text("extends Node\n", encoding="utf-8")
-		(self.project_root / "features/shared/data.tres").write_text(
-			"[gd_resource format=3]\n",
-			encoding="utf-8",
-		)
-		(self.project_root / "tests/verification/test_scan.gd").write_text(
-			'extends Node\nconst ROOT := "res://features"\n',
-			encoding="utf-8",
-		)
-		contract = self._issue_96_dependency_contract(
-			modules,
-			[{"path": "res://features", "role": "scan_root"}],
-		)
-
-		analysis = dependencies.analyze_module_dependencies(
-			self.project_root,
-			contract,
-			contract_valid=True,
-		)
-
-		self.assertEqual(analysis["status"], "complete")
-		self.assertTrue(analysis["complete"])
-		self.assertIn("path_roles", analysis)
-		self.assertIn("path_role_references", analysis)
-		self.assertEqual(
-			analysis["path_roles"],
-			[{
-				"path": "res://features",
-				"role": "scan_root",
-				"status": "complete",
-				"exists": True,
-				"covered_modules": ["core", "shared"],
-			}],
-		)
-		self.assertEqual(
-			analysis["path_role_references"],
-			[{
-				"source_path": "res://tests/verification/test_scan.gd",
-				"target_path": "res://features",
-				"source_domain": "test",
-				"role": "scan_root",
-				"line": 2,
-			}],
-		)
-		self.assertEqual(analysis["advisory_reference_count"], 0)
-		self.assertEqual(analysis["edges"], [])
-		self.assertEqual(analysis["path_role_dependency_violation_count"], 0)
-		self.assertEqual(analysis["path_role_dependency_violations"], [])
-
-		missing = dependencies.analyze_module_dependencies(
-			self.project_root,
-			self._issue_96_dependency_contract(
-				modules,
-				[{"path": "res://missing-scan-root", "role": "scan_root"}],
-			),
-			contract_valid=True,
-		)
-		self.assertEqual(missing["status"], "partial")
-		self.assertFalse(missing["complete"])
-		self.assertFalse(missing["path_roles"][0]["exists"])
-		self.assertEqual(missing["path_roles"][0]["status"], "partial")
-
-		(self.project_root / "scan-root.txt").write_text("not a directory\n", encoding="utf-8")
-		wrong_kind = dependencies.analyze_module_dependencies(
-			self.project_root,
-			self._issue_96_dependency_contract(
-				modules,
-				[{"path": "res://scan-root.txt", "role": "scan_root"}],
-			),
-			contract_valid=True,
-		)
-		self.assertEqual(wrong_kind["status"], "partial")
-		self.assertFalse(wrong_kind["complete"])
-
-		orphan_root = self.project_root / "features/orphan"
-		orphan_root.mkdir()
-		(orphan_root / "unowned.json").write_text("{}\n", encoding="utf-8")
-		orphan = dependencies.analyze_module_dependencies(
-			self.project_root,
-			contract,
-			contract_valid=True,
-		)
-		self.assertEqual(orphan["status"], "partial")
-		self.assertFalse(orphan["complete"])
-		self.assertEqual(orphan["partial_path_role_count"], 1)
-		self.assertEqual(orphan["path_roles"][0]["status"], "partial")
-
-	def test_issue_96_scan_root_requires_allowed_covered_modules_with_bounded_evidence(self) -> None:
-		modules = [
-			self._module("core"),
-			self._module("shared"),
-			self._module("verification", root="res://tests/verification"),
-		]
-		self._set_modules(modules)
-		adapter = self._adapter("platform_adapter")
-		adapter["project_root"] = "res://features/platform_adapter"
-		self._set_adapter_boundaries([adapter])
-		(self.project_root / "features/core/main.gd").write_text("extends Node\n", encoding="utf-8")
-		(self.project_root / "features/shared/data.tres").write_text(
-			"[gd_resource format=3]\n",
-			encoding="utf-8",
-		)
-		adapter_root = self.project_root / "features/platform_adapter"
-		adapter_root.mkdir(parents=True)
-		(adapter_root / "client.gd").write_text("extends RefCounted\n", encoding="utf-8")
-		(self.project_root / "tests/verification/test_scan.gd").write_text(
-			'extends Node\nconst ROOT := "res://features"\n',
-			encoding="utf-8",
-		)
-		path_roles = [{"path": "res://features", "role": "scan_root"}]
-		contract = self._issue_96_dependency_contract(modules, path_roles)
-		contract["framework"]["adapter_boundaries"] = [adapter]
-		allowed_modules = [
-			self._module("core"),
-			self._module("shared"),
-			self._module(
-				"verification",
-				allowed=["core", "platform_adapter", "shared"],
-				root="res://tests/verification",
-			),
-		]
-		allowed_contract = self._issue_96_dependency_contract(allowed_modules, path_roles)
-		allowed_contract["framework"]["adapter_boundaries"] = [adapter]
-		allowed_analysis = dependencies.analyze_module_dependencies(
-			self.project_root,
-			allowed_contract,
-			contract_valid=True,
-		)
-
-		analysis = dependencies.analyze_module_dependencies(
-			self.project_root,
-			contract,
-			contract_valid=True,
-		)
-
-		self.assertEqual(allowed_analysis["status"], "complete")
-		self.assertEqual(
-			allowed_analysis["path_roles"][0]["covered_modules"],
-			["core", "platform_adapter", "shared"],
-		)
-		self.assertEqual(allowed_analysis["path_role_dependency_violation_count"], 0)
-		self.assertEqual(analysis["status"], "complete")
-		self.assertTrue(analysis["complete"])
-		self.assertEqual(analysis["edges"], [])
-		self.assertEqual(analysis["path_role_reference_count"], 1)
-		self.assertEqual(
-			analysis["path_roles"][0]["covered_modules"],
-			["core", "platform_adapter", "shared"],
-		)
-		self.assertEqual(analysis["path_role_dependency_violation_count"], 3)
-		self.assertFalse(analysis["path_role_dependency_violations_truncated"])
-		self.assertEqual(
-			analysis["path_role_dependency_violations"],
-			[
-				{
-					"source_path": "res://tests/verification/test_scan.gd",
-					"source_module": "verification",
-					"target_path": "res://features",
-					"target_module": "core",
-					"line": 2,
-				},
-				{
-					"source_path": "res://tests/verification/test_scan.gd",
-					"source_module": "verification",
-					"target_path": "res://features",
-					"target_module": "platform_adapter",
-					"line": 2,
-				},
-				{
-					"source_path": "res://tests/verification/test_scan.gd",
-					"source_module": "verification",
-					"target_path": "res://features",
-					"target_module": "shared",
-					"line": 2,
-				},
-			],
-		)
-		contract_path = self.project_root / ".gf/project_contract.json"
-		project_contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		project_contract["architecture"]["path_roles"] = path_roles
-		contract_path.write_text(
-			json.dumps(project_contract, ensure_ascii=False),
-			encoding="utf-8",
-		)
-
-		with mock.patch.object(
-			dependencies,
-			"MAX_PATH_ROLE_DEPENDENCY_VIOLATION_EVIDENCE",
-			1,
-		):
-			bounded = dependencies.analyze_module_dependencies(
-				self.project_root,
-				contract,
-				contract_valid=True,
-			)
-			bounded_report = snapshot.build_snapshot(self.project_root)
-		self.assertEqual(bounded["path_role_dependency_violation_count"], 3)
-		self.assertTrue(bounded["path_role_dependency_violations_truncated"])
-		self.assertEqual(len(bounded["path_role_dependency_violations"]), 1)
-		self.assertEqual(
-			bounded["path_role_dependency_violations"][0]["target_module"],
-			"core",
-		)
-		bounded_drift_issues = [
-			item
-			for item in bounded_report["drift"]["issues"]
-			if item["code"] == "undeclared_scan_root_dependency"
-		]
-		self.assertFalse(bounded_report["drift"]["ok"])
-		self.assertEqual(len(bounded_drift_issues), 2)
-		self.assertEqual(
-			validate_schema_file(bounded_report, SCHEMA_ROOT / "project_snapshot.schema.json"),
-			[],
-		)
-
-		report = snapshot.build_snapshot(self.project_root)
-		drift_issues = [
-			item
-			for item in report["drift"]["issues"]
-			if item["code"] == "undeclared_scan_root_dependency"
-		]
-
-		self.assertEqual(report["project"]["module_dependency_analysis"]["status"], "complete")
-		self.assertFalse(report["drift"]["ok"])
-		self.assertEqual(len(drift_issues), 3)
-		self.assertTrue(all(item["severity"] == "error" for item in drift_issues))
-		self.assertEqual(
-			validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"),
-			[],
-		)
-
-	def test_issue_96_scan_root_descendant_link_is_partial(self) -> None:
-		modules = [self._module("core"), self._module("shared")]
-		self._set_modules(modules)
-		(self.project_root / "features/core/main.gd").write_text("extends Node\n", encoding="utf-8")
-		(self.project_root / "features/shared/data.tres").write_text(
-			"[gd_resource format=3]\n",
-			encoding="utf-8",
-		)
-		real_root = self.project_root / "scan-link-target"
-		real_root.mkdir()
-		(real_root / "unowned.json").write_text("{}\n", encoding="utf-8")
-		linked_root = self.project_root / "features/linked"
-		create_directory_link_fixture(real_root, linked_root)
-		try:
-			analysis = dependencies.analyze_module_dependencies(
-				self.project_root,
-				self._issue_96_dependency_contract(
-					modules,
-					[{"path": "res://features", "role": "scan_root"}],
-				),
-				contract_valid=True,
-			)
-		finally:
-			if os.path.lexists(linked_root):
-				if os.name == "nt":
-					linked_root.rmdir()
-				else:
-					linked_root.unlink()
-
-		self.assertEqual(analysis["status"], "partial")
-		self.assertFalse(analysis["complete"])
-		self.assertEqual(analysis["path_roles"][0]["status"], "partial")
-
-	def test_issue_96_test_fixture_only_suppresses_advisory_test_domain_references(self) -> None:
-		modules = [
-			self._module("core"),
-			self._module("verification", root="res://tests/verification"),
-		]
-		self._set_modules(modules)
-		fixture_root = self.project_root / "tests/fixtures"
-		fixture_root.mkdir(parents=True)
-		(fixture_root / "sample.json").write_text("{}\n", encoding="utf-8")
-		(self.project_root / "features/core/main.gd").write_text(
-			'extends Node\nconst FIXTURE := "res://tests/fixtures/sample.json"\n',
-			encoding="utf-8",
-		)
-		(self.project_root / "tests/verification/test_fixture.gd").write_text(
-			"extends Node\n"
-			'const FIXTURE := "res://tests/fixtures/sample.json"\n'
-			'var loaded = load("res://tests/fixtures/sample.json")\n',
-			encoding="utf-8",
-		)
-		contract = self._issue_96_dependency_contract(
-			modules,
-			[{"path": "res://tests/fixtures", "role": "test_fixture"}],
-		)
-
-		analysis = dependencies.analyze_module_dependencies(
-			self.project_root,
-			contract,
-			contract_valid=True,
-		)
-
-		self.assertEqual(analysis["status"], "complete")
-		self.assertIn("path_role_reference_count", analysis)
-		self.assertIn("advisory_reference_count", analysis)
-		self.assertEqual(analysis["path_role_reference_count"], 1)
-		self.assertEqual(
-			analysis["path_role_references"][0],
-			{
-				"source_path": "res://tests/verification/test_fixture.gd",
-				"target_path": "res://tests/fixtures/sample.json",
-				"source_domain": "test",
-				"role": "test_fixture",
-				"line": 2,
-			},
-		)
-		self.assertEqual(analysis["advisory_reference_count"], 1)
-		self.assertEqual(analysis["advisory_references"][0]["source_domain"], "project")
-		self.assertEqual(analysis["unowned_reference_count"], 1)
-		self.assertEqual(
-			analysis["unowned_references"][0]["source_path"],
-			"res://tests/verification/test_fixture.gd",
-		)
-		self.assertEqual(analysis["unowned_references"][0]["line"], 3)
-
-		(fixture_root / "sample.json").unlink()
-		fixture_root.rmdir()
-		missing = dependencies.analyze_module_dependencies(
-			self.project_root,
-			contract,
-			contract_valid=True,
-		)
-		self.assertEqual(missing["status"], "partial")
-		self.assertFalse(missing["complete"])
-		self.assertEqual(missing["path_roles"][0]["status"], "partial")
-
-	def test_issue_96_optional_input_is_exact_and_may_be_missing(self) -> None:
-		modules = [self._module("core")]
-		self._set_modules(modules)
-		(self.project_root / "features/core/settings.gd").write_text(
-			"extends Node\n"
-			'const OPTIONAL := "res://config/local.override.json"\n'
-			'const SIBLING := "res://config/local.override.json.bak"\n'
-			'const DESCENDANT := "res://config/local.override.json/child"\n'
-			'var loaded = load("res://config/local.override.json")\n',
-			encoding="utf-8",
-		)
-		contract = self._issue_96_dependency_contract(
-			modules,
-			[{"path": "res://config/local.override.json", "role": "optional_input"}],
-		)
-
-		analysis = dependencies.analyze_module_dependencies(
-			self.project_root,
-			contract,
-			contract_valid=True,
-		)
-
-		self.assertEqual(analysis["status"], "complete")
-		self.assertTrue(analysis["complete"])
-		self.assertIn("path_roles", analysis)
-		self.assertIn("path_role_references", analysis)
-		self.assertIn("advisory_references", analysis)
-		self.assertEqual(
-			analysis["path_roles"],
-			[{
-				"path": "res://config/local.override.json",
-				"role": "optional_input",
-				"status": "complete",
-				"exists": False,
-				"covered_modules": [],
-			}],
-		)
-		self.assertEqual(analysis["path_role_reference_count"], 1)
-		self.assertEqual(analysis["path_role_references"][0]["line"], 2)
-		self.assertEqual(
-			[item["target_path"] for item in analysis["advisory_references"]],
-			[
-				"res://config/local.override.json.bak",
-				"res://config/local.override.json/child",
-			],
-		)
-		self.assertEqual(analysis["unowned_reference_count"], 1)
-		self.assertEqual(analysis["unowned_references"][0]["line"], 5)
-
-		optional_path = self.project_root / "config/local.override.json"
-		optional_path.mkdir(parents=True)
-		wrong_kind = dependencies.analyze_module_dependencies(
-			self.project_root,
-			contract,
-			contract_valid=True,
-		)
-		self.assertEqual(wrong_kind["status"], "partial")
-		self.assertFalse(wrong_kind["complete"])
-		self.assertEqual(wrong_kind["path_roles"][0]["status"], "partial")
-
-	def test_issue_96_reserved_path_role_is_partial_even_when_prevalidated(self) -> None:
-		modules = [self._module("core")]
-		self._set_modules(modules)
-		(self.project_root / "features/core/main.gd").write_text("extends Node\n", encoding="utf-8")
-		reserved = dependencies.analyze_module_dependencies(
-			self.project_root,
-			self._issue_96_dependency_contract(
-				modules,
-				[{"path": "res://Addons/GF", "role": "scan_root"}],
-			),
-			contract_valid=True,
-		)
-
-		self.assertEqual(reserved["status"], "partial")
-		self.assertFalse(reserved["complete"])
-		self.assertEqual(reserved["path_roles"][0]["status"], "partial")
-
-	def test_issue_96_linked_path_role_is_partial_even_when_prevalidated(self) -> None:
-		modules = [self._module("core")]
-		self._set_modules(modules)
-		(self.project_root / "features/core/main.gd").write_text("extends Node\n", encoding="utf-8")
-
-		real_root = self.project_root / "fixture-real"
-		real_root.mkdir()
-		(real_root / "sample.json").write_text("{}\n", encoding="utf-8")
-		linked_parent = self.project_root / "tests"
-		linked_parent.mkdir()
-		linked_root = linked_parent / "fixtures"
-		create_directory_link_fixture(real_root, linked_root)
-		try:
-			linked = dependencies.analyze_module_dependencies(
-				self.project_root,
-				self._issue_96_dependency_contract(
-					modules,
-					[{"path": "res://tests/fixtures", "role": "test_fixture"}],
-				),
-				contract_valid=True,
-			)
-		finally:
-			if os.path.lexists(linked_root):
-				if os.name == "nt":
-					linked_root.rmdir()
-				else:
-					linked_root.unlink()
-
-		self.assertEqual(linked["status"], "partial")
-		self.assertFalse(linked["complete"])
-		self.assertEqual(linked["path_roles"][0]["status"], "partial")
-
-	def test_issue_96_strict_utf8_failure_is_partial(self) -> None:
-		modules = [self._module("core")]
-		self._set_modules(modules)
-		(self.project_root / "features/core/invalid.gd").write_bytes(b"extends Node\n# \xff\n")
-
-		analysis = dependencies.analyze_module_dependencies(
-			self.project_root,
-			self._issue_96_dependency_contract(modules, []),
-			contract_valid=True,
-		)
-
-		self.assertEqual(analysis["status"], "partial")
-		self.assertFalse(analysis["complete"])
-		self.assertEqual(analysis["unreadable_file_count"], 1)
-
-	def test_issue_96_input_identity_race_is_partial(self) -> None:
-		modules = [self._module("core")]
-		self._set_modules(modules)
-		race_path = self.project_root / "features/core/race.gd"
-		race_path.write_text("extends Node\n# issue-96-race-marker\n", encoding="utf-8")
-		real_lex = dependencies.lex_gdscript
-		mutated = False
-
-		def mutate_during_analysis(source: str) -> list[dependencies.SourceToken]:
-			nonlocal mutated
-			if not mutated and "issue-96-race-marker" in source:
-				mutated = True
-				race_path.write_text(
-					'extends Node\nconst LATE = load("res://unowned/late.tres")\n',
-					encoding="utf-8",
-				)
-			return real_lex(source)
-
-		with mock.patch.object(dependencies, "lex_gdscript", side_effect=mutate_during_analysis):
-			analysis = dependencies.analyze_module_dependencies(
-				self.project_root,
-				self._issue_96_dependency_contract(modules, []),
-				contract_valid=True,
-			)
-
-		self.assertTrue(mutated)
-		self.assertEqual(analysis["status"], "partial")
-		self.assertFalse(analysis["complete"])
-
-	def test_issue_96_partial_path_role_analysis_never_reports_clean_snapshot(self) -> None:
-		contract = json.loads(ISSUE_96_CONTRACT_FIXTURE_PATH.read_text(encoding="utf-8"))
-		framework = contract["framework"]
-		required = framework.pop("required_packages")
-		optional = framework.pop("optional_packages")
-		forbidden = framework.pop("forbidden_packages")
-		framework["package_presence"] = {"required": required, "forbidden": forbidden}
-		framework["package_usage"] = {"allowed": sorted(set(required) | set(optional)), "forbidden": forbidden.copy()}
-		contract["schema_version"] = CONTRACT_SCHEMA_VERSION
-		contract["architecture"]["source_domains"] = [
-			{"root": "res://tests", "domain": "test"},
-		]
-		contract["architecture"]["documentation_roots"] = []
-		for relative in (
-			"features/core",
-			"features/shared",
-			"features/orphan",
-			"tests/verification",
-			"tests/fixtures",
-		):
-			(self.project_root / relative).mkdir(parents=True, exist_ok=True)
-		(self.project_root / "features/core/main.gd").write_text(
-			'extends Node\nconst ROOT := "res://features"\n',
-			encoding="utf-8",
-		)
-		(self.project_root / "features/shared/data.tres").write_text(
-			"[gd_resource format=3]\n",
-			encoding="utf-8",
-		)
-		(self.project_root / "features/orphan/unowned.json").write_text("{}\n", encoding="utf-8")
-		(self.project_root / "tests/verification/test_scan.gd").write_text(
-			'extends Node\nconst FIXTURE := "res://tests/fixtures/sample.json"\n',
-			encoding="utf-8",
-		)
-		(self.project_root / "tests/fixtures/sample.json").write_text("{}\n", encoding="utf-8")
-		contract_path = self.project_root / ".gf/project_contract.json"
-		contract_path.write_text(
-			json.dumps(contract, ensure_ascii=False, indent=2) + "\n",
-			encoding="utf-8",
-		)
-
-		report = snapshot.build_snapshot(self.project_root)
-		analysis = report["project"]["module_dependency_analysis"]
-
-		self.assertTrue(report["contract"]["valid"], report["contract"])
-		self.assertEqual(analysis["status"], "partial")
-		self.assertFalse(analysis["complete"])
-		self.assertEqual(analysis["partial_path_role_count"], 1)
-		self.assertFalse(report["drift"]["ok"])
-		self.assertIn(
-			"module_dependency_analysis_incomplete",
-			{item["code"] for item in report["drift"]["issues"]},
-		)
-		self.assertEqual(
-			validate_schema_file(report, SCHEMA_ROOT / "project_snapshot.schema.json"),
-			[],
-		)
-
 	def test_catalog_queries_fail_closed_when_kit_version_differs_from_project(self) -> None:
 		(self.project_root / "addons/gf/plugin.cfg").write_text(
 			'[plugin]\nname="GF"\nversion="999.0.0"\n',
@@ -6657,8 +3372,6 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		legacy = json.loads(contract_path.read_text(encoding="utf-8"))
 		legacy["schema_version"] = 1
 		_legacy_package_policy(legacy)
-		legacy["architecture"].pop("path_roles")
-		legacy["architecture"].pop("source_domains")
 		legacy["architecture"].pop("documentation_roots")
 		legacy["framework"]["required_capabilities"] = [
 			item["id"] for item in legacy["framework"].pop("capability_requirements")
@@ -9979,7 +6692,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		for target_version, minimum_version in (
 			("4.7.0", "4.7.0"),
 			("4.10.0", "4.9.99"),
-			("10.0.0", "9.99.99"),
+			("11.0.0", "9.99.99"),
 		):
 			with self.subTest(
 				valid_target_version=target_version,
@@ -10848,411 +7561,6 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			with self.assertRaises(ValueError):
 				_confirm_submission(prepared, "a" * 64)
 
-	def test_review_163_relative_shader_include_resolves_against_source_directory(self) -> None:
-		modules = [self._module("renderer"), self._module("shared")]
-		self._set_modules(modules)
-		shader_path = self.project_root / "features/renderer/materials/main.gdshader"
-		shader_path.parent.mkdir(parents=True)
-		shader_path.write_text(
-			'#include "../../shared/includes/common.gdshaderinc"\nshader_type canvas_item;\n',
-			encoding="utf-8",
-		)
-		include_path = self.project_root / "features/shared/includes/common.gdshaderinc"
-		include_path.parent.mkdir(parents=True)
-		include_path.write_text("#define COMMON 1\n", encoding="utf-8")
-		analysis = dependencies.analyze_module_dependencies(
-			self.project_root,
-			self._issue_96_dependency_contract(modules, []),
-			contract_valid=True,
-		)
-		self.assertEqual(analysis["status"], "complete")
-		self.assertEqual(analysis["edges"][0]["source_module"], "renderer")
-		self.assertEqual(analysis["edges"][0]["target_module"], "shared")
-		self.assertEqual(analysis["edges"][0]["kinds"], ["shader_include"])
-		self.assertEqual(
-			analysis["edges"][0]["evidence"][0]["target_path"],
-			"res://features/shared/includes/common.gdshaderinc",
-		)
-
-	def test_review_163_raw_load_and_preload_literals_remain_high_confidence(self) -> None:
-		modules = [self._module("consumer"), self._module("shared")]
-		self._set_modules(modules)
-		(self.project_root / "features/shared/data.tres").write_text(
-			"[gd_resource format=3]\n",
-			encoding="utf-8",
-		)
-		(self.project_root / "features/consumer/main.gd").write_text(
-			'extends Node\nvar first = load(r"res://features/shared/data.tres")\n'
-			'var second = preload(r"res://features/shared/data.tres")\n',
-			encoding="utf-8",
-		)
-		analysis = dependencies.analyze_module_dependencies(
-			self.project_root,
-			self._issue_96_dependency_contract(modules, []),
-			contract_valid=True,
-		)
-		self.assertEqual(analysis["edges"][0]["kinds"], ["resource_load"])
-		self.assertEqual(analysis["edges"][0]["reference_count"], 2)
-		self.assertEqual(analysis["advisory_reference_count"], 0)
-
-	def test_review_163_scan_root_covers_absent_generated_module_roots(self) -> None:
-		modules = [
-			self._module("generated_reports", ownership="generated", root="res://generated/reports"),
-			self._module("verification", root="res://tests/verification"),
-		]
-		(self.project_root / "generated").mkdir()
-		(self.project_root / "tests/verification").mkdir(parents=True)
-		(self.project_root / "tests/verification/test_scan.gd").write_text(
-			'extends Node\nconst ROOT := "res://generated"\n',
-			encoding="utf-8",
-		)
-		analysis = dependencies.analyze_module_dependencies(
-			self.project_root,
-			self._issue_96_dependency_contract(
-				modules,
-				[{"path": "res://generated", "role": "scan_root"}],
-			),
-			contract_valid=True,
-		)
-		self.assertEqual(analysis["status"], "complete")
-		self.assertEqual(analysis["path_roles"][0]["covered_modules"], ["generated_reports"])
-		self.assertEqual(analysis["path_role_dependency_violation_count"], 1)
-
-	def test_review_163_path_role_matching_does_not_repair_literal_spelling(self) -> None:
-		modules = [
-			self._module("core"),
-			self._module("verification", root="res://tests/verification"),
-		]
-		self._set_modules(modules)
-		(self.project_root / "features/core/main.gd").write_text("extends Node\n", encoding="utf-8")
-		(self.project_root / "tests/verification/test_scan.gd").write_text(
-			'extends Node\nconst LABEL := " res://features "\n',
-			encoding="utf-8",
-		)
-		analysis = dependencies.analyze_module_dependencies(
-			self.project_root,
-			self._issue_96_dependency_contract(
-				modules,
-				[{"path": "res://features", "role": "scan_root"}],
-			),
-			contract_valid=True,
-		)
-		self.assertEqual(analysis["path_role_reference_count"], 0)
-		self.assertEqual(analysis["path_role_dependency_violation_count"], 0)
-		self.assertEqual(analysis["advisory_reference_count"], 1)
-
-	def test_review_163_path_role_root_replacement_is_rejected_inside_traversal(self) -> None:
-		modules = [self._module("core")]
-		self._set_modules(modules)
-		role_root = self.project_root / "features"
-		backup_root = self.project_root / "features-original"
-		external_root = self.project_root / "external-role-target"
-		(external_root / "core").mkdir(parents=True)
-		(external_root / "core/payload.gd").write_text("extends Node\n", encoding="utf-8")
-		real_safe_path = dependencies._safe_path
-		replaced = False
-		def replace_after_initial_validation(root: Path, path: Path, *, directory: bool) -> bool:
-			nonlocal replaced
-			result = real_safe_path(root, path, directory=directory)
-			if result and path == role_root and directory and not replaced:
-				replaced = True
-				role_root.rename(backup_root)
-				create_directory_link_fixture(external_root, role_root)
-			return result
-		try:
-			with mock.patch.object(dependencies, "_safe_path", side_effect=replace_after_initial_validation):
-				analysis = dependencies.analyze_module_dependencies(
-					self.project_root,
-					self._issue_96_dependency_contract(
-						modules,
-						[{"path": "res://features", "role": "scan_root"}],
-					),
-					contract_valid=True,
-				)
-		finally:
-			if os.path.lexists(role_root):
-				role_root.rmdir() if os.name == "nt" else role_root.unlink()
-			if backup_root.exists():
-				backup_root.rename(role_root)
-		self.assertTrue(replaced)
-		self.assertEqual(analysis["status"], "partial")
-		self.assertEqual(analysis["path_roles"][0]["status"], "partial")
-
-	def test_review_163_dependency_analysis_does_not_retain_all_token_batches(self) -> None:
-		modules = [self._module("core")]
-		self._set_modules(modules)
-		for index in range(6):
-			(self.project_root / f"features/core/source_{index}.gd").write_text(
-				f"extends Node\nclass_name ReviewTokenClass{index}\n",
-				encoding="utf-8",
-			)
-		real_lex = dependencies.lex_gdscript
-		live_batches = 0
-		peak_batches = 0
-		class TokenBatch(list[dependencies.SourceToken]):
-			def __init__(self, values: list[dependencies.SourceToken]) -> None:
-				nonlocal live_batches, peak_batches
-				super().__init__(values)
-				live_batches += 1
-				peak_batches = max(peak_batches, live_batches)
-			def __del__(self) -> None:
-				nonlocal live_batches
-				live_batches -= 1
-		def tracked_lex(source: str) -> list[dependencies.SourceToken]:
-			return TokenBatch(real_lex(source))
-		with mock.patch.object(dependencies, "lex_gdscript", side_effect=tracked_lex):
-			analysis = dependencies.analyze_module_dependencies(
-				self.project_root,
-				self._issue_96_dependency_contract(modules, []),
-				contract_valid=True,
-			)
-		self.assertEqual(analysis["status"], "complete")
-		self.assertLessEqual(peak_batches, 1)
-		self.assertEqual(live_batches, 0)
-
-	def test_review_163_path_role_traversals_share_one_entry_budget(self) -> None:
-		modules = [self._module("first"), self._module("second")]
-		self._set_modules(modules)
-		(self.project_root / "features/first/main.gd").write_text("extends Node\n", encoding="utf-8")
-		(self.project_root / "features/second/main.gd").write_text("extends Node\n", encoding="utf-8")
-		with mock.patch.object(dependencies, "MAX_DEPENDENCY_FILES", 1):
-			analysis = dependencies.analyze_module_dependencies(
-				self.project_root,
-				self._issue_96_dependency_contract(
-					modules,
-					[
-						{"path": "res://features/first", "role": "scan_root"},
-						{"path": "res://features/second", "role": "scan_root"},
-					],
-				),
-				contract_valid=True,
-			)
-		self.assertTrue(analysis["truncated"])
-		self.assertEqual(analysis["status"], "partial")
-		self.assertEqual([item["status"] for item in analysis["path_roles"]], ["complete", "partial"])
-
-	def test_review_163_path_role_failed_enumeration_keeps_consumed_entry_budget(self) -> None:
-		modules = [self._module("first"), self._module("second")]
-		self._set_modules(modules)
-		first_root = self.project_root / "features/first"
-		(first_root / "payload.txt").write_text("first\n", encoding="utf-8")
-		(self.project_root / "features/second/payload.txt").write_text("second\n", encoding="utf-8")
-		real_scan = dependencies._scandir_pinned_directory
-		failed_after_enumeration = False
-		def fail_first_scan_after_enumeration(path: Path, *args: object, **kwargs: object) -> object:
-			nonlocal failed_after_enumeration
-			result = real_scan(path, *args, **kwargs)
-			if path == first_root and not failed_after_enumeration:
-				failed_after_enumeration = True
-				raise OSError("directory identity drifted after enumeration")
-			return result
-		with (
-			mock.patch.object(dependencies, "MAX_DEPENDENCY_FILES", 1),
-			mock.patch.object(
-				dependencies,
-				"_scandir_pinned_directory",
-				side_effect=fail_first_scan_after_enumeration,
-			),
-		):
-			analysis = dependencies.analyze_module_dependencies(
-				self.project_root,
-				self._issue_96_dependency_contract(
-					modules,
-					[
-						{"path": "res://features/first", "role": "scan_root"},
-						{"path": "res://features/second", "role": "scan_root"},
-					],
-				),
-				contract_valid=True,
-			)
-		self.assertTrue(failed_after_enumeration)
-		self.assertTrue(analysis["truncated"])
-		self.assertEqual(
-			[item["status"] for item in analysis["path_roles"]],
-			["partial", "partial"],
-		)
-
-	def test_review_163_collection_pin_rejects_same_size_source_replacement(self) -> None:
-		modules = [self._module("consumer"), self._module("shared")]
-		self._set_modules(modules)
-		shared_source = "class_name SharedType\nextends RefCounted\n"
-		shared_path = self.project_root / "features/shared/shared_type.gd"
-		shared_path.write_text(
-			shared_source,
-			encoding="utf-8",
-		)
-		consumer_path = self.project_root / "features/consumer/main.gd"
-		mutated_source = "extends Node\nvar value: SharedType\n"
-		original_source = "extends Node\n#" + ("x" * (len(mutated_source) - len("extends Node\n#\n"))) + "\n"
-		self.assertEqual(len(original_source.encode("utf-8")), len(mutated_source.encode("utf-8")))
-		consumer_path.write_text(original_source, encoding="utf-8")
-		replacement_path = self.project_root / "same-size-replacement.tmp"
-		real_collect = dependencies._collect_target_files
-		replaced = False
-		def collect_then_replace(project_root: Path, plan: dependencies.TargetOwnershipPlan) -> dict[str, object]:
-			nonlocal replaced
-			result = real_collect(project_root, plan)
-			replacement_path.write_text(mutated_source, encoding="utf-8")
-			os.replace(replacement_path, consumer_path)
-			replaced = True
-			return result
-		with mock.patch.object(dependencies, "_collect_target_files", side_effect=collect_then_replace):
-			analysis = dependencies.analyze_module_dependencies(
-				self.project_root,
-				self._issue_96_dependency_contract(modules, []),
-				contract_valid=True,
-			)
-		self.assertTrue(replaced)
-		self.assertEqual(analysis["status"], "partial")
-		self.assertEqual(analysis["edges"], [])
-
-	def test_review_163_collection_pin_rejects_growth_beyond_source_budget(self) -> None:
-		modules = [self._module("consumer"), self._module("shared")]
-		self._set_modules(modules)
-		shared_source = "class_name SharedType\nextends RefCounted\n"
-		shared_path = self.project_root / "features/shared/shared_type.gd"
-		shared_path.write_text(
-			shared_source,
-			encoding="utf-8",
-		)
-		consumer_path = self.project_root / "features/consumer/main.gd"
-		original_source = "extends Node\n"
-		consumer_path.write_text(original_source, encoding="utf-8")
-		mutated_source = "extends Node\n" + ("# padding\n" * 20) + "var value: SharedType\n"
-		captured_budget = consumer_path.stat().st_size + shared_path.stat().st_size
-		real_collect = dependencies._collect_target_files
-		grew_after_collection = False
-		def collect_then_grow(project_root: Path, plan: dependencies.TargetOwnershipPlan) -> dict[str, object]:
-			nonlocal grew_after_collection
-			result = real_collect(project_root, plan)
-			consumer_path.write_text(mutated_source, encoding="utf-8")
-			grew_after_collection = True
-			return result
-		with (
-			mock.patch.object(dependencies, "MAX_DEPENDENCY_BYTES", captured_budget),
-			mock.patch.object(dependencies, "_collect_target_files", side_effect=collect_then_grow),
-		):
-			analysis = dependencies.analyze_module_dependencies(
-				self.project_root,
-				self._issue_96_dependency_contract(modules, []),
-				contract_valid=True,
-			)
-		self.assertTrue(grew_after_collection)
-		self.assertEqual(analysis["status"], "partial")
-		self.assertEqual(analysis["scanned_byte_count"], captured_budget)
-		self.assertEqual(analysis["edges"], [])
-
-	def test_review_164_invalid_utf8_still_consumes_source_byte_budget(self) -> None:
-		invalid = b"extends Node\n# \xff\n"
-		(self.project_root / "invalid.gd").write_bytes(invalid)
-		analysis = api_policy.analyze_api_package_policy(
-			self.project_root,
-			load_contract(self.project_root),
-		)
-		self.assertEqual(analysis["unreadable_script_count"], 1)
-		self.assertEqual(analysis["scanned_script_bytes"], len(invalid))
-		self.assertEqual(analysis["status"], "partial")
-
-	def test_review_164_failed_read_consumes_budget_before_next_script(self) -> None:
-		payload = b"extends Node\n"
-		(self.project_root / "first.gd").write_bytes(payload)
-		(self.project_root / "second.gd").write_bytes(payload)
-		real_read = api_policy.read_bounded_bytes
-		read_calls: list[str] = []
-		read_limits: list[int] = []
-		def read_then_fail(path: Path, max_bytes: int) -> bytes:
-			read_calls.append(path.name)
-			read_limits.append(max_bytes)
-			real_read(path, max_bytes)
-			raise ValueError("script identity drifted after bounded read")
-		with mock.patch.object(api_policy, "read_bounded_bytes", side_effect=read_then_fail):
-			analysis = api_policy.analyze_api_package_policy(
-				self.project_root,
-				load_contract(self.project_root),
-				max_source_bytes=len(payload),
-			)
-		self.assertEqual(read_calls, ["first.gd"])
-		self.assertEqual(read_limits, [len(payload)])
-		self.assertEqual(analysis["scanned_script_bytes"], len(payload))
-		self.assertEqual(analysis["unreadable_script_count"], 1)
-		self.assertTrue(analysis["source_scan_truncated"])
-		self.assertEqual(analysis["source_scan_truncation_reason"], "byte_budget")
-
-	def test_review_164_observation_evidence_is_bounded_during_scanning(self) -> None:
-		(self.project_root / "many.gd").write_text(
-			"extends Node\n" + "\n".join("var value_%d := Gf" % index for index in range(20)) + "\n",
-			encoding="utf-8",
-		)
-		with (
-			mock.patch.object(api_policy, "MAX_OBSERVATION_EVIDENCE", 1),
-			mock.patch.object(api_policy, "MAX_ACTIONABLE_EVIDENCE", 1),
-			mock.patch.object(api_policy, "_without_order", wraps=api_policy._without_order) as strip_order,
-		):
-			analysis = api_policy.analyze_api_package_policy(
-				self.project_root,
-				load_contract(self.project_root),
-			)
-		self.assertEqual(analysis["observation_count"], 20)
-		self.assertTrue(analysis["observations_truncated"])
-		self.assertEqual(len(analysis["observations"]), 1)
-		self.assertLessEqual(strip_order.call_count, 2)
-
-	def test_review_164_script_identity_is_rechecked_before_complete(self) -> None:
-		script_path = self.project_root / "race.gd"
-		script_path.write_text("extends Node\nvar allowed := Gf\n", encoding="utf-8")
-		real_lex = dependencies.lex_gdscript
-		mutated = False
-		def mutate_after_read(source: str) -> list[dependencies.SourceToken]:
-			nonlocal mutated
-			if not mutated and "var allowed" in source:
-				mutated = True
-				script_path.write_text(
-					"extends Node\nvar forbidden := GFProjectLayoutAnalyzer.new()\n",
-					encoding="utf-8",
-				)
-			return real_lex(source)
-		with mock.patch.object(dependencies, "lex_gdscript", side_effect=mutate_after_read):
-			analysis = api_policy.analyze_api_package_policy(
-				self.project_root,
-				load_contract(self.project_root),
-			)
-		self.assertTrue(mutated)
-		self.assertEqual(analysis["status"], "partial")
-		self.assertEqual(analysis["script_identity_drift_count"], 1)
-
-	def test_review_164_test_scripts_are_counted_before_read_attempts(self) -> None:
-		test_root = self.project_root / "tests"
-		test_root.mkdir()
-		(test_root / "oversized.gd").write_text("extends Node\n" + "# padding\n" * 20, encoding="utf-8")
-		(test_root / "invalid.gd").write_bytes(b"extends Node\n# \xff\n")
-		contract_path = self.project_root / ".gf/project_contract.json"
-		contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		contract["architecture"]["source_domains"] = [{"root": "res://tests", "domain": "test"}]
-		contract_path.write_text(json.dumps(contract), encoding="utf-8")
-		analysis = api_policy.analyze_api_package_policy(
-			self.project_root,
-			load_contract(self.project_root),
-			max_script_bytes=32,
-		)
-		self.assertEqual(analysis["script_count"], 2)
-		self.assertEqual(analysis["test_script_count"], 2)
-		self.assertEqual(analysis["scanned_script_count"], 0)
-		self.assertEqual(analysis["skipped_large_script_count"], 1)
-		self.assertEqual(analysis["unreadable_script_count"], 1)
-
-	def test_review_164_source_tree_has_an_independent_entry_budget(self) -> None:
-		for index in range(4):
-			(self.project_root / f"empty/tree_{index}/leaf").mkdir(parents=True)
-		analysis = api_policy.analyze_api_package_policy(
-			self.project_root,
-			load_contract(self.project_root),
-			max_entries=3,
-		)
-		self.assertEqual(analysis["status"], "partial")
-		self.assertTrue(analysis["source_scan_truncated"])
-		self.assertEqual(analysis["source_scan_truncation_reason"], "entry_budget")
-		self.assertLessEqual(analysis["source_entry_count"], 3)
-
 	def test_review_164_api_catalog_rejects_nonpublic_owner_visibility(self) -> None:
 		baseline = build_gf_ai_developer_kit.render_api_index()
 		for invalid_visibility in ("private", None, 7):
@@ -11261,261 +7569,31 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 				api_index["autoloads"]["Gf"]["visibility"] = invalid_visibility
 				payload = {key: value for key, value in api_index.items() if key != "source_digest"}
 				api_index["source_digest"] = paths.sha256_bytes(paths.canonical_json_bytes(payload))
-				analysis = api_policy.analyze_api_package_policy(
-					self.project_root,
-					load_contract(self.project_root),
-					api_index=api_index,
-				)
-				self.assertEqual(analysis["status"], "catalog_invalid")
-				self.assertTrue(any("visibility" in issue for issue in analysis["catalog_issues"]))
-
-	def test_review_170_gdignore_prunes_before_descendant_entry_budget(self) -> None:
-		ignored_root = self.project_root / "z_ignored"
-		ignored_root.mkdir()
-		(ignored_root / ".gdignore").write_text("", encoding="utf-8")
-		(ignored_root / "generated.gd").write_text("extends Node\n", encoding="utf-8")
-		(ignored_root / "payload.txt").write_text("generated\n", encoding="utf-8")
-		(self.project_root / "visible.gd").write_text("extends Node\n", encoding="utf-8")
-		root_entry_count = sum(1 for _entry in os.scandir(self.project_root))
-
-		analysis = api_policy.analyze_api_package_policy(
-			self.project_root,
-			load_contract(self.project_root),
-			max_entries=root_entry_count + 1,
-		)
-
-		self.assertEqual(analysis["status"], "complete")
-		self.assertTrue(analysis["complete"])
-		self.assertEqual(analysis["ignored_directory_count"], 1)
-		self.assertFalse(analysis["source_scan_truncated"])
-		self.assertEqual(analysis["script_count"], 1)
-		self.assertEqual(analysis["scanned_script_count"], 1)
-		self.assertEqual(analysis["source_entry_count"], root_entry_count + 1)
-
-	def test_review_170_unrelated_non_script_special_file_is_ignored(self) -> None:
-		special_path = self.project_root / "runtime.pipe"
-		special_path.write_text("placeholder\n", encoding="utf-8")
-		(self.project_root / "main.gd").write_text("extends Node\n", encoding="utf-8")
-		real_lstat = Path.lstat
-		def lstat_with_special_file(path: Path, *args: object, **kwargs: object) -> Any:
-			metadata = real_lstat(path, *args, **kwargs)
-			if path != special_path:
-				return metadata
-			special_metadata = mock.Mock()
-			special_metadata.st_mode = stat.S_IFIFO | 0o600
-			special_metadata.st_file_attributes = int(
-				getattr(metadata, "st_file_attributes", 0) or 0
-			)
-			return special_metadata
-
-		with mock.patch.object(Path, "lstat", autospec=True, side_effect=lstat_with_special_file):
-			analysis = api_policy.analyze_api_package_policy(
-				self.project_root,
-				load_contract(self.project_root),
-			)
-
-		self.assertEqual(analysis["status"], "complete")
-		self.assertTrue(analysis["complete"])
-		self.assertEqual(analysis["unsafe_directory_count"], 0)
-		self.assertEqual(analysis["script_count"], 1)
-		self.assertEqual(analysis["scanned_script_count"], 1)
-
-	def test_review_170_gd_shaped_special_file_remains_unsafe(self) -> None:
-		special_path = self.project_root / "poison.GD"
-		special_path.write_text("extends Node\n", encoding="utf-8")
-		real_lstat = Path.lstat
-		def lstat_with_special_file(path: Path, *args: object, **kwargs: object) -> Any:
-			metadata = real_lstat(path, *args, **kwargs)
-			if path != special_path:
-				return metadata
-			special_metadata = mock.Mock()
-			special_metadata.st_mode = stat.S_IFIFO | 0o600
-			special_metadata.st_file_attributes = int(
-				getattr(metadata, "st_file_attributes", 0) or 0
-			)
-			return special_metadata
-
-		with mock.patch.object(Path, "lstat", autospec=True, side_effect=lstat_with_special_file):
-			analysis = api_policy.analyze_api_package_policy(
-				self.project_root,
-				load_contract(self.project_root),
-			)
-
-		self.assertEqual(analysis["status"], "partial")
-		self.assertFalse(analysis["complete"])
-		self.assertEqual(analysis["unsafe_script_path_count"], 1)
-		self.assertEqual(analysis["script_count"], 1)
-		self.assertEqual(analysis["scanned_script_count"], 0)
-
-	def test_review_170_class_discovery_does_not_lex_non_gd_twice(self) -> None:
-		modules = [self._module("consumer", allowed=["shared"]), self._module("shared")]
-		self._set_modules(modules)
-		(self.project_root / "features/consumer/main.gd").write_text(
-			"extends Node\n",
-			encoding="utf-8",
-		)
-		for name in ("material.tres", "scene.tscn"):
-			(self.project_root / f"features/consumer/{name}").write_text(
-				'[ext_resource type="Resource" path="res://features/shared/data.tres" id="1"]\n',
-				encoding="utf-8",
-			)
-		(self.project_root / "features/shared/data.tres").write_text(
-			"[gd_resource format=3]\n",
-			encoding="utf-8",
-		)
-		(self.project_root / "features/consumer/main.gdshader").write_text(
-			'#include "res://features/shared/common.gdshaderinc"\n',
-			encoding="utf-8",
-		)
-		(self.project_root / "features/shared/common.gdshaderinc").write_text(
-			"#define COMMON 1\n",
-			encoding="utf-8",
-		)
-		expected_resource_lexes = 3
-		expected_shader_lexes = 2
-		with (
-			mock.patch.object(
-				dependencies,
-				"lex_resource_text",
-				wraps=dependencies.lex_resource_text,
-			) as resource_lex,
-			mock.patch.object(
-				dependencies,
-				"lex_shader_text",
-				wraps=dependencies.lex_shader_text,
-			) as shader_lex,
-		):
-			analysis = dependencies.analyze_module_dependencies(
-				self.project_root,
-				self._issue_96_dependency_contract(modules, []),
-				contract_valid=True,
-			)
-
-		self.assertEqual(analysis["status"], "complete")
-		self.assertEqual(resource_lex.call_count, expected_resource_lexes)
-		self.assertEqual(shader_lex.call_count, expected_shader_lexes)
-		self.assertEqual(analysis["edges"][0]["source_module"], "consumer")
-		self.assertEqual(analysis["edges"][0]["target_module"], "shared")
-		self.assertEqual(analysis["edges"][0]["kinds"], ["resource_field", "shader_include"])
-
-	def test_review_170_shader_lexer_uses_bounded_line_prefix_work(self) -> None:
-		class BoundedPrefixSource(str):
-			def rfind(
-				self,
-				substring: str,
-				start: int = 0,
-				end: int | None = None,
-			) -> int:
-				if substring == "\n" and start == 0:
-					raise AssertionError("shader lexing rescanned a growing line prefix")
-				if end is None:
-					return super().rfind(substring, start)
-				return super().rfind(substring, start, end)
-
-			def __getitem__(self, key: int | slice) -> str:
-				if isinstance(key, slice):
-					start, stop, step = key.indices(len(self))
-					if step == 1 and stop - start > 32:
-						raise AssertionError("shader lexing copied a growing line prefix")
-				return super().__getitem__(key)
-
-		ordinary_line = " ".join('"value"' for _index in range(256))
-		source = BoundedPrefixSource(
-			ordinary_line
-			+ '\n  #include   "res://features/shared/common.gdshaderinc"\n'
-			+ '#define LABEL "res://features/shared/not-an-include.tres"\n'
-		)
-
-		tokens = dependencies.lex_shader_text(source)
-		include_tokens = [token for token in tokens if token.kind == "shader_include"]
-
-		self.assertEqual(len(include_tokens), 1)
-		self.assertEqual(
-			include_tokens[0].value,
-			"res://features/shared/common.gdshaderinc",
-		)
-
-	def test_review_170_raw_load_literals_preserve_backslash_separators(self) -> None:
-		modules = [self._module("consumer", allowed=["shared"]), self._module("shared")]
-		self._set_modules(modules)
-		(self.project_root / "features/shared/data.tres").write_text(
-			"[gd_resource format=3]\n",
-			encoding="utf-8",
-		)
-		(self.project_root / "features/consumer/main.gd").write_text(
-			'extends Node\nvar first = load(r"res://features\\shared\\data.tres")\n'
-			'var second = ResourceLoader.load(r"res://features\\shared\\data.tres")\n',
-			encoding="utf-8",
-		)
-
-		analysis = dependencies.analyze_module_dependencies(
-			self.project_root,
-			self._issue_96_dependency_contract(modules, []),
-			contract_valid=True,
-		)
-
-		self.assertEqual(analysis["status"], "complete")
-		self.assertEqual(len(analysis["edges"]), 1)
-		self.assertEqual(analysis["edges"][0]["source_module"], "consumer")
-		self.assertEqual(analysis["edges"][0]["target_module"], "shared")
-		self.assertEqual(analysis["edges"][0]["kinds"], ["resource_load"])
-		self.assertEqual(analysis["edges"][0]["reference_count"], 2)
-		self.assertEqual(analysis["unowned_reference_count"], 0)
-		self.assertEqual(analysis["advisory_reference_count"], 0)
+				self.assertTrue(any("visibility" in issue for issue in catalog.api_index_issues(api_index)))
 
 	def test_review_170_raw_escaped_quote_does_not_swallow_following_load(self) -> None:
-		modules = [self._module("consumer", allowed=["shared"]), self._module("shared")]
-		self._set_modules(modules)
-		(self.project_root / "features/shared/data.tres").write_text(
-			"[gd_resource format=3]\n",
-			encoding="utf-8",
-		)
 		source = (
 			"extends Node\n"
 			r'var ordinary = "prefix\"suffix"' + "\n"
 			r'var label = r"prefix\"suffix"' + "\n"
 			'var value = load("res://features/shared/data.tres")\n'
 		)
-		(self.project_root / "features/consumer/main.gd").write_text(source, encoding="utf-8")
 
 		tokens = dependencies.lex_gdscript(source)
-		analysis = dependencies.analyze_module_dependencies(
-			self.project_root,
-			self._issue_96_dependency_contract(modules, []),
-			contract_valid=True,
-		)
 
 		self.assertEqual(next(token.value for token in tokens if token.raw), r'prefix\"suffix')
 		self.assertIn('prefix"suffix', [token.value for token in tokens if not token.raw])
-		self.assertEqual(len(analysis["edges"]), 1)
-		self.assertEqual(analysis["edges"][0]["kinds"], ["resource_load"])
-		self.assertEqual(analysis["edges"][0]["reference_count"], 1)
 
 	def test_review_170_raw_triple_escaped_delimiter_preserves_following_load(self) -> None:
-		modules = [self._module("consumer", allowed=["shared"]), self._module("shared")]
-		self._set_modules(modules)
-		(self.project_root / "features/shared/data.tres").write_text(
-			"[gd_resource format=3]\n",
-			encoding="utf-8",
-		)
 		source = (
 			"extends Node\n"
 			r'var label = r"""prefix\"""suffix"""' + "\n"
 			'var value = load("res://features/shared/data.tres")\n'
 		)
-		(self.project_root / "features/consumer/main.gd").write_text(source, encoding="utf-8")
 
 		tokens = dependencies.lex_gdscript(source)
-		analysis = dependencies.analyze_module_dependencies(
-			self.project_root,
-			self._issue_96_dependency_contract(modules, []),
-			contract_valid=True,
-		)
 
 		self.assertEqual(next(token.value for token in tokens if token.raw), r'prefix\"""suffix')
-		self.assertEqual(len(analysis["edges"]), 1)
-		self.assertEqual(analysis["edges"][0]["kinds"], ["resource_load"])
-		self.assertEqual(analysis["edges"][0]["reference_count"], 1)
 
 	def test_review_170_raw_backslash_runs_preserve_delimiter_parity(self) -> None:
 		resource_path = "res://features/shared/data.tres"
@@ -11549,17 +7627,13 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 				)
 				tokens = dependencies.lex_gdscript(source)
 				raw_token = next(token for token in tokens if token.raw)
-				load_index = next(
+				self.assertGreater(next(
 					index
 					for index, token in enumerate(tokens)
 					if token.kind == "string" and token.value == resource_path
-				)
+				), tokens.index(raw_token))
 
 				self.assertEqual(raw_token.value, expected_value)
-				self.assertEqual(
-					dependencies._gdscript_string_reference_kind(tokens, load_index),
-					"resource_load",
-				)
 
 	def _enable_network_feedback(self) -> None:
 		contract_path = self.project_root / ".gf/project_contract.json"
@@ -11567,25 +7641,10 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		contract["feedback"]["allow_network_submission"] = True
 		contract_path.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
 
-	def _set_modules(self, modules: list[dict[str, object]]) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		contract["architecture"]["modules"] = modules
-		contract_path.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
-		for module in modules:
-			for root in module["roots"]:
-				(self.project_root / str(root).removeprefix("res://")).mkdir(parents=True, exist_ok=True)
-
 	def _set_adapter_boundaries(self, adapters: list[dict[str, object]]) -> None:
 		contract_path = self.project_root / ".gf/project_contract.json"
 		contract = json.loads(contract_path.read_text(encoding="utf-8"))
 		contract["framework"]["adapter_boundaries"] = adapters
-		contract_path.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
-
-	def _set_owned_resources(self, paths: list[str]) -> None:
-		contract_path = self.project_root / ".gf/project_contract.json"
-		contract = json.loads(contract_path.read_text(encoding="utf-8"))
-		contract["architecture"]["owned_resources"] = paths
 		contract_path.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
 
 	def _set_documentation_roots(self, roots: list[str]) -> None:
@@ -11593,38 +7652,6 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		contract = json.loads(contract_path.read_text(encoding="utf-8"))
 		contract["architecture"]["documentation_roots"] = roots
 		contract_path.write_text(json.dumps(contract, ensure_ascii=False), encoding="utf-8")
-
-	@staticmethod
-	def _issue_96_dependency_contract(
-		modules: list[dict[str, object]],
-		path_roles: list[dict[str, str]],
-	) -> dict[str, object]:
-		return {
-			"architecture": {
-				"modules": modules,
-				"owned_resources": [],
-				"path_roles": path_roles,
-			},
-			"framework": {"adapter_boundaries": []},
-		}
-
-	@staticmethod
-	def _module(
-		module_id: str,
-		*,
-		allowed: list[str] | None = None,
-		forbidden: list[str] | None = None,
-		ownership: str = "project",
-		root: str = "",
-	) -> dict[str, object]:
-		return {
-			"id": module_id,
-			"responsibility": f"{module_id} test module",
-			"roots": [root or f"res://features/{module_id}"],
-			"allowed_dependencies": list(allowed or []),
-			"forbidden_dependencies": list(forbidden or []),
-			"ownership": ownership,
-		}
 
 	@staticmethod
 	def _adapter(adapter_id: str) -> dict[str, object]:

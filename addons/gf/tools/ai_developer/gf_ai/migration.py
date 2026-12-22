@@ -72,30 +72,6 @@ def plan_contract_migration(
 			"path": "$.framework.capability_requirements",
 			"message": "Converted required capability ids into owner-bound capability requirement records.",
 		})
-	if source_version <= 2 and not conversion_issues:
-		candidate, conversion_issues = _migrate_v2_to_v3(candidate)
-		changes.append({
-			"code": "path_roles_initialized",
-			"path": "$.architecture.path_roles",
-			"message": "Initialized the closed project path-role declaration list.",
-		})
-	if source_version <= 3 and not conversion_issues:
-		candidate, conversion_issues = _migrate_v3_to_v4(candidate)
-		changes.extend((
-			{
-				"code": "source_domains_initialized",
-				"path": "$.architecture.source_domains",
-				"message": "Initialized the closed project source-domain declaration list.",
-			},
-			{
-				"code": "declare_source_domain_roots",
-				"path": "$.architecture.source_domains",
-				"message": (
-					"Review and declare test, tool, and editor roots: unmatched scripts now "
-					"default fail-safe to runtime, and the legacy test-path heuristic is not authoritative."
-				),
-			},
-		))
 	if source_version <= 4 and not conversion_issues:
 		candidate, conversion_issues = _migrate_v4_to_v5(candidate)
 		changes.extend((
@@ -116,9 +92,9 @@ def plan_contract_migration(
 	if not conversion_issues:
 		candidate, conversion_issues = _migrate_v5_to_v6(candidate)
 		changes.append({
-			"code": "package_policy_axes_separated",
+			"code": "package_presence_initialized",
 			"path": "$.framework",
-			"message": "Separated payload presence and project usage; legacy forbidden packages remain forbidden on both axes. No project decisions were changed.",
+			"message": "Converted package installation requirements. Optional package ids are retained as project notes only.",
 		})
 	if conversion_issues:
 		return {"ok": False, "status": "blocked", **base, "candidate": candidate, "issues": conversion_issues}
@@ -260,45 +236,6 @@ def _migrate_v1_to_v2(source: dict[str, Any]) -> tuple[dict[str, Any], list[dict
 	return candidate, []
 
 
-def _migrate_v2_to_v3(source: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, str]]]:
-	candidate = copy.deepcopy(source)
-	architecture = candidate.get("architecture")
-	if not isinstance(architecture, dict):
-		return candidate, [_issue("invalid_legacy_architecture", "$.architecture", "Legacy architecture field must be an object.")]
-	legacy_owned_resources = architecture.get("owned_resources")
-	if legacy_owned_resources is not None and not isinstance(legacy_owned_resources, list):
-		return candidate, [_issue(
-			"invalid_legacy_owned_resources",
-			"$.architecture.owned_resources",
-			"Legacy owned_resources must be an array when present.",
-		)]
-	if "path_roles" in architecture:
-		return candidate, [_issue(
-			"invalid_legacy_path_roles",
-			"$.architecture.path_roles",
-			"Legacy contract schemas must not predeclare schema v3 path_roles.",
-		)]
-	architecture["path_roles"] = []
-	candidate["schema_version"] = 3
-	return candidate, []
-
-
-def _migrate_v3_to_v4(source: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, str]]]:
-	candidate = copy.deepcopy(source)
-	architecture = candidate.get("architecture")
-	if not isinstance(architecture, dict):
-		return candidate, [_issue("invalid_legacy_architecture", "$.architecture", "Legacy architecture field must be an object.")]
-	if "source_domains" in architecture:
-		return candidate, [_issue(
-			"invalid_legacy_source_domains",
-			"$.architecture.source_domains",
-			"Legacy contract schemas must not predeclare schema v4 source_domains.",
-		)]
-	architecture["source_domains"] = []
-	candidate["schema_version"] = 4
-	return candidate, []
-
-
 def _migrate_v4_to_v5(source: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, str]]]:
 	candidate = copy.deepcopy(source)
 	architecture = candidate.get("architecture")
@@ -320,8 +257,8 @@ def _migrate_v5_to_v6(source: dict[str, Any]) -> tuple[dict[str, Any], list[dict
 	framework = candidate.get("framework")
 	if not isinstance(framework, dict):
 		return candidate, [_issue("invalid_legacy_framework", "$.framework", "Legacy framework must be an object.")]
-	if any(field in framework for field in ("package_presence", "package_usage")):
-		return candidate, [_issue("invalid_legacy_package_policy", "$.framework", "Legacy contracts must not predeclare schema v6 package policy axes.")]
+	if "package_presence" in framework:
+		return candidate, [_issue("invalid_legacy_package_policy", "$.framework", "Legacy contracts must not predeclare schema v6 package presence.")]
 	groups: dict[str, list[str]] = {}
 	for field in ("required_packages", "optional_packages", "forbidden_packages"):
 		value = framework.get(field)
@@ -334,7 +271,8 @@ def _migrate_v5_to_v6(source: dict[str, Any]) -> tuple[dict[str, Any], list[dict
 	for field in groups:
 		del framework[field]
 	framework["package_presence"] = {"required": required, "forbidden": forbidden}
-	framework["package_usage"] = {"allowed": sorted(set(required) | set(optional)), "forbidden": forbidden.copy()}
+	if optional:
+		framework["optional_packages"] = optional
 	candidate["schema_version"] = 6
 	return candidate, []
 

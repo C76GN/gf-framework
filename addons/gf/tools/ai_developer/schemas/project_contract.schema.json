@@ -66,12 +66,7 @@
     "framework": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "package_presence",
-        "package_usage",
-        "capability_requirements",
-        "adapter_boundaries"
-      ],
+      "required": ["package_presence", "capability_requirements", "adapter_boundaries"],
       "properties": {
         "package_presence": {
           "type": "object",
@@ -103,33 +98,7 @@
           }
         },
         "package_usage": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "allowed",
-            "forbidden"
-          ],
-          "properties": {
-            "allowed": {
-              "type": "array",
-              "maxItems": 200,
-              "uniqueItems": true,
-              "items": {
-                "type": "string",
-                "pattern": "^gf\\.[a-z0-9_.-]+$"
-              },
-              "minItems": 1
-            },
-            "forbidden": {
-              "type": "array",
-              "maxItems": 100,
-              "uniqueItems": true,
-              "items": {
-                "type": "string",
-                "pattern": "^gf\\.[a-z0-9_.-]+$"
-              }
-            }
-          }
+          "description": "Optional legacy project data. GF does not interpret this field."
         },
         "capability_requirements": {
           "type": "array",
@@ -208,127 +177,26 @@
               }
             }
           }
-        }
+        },
+        "optional_packages": {"type": "array", "items": {"type": "string"}, "maxItems": 100}
       }
     },
     "architecture": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["modules", "path_roles", "source_domains", "documentation_roots", "global_rules", "project_profile_path"],
+      "required": ["documentation_roots", "global_rules", "project_profile_path"],
       "properties": {
         "modules": {
-          "type": "array",
-          "maxItems": 120,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "id",
-              "responsibility",
-              "roots",
-              "allowed_dependencies",
-              "forbidden_dependencies",
-              "ownership"
-            ],
-            "properties": {
-              "id": {
-                "type": "string",
-                "pattern": "^[a-z][a-z0-9_-]*$"
-              },
-              "responsibility": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 500
-              },
-              "roots": {
-                "type": "array",
-                "minItems": 1,
-                "maxItems": 20,
-                "uniqueItems": true,
-                "items": {
-                  "type": "string",
-                  "pattern": "^res://(?!addons/gf(?:/|$)).+"
-                }
-              },
-              "allowed_dependencies": {
-                "type": "array",
-                "maxItems": 120,
-                "uniqueItems": true,
-                "items": {
-                  "type": "string",
-                  "pattern": "^[a-z][a-z0-9_-]*$"
-                }
-              },
-              "forbidden_dependencies": {
-                "type": "array",
-                "maxItems": 120,
-                "uniqueItems": true,
-                "items": {
-                  "type": "string",
-                  "pattern": "^[a-z][a-z0-9_-]*$"
-                }
-              },
-              "ownership": {
-                "type": "string",
-                "enum": ["project", "generated", "external_adapter"],
-                "description": "Controls dependency-analysis ownership for this module. project and external_adapter module roots must exist and are source-scanned. generated roots are bounded target-only ownership: they may be absent, are never source-scanned or dependency sources, and path references to them use generated_output evidence. All roots retain canonical-path, reserved-root, overlap, declaration-limit, and dependency-policy validation."
-              }
-            }
-          }
+          "description": "Optional legacy project data. GF does not interpret this field."
         },
         "owned_resources": {
-          "type": "array",
-          "maxItems": 100,
-          "uniqueItems": true,
-          "description": "Exact project-owned resource files that are governance inputs rather than module dependency targets.",
-          "items": {
-            "type": "string",
-            "maxLength": 240,
-            "pattern": "^res://(?!addons/gf(?:/|$))[^\\u0000-\\u001F\\u007F\\\\]+$"
-          }
+          "description": "Optional legacy project data. GF does not interpret this field."
         },
         "path_roles": {
-          "type": "array",
-          "maxItems": 100,
-          "uniqueItems": true,
-          "description": "Closed project path roles used by dependency analysis without weakening high-confidence resource evidence.",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["path", "role"],
-            "properties": {
-              "path": {
-                "type": "string",
-                "maxLength": 240,
-                "pattern": "^res://[^\\u0000-\\u001F\\u007F\\\\]+$"
-              },
-              "role": {
-                "type": "string",
-                "enum": ["scan_root", "test_fixture", "optional_input"]
-              }
-            }
-          }
+          "description": "Optional legacy project data. GF does not interpret this field."
         },
         "source_domains": {
-          "type": "array",
-          "maxItems": 100,
-          "description": "Closed project source-domain ownership. The deepest canonical path-segment root wins; unmatched scripts default fail-safe to runtime.",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["root", "domain"],
-            "properties": {
-              "root": {
-                "type": "string",
-                "maxLength": 240,
-                "pattern": "^res://(?!addons/gf(?:/|$))[^\\u0000-\\u001F\\u007F\\\\]+$"
-              },
-              "domain": {
-                "type": "string",
-                "enum": ["runtime", "test", "tool", "editor"]
-              }
-            }
-          }
+          "description": "Optional legacy project data. GF does not interpret this field."
         },
         "documentation_roots": {
           "type": "array",
