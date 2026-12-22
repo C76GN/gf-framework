@@ -121,13 +121,32 @@ fn preload_uses_the_source_directory_and_stays_in_res() {
         var note = "../game/entry.gd"
         var other = obj.preload("../game/entry.gd")
         var dynamic = preload("../game/" + name)
+    "#,
+    );
+    assert_eq!(p.check(0)["module_dependency_analysis"]["edges"], json!([]));
+    p.file(
+        "app/run.gd",
+        r#"
         var escaped = preload("../../game/entry.gd")
         var external = preload("user://game/entry.gd")
         var absolute = preload("/game/entry.gd")
         var ordinary = load("../game/entry.gd")
     "#,
     );
-    assert_eq!(p.check(0)["module_dependency_analysis"]["edges"], json!([]));
+    let result = p.check(1);
+    assert_eq!(result["module_dependency_analysis"]["edges"], json!([]));
+    assert_eq!(result["status"], "partial");
+    for line in 2..=5 {
+        assert!(result["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["path"] == "res://app/run.gd"
+                && issue["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains(&format!("run.gd:{line}."))));
+    }
 }
 
 #[test]
@@ -187,7 +206,6 @@ fn fragments_cannot_become_dependency_or_ownership_evidence() {
         "app/run.gd",
         r#"
         var a = load("res://game" + suffix)
-        const B = preload(("res://game") + "_ui/entry.gd")
         var c = ResourceLoader.load("res://game" % value, "Script")
         var d = load(resolve(["res://game", "other"], {1: ")"}))
         var e = load(("res://game" if flag else alternative))
@@ -199,7 +217,7 @@ fn fragments_cannot_become_dependency_or_ownership_evidence() {
         let a = &p.check(0)["module_dependency_analysis"];
         assert_eq!(a["edges"], json!([]));
         assert_eq!(a["unowned_reference_count"], 0);
-        assert_eq!(a["advisory_reference_count"], 6);
+        assert_eq!(a["advisory_reference_count"], 5);
     }
     p.file(
         "app/run.gd",
@@ -212,6 +230,62 @@ fn fragments_cannot_become_dependency_or_ownership_evidence() {
     );
     let a = &p.check(1)["module_dependency_analysis"];
     assert_eq!(a["edges"][0]["reference_count"], 4);
+}
+
+#[test]
+fn decoded_literals_preserve_raw_backslashes_and_loader_base() {
+    let mut p = Project::new();
+    p.data["architecture"]["modules"][0]["allowed_dependencies"] = json!([]);
+    p.file("game/entry.gd", "extends RefCounted\n");
+    p.file(
+        "app/run.gd",
+        r#"
+        var a = load(&"res://ga\u006de/entry.gd")
+        var b = ResourceLoader.load_threaded_request((&"game/entry.gd"), "Script")
+        var c = ResourceLoader.load_threaded_get(r"game\entry.gd")
+        var d = preload(r"..\game\entry.gd")
+        var e = preload("game/entry.gd")
+        var f = load(r"res://ga\u006de/entry.gd")
+    "#,
+    );
+    let result = p.check(1);
+    let graph = &result["module_dependency_analysis"];
+    assert_eq!(graph["complete"], true);
+    let edge = &graph["edges"][0];
+    assert_eq!(edge["reference_count"], 4);
+    assert_eq!(graph["unowned_reference_count"], 1);
+    assert_eq!(
+        graph["unowned_references"][0]["target_path"],
+        "res://ga/u006de/entry.gd"
+    );
+    assert_eq!(graph["unowned_references"][0]["line"], 7);
+}
+
+#[test]
+fn incomplete_fixed_arguments_never_emit_a_prefix_edge() {
+    let mut p = Project::new();
+    p.data["architecture"]["modules"][0]["allowed_dependencies"] = json!([]);
+    for expr in [
+        r#"preload(&"res://game/entry.gd")"#,
+        r#"load(("res://game") + ("/entry.gd"))"#,
+        r#"load("res://game/\uZZZZ.gd")"#,
+        r#"load(("res://game/entry.gd"])"#,
+        r#"ResourceLoader.load("res://game/entry.gd", "#,
+        r#"DirAccess.get_files_at("res://../game")"#,
+    ] {
+        p.file("app/run.gd", &format!("extends Node\nvar x = {expr}\n"));
+        let result = p.check(1);
+        assert_eq!(result["status"], "partial", "{expr}");
+        assert_eq!(result["module_dependency_analysis"]["edges"], json!([]));
+        assert_eq!(
+            result["issues"][0]["code"],
+            "module_dependency_analysis_incomplete"
+        );
+        assert!(result["issues"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("res://app/run.gd:2."));
+    }
 }
 
 #[test]

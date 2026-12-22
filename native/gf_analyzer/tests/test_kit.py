@@ -16,7 +16,11 @@ KIT = REPO / "addons/gf/tools/ai_developer"
 sys.path.insert(0, str(KIT))
 sys.path.insert(0, str(REPO / "tests/gf_core/tools/ai_developer"))
 
-from gf_ai import catalog, dependencies, native_modules, snapshot
+sys.path.insert(0, str(REPO / "tests/gf_core/tools/project_bootstrap"))
+
+from build_ownership_unicode import check_tables
+from path_cases import LOADS, STATIC_EXPRESSION, directory_cases, script
+from gf_ai import catalog, dependencies, native_modules, ownership_unicode, snapshot
 from v6_reference import reference_report
 
 
@@ -237,13 +241,120 @@ class AggregateTest(unittest.TestCase):
                 self.assertFalse(report["project"]["module_dependency_analysis"]["complete"])
                 self.assertIn("module_analyzer_unavailable", [i["code"] for i in report["drift"]["issues"]])
 
+    def check_commands(self, expected, diagnostic=None):
+        native = subprocess.run([EXE, "check-modules", "--project-root", self.root,
+                                 "--contract", self.path, "--json"], capture_output=True)
+        body = json.loads(native.stdout)
+        self.assertEqual(native.returncode, expected, body)
+        if diagnostic:
+            self.assertIn(diagnostic, [i["code"] for i in body["issues"]])
+        for command in ("validate", "context"):
+            run = subprocess.run([sys.executable, "-B", KIT / "gf_ai_project.py", command,
+                                  "--project-root", self.root, "--contract", self.path], capture_output=True)
+            reply = json.loads(run.stdout)
+            if command == "validate":
+                self.assertEqual(run.returncode, expected, reply)
+            else:
+                self.assertIn(run.returncode, (0, 1))
+                self.assertEqual(reply["snapshot"]["project"]["module_dependency_analysis"],
+                                 body["module_dependency_analysis"])
+            drift = reply.get("snapshot", reply)["drift"]
+            self.assertEqual(drift["ok"], not expected, drift["issues"])
+            for issue in body["issues"]:
+                self.assertIn(issue, drift["issues"])
+        return body
+
+    def test_actual_v6_bytes_without_numeric_coercion(self):
+        self.put("gf_project_profile.json", '{"schema_version": 2}\n')
+        self.put("features/game/entry.gd", "extends RefCounted\n")
+        self.put("app/view.gd", 'const Entry = preload("res://features/game/entry.gd")\n')
+        shared = REPO / "tests/gf_core/tools/project_bootstrap/fixtures"
+        for name, valid in (("integer", True), ("decimal", False)):
+            raw = (shared / f"v6_{name}.json").read_bytes()
+            target = self.root / self.path
+            target.write_bytes(raw)
+            cli = subprocess.run([EXE, "check-modules", "--project-root", self.root, "--contract",
+                                  self.path, "--expected-sha256", digest(raw), "--json"], capture_output=True)
+            reply = json.loads(cli.stdout)
+            self.assertEqual(cli.returncode, 0 if valid else 2, reply)
+            if valid:
+                self.assertEqual(reply["contract_sha256"], digest(raw))
+                self.assertEqual(reply["module_dependency_analysis"]["edges"][0]["target_module"], "game")
+            else:
+                self.assertEqual(reply["error_code"], "invalid_contract")
+            result = self.inspect().validation_result()
+            self.assertEqual(result["contract"]["ok"], valid, result["contract"]["issues"])
+            self.assertEqual(result["ok"], valid, result["drift"])
+            self.assertEqual(target.read_bytes(), raw)
+
+    def test_full_load_and_nested_directory_matrix(self):
+        self.put("game/entry.gd", "extends RefCounted\nconst VALUE = 42\n")
+        self.put("app/view.gd", script([([], expr) for expr in LOADS]))
+        for allowed in (False, True):
+            self.app.update(allowed_dependencies=["game"] if allowed else [],
+                            forbidden_dependencies=[] if allowed else ["game"])
+            self.save()
+            body = self.check_commands(int(not allowed), None if allowed else "forbidden_module_dependency")
+            graph = body["module_dependency_analysis"]
+            self.assertTrue(graph["complete"])
+            self.assertEqual(graph["edges"][0]["reference_count"], len(LOADS))
+            self.assertEqual({e["target_path"] for e in graph["edges"][0]["evidence"]}, {"res://game/entry.gd"})
+        self.arch["path_roles"] = [{"role": "scan_root", "path": "res://game"}]
+        cases = list(directory_cases())
+        source = script(cases)
+        self.put("app/view.gd", source)
+        expected_lines = [n for n, line in enumerate(source.splitlines(), 1) if "DirAccess." in line]
+        for allowed in (False, True):
+            self.app["allowed_dependencies"] = ["game"] if allowed else []
+            self.save()
+            body = self.check_commands(int(not allowed), None if allowed else "undeclared_scan_root_dependency")
+            graph = body["module_dependency_analysis"]
+            self.assertTrue(graph["complete"])
+            self.assertEqual(graph["edges"], [])
+            self.assertEqual([r["line"] for r in graph["path_role_references"]], expected_lines)
+            violations = graph["path_role_dependency_violations"]
+            self.assertEqual([r["line"] for r in violations], [] if allowed else expected_lines)
+
+    def test_fixed_unknown_and_dynamic_targets_are_distinct(self):
+        self.app.update(allowed_dependencies=[], forbidden_dependencies=["game"])
+        self.save()
+        self.put("app/view.gd", 'extends Node\nvar item = load("res://game" + suffix)\n')
+        graph = self.check_commands(0)["module_dependency_analysis"]
+        self.assertTrue(graph["complete"])
+        self.assertEqual(graph["edges"], [])
+        self.put("app/view.gd", "extends Node\nconst A = " + STATIC_EXPRESSION
+                 + '\nconst B = preload(("res://game") + "_ui/entry.gd")\n'
+                 + 'var c = load("uid://unresolved")\n')
+        body = self.check_commands(1, "module_dependency_analysis_incomplete")
+        graph = body["module_dependency_analysis"]
+        self.assertFalse(graph["complete"])
+        self.assertEqual(graph["edges"], [])
+        self.assertFalse(any(i["code"] == "forbidden_module_dependency" for i in body["issues"]))
+        for line in (2, 3, 4):
+            self.assertTrue(any(i["path"] == "res://app/view.gd" and f"view.gd:{line}" in i["message"]
+                                and "incomplete" in i["message"] for i in body["issues"]))
+
+    def test_pinned_unicode_even_when_host_database_differs(self):
+        check_tables()
+        data = ownership_unicode._tables()
+        self.assertEqual(data["unicode_version"], "17.0.0")
+        with mock.patch.object(ownership_unicode.unicodedata, "unidata_version", "other"):
+            # NFC comes first. Singleton canonical aliases need not fold like their unnormalized spelling.
+            composed = set(data["compose"].values())
+            for char, folded in data["fold"].items():
+                if char not in data["decompose"] or char in composed:
+                    self.assertEqual(ownership_unicode.ownership_key(char), folded, char)
+            for char, parts in data["decompose"].items():
+                self.assertEqual(ownership_unicode.ownership_key(char),
+                                 ownership_unicode.ownership_key(parts), char)
+
     def test_shared_scaffold_ownership_and_direct_permission(self):
         shared = REPO / "tests/gf_core/tools/project_bootstrap/fixtures/v6_module_ownership.json"
         self.game["roots"] = ["res://features/game"]
         self.put("features/game/entry.gd", "extends RefCounted\n")
         self.put("app/view.gd", 'const Entry = preload("res://features/game/entry.gd")\n')
         rows = json.loads(shared.read_bytes())
-        self.assertGreaterEqual(len(rows), 11)
+        self.assertGreaterEqual(len(rows), 14)
         for row in rows:
             with self.subTest(name=row["name"]):
                 self.app["allowed_dependencies"] = ["game"] if row["allow"] else []
@@ -254,9 +365,11 @@ class AggregateTest(unittest.TestCase):
                 ]
                 self.save()
                 expected = row["issue"]
+                sha = digest((self.root / self.path).read_bytes())
                 run = subprocess.run([EXE, "check-modules", "--project-root", self.root,
-                                      "--contract", self.path, "--json"], capture_output=True, check=False)
+                                      "--contract", self.path, "--expected-sha256", sha, "--json"], capture_output=True)
                 cli = json.loads(run.stdout)
+                self.assertEqual(cli["contract_sha256"], sha)
                 self.assertEqual(run.returncode, int(bool(expected)), cli)
                 result = self.inspect().validation_result()
                 self.assertEqual(result["ok"], not expected, result)
@@ -294,13 +407,12 @@ class AggregateTest(unittest.TestCase):
         self.app.update(allowed_dependencies=["ui"], forbidden_dependencies=["game"])
         self.save()
         self.put("app/boot/main.tscn", "[gd_scene format=3]\n")
-        self.put("app/boot/boot.gd", 'var suffix = "_ui/entry.gd"\nvar item = load("res://features/game" + suffix)\n'
-                 'const Ui = preload("res://features/game" + "_ui/entry.gd")\n')
+        self.put("app/boot/boot.gd", 'var suffix = "_ui/entry.gd"\nvar item = load("res://features/game" + suffix)\n')
         inspection = self.inspect()
         self.assertTrue(inspection.validation_result()["ok"])
         graph = inspection.snapshot_result()["project"]["module_dependency_analysis"]
         self.assertEqual(graph["edges"], [])
-        self.assertEqual(graph["advisory_reference_count"], 2)
+        self.assertEqual(graph["advisory_reference_count"], 1)
         self.put("app/boot/boot.gd", 'const Ui = preload("res://features/game_ui/entry.gd")\n')
         inspection = self.inspect()
         self.assertTrue(inspection.validation_result()["ok"])

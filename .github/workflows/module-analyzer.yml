@@ -4,8 +4,11 @@ on:
   pull_request:
     paths:
       - 'native/gf_analyzer/**'
-      - 'tests/gf_core/tools/project_bootstrap/fixtures/v6_module_ownership.json'
+      - 'tests/gf_core/tools/project_bootstrap/fixtures/v6_*.json'
+      - 'tests/gf_core/tools/project_bootstrap/build_ownership_unicode.py'
+      - '.github/actions/setup-godot/action.yml'
       - 'addons/gf/tools/ai_developer/gf_ai/**'
+      - 'addons/gf/tools/ai_developer/knowledge/ownership_unicode.json'
       - 'addons/gf/tools/ai_developer/schemas/**'
       - '.github/workflows/module-analyzer.yml'
   workflow_dispatch:
@@ -77,6 +80,12 @@ jobs:
           docker run --network none --read-only --rm --user 65534:65534 "$image" \
             /check check-modules --project-root /demo --json > standalone.json
           python -c 'import json; r=json.load(open("standalone.json")); assert r["status"]=="complete" and r["ok"] and len(r["module_dependency_analysis"]["edges"]) == 1'
+      - name: Install pinned Linux Godot for path equivalence tests
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/setup-godot
+      - name: Verify actual Godot path behavior for the analyzer inputs
+        if: runner.os == 'Linux'
+        run: python -B tests/path_cases.py godot
       - uses: actions/upload-artifact@v7
         with:
           name: gf-analyzer-${{ matrix.host }}

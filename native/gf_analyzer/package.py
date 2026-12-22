@@ -35,9 +35,6 @@ def build():
         files = sorted(f for f in folder.iterdir() if f.name.startswith(("LICENSE", "COPYRIGHT", "NOTICE")) and f.is_file())
         if files:
             notices.extend(f.read_text(encoding="utf8") for f in files)
-        elif name == "unicode-casefold" and version == "0.2.0":
-            # This crate declares a dual license in Cargo.toml and ships no separate license files.
-            notices.append("Author: Chris Wong. Apache License, Version 2.0 (included above).")
         else:
             raise ValueError(f"Review missing dependency notices for {name}")
     (destination / "THIRD_PARTY_NOTICES.txt").write_text("\n\n".join(notices), encoding="utf8", newline="\n")

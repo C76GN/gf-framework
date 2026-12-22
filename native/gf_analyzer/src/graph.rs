@@ -81,16 +81,25 @@ struct Observations {
     unowned: Sample,
     owned: Sample,
     advisory: Sample,
+    unresolved: Sample,
     roles: Sample,
     violations: Sample,
 }
 fn resolve_literal(source: Option<&str>, raw: &str) -> Option<String> {
+    // Godot resource paths, not filesystem paths of the process running the
+    // checker. The supported hosts exercise both separators with the engine.
+    let path = raw.replace('\\', "/");
+    let raw = path.as_str();
     let absolute = raw.starts_with("res://");
     let raw = raw.strip_prefix("res://").unwrap_or(raw);
     if raw.contains(':') {
         return None;
     }
-    if raw.is_empty() || raw.trim() != raw || raw.contains('\\') || raw.starts_with('/') {
+    if raw.is_empty()
+        || raw.trim() != raw
+        || raw.chars().any(char::is_control)
+        || raw.starts_with('/')
+    {
         return None;
     }
     let mut parts: Vec<_> = if let Some(source) = source.filter(|_| !absolute) {
@@ -139,6 +148,10 @@ impl Observations {
             }
         }
     }
+    fn incomplete(&mut self, file: &Source, line: usize) {
+        self.unresolved
+            .record(json!({"source_path":file.path,"line":line}));
+    }
     fn literal(
         &mut self,
         plan: &Plan,
@@ -152,19 +165,27 @@ impl Observations {
             Usage::Preload | Usage::Load => Some("resource_load"),
             Usage::ExternalResource => Some("resource_field"),
             Usage::Include => Some("shader_include"),
-            Usage::String | Usage::Fragment => None,
+            Usage::String | Usage::Fragment | Usage::Directory => None,
+            Usage::Unresolved => return self.incomplete(file, line),
         };
-        let Some(path) = normal(raw).or_else(|| match usage {
+        let Some(path) = (match usage {
             Usage::Include | Usage::Preload | Usage::ExternalResource => {
                 resolve_literal(Some(&file.path), raw)
             }
             // Runtime ResourceLoader resolves relative paths from the project root.
-            Usage::Load => resolve_literal(None, raw),
-            _ => None,
+            Usage::Load | Usage::Directory => resolve_literal(None, raw),
+            _ => normal(raw),
         }) else {
+            if kind.is_some() || usage == Usage::Directory {
+                self.incomplete(file, line);
+            }
             return;
         };
-        let raw = if usage == Usage::Include { &path } else { raw };
+        let raw = if matches!(usage, Usage::Include | Usage::Directory) {
+            &path
+        } else {
+            raw
+        };
         if reserved(&path) {
             return;
         }
@@ -315,6 +336,7 @@ pub fn analyze(
         let ts = lex(&text, &file.ext);
         for (t, usage) in ts.iter().zip(usages(&ts, &file.ext)) {
             match t.kind {
+                _ if usage == Usage::Unresolved => obs.incomplete(file, t.line),
                 Kind::Name if file.ext == ".gd" => {
                     if let Some([target]) = definitions.get(&t.value).map(Vec::as_slice) {
                         obs.edge(
@@ -327,7 +349,7 @@ pub fn analyze(
                         );
                     }
                 }
-                Kind::Text | Kind::Raw | Kind::Include => {
+                Kind::Text | Kind::Raw | Kind::StringName | Kind::Include => {
                     obs.literal(plan, inv, file, &t.value, t.line, usage)
                 }
                 _ => (),
@@ -367,6 +389,7 @@ pub fn analyze(
         .filter(|r| r["status"] == "partial")
         .count();
     let complete = !invalid
+        && obs.unresolved.count == 0
         && !truncated
         && unreadable
             + inv.missing
@@ -408,6 +431,15 @@ pub fn analyze(
         "ambiguous_class_names_truncated": ambiguous.count > ambiguous.data.len(),
         "ambiguous_class_names": ambiguous.data
     });
+    for site in &obs.unresolved.data {
+        let path = site["source_path"].as_str().unwrap();
+        let line = &site["line"];
+        issues.push(crate::contract::issue(
+            "module_dependency_analysis_incomplete",
+            path,
+            format!("Module check incomplete at {path}:{line}. Cannot resolve the fixed path argument to a project resource."),
+        ));
+    }
     obs.write(&mut report, plan);
     if !invalid {
         crate::diagnostics::collect(&report, plan, issues)

@@ -38,9 +38,11 @@ Use canonical absolute host paths, including the drive letter on Windows. Select
 
 Unmigrated projects stay on their pinned Kit 10. Kit 11 only ships the Rust module-scan integration. The previous scanner is a frozen test oracle outside the addon. Project-specific Python callers can still use `gf_ai.dependencies.lex_gdscript`. Roll back by restoring the previous Kit, launcher and host configuration together.
 
-The contract argument is a project-relative host file path such as `.gf/intent[pc].json`. Exit 2 responses carry an `error_code` for diagnosis. Kit forwards only known error categories and rejects the result. Resolve `preload` and scene or resource `ext_resource` paths from the referring file. Runtime loads resolve from the project root. An explicit `res://` always starts at that root. Normalize dot segments within the project and retain the source spelling in the evidence.
+The contract argument is a project-relative host file path such as `.gf/intent[pc].json`. Exit 2 responses carry an `error_code` for diagnosis. Kit forwards only known error categories and rejects the result. Resolve `preload` and scene or resource `ext_resource` paths from the referring file. Runtime loads resolve from the project root. An explicit `res://` always starts at that root. Normalize dot segments within the project and record both the decoded literal and normalized target in the evidence.
 
-Only a complete literal first argument, optionally grouped and followed by a comma, establishes a direct load. A path fragment in a dynamic expression may appear among advisory strings. It cannot grant permission or prove the final target. `complete` describes scan coverage.
+Use the JSON integer `6` for `schema_version`. Ownership keys use Unicode 17.0.0 NFC followed by full case folding. The CLI embeds the Kit table at build time. The standalone executable needs no data files.
+
+Only a complete literal first argument, optionally grouped and followed by a comma, establishes a direct load. Runtime loaders accept StringName and string literals. Raw strings keep their backslashes. `preload` accepts ordinary and raw strings. Each nested directory lookup retains its own scan-root evidence. Fixed arguments outside the supported subset, including literal concatenation, report a file and line with `module_dependency_analysis_incomplete`. The CLI and `validate` exit 1. Check `snapshot.drift` and `complete` in `context`. A path fragment in a dynamic expression may appear among advisory strings. It cannot grant permission or prove the final target. `complete` describes scan coverage.
 
 ## Scope and limits
 
@@ -63,7 +65,7 @@ python package.py
 python -B tests/test_kit.py target/distribution/gf-analyzer
 ```
 
-On Windows use `gf-analyzer.exe`. `package.py` creates a fresh `distribution` directory with the host binary, notices and `SHA256SUMS`. Set `CARGO_TARGET_DIR` consistently for custom builds. The test suite launches the binary with an empty PATH, compares the aggregate against the v6 reference and exercises corrupted, stale, mismatched and missing responses. The Godot smoke test and Kit integration read the same `tests/gf_core/tools/project_bootstrap/fixtures/v6_module_ownership.json` cases.
+On Windows use `gf-analyzer.exe`. `package.py` creates a fresh `distribution` directory with the host binary, notices and `SHA256SUMS`. Set `CARGO_TARGET_DIR` consistently for custom builds. The test suite launches the binary with an empty PATH, compares the aggregate against the v6 reference and exercises corrupted, stale, mismatched and missing responses. Run `python -B tests/path_cases.py /path/to/godot` to check the paths and return values with a real engine on the selected host. The Godot smoke test and Kit integration read the same `tests/gf_core/tools/project_bootstrap/fixtures/v6_module_ownership.json` cases.
 
 ### Windows memory and time comparison
 

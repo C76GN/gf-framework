@@ -16,7 +16,17 @@
 
 `--contract` 是工程内的相对文件路径，支持 `.gf/intent[pc].json`。它不改变资源归属路径的约束。退出 2 的 `error_code` 会区分输入无效、契约摘要不匹配、扫描期间变动等原因。聚合入口只转述识别出的错误类别，拒绝采用该响应的观察数据。
 
+v6 的 `schema_version` 必须是 JSON 整数 `6`。`6.0` 和 `6e0` 会使契约无效。对照时让所有入口读取保存的原始字节。归属身份采用 Unicode 17.0.0 的 NFC 和完整大小写折叠，按目录段判定重叠。CLI 内嵌折叠表，Kit 在 Python 的 Unicode 版本不同时使用随包数据。
+
+## 静态路径、扫描根与不完整检查
+
 脚本中的静态 `preload("../game/entry.gd")` 从脚本所在目录解析。`preload("res://app/../game/entry.gd")` 从项目根解析。两者都保留字面量与规范化后的目标。场景和资源的 `[ext_resource]` 按引用文件所在目录解析相对路径，普通 `load` 和 `ResourceLoader` 按工程根目录解析。检查器先找完整的首参数，再判断它是否为字面量。分组括号与尾逗号不会改变依赖，其他对象的同名方法不会触发加载判断。
+
+在 `load("game/entry.gd")`、`load(&"game/entry.gd")` 和 `ResourceLoader.load` 中，普通字符串与 StringName 都会解码转义。原始字符串 `r"..."` 保留反斜杠，`r"ga\u006de"` 不会得到 `game`。Windows x64 和 Linux x86-64 用各自的 Godot 进程验证反斜杠分隔的资源路径。契约的可移植路径约束保持不变。`preload` 的字面量支持普通字符串和原始字符串。
+
+固定首参数无法解析时（包括纯字面量拼接、项目外路径和 `preload(&"...")`），将得到 `module_dependency_analysis_incomplete`、文件与行号，覆盖状态为 `partial`、`complete=false`。CLI 与 Kit 的 `validate` 返回 1。`context` 沿用现有退出约定，检查其 `snapshot.drift` 和依赖分析字段。此时不能按前缀认定违规。
+
+`load("game/%s" % DirAccess.get_files_at("res://game")[0])` 的最终文件需要运行时决定。内层目录调用有独立的参数边界，引用已声明的扫描根时仍按覆盖模块检查权限。分行、内联和容器嵌套保留同一条角色证据。
 
 `load("res://features/game" + suffix)` 中的字符串片段可以作为提示保留，不能据此确认访问了 `game`。`complete` 表示扫描覆盖完整，动态目标仍需项目自行确认。两次读取之间会比较实际字节摘要，发生变化时返回工具错误，聚合检查拒绝使用该结果。
 

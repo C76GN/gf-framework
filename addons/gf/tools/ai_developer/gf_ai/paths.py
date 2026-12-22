@@ -8,9 +8,10 @@ import posixpath
 import re
 import secrets
 import stat
-import unicodedata
 from pathlib import Path
 from typing import Any
+
+from .ownership_unicode import ownership_key
 
 
 DEFAULT_MAX_JSON_BYTES = 16 * 1024 * 1024
@@ -74,7 +75,7 @@ def portable_ownership_path_identity(raw_path: str) -> str:
 	normalized = normalize_portable_ownership_path(raw_path)
 	if not normalized:
 		return ""
-	return unicodedata.normalize("NFC", normalized).casefold()
+	return ownership_key(normalized)
 
 
 def is_reserved_framework_resource_path(raw_path: str) -> bool:

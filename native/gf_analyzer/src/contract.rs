@@ -4,7 +4,7 @@ use serde::{
     Deserialize, Deserializer,
 };
 use std::collections::{BTreeMap, BTreeSet};
-use unicode_casefold::UnicodeCaseFold;
+use std::sync::OnceLock;
 use unicode_normalization::UnicodeNormalization;
 
 // serde_json::Value normally permits repeated keys. v6 requires a unique owner of each field.
@@ -92,8 +92,35 @@ pub fn portable(path: &str) -> bool {
             )
     })
 }
+// The installed CLI embeds the v6 table. The Kit and wizard ship the same
+// versioned data independently. Never inherit a host's lowercasing rules.
+fn case_fold() -> &'static BTreeMap<char, String> {
+    static FOLD: OnceLock<BTreeMap<char, String>> = OnceLock::new();
+    FOLD.get_or_init(|| {
+        let mut data: Value = serde_json::from_str(include_str!(
+            "../../../addons/gf/tools/ai_developer/knowledge/ownership_unicode.json"
+        ))
+        .expect("invalid embedded ownership data");
+        let (major, minor, patch) = unicode_normalization::UNICODE_VERSION;
+        assert_eq!(data["unicode_version"], format!("{major}.{minor}.{patch}"));
+        serde_json::from_value(data["fold"].take()).expect("invalid embedded full case folds")
+    })
+}
+
 pub fn identity(s: &str) -> String {
-    s.nfc().case_fold().collect()
+    if s.is_ascii() {
+        return s.to_ascii_lowercase();
+    }
+    let fold = case_fold();
+    let mut result = String::with_capacity(s.len());
+    for ch in s.nfc() {
+        if let Some(mapping) = fold.get(&ch) {
+            result.push_str(mapping);
+        } else {
+            result.push(ch);
+        }
+    }
+    result
 }
 pub fn under(path: &str, root: &str) -> bool {
     path == root || path.strip_prefix(root).is_some_and(|s| s.starts_with('/'))
