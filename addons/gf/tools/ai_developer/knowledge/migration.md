@@ -25,4 +25,4 @@ The v1-to-v2 migration converts each legacy required capability into one owner-b
 
 Kit 11 keeps the optional v6 intent format. Earlier declarations remain project data. Migrations initialize the Markdown roots when needed, preserve optional package ids and carry forward required and forbidden installations. They never add a module graph or source classification.
 
-Snapshot v11 drops game source analysis, resource ownership and API adoption reports. Review consumers before upgrading. Missing reports cannot establish compliance. Archive previous outputs separately and generate a new snapshot.
+Project snapshots are generated evidence. They cannot amend project intent. Snapshot v11 drops game source analysis, resource ownership and API adoption reports. Review consumers before upgrading. Missing reports cannot establish compliance. Archive previous outputs separately and generate a new snapshot.

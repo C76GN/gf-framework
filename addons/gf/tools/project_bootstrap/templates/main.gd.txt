@@ -9,13 +9,16 @@ extends Button
 ## @api private
 func _ready() -> void:
 	if await Gf.init():
+		var _connection: int = pressed.connect(_on_pressed)
 		disabled = false
 	else:
 		push_error("GF initialization failed.")
 
 
-## 使用按钮自身的输入回调，避免额外注册模块或事件。
+# --- 信号处理函数 ---
+
+## 在本场景内处理一次点击。
 ## [br]
 ## @api private
-func _pressed() -> void:
+func _on_pressed() -> void:
 	text = str(text.to_int() + 1)

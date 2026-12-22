@@ -2,9 +2,12 @@
 
 聚焦 GUT 覆盖模块与角色目录、名称、非法路径、文件冲突及外部改写保护。测试文件为 `res://tests/gf_core/tools/project_bootstrap/test_gf_project_bootstrap.gd`。
 
+改动模板或随附文档时，同时运行脚本布局、API 注释契约和 Kit 分发测试。项目创建用例只验证实际写入和运行结果，无法证明发布的模板及文档符合仓库契约。
+
 在 Windows 或 Linux 编辑器宿主执行以下命令。
 
 ```powershell
+godot --headless -s tests/gf_core/support/gf_gut_cli.gd -gtest=res://tests/gf_core/maintenance/test_gdscript_layout_validation.gd,res://tests/gf_core/maintenance/test_api_surface_contract_validation.gd,res://tests/gf_core/tools/ai_developer/test_gf_ai_developer_tool_package.gd,res://tests/gf_core/tools/project_bootstrap/test_gf_project_bootstrap.gd -gexit
 python -B tests/gf_core/tools/project_bootstrap/run_editor_smoke.py --keep-logs
 ```
 
