@@ -1,7 +1,7 @@
 # GF Starter
 
 Open project.godot in the Godot editor, wait for import and run the project.
-Press the counter to change 0 to 1.
+The empty template starts GF on a plain Main node. The counter template also provides a button to change 0 to 1.
 
 - app/main.gd starts GF. Choose registration order, lifetime and release in the application.
 - Use the GF workspace to create a module under modules/ when it needs a separate lifetime or reuse.

@@ -22,12 +22,17 @@ const ROLES: Dictionary = {
 ## @api private
 const _GF: String = "addons/gf"
 
+## 固定的编辑器插件入口。发行清单与启动核验使用同一相对路径。
+## [br]
+## @api private
+const _PLUGIN_ENTRY: String = "plugin.gd"
+
 ## 随包发行的相对路径。每份脚本同时携带其 UID，不从安装目录发现额外文件。
 ## [br]
 ## @api private
 const _RELEASE: PackedStringArray = [
 	"plugin.cfg",
-	"plugin.gd",
+	_PLUGIN_ENTRY,
 	"LICENSE.md",
 	"icon.png",
 	"editor_text_catalogs.json",
@@ -203,12 +208,14 @@ const _RELEASE: PackedStringArray = [
 ## @schema _TEMPLATE_DIGESTS: Dictionary，键是模板名 String，值是 LF 文本的 SHA-256 十六进制 String。
 const _TEMPLATE_DIGESTS: Dictionary = {
 	"command.gd": "6bd26b32d61b252d7b85668b3f020575e672902b858c4ebcbe1eeee5d3eb986d",
+	"empty.gd": "f9e64b11c8f8625744832d13db9d919a324932f8b03af14692a2b06c690eadf0",
+	"empty.tscn": "1e7ea75a7f03303c6101ce1f173a9fb66cacf207d8888e2575317571d7f3df61",
 	"entry.gd": "e91b8f7208accbfc1f669678f0615fdf14e38e8685a31132d30df57ac22322f7",
 	"main.gd": "6aab9e2b533535720e9b8e455629d88b37eb6a07f02793b8daacc92c317e0c85",
 	"main.tscn": "e100d91b7c9edd8804d06b3ef84e172d78975a1a8399573902eeaddf4aa7ca04",
 	"model.gd": "042eca2a28dc8447e3c1515d69c9783a09ea3166cd7741e8364e7108710a9b17",
 	"project.godot": "fc0670ce7936076ea70bfc4e14430c9fd1686b05460cf40b10ba16d23272711a",
-	"README.md": "0be55aa9db28852a31d76f48ec2fbe61c4fde396c6c99542a9518b6514107c5d",
+	"README.md": "8d1a82ae939843b11bd802a5f692fe561c793cc178af657d87e468d539648ec5",
 	"system.gd": "7a432319dc95bc27f0a8b0de16869977954d910bf790de113cde8018fc50202a",
 }
 
@@ -228,13 +235,22 @@ const _DIRECTORY: String = "addons/gf/tools/project_bootstrap/templates"
 ## [br]
 ## @param name: 模块或功能的本地名称。
 ## [br]
+## @param starter: 新工程的启动模板，counter 或 empty。
+## [br]
 ## @return 以创建目录为基准的文件内容。
 ## [br]
 ## @schema return: Dictionary，键是相对路径 String，值是 PackedByteArray，工程输入中空内容表示缺失，角色或模块模板不完整时返回空字典。
-static func files(kind: String, name: String) -> Dictionary:
+static func files(
+	kind: String,
+	name: String,
+	starter: String = "counter"
+) -> Dictionary:
 	var result: Dictionary = {}
 	var templates: Dictionary = {}
 	if kind == "project":
+		if starter not in ["counter", "empty"]:
+			return {}
+		var main: String = "main" if starter == "counter" else "empty"
 		for file: String in _RELEASE:
 			var path: String = _GF.path_join(file)
 			result[path] = _read_source(path)
@@ -244,8 +260,8 @@ static func files(kind: String, name: String) -> Dictionary:
 			var path: String = _DIRECTORY.path_join(file + ".txt")
 			result[path] = _read_template(file)
 		templates = {
-			"app/main.gd": "main.gd",
-			"app/main.tscn": "main.tscn",
+			"app/main.gd": main + ".gd",
+			"app/main.tscn": main + ".tscn",
 			"README.md": "README.md",
 			"project.godot": "project.godot",
 		}
@@ -268,6 +284,15 @@ static func files(kind: String, name: String) -> Dictionary:
 				return {}
 			result[target] = content
 	return result
+
+
+## 已有项目可直接查看独立工程的空启动示例，不生成任何文件。
+## [br]
+## @api framework_internal
+## [br]
+## @return 已核对的启动脚本文本，缺失或被修改时为空。
+static func integration_example() -> String:
+	return _read_template("empty.gd").get_string_from_utf8()
 
 
 ## 在发布清单里逐项核对新工程自身的启动设置。不能通过宿主缓存或磁盘中的其他文件补齐。
@@ -313,7 +338,10 @@ static func startup_issue(payload: Dictionary) -> String:
 	if not plugins is PackedStringArray or "res://addons/gf/plugin.cfg" not in plugins:
 		return "editor_plugins/enabled"
 	var enabled: PackedStringArray = plugins
-	required.append_array(enabled)
+	for descriptor: String in enabled:
+		var issue: String = _plugin_issue(payload, descriptor)
+		if not issue.is_empty():
+			return issue
 	for resource_path: String in required:
 		var path: String = resource_path.trim_prefix("res://")
 		var content: PackedByteArray = payload.get(
@@ -332,6 +360,38 @@ static func startup_issue(payload: Dictionary) -> String:
 
 
 # --- 私有/辅助方法 ---
+
+## 插件描述文件与其脚本属于同一份发布快照，不向宿主查找替代入口。
+## [br]
+## @api private
+static func _plugin_issue(payload: Dictionary, descriptor: String) -> String:
+	var config: ConfigFile = ConfigFile.new()
+	var bytes: PackedByteArray = payload.get(
+		descriptor.trim_prefix("res://"),
+		PackedByteArray()
+	)
+	if (
+		not descriptor.begins_with("res://")
+		or bytes.is_empty()
+		or config.parse(bytes.get_string_from_utf8()) != OK
+	):
+		return descriptor if not descriptor.is_empty() else "editor_plugins/enabled"
+	var entry: Variant = config.get_value(
+		"plugin",
+		"script",
+		""
+	)
+	if not entry is String or str(entry).is_empty():
+		return descriptor
+	var script_path: String = descriptor.get_base_dir().path_join(str(entry))
+	var script: PackedByteArray = payload.get(
+		script_path.trim_prefix("res://"),
+		PackedByteArray()
+	)
+	if entry != _PLUGIN_ENTRY or script.is_empty():
+		return script_path
+	return ""
+
 
 ## 模板按完整字节核对，避免引入未知的启动覆盖。核对与写入使用同一份快照。
 ## [br]

@@ -11,6 +11,24 @@ func _ready() -> void:
 # --- 私有/辅助方法 ---
 
 func _observe() -> void:
+	if OS.get_environment("GF_STARTER") == "empty":
+		for frame: int in 120:
+			await get_tree().process_frame
+			var root: Node = get_tree().current_scene
+			if (
+				root != null
+				and root.scene_file_path == "res://app/main.tscn"
+				and root.get_class() == "Node"
+				and root.get_child_count() == 0
+				and Gf.has_architecture()
+				and Gf.get_architecture().is_inited()
+			):
+				print("GF_PROJECT_BOOTSTRAP_RUNTIME_SMOKE_OK empty initialized")
+				get_tree().quit()
+				return
+		push_error("GF_PROJECT_BOOTSTRAP_RUNTIME_SMOKE_FAILED empty")
+		get_tree().quit(1)
+		return
 	for path: String in [
 		"res://modules/game/entry.gd",
 		"res://modules/game/models/score_model.gd",

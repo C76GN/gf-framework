@@ -50,14 +50,23 @@ func _run() -> void:
 		false
 	)
 	directory.text = output
-	dock.set_editor_context(null)
-	create.pressed.emit()
-	_check(
-		DirAccess.get_files_at(output).is_empty(),
-		"retired page"
+	var empty: bool = OS.get_environment("GF_STARTER") == "empty"
+	var selector: OptionButton = dock.find_child(
+		"StartupTemplate",
+		true,
+		false
 	)
-	_check_incomplete_install(output)
-	dock.set_editor_context(GFEditorToolContext.from_plugin(self))
+	if empty:
+		selector.select(1)
+	else:
+		dock.set_editor_context(null)
+		create.pressed.emit()
+		_check(
+			DirAccess.get_files_at(output).is_empty(),
+			"retired page"
+		)
+		_check_incomplete_install(output)
+		dock.set_editor_context(GFEditorToolContext.from_plugin(self))
 	create.pressed.emit()
 	_check(create.disabled, "start publish")
 	dock.queue_free()
@@ -90,6 +99,25 @@ func _run() -> void:
 		FileAccess.file_exists(output.path_join("project.godot")) and label.text.contains("project.godot"),
 		label.text
 	)
+	if not empty:
+		_check_boundaries(output)
+		await _check_existing(dock)
+		_check_nested_host()
+		_check_rollback(output + "-race")
+	dock.free()
+	for frame: int in 5:
+		await get_tree().process_frame
+	while EditorInterface.get_resource_filesystem().is_scanning():
+		await get_tree().process_frame
+	if not _failed:
+		print("GF_PROJECT_BOOTSTRAP_EDITOR_SMOKE_OK")
+	get_tree().call_deferred(
+		&"quit",
+		1 if _failed else 0
+	)
+
+
+func _check_boundaries(output: String) -> void:
 	_check(
 		not _succeeded(_GENERATOR.create("project", output)),
 		"repeat project"
@@ -130,23 +158,29 @@ func _run() -> void:
 		),
 		"nested project"
 	)
-	dock.free()
-	_check_existing()
-	_check_nested_host()
-	_check_rollback(output + "-race")
-	for frame: int in 5:
-		await get_tree().process_frame
-	while EditorInterface.get_resource_filesystem().is_scanning():
-		await get_tree().process_frame
-	if not _failed:
-		print("GF_PROJECT_BOOTSTRAP_EDITOR_SMOKE_OK")
-	get_tree().call_deferred(
-		&"quit",
-		1 if _failed else 0
-	)
 
 
 func _check_incomplete_install(output: String) -> void:
+	var descriptor: String = "res://addons/gf/plugin.cfg"
+	var entry: String = "res://addons/gf/host_entry.gd"
+	_check(
+		FileAccess.file_exists(entry),
+		"custom host entry"
+	)
+	var rejected: Dictionary = _GENERATOR.create("project", output)
+	_check(
+		str(rejected["status"]) == "missing_source" and str(rejected["path"]) == entry,
+		"unshipped plugin entry"
+	)
+	_check(
+		DirAccess.get_files_at(output).is_empty() and DirAccess.get_directories_at(output).is_empty(),
+		"plugin rejection wrote files"
+	)
+	var custom: String = FileAccess.get_file_as_string(descriptor)
+	_write(
+		descriptor,
+		custom.replace("host_entry.gd", "plugin.gd")
+	)
 	var source: String = "res://addons/gf/kernel/core/gf.gd"
 	var held: String = source + ".held"
 	_check(
@@ -198,10 +232,8 @@ func _check_nested_host() -> void:
 		DirAccess.make_dir_recursive_absolute(module) == OK,
 		"nested module fixture"
 	)
-	_write(
-		nested.path_join("project.godot"),
-		"config_version=5\n"
-	)
+	var marker: String = nested.path_join("project.godot")
+	_write(marker, "config_version=5\n")
 	for kind: String in [
 		"module",
 		"model",
@@ -226,9 +258,17 @@ func _check_nested_host() -> void:
 		DirAccess.get_directories_at(module).is_empty() and DirAccess.get_files_at(module).is_empty(),
 		"nested role created"
 	)
+	# 下一轮会重新导入同一宿主，仅清理本用例创建且未被修改的嵌套工程标记。
+	if FileAccess.get_file_as_string(marker) == "config_version=5\n":
+		_check(
+			DirAccess.remove_absolute(marker) == OK,
+			"remove nested fixture marker"
+		)
+	else:
+		_check(false, "nested project settings changed")
 
 
-func _check_existing() -> void:
+func _check_existing(dock: _DOCK) -> void:
 	var settings: String = "res://project.godot"
 	var config: String = FileAccess.get_file_as_string(settings)
 	_write(
@@ -261,16 +301,83 @@ func _check_existing() -> void:
 		not DirAccess.dir_exists_absolute(parent),
 		"invalid module left files"
 	)
-	_check(
-		_succeeded(
-			_GENERATOR.create(
-				"module",
-				parent,
-				"game"
-			)
-		),
-		"create module"
+	var kinds: OptionButton = dock.find_child(
+		"CreationKind",
+		true,
+		false
 	)
+	var button: Button = dock.find_child(
+		"CreateFiles",
+		true,
+		false
+	)
+	var field: LineEdit = dock.find_child(
+		"OutputDirectory",
+		true,
+		false
+	)
+	var identifier: LineEdit = dock.find_child(
+		"LocalName",
+		true,
+		false
+	)
+	var example: TextEdit = dock.find_child(
+		"IntegrationExample",
+		true,
+		false
+	)
+	kinds.select(5)
+	kinds.item_selected.emit(5)
+	_check(
+		example.visible and not example.editable,
+		"read-only integration"
+	)
+	_check(
+		example.text.contains("await Gf.init()"),
+		"missing example"
+	)
+	_check(
+		not button.visible and not field.is_visible_in_tree(),
+		"guidance showed creation controls"
+	)
+	identifier.text = "game"
+	field.text = parent
+	button.pressed.emit()
+	_check(
+		not button.disabled and not DirAccess.dir_exists_absolute(parent),
+		"guidance started a job"
+	)
+	var roles: PackedStringArray = [
+		"module",
+		"model",
+		"system",
+		"command",
+	]
+	for index: int in roles.size():
+		kinds.select(index + 1)
+		kinds.item_selected.emit(index + 1)
+		field.text = parent if index == 0 else module
+		identifier.text = "game" if index == 0 else "score"
+		button.pressed.emit()
+		_check(
+			button.disabled,
+			"creation blocked the main thread " + roles[index]
+		)
+		while button.disabled:
+			await get_tree().process_frame
+		var relative: String = "entry.gd"
+		if index != 0:
+			relative = (
+				"%ss/score_%s.gd"
+				% [roles[index], roles[index]]
+			)
+		_check(
+			FileAccess.file_exists(module.path_join(relative)),
+			"missing " + relative
+		)
+		await get_tree().process_frame
+		while EditorInterface.get_resource_filesystem().is_scanning():
+			await get_tree().process_frame
 	_write(
 		module.path_join("entry.gd"),
 		"extends RefCounted\n# handwritten\n"
@@ -290,16 +397,6 @@ func _check_existing() -> void:
 		"system",
 		"command",
 	]:
-		_check(
-			_succeeded(
-				_GENERATOR.create(
-					kind,
-					module,
-					"score"
-				)
-			),
-			kind
-		)
 		_check(
 			not _succeeded(
 				_GENERATOR.create(

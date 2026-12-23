@@ -60,8 +60,8 @@
     "zh_CN": "Command · 操作请求"
   },
   "project_bootstrap.project_hint": {
-    "en": "Choose an empty folder outside this project. Copies the GF kernel and creator and adds a clickable example. Open the new project separately.",
-    "zh_CN": "选择当前工程外的空目录。将复制 GF 内核和创建工具，并添加可点击的示例。创建后单独打开新工程。"
+    "en": "Choose an empty directory outside this project. The starter includes GF and the creator. Open it separately after creation.",
+    "zh_CN": "选择当前工程外的空目录和启动模板。新工程包含 GF 内核和创建器，创建后请单独打开。"
   },
   "project_bootstrap.module_hint": {
     "en": "Choose a parent directory. The new module gets entry.gd and folders for models, systems and commands. Register it in your application when needed.",
@@ -80,8 +80,8 @@
     "zh_CN": "选择目录…"
   },
   "project_bootstrap.creating": {
-    "en": "Creating the example and copying GF…",
-    "zh_CN": "正在创建示例并复制 GF…"
+    "en": "Creating files…",
+    "zh_CN": "正在创建文件…"
   },
   "project_bootstrap.create": {
     "en": "Create files",
@@ -126,5 +126,25 @@
   "project_bootstrap.retained": {
     "en": "Review the following paths manually.",
     "zh_CN": "以下位置需要手动核对。"
+  },
+  "project_bootstrap.counter": {
+    "en": "Counter · clickable example",
+    "zh_CN": "计数器 · 可点击示例"
+  },
+  "project_bootstrap.empty": {
+    "en": "Empty · initialize GF only",
+    "zh_CN": "空启动 · 仅初始化 GF"
+  },
+  "project_bootstrap.integration": {
+    "en": "Existing project · integration example",
+    "zh_CN": "已有项目 · 接入示例"
+  },
+  "project_bootstrap.integration_hint": {
+    "en": "Read-only example. Add res://addons/gf/kernel/core/gf.gd as the Gf AutoLoad if needed. Await Gf.init() once at your startup entry before continuing.",
+    "zh_CN": "只读示例。请确认已将 res://addons/gf/kernel/core/gf.gd 设为 Gf 自动加载，在自己的启动入口等待 Gf.init() 成功后继续。已有初始化时无需重复调用。"
+  },
+  "project_bootstrap.delivery_changed": {
+    "en": "A published file was changed, moved or removed. Check the reported paths before retrying.",
+    "zh_CN": "交付复核发现文件被修改、移动或删除。请核对所列路径后重试。"
   }
 }

@@ -124,6 +124,7 @@ func test_startup_references_must_be_present_in_the_payload() -> void:
 		"addons/gf/kernel/core/gf.gd",
 		"app/main.tscn",
 		"addons/gf/plugin.cfg",
+		"addons/gf/plugin.gd",
 	]:
 		var incomplete: Dictionary = files.duplicate()
 		assert_true(incomplete.erase(path))
@@ -143,6 +144,127 @@ func test_startup_references_must_be_present_in_the_payload() -> void:
 		_TEMPLATES.startup_issue(files),
 		"res://addons/gf/kernel/core/other.gd"
 	)
+
+
+func test_plugin_entry_is_checked_from_the_payload_for_both_starters() -> void:
+	for starter: String in ["counter", "empty"]:
+		var files: Dictionary = _TEMPLATES.files(
+			"project",
+			"",
+			starter
+		)
+		assert_eq(
+			_TEMPLATES.startup_issue(files),
+			""
+		)
+		var entry: PackedByteArray = files["app/main.gd"]
+		assert_eq(
+			entry.get_string_from_utf8() == _TEMPLATES.integration_example(),
+			starter == "empty"
+		)
+		for declaration: String in [
+			"",
+			"script=42",
+			'script=""',
+			'script="host_entry.gd"',
+			'script="kernel/base/gf_model.gd"',
+		]:
+			files["addons/gf/plugin.cfg"] = ("[plugin]\n" + declaration + "\n").to_utf8_buffer()
+			var issue: String = _TEMPLATES.startup_issue(files)
+			assert_false(
+				issue.is_empty(),
+				declaration
+			)
+			if declaration.contains("host_entry"):
+				assert_eq(issue, "res://addons/gf/host_entry.gd")
+	assert_true(
+		_TEMPLATES.files(
+			"project",
+			"",
+			"unknown"
+		).is_empty()
+	)
+
+
+func test_delivery_requires_the_original_identity_and_content_after_the_last_publish() -> void:
+	if OS.get_name() not in ["Linux", "Windows"]:
+		pending("Exclusive creation requires a supported editor host.")
+		return
+	for mode: String in [
+		"unchanged",
+		"moved",
+		"deleted",
+		"same_bytes",
+		"edited",
+	]:
+		var temp: DirAccess = DirAccess.create_temp("gf_delivery")
+		var root: String = temp.get_current_dir()
+		var first: String = root.path_join("main.tscn")
+		var final: String = root.path_join("project.godot")
+		var moved: String = root.path_join("moved.tscn")
+		var hook: Callable = func(path: String) -> void:
+			if path != final or mode == "unchanged":
+				return
+			if mode == "deleted":
+				assert_eq(
+					DirAccess.remove_absolute(first),
+					OK
+				)
+				return
+			if mode != "edited":
+				assert_eq(
+					DirAccess.rename_absolute(first, moved),
+					OK
+				)
+			if mode != "moved":
+				var stream: FileAccess = FileAccess.open(first, FileAccess.WRITE)
+				assert_true(stream.store_string("scene" if mode == "same_bytes" else "edited"))
+				stream.close()
+		var result: Dictionary = _PUBLISHER.publish(
+			root,
+			{ "main.tscn": "scene".to_utf8_buffer(), "project.godot": "project".to_utf8_buffer() },
+			"",
+			hook
+		)
+		assert_eq(
+			_succeeded(result),
+			mode == "unchanged",
+			mode
+		)
+		assert_eq(
+			temp.file_exists("project.godot"),
+			mode == "unchanged",
+			mode
+		)
+		if mode == "unchanged":
+			assert_eq(
+				str(result["status"]),
+				"created"
+			)
+			continue
+		assert_eq(
+			str(result["status"]),
+			"delivery_changed",
+			mode
+		)
+		assert_eq(
+			str(result["path"]),
+			first
+		)
+		var retained: Array = result["retained"]
+		assert_has(retained, first)
+		if mode in ["moved", "same_bytes"]:
+			assert_eq(
+				FileAccess.get_file_as_string(moved),
+				"scene"
+			)
+		if mode in ["edited", "same_bytes"]:
+			assert_eq(
+				FileAccess.get_file_as_string(first),
+				"scene" if mode == "same_bytes" else "edited"
+			)
+		else:
+			assert_false(temp.file_exists("main.tscn"))
 
 
 func test_rollback_never_deletes_a_reused_directory_name() -> void:

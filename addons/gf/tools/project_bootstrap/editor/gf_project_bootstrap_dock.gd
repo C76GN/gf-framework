@@ -6,10 +6,10 @@ extends VBoxContainer
 
 # --- 常量 ---
 
-## 统一的创建入口。
+## 只读接入示例使用与独立工程一致的启动模板。
 ## [br]
 ## @api private
-const _GENERATOR = preload("res://addons/gf/tools/project_bootstrap/gf_project_bootstrap_generator.gd")
+const _TEMPLATES = preload("res://addons/gf/tools/project_bootstrap/gf_project_bootstrap_templates.gd")
 
 ## 工程发布任务由编辑器持有，页面重新打开时可继续观察。
 ## [br]
@@ -35,7 +35,13 @@ const _KINDS: PackedStringArray = [
 	"model",
 	"system",
 	"command",
+	"integration",
 ]
+
+## 只在新工程模式下选择启动示例。
+## [br]
+## @api private
+const _STARTERS: PackedStringArray = ["counter", "empty"]
 
 
 # --- 私有变量 ---
@@ -49,6 +55,21 @@ var _context: GFEditorToolContext
 ## [br]
 ## @api private
 var _kind: OptionButton
+
+## 新工程的启动模板。
+## [br]
+## @api private
+var _starter: OptionButton
+
+## 仅供查看、选取和复制的接入示例。
+## [br]
+## @api private
+var _example: TextEdit
+
+## 目标路径和选择目录的按钮。
+## [br]
+## @api private
+var _row: HBoxContainer
 
 ## 当前创建范围。
 ## [br]
@@ -93,18 +114,29 @@ func _ready() -> void:
 		_kind.add_item(GFEditorText.text("project_bootstrap." + kind))
 	var _kind_link: int = _kind.item_selected.connect(_select)
 	add_child(_kind)
+	_starter = OptionButton.new()
+	_starter.name = "StartupTemplate"
+	for starter: String in _STARTERS:
+		_starter.add_item(GFEditorText.text("project_bootstrap." + starter))
+	add_child(_starter)
 	_hint = _UI.make_summary_label("")
 	add_child(_hint)
-	var row: HBoxContainer = HBoxContainer.new()
-	add_child(row)
+	_example = TextEdit.new()
+	_example.name = "IntegrationExample"
+	_example.editable = false
+	_example.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_example.custom_minimum_size.y = 240
+	add_child(_example)
+	_row = HBoxContainer.new()
+	add_child(_row)
 	_directory = LineEdit.new()
 	_directory.name = "OutputDirectory"
 	_directory.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(_directory)
+	_row.add_child(_directory)
 	var browse: Button = Button.new()
 	browse.text = GFEditorText.text("project_bootstrap.browse")
 	var _browse_link: int = browse.pressed.connect(_choose)
-	row.add_child(browse)
+	_row.add_child(browse)
 	_identifier = LineEdit.new()
 	_identifier.name = "LocalName"
 	_identifier.placeholder_text = GFEditorText.text("project_bootstrap.name")
@@ -190,11 +222,20 @@ func _active() -> bool:
 ## @api private
 func _select(index: int) -> void:
 	_result.text = ""
-	_identifier.visible = index != 0
-	if index == 0:
+	var kind: String = _KINDS[index]
+	var guidance: bool = kind == "integration"
+	_example.visible = guidance
+	_row.visible = not guidance
+	_submit.visible = not guidance
+	_starter.visible = kind == "project"
+	_identifier.visible = not guidance and kind != "project"
+	if guidance:
+		_example.text = _TEMPLATES.integration_example()
+		_hint.text = GFEditorText.text("project_bootstrap.missing_source" if _example.text.is_empty() else "project_bootstrap.integration_hint")
+	elif kind == "project":
 		_directory.clear()
 		_hint.text = GFEditorText.text("project_bootstrap.project_hint")
-	elif index == 1:
+	elif kind == "module":
 		_directory.text = "res://modules"
 		_hint.text = GFEditorText.text("project_bootstrap.module_hint")
 	else:
@@ -207,7 +248,7 @@ func _select(index: int) -> void:
 ## [br]
 ## @api private
 func _choose() -> void:
-	_dialog.access = EditorFileDialog.ACCESS_FILESYSTEM if _kind.selected == 0 else EditorFileDialog.ACCESS_RESOURCES
+	_dialog.access = EditorFileDialog.ACCESS_FILESYSTEM if _KINDS[_kind.selected] == "project" else EditorFileDialog.ACCESS_RESOURCES
 	_dialog.popup_centered_ratio(0.65)
 
 
@@ -225,32 +266,29 @@ func _create() -> void:
 	if not _active() or _submit.disabled:
 		return
 	var kind: String = _KINDS[_kind.selected]
-	if kind == "project":
-		var host: Control = EditorInterface.get_base_control()
-		var running: Node = host.get_node_or_null(_JOB_NAME)
-		if running != null:
-			if running is _JOB and not running.is_queued_for_deletion():
-				_observe(running as _JOB)
-			else:
-				_result.text = GFEditorText.text("project_bootstrap.not_ready")
-			return
-		var job: _JOB = _JOB.new()
-		job.name = _JOB_NAME
-		if not job.start(_directory.text):
-			job.free()
-			_result.text = GFEditorText.text("project_bootstrap.write_failed")
-			return
-		host.add_child(job)
-		_observe(job)
+	if kind == "integration":
 		return
-	var report: Dictionary = _GENERATOR.create(
+	var host: Control = EditorInterface.get_base_control()
+	var running: Node = host.get_node_or_null(_JOB_NAME)
+	if running != null:
+		if running is _JOB and not running.is_queued_for_deletion():
+			_observe(running as _JOB)
+		else:
+			_result.text = GFEditorText.text("project_bootstrap.not_ready")
+		return
+	var job: _JOB = _JOB.new()
+	job.name = _JOB_NAME
+	if not job.start(
 		kind,
 		_directory.text,
-		_identifier.text
-	)
-	_show_result(report)
-	if report["ok"]:
-		EditorInterface.get_resource_filesystem().scan()
+		_identifier.text,
+		_STARTERS[_starter.selected]
+	):
+		job.free()
+		_result.text = GFEditorText.text("project_bootstrap.write_failed")
+		return
+	host.add_child(job)
+	_observe(job)
 
 
 ## 同一时刻只观察一个编辑器任务，重开页面也不能重复提交。
@@ -259,6 +297,7 @@ func _create() -> void:
 func _observe(job: _JOB) -> void:
 	_submit.disabled = true
 	_kind.disabled = true
+	_starter.disabled = true
 	_result.text = GFEditorText.text("project_bootstrap.creating")
 	var _link: int = job.completed.connect(_project_finished, CONNECT_ONE_SHOT)
 
@@ -271,6 +310,7 @@ func _project_finished(report: Dictionary) -> void:
 		return
 	_submit.disabled = false
 	_kind.disabled = false
+	_starter.disabled = false
 	_show_result(report)
 
 

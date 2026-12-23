@@ -29,20 +29,27 @@ const _PUBLISHER = preload("res://addons/gf/tools/project_bootstrap/gf_scaffold_
 ## [br]
 ## @param name: 模块名或功能名。新工程不使用此参数。
 ## [br]
+## @param starter: 独立项目启动模板，counter 或 empty。
+## [br]
 ## @return 成功时指出入口文件，失败时指出冲突位置。
 ## [br]
 ## @schema return: Dictionary，含 ok:bool、status:String、path:String、retained:Array[String]。
 static func create(
 	kind: String,
 	directory: String,
-	name: String = ""
+	name: String = "",
+	starter: String = "counter"
 ) -> Dictionary:
 	var host: String = ProjectSettings.globalize_path("res://").replace("\\", "/").trim_suffix("/")
 	var target: String = directory.replace("\\", "/").trim_suffix("/")
 	if kind == "project":
 		if not _empty_external_directory(target, host):
 			return _failure("empty_required", target)
-		var project_files: Dictionary = _TEMPLATES.files(kind, "")
+		var project_files: Dictionary = _TEMPLATES.files(
+			kind,
+			"",
+			starter
+		)
 		var missing: String = _TEMPLATES.startup_issue(project_files)
 		if not missing.is_empty():
 			return _failure("missing_source", missing)

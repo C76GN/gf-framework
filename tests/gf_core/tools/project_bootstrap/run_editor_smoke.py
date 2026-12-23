@@ -46,10 +46,10 @@ GENERATED_SCRIPTS = (
 )
 
 
-def audit_generated_scripts(project: Path) -> dict[str, object]:
+def audit_generated_scripts(project: Path, scripts: tuple[str, ...] = GENERATED_SCRIPTS) -> dict[str, object]:
 	"""Check actual initializer output before the owned project is removed."""
 	issues: list[dict[str, object]] = []
-	for relative in GENERATED_SCRIPTS:
+	for relative in scripts:
 		try:
 			payload = path_security.read_pinned_regular_file(
 				project, relative, max_bytes=readability.MAX_SOURCE_BYTES,
@@ -67,7 +67,7 @@ def audit_generated_scripts(project: Path) -> dict[str, object]:
 			})
 	return {
 		"ok": not issues,
-		"paths": list(GENERATED_SCRIPTS),
+		"paths": list(scripts),
 		"policy_version": readability.POLICY_VERSION,
 		"issues": issues,
 	}
@@ -134,7 +134,7 @@ def run_phase(
 
 def write_project(project: Path, enabled: bool) -> None:
 	"""写入临时项目配置，按 enabled 决定是否加载真实插件。"""
-	plugins = '"res://addons/bootstrap_smoke/plugin.cfg"' if enabled else ""
+	plugins = '"res://addons/bootstrap_smoke/plugin.cfg"' if enabled else '"res://addons/gf/plugin.cfg"'
 	(project / "project.godot").write_text(
 		'config_version=5\n\n[application]\nconfig/name="GF Project Bootstrap Smoke"\nrun/main_scene.editor_runtime="res://old.tscn"\n\n'
 		'[autoload]\nGf="*res://addons/gf/kernel/core/gf.gd"\n\n'
@@ -146,6 +146,10 @@ def write_project(project: Path, enabled: bool) -> None:
 
 def write_runtime_fixtures(project: Path) -> None:
 	"""Seed existing files, including an active platform setting and a separate override."""
+	# The host loads a valid local wrapper. A starter cannot depend on that unlisted file.
+	descriptor = project / "addons/gf/plugin.cfg"
+	descriptor.write_bytes(descriptor.read_bytes().replace(b'script="plugin.gd"', b'script="host_entry.gd"'))
+	(project / "addons/gf/host_entry.gd").write_text('@tool\nextends "res://addons/gf/plugin.gd"\n', encoding="utf-8")
 	backup = project / "addons/gf/kernel/old_copy"
 	backup.mkdir()
 	(backup / ".gdignore").touch()
@@ -160,7 +164,7 @@ def write_runtime_fixtures(project: Path) -> None:
 	(project / "override.cfg").write_text('[application]\nrun/main_scene="res://old.tscn"\n', encoding="utf-8")
 
 
-def check_products(project: Path, output: Path, sources: dict[str, str]) -> None:
+def check_products(project: Path, output: Path, sources: dict[str, str], starter: str) -> None:
 	"""The isolated consumer receives just the installed kernel, creator and sample."""
 	# Compare with the clean repository inventory, never the installed host after adding fixtures.
 	expected = {
@@ -171,6 +175,8 @@ def check_products(project: Path, output: Path, sources: dict[str, str]) -> None
 	actual = {name for name in bundled if name.startswith(("kernel/", "tools/"))}
 	if expected != actual or any(sources[name] != bundled[name] for name in expected):
 		raise ValueError(f"Release inputs differ from the clean inventory: {sorted(expected ^ actual)}")
+	if "host_entry.gd" in bundled or any(sources[name] != bundled.get(name) for name in ("plugin.cfg", "plugin.gd")):
+		raise ValueError("Plugin entry does not match the clean release.")
 	if (project / "addons/gf/kernel/old_copy/model.gd.uid").exists() or (output / "addons/gf/kernel/old_copy").exists():
 		raise ValueError("Ignored backup was activated.")
 	if (output / ".gf").exists() or (project / ".gf/project_contract.json").exists():
@@ -182,6 +188,10 @@ def check_products(project: Path, output: Path, sources: dict[str, str]) -> None
 	for path in (project, output, output.with_name("starter-race")):
 		if list(path.rglob(".gf-stage-*")):
 			raise ValueError("Unrecovered staging directory.")
+	if starter == "empty":
+		if list((output / "modules").rglob("*.gd")):
+			raise ValueError("The empty template added business scripts.")
+		return
 	for relative in GENERATED_SCRIPTS[1:]:
 		source = path_security.read_pinned_regular_file(project, relative, max_bytes=readability.MAX_SOURCE_BYTES)
 		if b"class_name" in source:
@@ -222,34 +232,43 @@ def main() -> int:
 			write_runtime_fixtures(project)
 			environment = maintenance.make_core_plugin_bootstrap_smoke_environment(base, "resource_preview_translation", base_environment=frozen_environment.values())
 			output = base / "starter"
-			for suffix in ("", "-race", "-hidden", "-nested"):
+			for suffix in ("", "-race", "-hidden", "-nested", "-empty"):
 				(output.parent / ("starter" + suffix)).mkdir(parents=True)
 			(base / "starter-hidden/.keep").touch()
 			(base / "starter-nested/project.godot").write_text("config_version=5\n", encoding="utf-8")
-			environment["GF_CREATOR_OUTPUT"] = str(output)
 			godot = maintenance.resolve_godot_executable(environment=environment, cwd=ROOT)
 			common = [godot, "--headless", "--editor", "--path", str(project), "--audio-driver", "Dummy"]
 			write_project(project, False)
 			phases.append(run_phase("import", [*common, "--import", "--quit"], project, environment, logs))
-			if phases[-1]["ok"]:
-				write_project(project, True)
-				phases.append(run_phase("editor", common, project, environment, logs, EDITOR_SUCCESS))
-			if phases[-1]["ok"]:
-				if (output / "project.godot").is_file():
-					check_products(project, output, gf_hashes)
-				report["generated_readability"] = audit_generated_scripts(output)
-				if report["generated_readability"]["ok"]:
-					consumer = [godot, "--headless", "--path", str(output), "--audio-driver", "Dummy"]
-					phases.append(run_phase("open_starter", [*consumer, "--editor", "--import"], output, environment, logs))
-					if phases[-1]["ok"]:
-						observer = "gf_project_bootstrap_runtime_smoke.gd"
-						(output / observer).write_bytes(path_security.read_pinned_regular_file(project / FIXTURES, observer, max_bytes=capture.MAX_FILE_BYTES))
-						settings = output / "project.godot"
-						config = settings.read_text(encoding="utf-8").replace(
-							"[autoload]\n", f'[autoload]\nObserver="*res://{observer}"\n',
-						)
-						settings.write_text(config, encoding="utf-8", newline="\n")
-						phases.append(run_phase("restart", [*consumer, "--quit-after", "600"], output, environment, logs, RUNTIME_SUCCESS + " 0 -> 1"))
+			write_project(project, True)
+			for starter in ("counter", "empty"):
+				if not phases[-1]["ok"]:
+					break
+				target = output if starter == "counter" else base / "starter-empty"
+				environment["GF_CREATOR_OUTPUT"] = str(target)
+				environment["GF_STARTER"] = starter
+				phases.append(run_phase(f"editor_{starter}", common, project, environment, logs, EDITOR_SUCCESS))
+				if not phases[-1]["ok"]:
+					break
+				check_products(project, target, gf_hashes, starter)
+				scripts = GENERATED_SCRIPTS if starter == "counter" else GENERATED_SCRIPTS[:1]
+				readability_report = audit_generated_scripts(target, scripts)
+				report[f"{starter}_readability"] = readability_report
+				if not readability_report["ok"]:
+					break
+				consumer = [godot, "--headless", "--path", str(target), "--audio-driver", "Dummy"]
+				phases.append(run_phase(f"open_{starter}", [*consumer, "--editor", "--import"], target, environment, logs))
+				if not phases[-1]["ok"]:
+					break
+				observer = "gf_project_bootstrap_runtime_smoke.gd"
+				(target / observer).write_bytes(path_security.read_pinned_regular_file(project / FIXTURES, observer, max_bytes=capture.MAX_FILE_BYTES))
+				settings = target / "project.godot"
+				config = settings.read_text(encoding="utf-8").replace(
+					"[autoload]\n", f'[autoload]\nObserver="*res://{observer}"\n',
+				)
+				settings.write_text(config, encoding="utf-8", newline="\n")
+				marker = RUNTIME_SUCCESS + (" 0 -> 1" if starter == "counter" else " empty initialized")
+				phases.append(run_phase(f"restart_{starter}", [*consumer, "--quit-after", "600"], target, environment, logs, marker))
 			report["source_fixtures_unchanged"] = capture.inventory(ROOT / FIXTURES) == fixture_hashes
 			report["gf_sources_unchanged"] = capture.inventory(ROOT / "addons/gf") == gf_hashes
 			report["copied_sources_unchanged"] = all(
@@ -258,9 +277,9 @@ def main() -> int:
 				for name, digest in hashes.items()
 			)
 			report["ok"] = (
-				len(phases) == 4
+				len(phases) == 7
 				and all(phase["ok"] for phase in phases)
-				and report.get("generated_readability", {}).get("ok") is True
+				and all(report[key]["ok"] for key in ("counter_readability", "empty_readability"))
 				and all(report[key] for key in (
 					"source_fixtures_unchanged", "gf_sources_unchanged", "copied_sources_unchanged",
 				))
