@@ -336,6 +336,34 @@ class ReleaseArtifactTests(unittest.TestCase):
 					builder.build_package(nested_output)
 					self.assertEqual(nested_output.read_bytes(), original)
 
+	def test_starter_is_a_reproducible_independent_project(self) -> None:
+		starter = release_builder.build_gf_starter
+		sources = starter.archive_sources()
+		with tempfile.TemporaryDirectory() as directory:
+			output = Path(directory) / starter.archive_name(VERSION)
+			starter.build_archive(output)
+			digest = release_builder.sha256_file(output)
+			starter.build_archive(output)
+			self.assertEqual(release_builder.sha256_file(output), digest)
+			self.assertEqual(release_builder.audit_zip_matches_source(output, sources, "starter"), [])
+			with zipfile.ZipFile(output) as archive:
+				self.assertEqual(set(archive.namelist()), set(sources))
+				self.assertIn(b'run/main_scene="res://main.tscn"', archive.read("project.godot"))
+				self.assertIn(b'path="res://main.gd"', archive.read("main.tscn"))
+				self.assertIn(b'await Gf.init()', archive.read("main.gd"))
+				self.assertIn("addons/gf/kernel/core/gf.gd", sources)
+				self.assertIn("addons/gf/plugin.gd", sources)
+				self.assertIn("examples/counter.tscn", sources)
+				self.assertFalse(any(name.startswith(("addons/gf/tools/ai_developer/", ".godot/", ".gf/")) for name in sources))
+				self.assertFalse(any(name.endswith("starter_manifest.json") for name in sources))
+			with zipfile.ZipFile(output, "w") as archive:
+				for name, path in sources.items():
+					if name != "addons/gf/plugin.gd":
+						archive.writestr(name, b"modified" if name == "addons/gf/kernel/core/gf.gd" else path.read_bytes())
+			issues = release_builder.audit_zip_matches_source(output, sources, "starter")
+			self.assertTrue(any("plugin.gd" in issue for issue in issues))
+			self.assertTrue(any("kernel/core/gf.gd" in issue for issue in issues))
+
 	def test_motion_assets_are_reproducible_and_match_installed_paths(self) -> None:
 		assets = release_builder.build_gf_ui_motion_assets
 		sources = assets.archive_sources()
@@ -568,6 +596,7 @@ class ReleaseArtifactTests(unittest.TestCase):
 					f"gf-framework-windows-x86_64-{VERSION}.zip",
 					f"gf-native-windows-x86_64-{VERSION}.zip",
 					f"gf-native-multiplatform-{VERSION}.zip",
+					f"gf-starter-{VERSION}.zip",
 					f"gf-ui-motion-assets-{VERSION}.zip",
 					f"gf-release-artifacts-{VERSION}.json",
 				},
@@ -577,11 +606,11 @@ class ReleaseArtifactTests(unittest.TestCase):
 					encoding="utf-8"
 				)
 			)
-			self.assertEqual(manifest["schema_version"], 6)
-			self.assertEqual(manifest["artifact_count"], 6)
+			self.assertEqual(manifest["schema_version"], 7)
+			self.assertEqual(manifest["artifact_count"], 7)
 			self.assertEqual(
 				{entry["role"] for entry in manifest["artifacts"]},
-				{"framework", "ai_developer_kit", "framework_windows_x86_64", "native_windows_x86_64", "native_multiplatform", "ui_motion_assets"},
+				{"framework", "ai_developer_kit", "framework_windows_x86_64", "native_windows_x86_64", "native_multiplatform", "starter", "ui_motion_assets"},
 			)
 			self.assertEqual(manifest["source_revision"], REVISION)
 			self.assertEqual(
@@ -937,6 +966,7 @@ def _write_valid_release_fixture(root: Path) -> Path:
 	_write_framework_archive(framework)
 	_write_ai_archive(ai_kit, VERSION)
 	archives = {role: root / name for role, name in release_builder.archive_names(VERSION).items()}
+	release_builder.build_gf_starter.build_archive(archives["starter"])
 	release_builder.build_gf_ui_motion_assets.build_archive(archives["ui_motion_assets"])
 	_qualify_test_archives(framework, archives["native_windows_x86_64"], archives["framework_windows_x86_64"],
 		VERSION, REVISION, export=True)

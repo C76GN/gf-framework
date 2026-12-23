@@ -18,6 +18,7 @@ from typing import Any
 
 import build_asset_store_package
 import build_gf_ai_developer_kit
+import build_gf_starter
 import build_gf_ui_motion_assets
 import gf_native_acceptance
 import gf_native_distribution
@@ -38,7 +39,7 @@ from gf_process_supervisor import SupervisedProcessCleanupError
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD_ROOT = ROOT / "build"
-MANIFEST_SCHEMA_VERSION = 6
+MANIFEST_SCHEMA_VERSION = 7
 MANIFEST_MAX_BYTES = 1024 * 1024
 FULL_GIT_OBJECT_ID_RE = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 
@@ -51,6 +52,7 @@ def archive_names(version: str) -> dict[str, str]:
 		"framework_windows_x86_64": f"gf-framework-{gf_native_distribution.TARGET}-{version}.zip",
 		"native_windows_x86_64": f"gf-native-{gf_native_distribution.TARGET}-{version}.zip",
 		"native_multiplatform": f"gf-native-multiplatform-{version}.zip",
+		"starter": build_gf_starter.archive_name(version),
 		"ui_motion_assets": build_gf_ui_motion_assets.archive_name(version),
 	}
 
@@ -195,6 +197,7 @@ def build_release_artifacts(
 				list(ai_kit_audit.get("issues", [])),
 			)
 
+		build_gf_starter.build_archive(archives["starter"])
 		build_gf_ui_motion_assets.build_archive(archives["ui_motion_assets"])
 		overlay, qualified_digest = gf_native_platform_acceptance.verify_delivery(
 			BUILD_ROOT / "native-delivery", version, source_revision)
@@ -451,6 +454,11 @@ def audit_artifact_entries(
 		framework_path,
 		{path.relative_to(ROOT).as_posix(): path for path in build_asset_store_package.iter_package_files()},
 		"GF Framework artifact",
+	))
+	issues.extend(audit_zip_matches_source(
+		paths_by_role["starter"],
+		build_gf_starter.archive_sources(),
+		"GF Starter",
 	))
 	issues.extend(audit_zip_matches_source(
 		paths_by_role["ui_motion_assets"],

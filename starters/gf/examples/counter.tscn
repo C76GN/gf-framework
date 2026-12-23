@@ -1,6 +1,6 @@
 [gd_scene load_steps=2 format=3]
 
-[ext_resource type="Script" path="res://app/main.gd" id="1_main"]
+[ext_resource type="Script" path="res://examples/counter.gd" id="1_main"]
 
 [node name="Counter" type="Button"]
 anchors_preset = 8

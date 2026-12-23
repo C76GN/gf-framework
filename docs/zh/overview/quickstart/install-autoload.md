@@ -1,6 +1,8 @@
 # 安装与 AutoLoad
 
-从 [GitHub Releases](https://github.com/C76GN/gf-framework/releases) 选择所需版本。把安装包解压到项目根目录，与 `project.godot` 同一级。
+从 [GitHub Releases](https://github.com/C76GN/gf-framework/releases) 选择所需版本。新工程可直接在 Godot 项目管理器导入 [GF Starter](../../editor/tools/project-bootstrap.md) 的 `gf-starter-<version>.zip`。
+
+已有工程使用下表的插件安装包，解压到项目根目录，与 `project.godot` 同一级。
 
 | 你的项目 | 下载 | 解压后 |
 | --- | --- | --- |

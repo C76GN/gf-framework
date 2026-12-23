@@ -2334,7 +2334,7 @@ class ValidationCatalogContractTests(unittest.TestCase):
 			):
 				self.assertEqual(bootstrap_smoke.main(), 1)
 			audit.assert_called_once()
-			self.assertEqual(phases, ["import", "editor_counter"])
+			self.assertEqual(phases, ["import", "editor_modules"])
 			self.assertFalse(json.loads(output.getvalue())["ok"])
 
 	def test_runner_legacy_projections_come_from_catalog(self) -> None:

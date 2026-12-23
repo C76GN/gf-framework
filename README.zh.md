@@ -31,7 +31,9 @@ GF Framework 是一个面向 Godot 4 的轻量级游戏架构框架。它把数�
 
 ## 安装
 
-在 [GitHub Releases](https://github.com/C76GN/gf-framework/releases) 选择与项目匹配的版本。将所选 ZIP 解压到 `project.godot` 所在目录，然后在 `Project > Project Settings > Plugins` 启用 `GF Framework`。
+在 [GitHub Releases](https://github.com/C76GN/gf-framework/releases) 选择与项目匹配的版本。新工程可在 Godot 项目管理器中直接导入 `gf-starter-<version>.zip`，默认启动空场景，计数器示例可单独运行。[GF Starter 使用说明](docs/zh/editor/tools/project-bootstrap.md)
+
+已有工程请将下列插件安装包解压到 `project.godot` 所在目录，然后在 `Project > Project Settings > Plugins` 启用 `GF Framework`。
 
 | 使用场景 | 选择的安装包 |
 | --- | --- |

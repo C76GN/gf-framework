@@ -4,8 +4,7 @@ config_version=5
 
 config/name="GF Starter"
 config/use_custom_user_dir=true
-config/custom_user_dir_name="__GF_USER_DIRECTORY__"
-run/main_scene="res://app/main.tscn"
+run/main_scene="res://main.tscn"
 
 [autoload]
 
@@ -13,7 +12,11 @@ Gf="*res://addons/gf/kernel/core/gf.gd"
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/gf/plugin.cfg")
+enabled=PackedStringArray("res://addons/gf/plugin.cfg", "res://addons/gf_starter/plugin.cfg")
+
+[gf_starter]
+
+initialize_user_directory=true
 
 [rendering]
 

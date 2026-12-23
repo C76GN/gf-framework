@@ -1,6 +1,6 @@
 @tool
 
-# 编辑器持有独立项目的发布任务。页面只订阅结果，不持有工作线程。
+# 编辑器持有新增模块与脚本的任务。页面只订阅结果，不持有工作线程。
 extends Node
 
 
@@ -31,11 +31,6 @@ const _GENERATOR = preload("res://addons/gf/tools/project_bootstrap/gf_project_b
 ## @api private
 var _worker: Thread = Thread.new()
 
-## 只有在当前项目内添加文件才需要编辑器扫描。
-## [br]
-## @api private
-var _refresh: bool = false
-
 
 # --- Godot 回调方法 ---
 
@@ -62,28 +57,23 @@ func _exit_tree() -> void:
 ## [br]
 ## @api framework_internal
 ## [br]
-## @param kind: 项目、模块或具体脚本角色。
+## @param kind: 模块或具体脚本角色。
 ## [br]
 ## @param directory: 选中的目标目录。
 ## [br]
 ## @param identifier: 模块或功能名称。
 ## [br]
-## @param starter: 独立项目模板。
-## [br]
 ## @return 工作线程成功启动时返回 true。
 func start(
 	kind: String,
 	directory: String,
-	identifier: String,
-	starter: String
+	identifier: String
 ) -> bool:
-	_refresh = kind != "project"
 	return _worker.start(
 		_GENERATOR.create.bind(
 			kind,
 			directory,
-			identifier,
-			starter
+			identifier
 		)
 	) == OK
 
@@ -95,11 +85,7 @@ func start(
 ## @api private
 func _finish(editor_active: bool) -> void:
 	var report: Dictionary = _worker.wait_to_finish()
-	if (
-		editor_active
-		and _refresh
-		and report["ok"]
-	):
+	if editor_active and report["ok"]:
 		EditorInterface.get_resource_filesystem().scan()
 	if not editor_active or completed.get_connections().is_empty():
 		print("GF Project Bootstrap ", report)

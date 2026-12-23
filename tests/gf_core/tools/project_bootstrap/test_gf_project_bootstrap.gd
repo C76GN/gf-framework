@@ -173,146 +173,21 @@ func test_roles_can_add_subdirectories_but_never_recreate_or_adopt_a_module() ->
 			assert_true(temp.get_files().is_empty())
 
 
-func test_starter_identity_is_distinct_and_only_the_directory_is_variable() -> void:
-	var identities: Array[String] = []
-	for starter: String in [
-		"counter",
-		"counter",
-		"empty",
-	]:
-		var payload: Dictionary = _TEMPLATES.files(
-			"project",
-			"",
-			starter
-		)
-		assert_eq(
-			_TEMPLATES.startup_issue(payload),
-			""
-		)
-		var raw: PackedByteArray = payload["project.godot"]
-		var text: String = raw.get_string_from_utf8()
-		var config: ConfigFile = ConfigFile.new()
-		assert_eq(
-			config.parse(text),
-			OK
-		)
-		var identity: String = str(config.get_value("application", "config/custom_user_dir_name"))
-		assert_false(identity.is_empty())
-		assert_false(identities.has(identity))
-		identities.append(identity)
-		for altered: String in [
-			text.replace(identity, "../shared"),
-			text.replace(identity, "__GF_USER_DIRECTORY__"),
-			text.replace("use_custom_user_dir=true", "use_custom_user_dir=false"),
-			text.replace("GF Starter", "Host"),
-		]:
-			payload["project.godot"] = altered.to_utf8_buffer()
-			assert_eq(
-				_TEMPLATES.startup_issue(payload),
-				"project.godot"
-			)
-
-
-func test_release_requires_the_verified_bytes_of_every_kind_of_input() -> void:
-	var payload: Dictionary = _TEMPLATES.files("project", "")
-	var kernel: String = "addons/gf/kernel/core/gf.gd"
-	var creator: String = "addons/gf/tools/project_bootstrap/"
-	for path: String in [
-		kernel,
-		kernel + ".uid",
-		"addons/gf/plugin.gd",
-		"addons/gf/icon.png",
-		"addons/gf/editor_text_catalogs.json",
-		creator + "gf_project_bootstrap_templates.gd",
-		creator + "starter_manifest.json",
-		creator + "templates/main.gd.txt",
-	]:
-		var changed: Dictionary = payload.duplicate()
-		var original: PackedByteArray = payload[path]
-		changed[path] = original + " ".to_utf8_buffer()
-		assert_eq(
-			_TEMPLATES.startup_issue(changed),
-			"res://" + path
-		)
-	var source: PackedByteArray = payload[kernel]
-	var lf: String = source.get_string_from_utf8().replace("\r\n", "\n")
-	payload[kernel] = lf.replace("\n", "\r\n").to_utf8_buffer()
+func test_project_creation_stops_at_the_module_tool_boundary() -> void:
+	var directory: DirAccess = DirAccess.create_temp("gf_empty")
+	directory.include_hidden = true
+	var result: Dictionary = _GENERATOR.create(
+		"project",
+		directory.get_current_dir()
+	)
 	assert_eq(
-		_TEMPLATES.startup_issue(payload),
-		""
+		str(result["status"]),
+		"invalid"
 	)
-
-
-func test_startup_references_must_be_present_in_the_payload() -> void:
-	var files: Dictionary = _TEMPLATES.files("project", "")
-	assert_eq(
-		_TEMPLATES.startup_issue(files),
-		""
-	)
-	for path: String in [
-		"addons/gf/kernel/core/gf.gd",
-		"app/main.tscn",
-		"addons/gf/plugin.cfg",
-		"addons/gf/plugin.gd",
-	]:
-		var incomplete: Dictionary = files.duplicate()
-		assert_true(incomplete.erase(path))
-		assert_eq(
-			_TEMPLATES.startup_issue(incomplete),
-			"res://" + path
-		)
-	var original: PackedByteArray = files["project.godot"]
-	var config: String = original.get_string_from_utf8()
-	files["project.godot"] = config.replace("[application]", "[application]\nrun/main_scene.custom=\"res://app/missing.tscn\"").to_utf8_buffer()
-	assert_eq(
-		_TEMPLATES.startup_issue(files),
-		"project.godot"
-	)
-	files["project.godot"] = config.replace("core/gf.gd", "core/other.gd").to_utf8_buffer()
-	assert_eq(
-		_TEMPLATES.startup_issue(files),
-		"res://addons/gf/kernel/core/other.gd"
-	)
-
-
-func test_plugin_entry_is_checked_from_the_payload_for_both_starters() -> void:
-	for starter: String in ["counter", "empty"]:
-		var files: Dictionary = _TEMPLATES.files(
-			"project",
-			"",
-			starter
-		)
-		assert_eq(
-			_TEMPLATES.startup_issue(files),
-			""
-		)
-		var entry: PackedByteArray = files["app/main.gd"]
-		assert_eq(
-			entry.get_string_from_utf8() == _TEMPLATES.integration_example(),
-			starter == "empty"
-		)
-		for declaration: String in [
-			"",
-			"script=42",
-			'script=""',
-			'script="host_entry.gd"',
-			'script="kernel/base/gf_model.gd"',
-		]:
-			files["addons/gf/plugin.cfg"] = ("[plugin]\n" + declaration + "\n").to_utf8_buffer()
-			var issue: String = _TEMPLATES.startup_issue(files)
-			assert_false(
-				issue.is_empty(),
-				declaration
-			)
-			if declaration.contains("host_entry"):
-				assert_eq(issue, "res://addons/gf/host_entry.gd")
-	assert_true(
-		_TEMPLATES.files(
-			"project",
-			"",
-			"unknown"
-		).is_empty()
-	)
+	assert_true(_TEMPLATES.files("project", "").is_empty())
+	assert_true(directory.get_files().is_empty())
+	assert_true(directory.get_directories().is_empty())
+	assert_true(_TEMPLATES.integration_example().contains("await Gf.init()"))
 
 
 func test_delivery_requires_the_original_identity_and_content_after_the_last_publish() -> void:
@@ -328,8 +203,8 @@ func test_delivery_requires_the_original_identity_and_content_after_the_last_pub
 	]:
 		var temp: DirAccess = DirAccess.create_temp("gf_delivery")
 		var root: String = temp.get_current_dir()
-		var first: String = root.path_join("main.tscn")
-		var final: String = root.path_join("project.godot")
+		var first: String = root.path_join("game/entry.gd")
+		var final: String = root.path_join("game/models/.gitkeep")
 		var moved: String = root.path_join("moved.tscn")
 		var hook: Callable = func(path: String) -> void:
 			if path != final or mode == "unchanged":
@@ -351,7 +226,7 @@ func test_delivery_requires_the_original_identity_and_content_after_the_last_pub
 				stream.close()
 		var result: Dictionary = _PUBLISHER.publish(
 			root,
-			{ "main.tscn": "scene".to_utf8_buffer(), "project.godot": "project".to_utf8_buffer() },
+			{ "game/entry.gd": "scene".to_utf8_buffer(), "game/models/.gitkeep": "project".to_utf8_buffer() },
 			"",
 			hook
 		)
@@ -361,7 +236,7 @@ func test_delivery_requires_the_original_identity_and_content_after_the_last_pub
 			mode
 		)
 		assert_eq(
-			temp.file_exists("project.godot"),
+			temp.file_exists("game/models/.gitkeep"),
 			mode == "unchanged",
 			mode
 		)
@@ -393,7 +268,7 @@ func test_delivery_requires_the_original_identity_and_content_after_the_last_pub
 				"scene" if mode == "same_bytes" else "edited"
 			)
 		else:
-			assert_false(temp.file_exists("main.tscn"))
+			assert_false(temp.file_exists("game/entry.gd"))
 
 
 func test_rollback_never_deletes_a_reused_directory_name() -> void:

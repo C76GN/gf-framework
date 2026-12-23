@@ -1,19 +1,19 @@
 {
   "project_bootstrap.dock.bootstrap.label": {
-    "en": "GF Project Creator",
-    "zh_CN": "GF 项目创建器"
+    "en": "GF Module and Script Creator",
+    "zh_CN": "GF 模块与脚本创建器"
   },
   "project_bootstrap.dock.bootstrap.short_label": {
     "en": "Create",
     "zh_CN": "创建"
   },
   "project_bootstrap.task.create.title": {
-    "en": "Create a project, module or script",
-    "zh_CN": "创建项目、模块或脚本"
+    "en": "Create a module or script",
+    "zh_CN": "创建模块或脚本"
   },
   "project_bootstrap.task.create.description": {
-    "en": "Start in an empty folder or add new files to a module.",
-    "zh_CN": "从空目录开始，或向模块添加新文件。"
+    "en": "Add a module or a Model, System or Command script to this project.",
+    "zh_CN": "在当前工程新增模块或 Model、System、Command 脚本。"
   },
   "project_bootstrap.task.create.group": {
     "en": "Project",
@@ -36,12 +36,8 @@
     "zh_CN": "创建"
   },
   "project_bootstrap.task.create.keyword_5": {
-    "en": "starter",
-    "zh_CN": "骨架"
-  },
-  "project_bootstrap.project": {
-    "en": "New runnable project",
-    "zh_CN": "新建可运行项目"
+    "en": "command",
+    "zh_CN": "命令"
   },
   "project_bootstrap.module": {
     "en": "New module",
@@ -58,10 +54,6 @@
   "project_bootstrap.command": {
     "en": "Command · request",
     "zh_CN": "Command · 操作请求"
-  },
-  "project_bootstrap.project_hint": {
-    "en": "Choose an empty directory outside this project. The starter includes GF and the creator. Open it separately after creation.",
-    "zh_CN": "选择当前工程外的空目录和启动模板。新工程包含 GF 内核和创建器，创建后请单独打开。"
   },
   "project_bootstrap.module_hint": {
     "en": "Choose a parent directory. The new module gets entry.gd and folders for models, systems and commands. Register it in your application when needed.",
@@ -95,10 +87,6 @@
     "en": "Reopen the creator from the GF workspace.",
     "zh_CN": "请从 GF 工作区重新打开创建器。"
   },
-  "project_bootstrap.empty_required": {
-    "en": "Choose an existing empty directory outside the project.",
-    "zh_CN": "请选择当前工程以外的空目录。"
-  },
   "project_bootstrap.invalid": {
     "en": "Check the name and directory.",
     "zh_CN": "请检查名称和目录。"
@@ -116,8 +104,8 @@
     "zh_CN": "当前系统缺少排他创建文件所需的工具。"
   },
   "project_bootstrap.missing_source": {
-    "en": "A startup input is missing or differs from the tested GF release. Check the reported path.",
-    "zh_CN": "启动输入缺失或内容与已验收的 GF 发行清单不符，请核对所列路径。"
+    "en": "Check the installed module and script templates.",
+    "zh_CN": "请检查已安装的模块和脚本模板是否完整。"
   },
   "project_bootstrap.write_failed": {
     "en": "Could not create all files. Check access and hard link support.",
@@ -126,14 +114,6 @@
   "project_bootstrap.retained": {
     "en": "Review the following paths manually.",
     "zh_CN": "以下位置需要手动核对。"
-  },
-  "project_bootstrap.counter": {
-    "en": "Counter · clickable example",
-    "zh_CN": "计数器 · 可点击示例"
-  },
-  "project_bootstrap.empty": {
-    "en": "Empty · initialize GF only",
-    "zh_CN": "空启动 · 仅初始化 GF"
   },
   "project_bootstrap.integration": {
     "en": "Existing project · integration example",

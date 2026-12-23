@@ -1,6 +1,6 @@
 # AI Developer Kit
 
-AI Developer Kit 是可选的制作期工具。项目可以直接使用 GF 和[项目创建器](project-bootstrap.md)，无需安装 Python 或维护模块依赖契约。需要查阅 API、记录决策或共享验证要求时，再选用相应的 Kit 命令。
+AI Developer Kit 是可选的制作期工具。项目可以直接使用 GF 和[GF Starter 与模块创建器](project-bootstrap.md)，无需安装 Python 或维护模块依赖契约。需要查阅 API、记录决策或共享验证要求时，再选用相应的 Kit 命令。
 
 ## 解决的问题
 

@@ -1,11 +1,11 @@
 # 快速开始总览
 
-快速开始涵盖插件安装、Gf AutoLoad、项目创建和项目自主装配。可从示例起步，也可以沿用已有的启动代码。
+快速开始涵盖插件安装、Gf AutoLoad、空白项目模板和项目自主装配。可从示例起步，也可以沿用已有的启动代码。
 
 ## 阅读入口
 
 - [安装与 AutoLoad](install-autoload.md)：复制 `addons/gf`、启用插件和确认 `Gf` 全局入口。
-- [项目创建器](../../editor/tools/project-bootstrap.md)在空目录生成最小可运行工程，或在现有模块添加脚本。
+- [GF Starter 与模块创建器](../../editor/tools/project-bootstrap.md)介绍如何导入可独立运行的空白工程，以及在已有模块添加脚本。
 - [计数、保存、读回与退出](counter-save-exit.md)：用原生控件完成局部状态、Storage 存取与受控退出。
 - [最小启动与 Installer](minimal-installer.md)：按需添加 Model、System，集中装配并区分应用与局部 Context 的生命周期。
 - [资源与上下文 API 迁移](runtime-lifecycle-migration.md)：迁移独立资源请求、作用域关闭、局部 UI 与 Save 元数据快照。

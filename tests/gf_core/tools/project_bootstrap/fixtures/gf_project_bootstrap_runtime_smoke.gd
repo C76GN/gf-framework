@@ -16,7 +16,7 @@ func _check_save(starter: String) -> bool:
 		return FileAccess.file_exists(path) and FileAccess.get_file_as_string(path) == "counter"
 	if FileAccess.file_exists(path):
 		return false
-	if starter == "empty":
+	if starter == "second":
 		return true
 	var save: FileAccess = FileAccess.open(path, FileAccess.WRITE)
 	if save == null:
@@ -28,7 +28,7 @@ func _check_save(starter: String) -> bool:
 
 func _observe() -> void:
 	var starter: String = OS.get_environment("GF_STARTER")
-	if not _check_save(starter):
+	if starter != "counter" and not _check_save(starter):
 		push_error("GF_PROJECT_BOOTSTRAP_RUNTIME_SMOKE_FAILED user directory " + starter)
 		get_tree().quit(1)
 		return
@@ -36,13 +36,13 @@ func _observe() -> void:
 		print("GF_PROJECT_BOOTSTRAP_RUNTIME_SMOKE_OK save preserved")
 		get_tree().quit()
 		return
-	if starter == "empty":
+	if starter in ["first", "second"]:
 		for frame: int in 120:
 			await get_tree().process_frame
 			var root: Node = get_tree().current_scene
 			if (
 				root != null
-				and root.scene_file_path == "res://app/main.tscn"
+				and root.scene_file_path == "res://main.tscn"
 				and root.get_class() == "Node"
 				and root.get_child_count() == 0
 				and Gf.has_architecture()
@@ -70,7 +70,7 @@ func _observe() -> void:
 		var button: Button = get_tree().current_scene as Button
 		if button == null or button.disabled:
 			continue
-		if button.scene_file_path != "res://app/main.tscn" or button.text != "0":
+		if button.scene_file_path != "res://examples/counter.tscn" or button.text != "0":
 			break
 		button.grab_focus()
 		for down: bool in [true, false]:

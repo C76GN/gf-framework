@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 import sys
 import uuid
+import zipfile
 
 ROOT = next(
 	parent for parent in Path(__file__).resolve().parents
@@ -24,7 +25,8 @@ import gf_maintenance as maintenance
 import gf_gdscript_readability as readability
 import gf_path_security as path_security
 import gf_process_supervisor as supervisor
-import gf_starter_manifest
+import build_gf_starter
+from build_gf_release_artifacts import audit_zip_matches_source
 
 # 复用现有的有界清单采集来固定输入，仅作为本测试的准备步骤。
 _SPEC = importlib.util.spec_from_file_location(
@@ -39,7 +41,7 @@ EDITOR_SUCCESS = "GF_PROJECT_BOOTSTRAP_EDITOR_SMOKE_OK"
 RUNTIME_SUCCESS = "GF_PROJECT_BOOTSTRAP_RUNTIME_SMOKE_OK"
 LOG_LIMIT = 4 * 1024 * 1024
 GENERATED_SCRIPTS = (
-	"app/main.gd",
+	"custom/inventory/entry.gd",
 	"modules/game/entry.gd",
 	"modules/game/models/score_model.gd",
 	"modules/game/systems/score_system.gd",
@@ -165,41 +167,87 @@ def write_runtime_fixtures(project: Path) -> None:
 	(project / "override.cfg").write_text('[application]\nrun/main_scene="res://old.tscn"\n', encoding="utf-8")
 
 
-def check_products(project: Path, output: Path, sources: dict[str, str], starter: str) -> None:
-	"""The isolated consumer receives just the installed kernel, creator and sample."""
-	# Compare with the clean repository inventory, never the installed host after adding fixtures.
-	expected = {
-		name for name in sources if name.startswith(("kernel/", "tools/project_bootstrap/"))
-		and name.endswith((".gd", ".gd.uid", ".json", ".txt"))
-	}
-	bundled = capture.inventory(output / "addons/gf")
-	expected.update(gf_starter_manifest.PLUGIN_FILES)
-	changes = sorted(name for name in expected | set(bundled) if name not in expected or sources[name] != bundled.get(name))
-	if changes:
-		raise ValueError(f"Release inputs differ from the clean inventory: {changes}")
-	if (project / "addons/gf/kernel/old_copy/model.gd.uid").exists() or (output / "addons/gf/kernel/old_copy").exists():
-		raise ValueError("Ignored backup was activated.")
-	if (output / ".gf").exists() or (project / ".gf/project_contract.json").exists():
+def check_products(project: Path, race: Path) -> None:
+	"""Check the existing project's generated files before exercising the standalone download."""
+	for path in (project, race):
+		if list(path.rglob(".gf-stage-*")):
+			raise ValueError("Unrecovered staging file.")
+	if (project / ".gf/project_contract.json").exists():
 		raise ValueError("Creation must not write a project contract.")
-	if set(path.name for path in (output / "addons/gf/tools").iterdir()) != {"project_bootstrap"}:
-		raise ValueError("Unexpected bundled tool.")
 	if (project / "override.cfg").read_text(encoding="utf-8") != '[application]\nrun/main_scene="res://old.tscn"\n':
 		raise ValueError("Host override changed.")
-	for path in (project, output, output.with_name("starter-race")):
-		if list(path.rglob(".gf-stage-*")):
-			raise ValueError("Unrecovered staging directory.")
-	if starter == "empty":
-		if list((output / "modules").rglob("*.gd")):
-			raise ValueError("The empty template added business scripts.")
-		return
-	for relative in GENERATED_SCRIPTS[1:]:
+	for relative in GENERATED_SCRIPTS:
 		source = path_security.read_pinned_regular_file(project, relative, max_bytes=readability.MAX_SOURCE_BYTES)
 		if b"class_name" in source:
 			raise ValueError("An internal script registered a global name.")
-		# Bring the consumer's files into the disposable runtime test only.
-		target = output / relative
+
+
+def exercise_starter(
+	base: Path, project: Path, godot: str, environment: dict[str, str], logs: Path,
+	phases: list[dict[str, object]], report: dict[str, object],
+) -> None:
+	"""Import the same distribution twice. The host project never supplies the runtime or its settings."""
+	archive = base / "gf-starter.zip"
+	build_gf_starter.build_archive(archive)
+	issues = audit_zip_matches_source(archive, build_gf_starter.archive_sources(), "GF Starter")
+	if issues:
+		raise ValueError(issues)
+	report["starter_sha256"] = hashlib.sha256(archive.read_bytes()).hexdigest()
+	observer = "gf_project_bootstrap_runtime_smoke.gd"
+	observer_source = path_security.read_pinned_regular_file(project / FIXTURES, observer, max_bytes=capture.MAX_FILE_BYTES)
+	first = base / "first"
+	identities: set[str] = set()
+
+	def phase(name: str, target: Path, *args: str, marker: str = "") -> bool:
+		command = [godot, "--headless", "--path", str(target), "--audio-driver", "Dummy", *args]
+		phases.append(run_phase(name, command, target, environment, logs, marker))
+		return bool(phases[-1]["ok"])
+
+	for name in ("first", "second"):
+		target = base / name
+		with zipfile.ZipFile(archive) as package:
+			package.extractall(target)
+		if (target / ".gf").exists() or (target / "addons/gf/host_entry.gd").exists():
+			raise ValueError("Standalone starter inherited a host project input.")
+		if name == "first":
+			scripts = ("main.gd", "examples/counter.gd", "addons/gf_starter/plugin.gd")
+			readability_report = audit_generated_scripts(target, scripts)
+			report["starter_readability"] = readability_report
+			if not readability_report["ok"]:
+				return
+		if not phase("open_" + name, target, "--editor", "--import"):
+			return
+		settings = target / "project.godot"
+		config = settings.read_text(encoding="utf-8")
+		identity = next((line for line in config.splitlines() if line.startswith('config/custom_user_dir_name="gf_')), "")
+		if not identity or identity in identities or "initialize_user_directory=true" in config:
+			raise ValueError("First import did not assign a distinct persistent user directory.")
+		identities.add(identity)
+		# The test observer is introduced only after the actual ZIP has imported independently.
+		(target / observer).write_bytes(observer_source)
+		settings.write_text(config.replace("[autoload]\n", f'[autoload]\nObserver="*res://{observer}"\n'), encoding="utf-8", newline="\n")
+		environment["GF_STARTER"] = name
+		if not phase("restart_" + name, target, "--quit-after", "600", marker=RUNTIME_SUCCESS + " empty initialized"):
+			return
+
+	settings = first / "project.godot"
+	config = settings.read_text(encoding="utf-8")
+	if config.count('config/name="GF Starter"') != 1:
+		raise ValueError("Missing starter display name.")
+	settings.write_text(config.replace('config/name="GF Starter"', 'config/name="Renamed"'), encoding="utf-8", newline="\n")
+	environment["GF_STARTER"] = "renamed"
+	if not phase("reimport", first, "--editor", "--import"):
+		return
+	if not phase("restart_renamed", first, "--quit-after", "600", marker=RUNTIME_SUCCESS + " save preserved"):
+		return
+
+	# Verify the release kernel can load generated roles without adding any to the archive.
+	for relative in GENERATED_SCRIPTS[1:]:
+		target = first / relative
 		target.parent.mkdir(parents=True, exist_ok=True)
-		target.write_bytes(source)
+		target.write_bytes(path_security.read_pinned_regular_file(project, relative, max_bytes=readability.MAX_SOURCE_BYTES))
+	environment["GF_STARTER"] = "counter"
+	phase("counter", first, "--scene", "res://examples/counter.tscn", "--quit-after", "600", marker=RUNTIME_SUCCESS + " 0 -> 1")
 
 
 def main() -> int:
@@ -231,67 +279,34 @@ def main() -> int:
 				(plugin / target).write_bytes(path_security.read_pinned_regular_file(project / FIXTURES, source, max_bytes=capture.MAX_FILE_BYTES))
 			write_runtime_fixtures(project)
 			environment = maintenance.make_core_plugin_bootstrap_smoke_environment(base, "resource_preview_translation", base_environment=frozen_environment.values())
-			output = base / "starter"
-			for suffix in ("", "-race", "-hidden", "-nested", "-empty"):
-				(output.parent / ("starter" + suffix)).mkdir(parents=True)
-			(base / "starter-hidden/.keep").touch()
-			(base / "starter-nested/project.godot").write_text("config_version=5\n", encoding="utf-8")
+			host_hashes = capture.inventory(project / "addons/gf")
+			race = base / "race"
+			race.mkdir()
+			environment["GF_CREATOR_RACE"] = str(race)
 			godot = maintenance.resolve_godot_executable(environment=environment, cwd=ROOT)
 			common = [godot, "--headless", "--editor", "--path", str(project), "--audio-driver", "Dummy"]
 			write_project(project, False)
 			phases.append(run_phase("import", [*common, "--import", "--quit"], project, environment, logs))
-			write_project(project, True)
-			for starter in ("counter", "empty"):
-				if not phases[-1]["ok"]:
-					break
-				target = output if starter == "counter" else base / "starter-empty"
-				environment["GF_CREATOR_OUTPUT"] = str(target)
-				environment["GF_STARTER"] = starter
-				phases.append(run_phase(f"editor_{starter}", common, project, environment, logs, EDITOR_SUCCESS))
-				if not phases[-1]["ok"]:
-					break
-				check_products(project, target, gf_hashes, starter)
-				scripts = GENERATED_SCRIPTS if starter == "counter" else GENERATED_SCRIPTS[:1]
-				readability_report = audit_generated_scripts(target, scripts)
-				report[f"{starter}_readability"] = readability_report
-				if not readability_report["ok"]:
-					break
-				consumer = [godot, "--headless", "--path", str(target), "--audio-driver", "Dummy"]
-				phases.append(run_phase(f"open_{starter}", [*consumer, "--editor", "--import"], target, environment, logs))
-				if not phases[-1]["ok"]:
-					break
-				observer = "gf_project_bootstrap_runtime_smoke.gd"
-				(target / observer).write_bytes(path_security.read_pinned_regular_file(project / FIXTURES, observer, max_bytes=capture.MAX_FILE_BYTES))
-				settings = target / "project.godot"
-				config = settings.read_text(encoding="utf-8").replace(
-					"[autoload]\n", f'[autoload]\nObserver="*res://{observer}"\n',
-				)
-				settings.write_text(config, encoding="utf-8", newline="\n")
-				marker = RUNTIME_SUCCESS + (" 0 -> 1" if starter == "counter" else " empty initialized")
-				phases.append(run_phase(f"restart_{starter}", [*consumer, "--quit-after", "600"], target, environment, logs, marker))
-			if len(phases) == 7 and phases[-1]["ok"]:
-				# Only the disposable counter's display name changes. Both projects use the same host data root.
-				settings = output / "project.godot"
-				text = settings.read_text(encoding="utf-8")
-				if text.count('config/name="GF Starter"') != 1:
-					raise ValueError("Missing starter display name.")
-				settings.write_text(text.replace('config/name="GF Starter"', 'config/name="Renamed"'), encoding="utf-8", newline="\n")
-				environment["GF_STARTER"] = "renamed"
-				phases.append(run_phase(
-					"restart_renamed", [godot, "--headless", "--path", str(output), "--audio-driver", "Dummy", "--quit-after", "600"],
-					output, environment, logs, RUNTIME_SUCCESS + " save preserved",
-				))
+			if phases[-1]["ok"]:
+				write_project(project, True)
+				phases.append(run_phase("editor_modules", common, project, environment, logs, EDITOR_SUCCESS))
+			if phases[-1]["ok"]:
+				check_products(project, race)
+				readability_report = audit_generated_scripts(project)
+				report["module_readability"] = readability_report
+				if readability_report["ok"]:
+					exercise_starter(base, project, godot, environment, logs, phases, report)
 			report["source_fixtures_unchanged"] = capture.inventory(ROOT / FIXTURES) == fixture_hashes
 			report["gf_sources_unchanged"] = capture.inventory(ROOT / "addons/gf") == gf_hashes
 			report["copied_sources_unchanged"] = all(
 				hashlib.sha256(path_security.read_pinned_regular_file(project / directory, name, max_bytes=capture.MAX_FILE_BYTES)).hexdigest() == digest
-				for directory, hashes in ((Path("addons/gf"), gf_hashes), (FIXTURES, fixture_hashes))
+				for directory, hashes in ((Path("addons/gf"), host_hashes), (FIXTURES, fixture_hashes))
 				for name, digest in hashes.items()
 			)
 			report["ok"] = (
-				len(phases) == 8
+				len(phases) == 9
 				and all(phase["ok"] for phase in phases)
-				and all(report[key]["ok"] for key in ("counter_readability", "empty_readability"))
+				and all(report[key]["ok"] for key in ("module_readability", "starter_readability"))
 				and all(report[key] for key in (
 					"source_fixtures_unchanged", "gf_sources_unchanged", "copied_sources_unchanged",
 				))

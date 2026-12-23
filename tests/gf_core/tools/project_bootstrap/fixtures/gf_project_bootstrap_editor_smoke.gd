@@ -1,6 +1,6 @@
 @tool
 
-# 在一次性工程中实际操作工作区页面。外部空目录与宿主使用不同的项目设置。
+# 在一次性工程中实际操作工作区页面。保留宿主的启动配置和手写文件。
 extends EditorPlugin
 
 
@@ -25,10 +25,6 @@ func _enter_tree() -> void:
 # --- 私有/辅助方法 ---
 
 func _run() -> void:
-	var output: String = OS.get_environment("GF_CREATOR_OUTPUT").replace("\\", "/")
-	if output.is_empty() or not DirAccess.dir_exists_absolute(output):
-		get_tree().quit(2)
-		return
 	await get_tree().process_frame
 	while EditorInterface.get_resource_filesystem().is_scanning():
 		await get_tree().process_frame
@@ -36,7 +32,7 @@ func _run() -> void:
 	dock.set_editor_context(GFEditorToolContext.from_plugin(self))
 	EditorInterface.get_base_control().add_child(dock)
 	_check(
-		_succeeded(dock.run_workspace_task("new_project")),
+		_succeeded(dock.run_workspace_task("create_module")),
 		"open task"
 	)
 	var directory: LineEdit = dock.find_child(
@@ -49,36 +45,35 @@ func _run() -> void:
 		true,
 		false
 	)
-	directory.text = output
-	var empty: bool = OS.get_environment("GF_STARTER") == "empty"
-	var selector: OptionButton = dock.find_child(
-		"StartupTemplate",
+	var name_field: LineEdit = dock.find_child(
+		"LocalName",
 		true,
 		false
 	)
-	if empty:
-		selector.select(1)
-	else:
-		dock.set_editor_context(null)
-		create.pressed.emit()
-		_check(
-			DirAccess.get_files_at(output).is_empty(),
-			"retired page"
-		)
-		_check_incomplete_install(output)
-		dock.set_editor_context(GFEditorToolContext.from_plugin(self))
+	_check(
+		dock.find_child(
+			"StartupTemplate",
+			true,
+			false
+		) == null,
+		"project template picker is still enabled"
+	)
+	_check(
+		not _succeeded(dock.run_workspace_task("new_project")),
+		"retired project action"
+	)
+	directory.text = "res://custom"
+	name_field.text = "inventory"
+	dock.set_editor_context(null)
 	create.pressed.emit()
-	_check(create.disabled, "start publish")
-	dock.queue_free()
-	await get_tree().process_frame
 	_check(
-		not is_instance_valid(dock),
-		"page released while publishing"
+		not DirAccess.dir_exists_absolute("res://custom"),
+		"retired page"
 	)
-	_check(
-		not FileAccess.file_exists(output.path_join("project.godot")),
-		"page cleanup waited for publication"
-	)
+	dock.set_editor_context(GFEditorToolContext.from_plugin(self))
+	create.pressed.emit()
+	_check(create.disabled, "module job did not start")
+	dock.free()
 	dock = _DOCK.new()
 	dock.set_editor_context(GFEditorToolContext.from_plugin(self))
 	EditorInterface.get_base_control().add_child(dock)
@@ -96,14 +91,12 @@ func _run() -> void:
 		false
 	)
 	_check(
-		FileAccess.file_exists(output.path_join("project.godot")) and label.text.contains("project.godot"),
+		FileAccess.file_exists("res://custom/inventory/entry.gd") and label.text.contains("inventory"),
 		label.text
 	)
-	if not empty:
-		_check_boundaries(output)
-		await _check_existing(dock)
-		_check_nested_host()
-		_check_rollback(output + "-race")
+	await _check_existing(dock)
+	_check_nested_host()
+	_check_rollback(OS.get_environment("GF_CREATOR_RACE"))
 	dock.free()
 	for frame: int in 5:
 		await get_tree().process_frame
@@ -114,126 +107,6 @@ func _run() -> void:
 	get_tree().call_deferred(
 		&"quit",
 		1 if _failed else 0
-	)
-
-
-func _check_boundaries(output: String) -> void:
-	_check(
-		not _succeeded(_GENERATOR.create("project", output)),
-		"repeat project"
-	)
-	_check(
-		not _succeeded(
-			_GENERATOR.create(
-				"project",
-				ProjectSettings.globalize_path("res://")
-			)
-		),
-		"host"
-	)
-	_check(
-		not _succeeded(
-			_GENERATOR.create(
-				"project",
-				output + "-hidden"
-			)
-		),
-		"hidden file"
-	)
-	_check(
-		not _succeeded(
-			_GENERATOR.create(
-				"project",
-				output + "-nested"
-			)
-		),
-		"existing project"
-	)
-	_check(
-		not _succeeded(
-			_GENERATOR.create(
-				"project",
-				ProjectSettings.globalize_path("res://empty")
-			)
-		),
-		"nested project"
-	)
-
-
-func _check_incomplete_install(output: String) -> void:
-	var descriptor: String = "res://addons/gf/plugin.cfg"
-	var entry: String = "res://addons/gf/host_entry.gd"
-	_check(
-		FileAccess.file_exists(entry),
-		"custom host entry"
-	)
-	var rejected: Dictionary = _GENERATOR.create("project", output)
-	_check(
-		str(rejected["status"]) == "missing_source" and str(rejected["path"]) == entry,
-		"unshipped plugin entry"
-	)
-	_check(
-		DirAccess.get_files_at(output).is_empty() and DirAccess.get_directories_at(output).is_empty(),
-		"plugin rejection wrote files"
-	)
-	var custom: String = FileAccess.get_file_as_string(descriptor)
-	_write(
-		descriptor,
-		custom.replace("host_entry.gd", "plugin.gd")
-	)
-	var source: String = "res://addons/gf/kernel/core/gf.gd"
-	var held: String = source + ".held"
-	_check(
-		DirAccess.rename_absolute(source, held) == OK,
-		"hold kernel input"
-	)
-	var report: Dictionary = _GENERATOR.create("project", output)
-	_check(
-		DirAccess.rename_absolute(held, source) == OK,
-		"restore kernel input"
-	)
-	_check(
-		str(report["status"]) == "missing_source" and str(report["path"]) == source,
-		"missing startup input"
-	)
-	var kernel: String = FileAccess.get_file_as_string(source)
-	_write("res://host_trace.gd", "extends RefCounted\n")
-	_write(
-		source,
-		kernel.replace("extends Node", 'extends Node\nconst HostTrace = preload("res://host_trace.gd")')
-	)
-	report = _GENERATOR.create("project", output)
-	_write(source, kernel)
-	_check(
-		str(report["status"]) == "missing_source" and str(report["path"]) == source,
-		"host-only kernel dependency"
-	)
-	var template: String = "res://addons/gf/tools/project_bootstrap/templates/project.godot.txt"
-	var original: String = FileAccess.get_file_as_string(template)
-	for feature: String in [
-		"windows",
-		"linux",
-		"custom_target",
-	]:
-		var override_key: String = "run/main_scene.%s=\"res://app/missing.tscn\"" % feature
-		_write(
-			template,
-			original.replace(
-				"[application]",
-				"[application]\n" + override_key
-			)
-		)
-		report = _GENERATOR.create("project", output)
-		_write(template, original)
-		_check(
-			str(report["status"]) == "missing_source" and str(report["path"]) == "project.godot",
-			"unsupported startup override " + feature
-		)
-	var directory: DirAccess = DirAccess.open(output)
-	directory.include_hidden = true
-	_check(
-		directory.get_files().is_empty() and directory.get_directories().is_empty(),
-		"incomplete installation wrote files"
 	)
 
 
@@ -338,8 +211,8 @@ func _check_existing(dock: _DOCK) -> void:
 		true,
 		false
 	)
-	kinds.select(5)
-	kinds.item_selected.emit(5)
+	kinds.select(4)
+	kinds.item_selected.emit(4)
 	_check(
 		example.visible and not example.editable,
 		"read-only integration"
@@ -366,8 +239,8 @@ func _check_existing(dock: _DOCK) -> void:
 		"command",
 	]
 	for index: int in roles.size():
-		kinds.select(index + 1)
-		kinds.item_selected.emit(index + 1)
+		kinds.select(index)
+		kinds.item_selected.emit(index)
 		field.text = parent if index == 0 else module
 		identifier.text = "game" if index == 0 else "score"
 		button.pressed.emit()

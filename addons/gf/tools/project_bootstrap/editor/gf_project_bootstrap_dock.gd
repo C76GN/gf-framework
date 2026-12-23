@@ -1,6 +1,6 @@
 @tool
 
-# 项目创建器。一次按钮操作只创建新文件，不在页面中缓存写入计划。
+# 模块与脚本创建器。一次按钮操作只创建新文件，不在页面中缓存写入计划。
 extends VBoxContainer
 
 
@@ -11,7 +11,7 @@ extends VBoxContainer
 ## @api private
 const _TEMPLATES = preload("res://addons/gf/tools/project_bootstrap/gf_project_bootstrap_templates.gd")
 
-## 工程发布任务由编辑器持有，页面重新打开时可继续观察。
+## 文件创建任务由编辑器持有，页面重新打开时可继续观察。
 ## [br]
 ## @api private
 const _JOB = preload("res://addons/gf/tools/project_bootstrap/editor/gf_project_creation_job.gd")
@@ -30,18 +30,12 @@ const _UI = preload("res://addons/gf/kernel/editor/gf_editor_workspace_ui.gd")
 ## [br]
 ## @api private
 const _KINDS: PackedStringArray = [
-	"project",
 	"module",
 	"model",
 	"system",
 	"command",
 	"integration",
 ]
-
-## 只在新工程模式下选择启动示例。
-## [br]
-## @api private
-const _STARTERS: PackedStringArray = ["counter", "empty"]
 
 
 # --- 私有变量 ---
@@ -55,11 +49,6 @@ var _context: GFEditorToolContext
 ## [br]
 ## @api private
 var _kind: OptionButton
-
-## 新工程的启动模板。
-## [br]
-## @api private
-var _starter: OptionButton
 
 ## 仅供查看、选取和复制的接入示例。
 ## [br]
@@ -76,7 +65,7 @@ var _row: HBoxContainer
 ## @api private
 var _hint: Label
 
-## 外部空目录、模块父目录或已有模块。
+## 模块父目录或已有模块。
 ## [br]
 ## @api private
 var _directory: LineEdit
@@ -91,7 +80,7 @@ var _identifier: LineEdit
 ## @api private
 var _result: Label
 
-## 按创建范围切换文件系统和工程目录。
+## 只能选择当前工程中的资源目录。
 ## [br]
 ## @api private
 var _dialog: EditorFileDialog
@@ -114,11 +103,6 @@ func _ready() -> void:
 		_kind.add_item(GFEditorText.text("project_bootstrap." + kind))
 	var _kind_link: int = _kind.item_selected.connect(_select)
 	add_child(_kind)
-	_starter = OptionButton.new()
-	_starter.name = "StartupTemplate"
-	for starter: String in _STARTERS:
-		_starter.add_item(GFEditorText.text("project_bootstrap." + starter))
-	add_child(_starter)
 	_hint = _UI.make_summary_label("")
 	add_child(_hint)
 	_example = TextEdit.new()
@@ -189,12 +173,12 @@ func set_editor_context(context: GFEditorToolContext) -> void:
 ## [br]
 ## @schema return: Dictionary，含 ok:bool、status:String 和 message:String。
 func run_workspace_task(action_id: String) -> Dictionary:
-	var active: bool = _active() and action_id in ["", "new_project"]
+	var active: bool = _active() and action_id in ["", "create_module"]
 	if active:
 		_directory.grab_focus()
 	return {
 		"ok": active,
-		"status": "wizard_opened" if active else "not_ready",
+		"status": "creator_opened" if active else "not_ready",
 		"message": _hint.text if active else GFEditorText.text("project_bootstrap.not_ready"),
 	}
 
@@ -217,7 +201,7 @@ func _active() -> bool:
 	)
 
 
-## 切换类型时不把外部目录带入当前项目。
+## 在模块、角色和只读示例之间切换。
 ## [br]
 ## @api private
 func _select(index: int) -> void:
@@ -227,14 +211,10 @@ func _select(index: int) -> void:
 	_example.visible = guidance
 	_row.visible = not guidance
 	_submit.visible = not guidance
-	_starter.visible = kind == "project"
-	_identifier.visible = not guidance and kind != "project"
+	_identifier.visible = not guidance
 	if guidance:
 		_example.text = _TEMPLATES.integration_example()
 		_hint.text = GFEditorText.text("project_bootstrap.missing_source" if _example.text.is_empty() else "project_bootstrap.integration_hint")
-	elif kind == "project":
-		_directory.clear()
-		_hint.text = GFEditorText.text("project_bootstrap.project_hint")
 	elif kind == "module":
 		_directory.text = "res://modules"
 		_hint.text = GFEditorText.text("project_bootstrap.module_hint")
@@ -248,7 +228,7 @@ func _select(index: int) -> void:
 ## [br]
 ## @api private
 func _choose() -> void:
-	_dialog.access = EditorFileDialog.ACCESS_FILESYSTEM if _KINDS[_kind.selected] == "project" else EditorFileDialog.ACCESS_RESOURCES
+	_dialog.access = EditorFileDialog.ACCESS_RESOURCES
 	_dialog.popup_centered_ratio(0.65)
 
 
@@ -281,8 +261,7 @@ func _create() -> void:
 	if not job.start(
 		kind,
 		_directory.text,
-		_identifier.text,
-		_STARTERS[_starter.selected]
+		_identifier.text
 	):
 		job.free()
 		_result.text = GFEditorText.text("project_bootstrap.write_failed")
@@ -297,7 +276,6 @@ func _create() -> void:
 func _observe(job: _JOB) -> void:
 	_submit.disabled = true
 	_kind.disabled = true
-	_starter.disabled = true
 	_result.text = GFEditorText.text("project_bootstrap.creating")
 	var _link: int = job.completed.connect(_project_finished, CONNECT_ONE_SHOT)
 
@@ -310,7 +288,6 @@ func _project_finished(report: Dictionary) -> void:
 		return
 	_submit.disabled = false
 	_kind.disabled = false
-	_starter.disabled = false
 	_show_result(report)
 
 
