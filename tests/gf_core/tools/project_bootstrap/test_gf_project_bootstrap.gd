@@ -326,7 +326,7 @@ func test_changed_delivery_is_reported_without_removing_project_files() -> void:
 			temp.make_dir("game"),
 			OK
 		)
-		var writer: Callable = func(phase: String, target: String) -> void:
+		var writer: Callable = func(phase: String, published: String) -> void:
 			if phase != "published":
 				return
 			match mode:
@@ -345,18 +345,18 @@ func test_changed_delivery_is_reported_without_removing_project_files() -> void:
 					)
 				"deleted":
 					assert_eq(
-						DirAccess.remove_absolute(target),
+						DirAccess.remove_absolute(published),
 						OK
 					)
 				"edited":
-					_write(target, "edited")
+					_write(published, "edited")
 				_:
 					assert_eq(
 						temp.rename("game/entry.gd", "saved"),
 						OK
 					)
 					if mode == "same_bytes":
-						_write(target, "planned")
+						_write(published, "planned")
 		var report: Dictionary = _PUBLISHER.publish(
 			root,
 			"game",
@@ -374,10 +374,8 @@ func test_changed_delivery_is_reported_without_removing_project_files() -> void:
 			str(report["path"]),
 			target
 		)
-		assert_has(
-			report["retained"],
-			target
-		)
+		var retained: Array = report["retained"]
+		assert_has(retained, target)
 		assert_eq(
 			temp.file_exists(target),
 			mode not in ["deleted", "moved"]
