@@ -31,7 +31,9 @@ The legacy GitHub Wiki keeps only entry links. Read the Docs is the single offic
 
 ## Installation
 
-Choose a version from [GitHub Releases](https://github.com/C76GN/gf-framework/releases). Extract the selected ZIP beside `project.godot`, then enable `GF Framework` in `Project > Project Settings > Plugins`.
+Choose a version from [GitHub Releases](https://github.com/C76GN/gf-framework/releases). For a new project, import `gf-starter-<version>.zip` into an empty folder with the Godot Project Manager. It starts with a blank scene and includes a separate counter example. [GF Starter guide](docs/zh/editor/tools/project-bootstrap.md)
+
+For an existing project, extract the selected plugin ZIP beside `project.godot`, then enable `GF Framework` in `Project > Project Settings > Plugins`.
 
 | Project | Package |
 | --- | --- |

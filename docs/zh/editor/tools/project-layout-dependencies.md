@@ -12,15 +12,11 @@
 
 ## 项目声明
 
-在项目 Profile 中加入可选 `dependency_policy`，即可显式指定启动根、资源所有者、额外依赖和源文件预算：
+在项目 Profile 中加入可选 `dependency_policy`，即可显式指定启动根、额外依赖和启动预算。
 
 ```json
 {
   "startup_roots": ["app/main.tscn"],
-  "owners": [
-    { "id": "bootstrap", "roots": ["app"], "max_source_bytes": 1048576 },
-    { "id": "inventory", "roots": ["features/inventory"], "max_source_bytes": -1 }
-  ],
   "edges": [
     { "from": "app/main.tscn", "to": "features/inventory/entry.tscn" }
   ],
@@ -29,9 +25,15 @@
 }
 ```
 
-路径相对于所声明的库存根，必须规范且不含 `..`；所有权根可用 `.` 表示整个范围。预算 `-1` 表示未声明。省略字段使用空集合或 `-1`。最多 256 个启动根、256 个所有者和 4096 条声明引用。所有者条目必须给出 `id`、`roots`、`max_source_bytes`；重叠拥有会报告，工具不会替项目决定谁应拥有资源。
+路径相对于库存根，必须规范且不含 `..`。最多 256 个启动根和 4096 条声明引用。预算 `-1` 表示未声明。
+
+分析报告 `project_layout_analysis` 和内嵌 `project_layout_graph` 同步升级到 v3。v2 报告及混合版本不能用于变更预览。升级后从库存重新分析，不要改版本号复用旧结果。Profile、库存快照、变更影响和解释报告各自保持原有版本。
+
+旧 Profile 中的 `dependency_policy.owners` 已退役。若仍包含此字段，编译器会拒绝声明，避免把已停用的预算误读为通过。原始文件大小和引用证据仍可用于项目自己的分包预算。升级时先由项目接管需要的分组限制，再移除该字段。不要把非启动 DLC 加入启动根来代替分组预算，这会同时改变启动文件数和启动字节数。重新捕获库存和报告，保留启动根、引用边和启动预算。路径变更预览仍使用原生引用、项目声明和观测证据。
 
 `startup_files` 是从显式根出发的已知引用闭包，循环用有限遍历处理。`unreachable_files` 仅表示未从这些根通过现有证据到达，不等于无用资源。`startup_source_bytes` 统计闭包中已捕获的源文件字节；`startup_complete` 只表示这份静态捕获对已知闭包是否充分。部分捕获时，字节统计只是已观察到的下限。源文件大小不代表导出大小、解压内存、GPU 内存或启动耗时。
+
+旧版冻结库存的 `dependencies.declaration.owners` 也已退役。即使是空数组，独立分析仍会返回 `dependency_evidence_invalid`。库存外层版本仍为 v2。请归档原库存，在项目接管需要的分组规则后，使用已更新的声明重新捕获库存，再生成 v3 分析报告。带 Profile 分析时会使用已编译的声明，通过该检查无法证明旧库存可单独使用。
 
 ## 三类证据与冻结输入
 

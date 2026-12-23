@@ -10,17 +10,16 @@ extends RefCounted
 ## [br]
 ## @param declaration: 可省略字段的项目声明。
 ## [br]
-## @schema declaration: Dictionary，可含 startup_roots:Array[String]、owners:Array[{id:String,roots:Array[String],max_source_bytes:int}]、edges:Array[{from:String,to:String}]、max_startup_files:int、max_startup_source_bytes:int。路径为规范库存相对路径，owners.roots可为点；预算-1表示未声明。
+## @schema declaration: Dictionary，可含 startup_roots:Array[String]、edges:Array[{from:String,to:String}]、max_startup_files:int、max_startup_source_bytes:int。路径为规范库存相对路径；预算-1表示未声明。
 ## [br]
 ## @return 规范声明，输入错误返回空字典。
 ## [br]
-## @schema return: Dictionary，成功时精确包含上述五个字段；最多256启动根、256所有者、4096声明边，预算上限1TiB，文件数上限4096。
+## @schema return: Dictionary，成功时精确包含上述四个字段；最多256启动根、4096声明边，预算上限1TiB，文件数上限4096。
 static func normalize_declaration(declaration: Dictionary) -> Dictionary:
 	if not _admit(declaration) or not _fields(
 		declaration,
 		[
 			"startup_roots",
-			"owners",
 			"edges",
 			"max_startup_files",
 			"max_startup_source_bytes",
@@ -30,7 +29,6 @@ static func normalize_declaration(declaration: Dictionary) -> Dictionary:
 		return {}
 	var result: Dictionary = {
 		"startup_roots": [],
-		"owners": [],
 		"edges": [],
 		"max_startup_files": -1,
 		"max_startup_source_bytes": -1,
@@ -44,7 +42,6 @@ static func normalize_declaration(declaration: Dictionary) -> Dictionary:
 			result["startup_roots"],
 			256
 		)
-		or not result["owners"] is Array
 		or not result["edges"] is Array
 	):
 		return {}
@@ -56,38 +53,9 @@ static func normalize_declaration(declaration: Dictionary) -> Dictionary:
 		1099511627776
 	):
 		return {}
-	var owners: Array = result["owners"]
 	var edges: Array = result["edges"]
-	if owners.size() > 256 or edges.size() > 4096:
+	if edges.size() > 4096:
 		return {}
-	var ids: Dictionary = {}
-	for raw: Variant in owners:
-		if not raw is Dictionary:
-			return {}
-		var owner: Dictionary = raw
-		if (
-			not _fields(
-				owner,
-				[
-					"id",
-					"roots",
-					"max_source_bytes",
-				]
-			)
-			or not _label(owner["id"])
-			or ids.has(owner["id"])
-			or not _paths(
-				owner["roots"],
-				256,
-				true
-			)
-			or not _budget(
-				owner["max_source_bytes"],
-				1099511627776
-			)
-		):
-			return {}
-		ids[owner["id"]] = true
 	var seen: Dictionary = {}
 	for raw: Variant in edges:
 		if not raw is Dictionary:
@@ -146,7 +114,7 @@ static func seal_capture(capture: Dictionary) -> Dictionary:
 	return result
 
 
-## 从冻结证据计算闭包、跨所有权边、重复拥有与显式源文件预算。
+## 从冻结证据计算闭包、循环引用和启动预算。
 ## [br]
 ## @api framework_internal
 ## [br]
@@ -164,7 +132,7 @@ static func seal_capture(capture: Dictionary) -> Dictionary:
 ## [br]
 ## @return 完整推导报告；格式、摘要、绑定或工作预算错误返回空字典。
 ## [br]
-## @schema return: Dictionary，精确含input、digest、coverage、capture_status、edges、startup_files、startup_source_bytes、startup_complete、unreachable_files、duplicate_owners、cross_owner_edges、cycles、issues。coverage恒为partial；edges含evidence_id、kind、from、to、provenance；issues含kind、path。所有结果仅描述本次冻结证据。
+## @schema return: Dictionary，精确含input、digest、coverage、capture_status、edges、startup_files、startup_source_bytes、startup_complete、unreachable_files、cycles、issues。coverage恒为partial；edges含evidence_id、kind、from、to、provenance；issues含kind、path。所有结果仅描述本次冻结证据。
 static func analyze(
 	input: Dictionary,
 	inventory_digest: String,
@@ -218,15 +186,11 @@ static func analyze(
 		"startup_source_bytes": 0,
 		"startup_complete": false,
 		"unreachable_files": [],
-		"duplicate_owners": [],
-		"cross_owner_edges": [],
 		"cycles": [],
 		"issues": [],
 	}
 	var edges: Array = result["edges"]
 	var issues: Array = result["issues"]
-	var duplicate_owners: Array = result["duplicate_owners"]
-	var cross_owner_edges: Array = result["cross_owner_edges"]
 	var unreachable_files: Array = result["unreachable_files"]
 	var cycles: Array = result["cycles"]
 	var captured: Dictionary = {}
@@ -300,42 +264,6 @@ static func analyze(
 			)
 		)
 	var adjacency: Dictionary = {}
-	var owner_by_path: Dictionary = {}
-	var owner_bytes: Dictionary = {}
-	var owners: Array = declaration["owners"]
-	var owners_by_root: Dictionary = {}
-	var root_count: int = 0
-	for owner: Dictionary in owners:
-		var id: String = owner["id"]
-		for prefix: String in owner["roots"]:
-			root_count += 1
-			if root_count > 4096 or not _step(checkpoint):
-				return {}
-			var root_owners: Array = owners_by_root.get(prefix, [])
-			root_owners.append(id)
-			owners_by_root[prefix] = root_owners
-	for path: String in files:
-		var membership_set: Dictionary = {}
-		var prefix: String = path
-		while not prefix.is_empty():
-			if not _step(checkpoint):
-				return {}
-			for id: String in owners_by_root.get(prefix, []):
-				membership_set[id] = true
-			if prefix == ".":
-				prefix = ""
-			else:
-				prefix = prefix.get_base_dir() if prefix.contains("/") else "."
-		var membership: Array = membership_set.keys()
-		var source: Dictionary = captured.get(path, {})
-		var source_bytes: int = source.get("bytes", 0)
-		for id: String in membership:
-			var previous: int = owner_bytes.get(id, 0)
-			owner_bytes[id] = previous + source_bytes
-		membership.sort()
-		owner_by_path[path] = membership
-		if membership.size() > 1:
-			duplicate_owners.append({ "path": path, "owners": membership })
 	var edge_ids: Dictionary = {}
 	for edge: Dictionary in edges:
 		if not _step(checkpoint):
@@ -351,14 +279,6 @@ static func analyze(
 			adjacency[from] = []
 		var targets: Array = adjacency[from]
 		targets.append(to)
-		var source_owners: Array = owner_by_path.get(from, [])
-		var target_owners: Array = owner_by_path.get(to, [])
-		if (
-			not source_owners.is_empty()
-			and not target_owners.is_empty()
-			and source_owners != target_owners
-		):
-			cross_owner_edges.append(edge["evidence_id"])
 	var reached: Dictionary = {}
 	var startup_roots: Array = declaration["startup_roots"]
 	var queue: Array = startup_roots.duplicate()
@@ -398,13 +318,6 @@ static func analyze(
 		issues.append({ "kind": "startup_file_budget_exceeded", "path": "" })
 	if declaration["max_startup_source_bytes"] >= 0 and result["startup_source_bytes"] > declaration["max_startup_source_bytes"]:
 		issues.append({ "kind": "startup_source_budget_exceeded", "path": "" })
-	for owner: Dictionary in owners:
-		var total_bytes: int = owner_bytes.get(
-			owner["id"],
-			0
-		)
-		if owner["max_source_bytes"] >= 0 and total_bytes > owner["max_source_bytes"]:
-			issues.append({ "kind": "owner_source_budget_exceeded", "path": owner["id"] })
 	return result if _admit(result) else {}
 
 
@@ -729,11 +642,7 @@ static func _fields(
 ## 检查路径数组有界、唯一且类型精确。
 ## [br]
 ## @api private
-static func _paths(
-	value: Variant,
-	limit: int,
-	allow_dot: bool = false
-) -> bool:
+static func _paths(value: Variant, limit: int) -> bool:
 	if not value is Array:
 		return false
 	var paths: Array = value
@@ -741,16 +650,7 @@ static func _paths(
 		return false
 	var seen: Dictionary = {}
 	for path: Variant in paths:
-		if (
-			not path is String
-			or (
-				not (
-					allow_dot
-					and path == "."
-				)
-				and not _path(path)
-			)
-		):
+		if not _path(path):
 			return false
 		if seen.has(path):
 			return false

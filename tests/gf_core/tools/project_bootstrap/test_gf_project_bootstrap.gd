@@ -1,566 +1,411 @@
-# 空项目初始化的只读计划、设置准入与模板边界。实际写入和启动由隔离编辑器验收覆盖。
+# 入口和角色共用同一条单文件发布路径。真实页面行为另由编辑器冒烟验收。
 extends GutTest
 
 
 # --- 常量 ---
 
-const _GENERATOR_SCRIPT = preload("res://addons/gf/tools/project_bootstrap/gf_project_bootstrap_generator.gd")
-const _TEMPLATES_SCRIPT = preload("res://addons/gf/tools/project_bootstrap/gf_project_bootstrap_templates.gd")
-const _GF_AUTOLOAD_PATH: String = "res://addons/gf/kernel/core/gf.gd"
-
-
-# --- 私有变量 ---
-
-var _settings_before: Dictionary = {}
+const _GENERATOR = preload("res://addons/gf/tools/project_bootstrap/gf_project_bootstrap_generator.gd")
+const _TEMPLATES = preload("res://addons/gf/tools/project_bootstrap/gf_project_bootstrap_templates.gd")
+const _PUBLISHER = preload("res://addons/gf/tools/project_bootstrap/gf_scaffold_publisher.gd")
 
 
 # --- 公共方法 ---
 
-func before_each() -> void:
-	for key: String in [
-		"gf/project/installers",
-		"application/run/main_scene",
-		"autoload/Gf",
+func test_templates_only_return_the_requested_script() -> void:
+	for kind: String in [
+		"module",
+		"model",
+		"system",
+		"command",
 	]:
-		_settings_before[key] = { "exists": ProjectSettings.has_setting(key), "value": ProjectSettings.get_setting(key, null), }
-	ProjectSettings.set_setting("gf/project/installers", null)
-	ProjectSettings.set_setting("application/run/main_scene", null)
-	ProjectSettings.set_setting(
-		"autoload/Gf",
-		"*" + _GF_AUTOLOAD_PATH
-	)
-
-
-func after_each() -> void:
-	for key: String in _settings_before:
-		var snapshot: Dictionary = _settings_before[key]
-		ProjectSettings.set_setting(
-			key,
-			snapshot["value"] if snapshot["exists"] else null
-		)
-	_settings_before.clear()
-	_GENERATOR_SCRIPT.configure_test_save_error(OK)
-
-
-func test_default_template_is_empty_project_without_counter_business() -> void:
-	var files: Dictionary = _TEMPLATES_SCRIPT.render("res://app")
-	assert_false(files.has("counter_model.gd"))
-	assert_false(files.has("counter_system.gd"))
-	assert_eq(
-		files.size(),
-		4
-	)
-	for file_name: String in [
-		"boot.gd",
-		"boot.tscn",
-		"main.tscn",
-		"project_installer.gd",
+		var source: String = _TEMPLATES.script_bytes(kind).get_string_from_utf8()
+		assert_false(source.is_empty())
+		assert_false(source.contains("class_name"))
+		assert_false(source.contains("register_"))
+	for kind: String in [
+		"provider",
+		"project",
+		"unknown",
 	]:
-		assert_true(
-			files.has(file_name),
-			file_name
-		)
-	assert_false(files.has("README.md"))
+		assert_true(_TEMPLATES.script_bytes(kind).is_empty())
 
 
-func test_default_plan_initializes_empty_project_without_writing() -> void:
-	var disk_before: String = FileAccess.get_sha256("res://project.godot")
-	var plan: Dictionary = _GENERATOR_SCRIPT.get_plan()
-	_assert_plan_ok(plan)
-	var paths: PackedStringArray = plan["paths"]
-	assert_eq(
-		paths.size(),
-		4
-	)
-	var scene_path: String = plan["scene_path"]
-	var main_scene_path: String = plan["main_scene_path"]
-	var installer_path: String = plan["installer_path"]
-	assert_eq(scene_path, "res://app/boot.tscn")
-	assert_eq(main_scene_path, "res://app/main.tscn")
-	assert_eq(installer_path, "res://app/project_installer.gd")
-	var after: Dictionary = plan["settings_after"]
-	var planned_main: String = after["application/run/main_scene"]
-	var planned_installers: Array = after["gf/project/installers"]
-	assert_eq(planned_main, scene_path)
-	assert_eq(
-		planned_installers,
-		[installer_path]
-	)
-	assert_false(ProjectSettings.has_setting("application/run/main_scene"))
-	assert_false(ProjectSettings.has_setting("gf/project/installers"))
-	assert_eq(
-		FileAccess.get_sha256("res://project.godot"),
-		disk_before
-	)
-	for path: String in paths:
-		assert_false(FileAccess.file_exists(path))
-
-
-func test_plan_exposes_normalized_options_and_template_identity() -> void:
-	var plan: Dictionary = _GENERATOR_SCRIPT.get_plan()
-	_assert_plan_ok(plan)
-	var options: Dictionary = plan["options"]
-	var mode: String = plan["mode"]
-	var status: String = plan["status"]
-	var template_id: String = plan["template_id"]
-	var template_version: int = plan["template_version"]
-	var guidance_only: bool = plan["guidance_only"]
-	assert_eq(
-		options,
-		{
-			"mode": "new_project",
-			"create_installer": true,
-			"include_readme": false,
-		}
-	)
-	assert_eq(mode, "new_project")
-	assert_eq(status, "planned")
-	assert_eq(template_id, "gf.empty_project")
-	assert_eq(template_version, 1)
-	assert_false(guidance_only)
-
-
-func test_new_project_rejects_existing_main_or_installers_without_changing_them() -> void:
-	ProjectSettings.set_setting("application/run/main_scene", "res://existing.tscn")
-	var main_ok: bool = _GENERATOR_SCRIPT.get_plan()["ok"]
-	assert_false(main_ok)
-	var main_scene: String = ProjectSettings.get_setting("application/run/main_scene")
-	assert_eq(main_scene, "res://existing.tscn")
-	ProjectSettings.set_setting("application/run/main_scene", null)
-	ProjectSettings.set_setting(
-		"gf/project/installers",
-		PackedStringArray(["res://one.gd"])
-	)
-	var installer_ok: bool = _GENERATOR_SCRIPT.get_plan()["ok"]
-	assert_false(installer_ok)
-	var installers: PackedStringArray = ProjectSettings.get_setting("gf/project/installers")
-	assert_eq(
-		installers,
-		PackedStringArray(["res://one.gd"])
-	)
-
-
-func test_new_project_accepts_empty_present_settings_and_preserves_snapshot_identity() -> void:
-	ProjectSettings.set_setting("application/run/main_scene", "")
-	ProjectSettings.set_setting(
-		"gf/project/installers",
-		PackedStringArray()
-	)
-	var plan: Dictionary = _GENERATOR_SCRIPT.get_plan()
-	_assert_plan_ok(plan)
-	var before: Dictionary = plan["settings_before"]
-	var main_before: Dictionary = before["application/run/main_scene"]
-	var installers_before: Dictionary = before["gf/project/installers"]
-	assert_eq(
-		main_before,
-		{ "exists": true, "value": "" }
-	)
-	assert_eq(
-		installers_before,
-		{ "exists": true, "value": PackedStringArray() }
-	)
-	var after: Dictionary = plan["settings_after"]
-	assert_true(after["gf/project/installers"] is PackedStringArray)
-
-
-func test_existing_project_preserves_main_and_appends_only_empty_installer() -> void:
-	_seed_existing_project()
-	var plan: Dictionary = _GENERATOR_SCRIPT.get_plan(
-		"res://integration",
-		{ "mode": "existing_project" }
-	)
-	_assert_plan_ok(plan)
-	var paths: PackedStringArray = plan["paths"]
-	var scene_path: String = plan["scene_path"]
-	var main_scene_path: String = plan["main_scene_path"]
-	var snippet: String = plan["integration_snippet"]
-	assert_eq(
-		paths,
-		PackedStringArray(["res://integration/project_installer.gd"])
-	)
-	assert_eq(scene_path, "")
-	assert_eq(main_scene_path, "res://existing.tscn")
-	assert_true(snippet.contains("await Gf.init()"))
-	var after: Dictionary = plan["settings_after"]
-	assert_false(after.has("application/run/main_scene"))
-	assert_false(after.has("autoload/Gf"))
-	var planned: PackedStringArray = after["gf/project/installers"]
-	assert_eq(
-		planned,
-		PackedStringArray(
-			[
-				"res://one.gd",
-				"res://two.gd",
-				"res://integration/project_installer.gd",
-			]
-		)
-	)
-	var actual: PackedStringArray = ProjectSettings.get_setting("gf/project/installers")
-	assert_eq(
-		actual,
-		PackedStringArray(["res://one.gd", "res://two.gd"])
-	)
-
-
-func test_array_installer_type_and_existing_order_are_preserved() -> void:
-	var existing: Array = [
-		&"res://one.gd",
-		"uid://b123",
-		"res://two.gd",
-	]
-	ProjectSettings.set_setting("gf/project/installers", existing)
-	var plan: Dictionary = _GENERATOR_SCRIPT.get_plan(
-		"res://integration",
-		{ "mode": "existing_project" }
-	)
-	_assert_plan_ok(plan)
-	var after: Dictionary = plan["settings_after"]
-	var planned: Array = after["gf/project/installers"]
-	assert_eq(
-		planned,
-		[
-			&"res://one.gd",
-			"uid://b123",
-			"res://two.gd",
-			"res://integration/project_installer.gd",
-		]
-	)
-	assert_eq(
-		existing.size(),
-		3
-	)
-
-
-func test_guidance_only_plan_has_no_files_or_setting_changes() -> void:
-	_seed_existing_project()
-	var plan: Dictionary = _GENERATOR_SCRIPT.get_plan(
-		"res://integration",
-		{ "mode": "existing_project", "create_installer": false }
-	)
-	_assert_plan_ok(plan)
-	var paths: PackedStringArray = plan["paths"]
-	var after: Dictionary = plan["settings_after"]
-	var entries: Array = plan["entries"]
-	var guidance_only: bool = plan["guidance_only"]
-	var status: String = plan["status"]
-	var installer_path: String = plan["installer_path"]
-	assert_true(guidance_only)
-	assert_eq(status, "guidance_only")
-	assert_true(paths.is_empty())
-	assert_true(entries.is_empty())
-	assert_true(after.is_empty())
-	assert_eq(installer_path, "")
-
-
-func test_readme_only_plan_does_not_save_project_settings() -> void:
-	_seed_existing_project()
-	var plan: Dictionary = _GENERATOR_SCRIPT.get_plan(
-		"res://integration",
-		{
-			"mode": "existing_project",
-			"create_installer": false,
-			"include_readme": true,
-		}
-	)
-	_assert_plan_ok(plan)
-	var paths: PackedStringArray = plan["paths"]
-	var after: Dictionary = plan["settings_after"]
-	var guidance_only: bool = plan["guidance_only"]
-	assert_eq(
-		paths,
-		PackedStringArray(["res://integration/README.md"])
-	)
-	assert_true(after.is_empty())
-	assert_false(guidance_only)
-
-
-func test_optional_installer_and_readme_change_only_selected_output() -> void:
-	var options: Dictionary = { "create_installer": false, "include_readme": true }
-	var plan: Dictionary = _GENERATOR_SCRIPT.get_plan("res://custom", options)
-	_assert_plan_ok(plan)
-	var paths: PackedStringArray = plan["paths"]
-	var after: Dictionary = plan["settings_after"]
-	assert_eq(
-		paths.size(),
-		4
-	)
-	assert_true(paths.has("res://custom/README.md"))
-	assert_false(paths.has("res://custom/project_installer.gd"))
-	assert_false(after.has("gf/project/installers"))
-	assert_eq(
-		options,
-		{ "create_installer": false, "include_readme": true }
-	)
-
-
-func test_invalid_or_unknown_options_are_rejected() -> void:
-	for options: Dictionary in [
-		{ "mode": "demo" },
-		{ "mode": 1 },
-		{ "create_installer": "yes" },
-		{ "include_readme": 1 },
-		{ "set_main_scene": true },
-		{ "class_prefix": "Game" },
+func test_names_and_project_boundaries_apply_before_creating_directories() -> void:
+	for invalid: String in [
+		"NUL",
+		"nul.gd",
+		"nUl.gd.txt",
+		"AUX",
+		"lpt1",
+		"com9.txt",
+		"..",
+		"file.",
+		" ",
+		"a/b",
 	]:
-		var plan_ok: bool = _GENERATOR_SCRIPT.get_plan("res://app", options)["ok"]
 		assert_false(
-			plan_ok,
-			str(options)
+			_PUBLISHER.valid_name(invalid),
+			invalid
 		)
-
-
-func test_invalid_installer_config_is_rejected_without_repairing_it() -> void:
-	for value: Variant in [
-		"res://one.gd",
-		[1],
-		{ "path": "res://one.gd" },
+	assert_true(_PUBLISHER.valid_name("nullable.gd"))
+	for directory: String in [
+		"res://addons/gf",
+		"res://.godot",
+		"res://foo/../bar",
+		"user://save",
 	]:
-		ProjectSettings.set_setting("gf/project/installers", value)
-		var plan_ok: bool = _GENERATOR_SCRIPT.get_plan(
-			"res://app",
-			{ "mode": "existing_project" }
-		)["ok"]
-		var preserved: bool = ProjectSettings.get_setting("gf/project/installers") == value
-		assert_false(plan_ok)
-		assert_true(preserved)
-
-
-func test_unsafe_and_framework_directories_are_rejected() -> void:
-	for path: String in [
-		"res://",
-		"user://app",
-		"res://../app",
-		"res://addons/gf/app",
-		"res://.godot/app",
-		"res://bad\"/app",
-		"res://one//two",
-		"res://one\\two",
-	]:
-		var plan_ok: bool = _GENERATOR_SCRIPT.get_plan(path)["ok"]
-		assert_false(plan_ok, path)
-
-
-func test_registered_installer_target_is_not_duplicated() -> void:
-	ProjectSettings.set_setting(
-		"gf/project/installers",
-		["res://app/project_installer.gd"]
+		assert_false(_succeeded(_GENERATOR.create("module", directory)))
+	assert_false(_succeeded(_GENERATOR.create("project", "res://")))
+	assert_false(
+		_succeeded(
+			_GENERATOR.create(
+				"provider",
+				"res://app",
+				"game"
+			)
+		)
 	)
-	var plan_ok: bool = _GENERATOR_SCRIPT.get_plan(
-		"res://app",
-		{ "mode": "existing_project" }
-	)["ok"]
-	var installers: Array = ProjectSettings.get_setting("gf/project/installers")
-	assert_false(plan_ok)
+
+
+func test_old_parent_and_name_request_never_targets_the_parent() -> void:
+	var result: Dictionary = _GENERATOR.create(
+		"module",
+		"res://tests",
+		"inventory"
+	)
 	assert_eq(
-		installers,
-		["res://app/project_installer.gd"]
+		str(result["status"]),
+		"invalid"
+	)
+	assert_false(_succeeded(_GENERATOR.create("module", "")))
+	assert_false(
+		_succeeded(
+			_GENERATOR.create(
+				"model",
+				"res://tests",
+				""
+			)
+		)
 	)
 
 
-func test_preview_signature_tracks_options_and_raw_setting_existence() -> void:
-	var first_signature: String = _GENERATOR_SCRIPT.get_plan()["signature"]
-	var repeated_signature: String = _GENERATOR_SCRIPT.get_plan()["signature"]
-	assert_eq(first_signature, repeated_signature)
-	ProjectSettings.set_setting("gf/project/installers", [])
-	var present_signature: String = _GENERATOR_SCRIPT.get_plan()["signature"]
-	assert_ne(first_signature, present_signature)
-	var readme_signature: String = _GENERATOR_SCRIPT.get_plan(
-		"res://app",
-		{ "include_readme": true }
-	)["signature"]
-	assert_ne(present_signature, readme_signature)
-	ProjectSettings.set_setting("application/run/main_scene", "")
-	var empty_main_signature: String = _GENERATOR_SCRIPT.get_plan()["signature"]
-	assert_ne(present_signature, empty_main_signature)
+func test_project_creation_stops_at_the_module_tool_boundary() -> void:
+	var directory: DirAccess = DirAccess.create_temp("gf_empty")
+	directory.include_hidden = true
+	var result: Dictionary = _GENERATOR.create(
+		"project",
+		directory.get_current_dir()
+	)
+	assert_eq(
+		str(result["status"]),
+		"invalid"
+	)
+	assert_true(_TEMPLATES.script_bytes("project").is_empty())
+	assert_true(directory.get_files().is_empty())
+	assert_true(directory.get_directories().is_empty())
+	assert_true(_TEMPLATES.integration_example().contains("await Gf.init()"))
 
 
-func test_existing_guidance_signature_tracks_preserved_main_scene() -> void:
-	_seed_existing_project()
-	var options: Dictionary = { "mode": "existing_project", "create_installer": false }
-	var first_signature: String = _GENERATOR_SCRIPT.get_plan("res://integration", options)["signature"]
-	ProjectSettings.set_setting("application/run/main_scene", "res://other.tscn")
-	var second_signature: String = _GENERATOR_SCRIPT.get_plan("res://integration", options)["signature"]
-	assert_ne(first_signature, second_signature)
-
-
-func test_plan_rejects_missing_conflicting_or_disabled_gf_autoload_without_repair() -> void:
-	var disk_before: String = FileAccess.get_sha256("res://project.godot")
-	for value: Variant in [
-		null,
-		"",
-		"*res://project_conflicting_autoload.gd",
-		_GF_AUTOLOAD_PATH,
-		"*uid://invalid",
-		123,
+func test_directory_and_target_conflicts_precede_any_write() -> void:
+	var temp: DirAccess = DirAccess.create_temp("gf_invalid")
+	temp.include_hidden = true
+	var root: String = temp.get_current_dir()
+	assert_eq(
+		temp.make_dir("game"),
+		OK
+	)
+	for bad: String in [
+		"NuL.gd",
+		"con/data.gd",
+		"../escape.gd",
+		"models/../file.gd",
+		"nested/folder/file.gd",
 	]:
-		ProjectSettings.set_setting("autoload/Gf", value)
-		var plan_ok: bool = _GENERATOR_SCRIPT.get_plan()["ok"]
-		assert_false(
-			plan_ok,
-			str(value)
+		var result: Dictionary = _PUBLISHER.publish(
+			root,
+			"game",
+			bad,
+			"test".to_utf8_buffer()
 		)
-		var current_value: Variant = ProjectSettings.get_setting("autoload/Gf", null)
-		var unchanged: bool = typeof(current_value) == typeof(value) and current_value == value
-		assert_true(unchanged)
-		assert_eq(
-			FileAccess.get_sha256("res://project.godot"),
-			disk_before
-		)
-		assert_false(FileAccess.file_exists("res://app/boot.tscn"))
+		assert_false(_succeeded(result))
+	assert_true(temp.get_files().is_empty())
+	assert_true(DirAccess.get_directories_at(root.path_join("game")).is_empty())
+	assert_true(DirAccess.get_files_at(root.path_join("game")).is_empty())
 
 
-func test_plan_accepts_enabled_canonical_path_and_uid_and_tracks_autoload_changes() -> void:
-	var uid: int = ResourceLoader.get_resource_uid(_GF_AUTOLOAD_PATH)
-	assert_ne(uid, ResourceUID.INVALID_ID)
-	if uid == ResourceUID.INVALID_ID:
+func test_entry_and_roles_require_the_original_existing_module() -> void:
+	if not _supported():
 		return
-	var disk_before: String = FileAccess.get_sha256("res://project.godot")
-	var canonical: Dictionary = _GENERATOR_SCRIPT.get_plan()
-	_assert_plan_ok(canonical)
-	ProjectSettings.set_setting(
-		"autoload/Gf",
-		"*" + ResourceUID.id_to_text(uid)
-	)
-	var by_uid: Dictionary = _GENERATOR_SCRIPT.get_plan()
-	_assert_plan_ok(by_uid)
-	var canonical_signature: String = canonical["signature"]
-	var uid_signature: String = by_uid["signature"]
-	assert_ne(uid_signature, canonical_signature)
-	ProjectSettings.set_setting("autoload/Gf", "*res://project_conflicting_autoload.gd")
-	var conflicting_signature: String = _GENERATOR_SCRIPT.get_plan()["signature"]
-	assert_ne(conflicting_signature, uid_signature)
-	assert_eq(
-		FileAccess.get_sha256("res://project.godot"),
-		disk_before
-	)
+	for script_path: String in [
+		"entry.gd",
+		"models/coins_model.gd",
+		"systems/round_system.gd",
+		"commands/add_command.gd",
+	]:
+		for mode: String in [
+			"stable",
+			"missing",
+			"moved",
+			"replaced",
+		]:
+			var temp: DirAccess = DirAccess.create_temp("gf_module")
+			temp.include_hidden = true
+			var root: String = temp.get_current_dir()
+			var module: String = "custom/features/inventory"
+			var moved: String = "custom/features/bag"
+			var target: String = module.path_join(script_path)
+			if mode != "missing":
+				assert_eq(
+					temp.make_dir_recursive(module),
+					OK
+				)
+			var swap: Callable = func(phase: String, _path: String) -> void:
+				if phase != "staged" or mode == "stable":
+					return
+				assert_true(DirAccess.get_directories_at(root.path_join(module)).is_empty())
+				assert_eq(
+					temp.rename(module, moved),
+					OK
+				)
+				if mode == "replaced":
+					assert_eq(
+						temp.make_dir(module),
+						OK
+					)
+					_write(
+						root.path_join(module).path_join("foreign.txt"),
+						"other writer"
+					)
+			var report: Dictionary = _PUBLISHER.publish(
+				root,
+				module,
+				script_path,
+				"test".to_utf8_buffer(),
+				swap
+			)
+			assert_eq(
+				str(report["status"]),
+				"created" if mode == "stable" else "module_required",
+				mode
+			)
+			assert_eq(
+				str(report["path"]),
+				root.path_join(target if mode == "stable" else module)
+			)
+			assert_eq(
+				temp.file_exists(target),
+				mode == "stable"
+			)
+			assert_eq(
+				temp.dir_exists(module),
+				mode in ["stable", "replaced"]
+			)
+			assert_true(temp.get_files().is_empty())
+			if mode in ["moved", "replaced"]:
+				assert_true(DirAccess.get_directories_at(root.path_join(moved)).is_empty())
+				assert_true(DirAccess.get_files_at(root.path_join(moved)).is_empty())
+			if mode == "replaced":
+				assert_eq(
+					FileAccess.get_file_as_string(root.path_join(module).path_join("foreign.txt")),
+					"other writer"
+				)
+				assert_true(DirAccess.get_directories_at(root.path_join(module)).is_empty())
+			elif mode == "stable":
+				var folders: PackedStringArray = DirAccess.get_directories_at(root.path_join(module))
+				assert_eq(
+					folders.size(),
+					0 if script_path == "entry.gd" else 1
+				)
 
 
-func test_templates_depend_only_on_kernel_without_global_types_or_business_modules() -> void:
-	var files: Dictionary = _TEMPLATES_SCRIPT.render("res://custom")
-	for file_name: String in files:
-		var content: String = files[file_name]
-		assert_false(
-			content.contains("class_name"),
-			file_name
-		)
-		assert_false(
-			content.contains("Counter"),
-			file_name
-		)
-		assert_false(
-			content.contains("addons/gf/tools/"),
-			file_name
-		)
-		assert_false(
-			content.contains("addons/gf/standard/"),
-			file_name
-		)
-		assert_false(
-			content.contains("addons/gf/extensions/"),
-			file_name
-		)
-		assert_true(
-			content.ends_with("\n"),
-			file_name
-		)
-	var installer: String = files["project_installer.gd"]
-	assert_true(installer.contains("extends GFInstaller"))
-	assert_false(installer.contains("register_model"))
-	assert_false(installer.contains("register_system"))
-	var boot: String = files["boot.gd"]
-	assert_true(boot.contains("await Gf.init()"))
-	assert_false(boot.contains(".dispose("))
-	var main_scene: String = files["main.tscn"]
-	assert_false(main_scene.contains("ext_resource"))
-	assert_false(main_scene.contains("Button"))
-
-
-func test_existing_template_is_only_selected_project_owned_files() -> void:
-	var files: Dictionary = _TEMPLATES_SCRIPT.render(
-		"res://integration",
-		{
-			"mode": "existing_project",
-			"create_installer": true,
-			"include_readme": true,
-		}
-	)
-	assert_eq(
-		files.size(),
-		2
-	)
-	assert_true(files.has("project_installer.gd"))
-	assert_true(files.has("README.md"))
-	assert_false(files.has("boot.gd"))
-	assert_false(files.has("boot.tscn"))
-	assert_false(files.has("main.tscn"))
-	var guidance: Dictionary = _TEMPLATES_SCRIPT.render(
-		"res://integration",
-		{ "mode": "existing_project", "create_installer": false }
-	)
-	assert_true(guidance.is_empty())
-
-
-func test_template_substitution_does_not_reinterpret_directory_tokens() -> void:
-	var files: Dictionary = _TEMPLATES_SCRIPT.render("res://literal__ROOT__")
-	var boot_scene: String = files["boot.tscn"]
-	var boot_script: String = files["boot.gd"]
-	assert_true(boot_scene.contains("res://literal__ROOT__/boot.gd"))
-	assert_true(boot_script.contains("res://literal__ROOT__/main.tscn"))
-
-
-func test_package_and_task_identity_remain_compatible() -> void:
-	var value: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://packages/tools/gf.tool.project_bootstrap.json"))
-	assert_true(value is Dictionary)
-	if value is Dictionary:
-		var package: Dictionary = value
-		var dependencies: Array = package["dependencies"]
+func test_late_conflict_reports_the_exact_location_and_keeps_its_contents() -> void:
+	if not _supported():
+		return
+	for slot: String in [
+		"entry.gd",
+		"models",
+		"models/score_model.gd",
+		".gdignore",
+		"project.godot",
+	]:
+		var temp: DirAccess = DirAccess.create_temp("gf_conflict")
+		temp.include_hidden = true
+		var root: String = temp.get_current_dir()
 		assert_eq(
-			dependencies,
-			["gf.kernel"]
+			temp.make_dir("feature"),
+			OK
 		)
-	var manifest_value: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://addons/gf/tools/project_bootstrap/editor/gf_editor_contributions.json"))
-	assert_true(manifest_value is Dictionary)
-	if manifest_value is Dictionary:
-		var manifest: Dictionary = manifest_value
-		var schema_version: float = manifest["schema_version"]
-		var package_id: String = manifest["package_id"]
-		assert_eq(
-			schema_version,
-			float(GFEditorContributionRegistry.SCHEMA_VERSION)
+		if slot.contains("/"):
+			assert_eq(
+				temp.make_dir("feature/models"),
+				OK
+			)
+		var foreign: String = root.path_join("feature").path_join(slot)
+		var writer: Callable = func(phase: String, _target: String) -> void:
+			if phase == "staged":
+				_write(foreign, "project")
+		var script_path: String = "models/score_model.gd" if slot.begins_with("models") else "entry.gd"
+		var result: Dictionary = _PUBLISHER.publish(
+			root,
+			"feature",
+			script_path,
+			"ours".to_utf8_buffer(),
+			writer
 		)
-		assert_eq(package_id, "gf.tool.project_bootstrap")
-		var tasks: Array = manifest["task_records"]
 		assert_eq(
-			tasks.size(),
+			str(result["status"]),
+			"conflict",
+			slot
+		)
+		assert_eq(
+			str(result["path"]),
+			foreign
+		)
+		assert_eq(
+			FileAccess.get_file_as_string(foreign),
+			"project"
+		)
+		assert_true(temp.get_files().is_empty())
+
+
+func test_changed_staging_file_is_neither_published_nor_deleted() -> void:
+	if not _supported():
+		return
+	for mode: String in ["edited", "same_bytes"]:
+		var temp: DirAccess = DirAccess.create_temp("gf_stage")
+		temp.include_hidden = true
+		var root: String = temp.get_current_dir()
+		assert_eq(
+			temp.make_dir("game"),
+			OK
+		)
+		var body: String = "other writer" if mode == "edited" else "planned"
+		var writer: Callable = func(phase: String, _target: String) -> void:
+			if phase == "staged":
+				var staged: String = root.path_join(temp.get_files()[0])
+				if mode == "same_bytes":
+					assert_eq(
+						temp.rename(staged, "original"),
+						OK
+					)
+				_write(staged, body)
+		var report: Dictionary = _PUBLISHER.publish(
+			root,
+			"game",
+			"entry.gd",
+			"planned".to_utf8_buffer(),
+			writer
+		)
+		assert_false(_succeeded(report))
+		assert_false(temp.file_exists("game/entry.gd"))
+		var retained: Array = report["retained"]
+		assert_eq(
+			retained.size(),
 			1
 		)
-		var task: Dictionary = tasks[0]
-		var placements: Array = task["placements"]
+		for item: String in retained:
+			assert_eq(
+				FileAccess.get_file_as_string(item),
+				body
+			)
+
+
+func test_changed_delivery_is_reported_without_removing_project_files() -> void:
+	if not _supported():
+		return
+	for mode: String in [
+		"edited",
+		"same_bytes",
+		"deleted",
+		"moved",
+		"module",
+	]:
+		var temp: DirAccess = DirAccess.create_temp("gf_delivery")
+		var root: String = temp.get_current_dir()
 		assert_eq(
-			placements,
-			["project_menu"]
+			temp.make_dir("game"),
+			OK
 		)
-		var source_id: String = task["source_id"]
-		var action_id: String = task["action_id"]
-		var page_path: String = task["page_path"]
-		assert_eq(source_id, "project_bootstrap.task.create")
-		assert_eq(action_id, "new_project")
-		assert_eq(page_path, "res://addons/gf/tools/project_bootstrap/editor/gf_project_bootstrap_dock.gd")
+		var writer: Callable = func(phase: String, published: String) -> void:
+			if phase != "published":
+				return
+			match mode:
+				"module":
+					assert_eq(
+						temp.rename("game", "moved"),
+						OK
+					)
+					assert_eq(
+						temp.make_dir("game"),
+						OK
+					)
+					assert_eq(
+						temp.rename("moved/entry.gd", "game/entry.gd"),
+						OK
+					)
+				"deleted":
+					assert_eq(
+						DirAccess.remove_absolute(published),
+						OK
+					)
+				"edited":
+					_write(published, "edited")
+				_:
+					assert_eq(
+						temp.rename("game/entry.gd", "saved"),
+						OK
+					)
+					if mode == "same_bytes":
+						_write(published, "planned")
+		var report: Dictionary = _PUBLISHER.publish(
+			root,
+			"game",
+			"entry.gd",
+			"planned".to_utf8_buffer(),
+			writer
+		)
+		var target: String = root.path_join("game/entry.gd")
+		assert_eq(
+			str(report["status"]),
+			"delivery_changed",
+			mode
+		)
+		assert_eq(
+			str(report["path"]),
+			target
+		)
+		var retained: Array = report["retained"]
+		assert_has(retained, target)
+		assert_eq(
+			temp.file_exists(target),
+			mode not in ["deleted", "moved"]
+		)
+		if temp.file_exists(target):
+			assert_eq(
+				FileAccess.get_file_as_string(target),
+				"edited" if mode == "edited" else "planned"
+			)
+		if mode in ["moved", "same_bytes"]:
+			assert_eq(
+				FileAccess.get_file_as_string(root.path_join("saved")),
+				"planned"
+			)
 
 
 # --- 私有/辅助方法 ---
 
-func _seed_existing_project() -> void:
-	ProjectSettings.set_setting(
-		"gf/project/installers",
-		PackedStringArray(["res://one.gd", "res://two.gd"])
-	)
-	ProjectSettings.set_setting("application/run/main_scene", "res://existing.tscn")
+func _supported() -> bool:
+	if OS.get_name() in ["Linux", "Windows"]:
+		return true
+	pending("Exclusive creation requires a supported editor host.")
+	return false
 
 
-func _assert_plan_ok(plan: Dictionary) -> void:
-	var plan_ok: bool = plan["ok"]
-	assert_true(
-		plan_ok,
-		str(plan["issues"])
-	)
+func _write(path: String, text: String) -> void:
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	assert_true(file.store_string(text))
+	file.close()
+
+
+func _succeeded(report: Dictionary) -> bool:
+	return report["ok"]

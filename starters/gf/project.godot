@@ -1,0 +1,23 @@
+config_version=5
+
+[application]
+
+config/name="GF Starter"
+config/use_custom_user_dir=true
+run/main_scene="res://main.tscn"
+
+[autoload]
+
+Gf="*res://addons/gf/kernel/core/gf.gd"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/gf/plugin.cfg", "res://addons/gf_starter/plugin.cfg")
+
+[gf_starter]
+
+initialize_user_directory=true
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"

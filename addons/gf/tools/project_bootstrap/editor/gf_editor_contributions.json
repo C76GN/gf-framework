@@ -26,7 +26,7 @@
       ],
       "group": "@gf:project_bootstrap.task.create.group",
       "page_path": "res://addons/gf/tools/project_bootstrap/editor/gf_project_bootstrap_dock.gd",
-      "action_id": "new_project",
+      "action_id": "create_module",
       "placements": [
         "project_menu"
       ]

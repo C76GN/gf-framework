@@ -1,0 +1,15 @@
+# Represent one application request. Keep durable state in the model.
+extends GFCommand
+
+
+# --- 框架内部方法 ---
+
+## 由项目实现一次业务操作。
+## [br]
+## @api framework_internal
+## [br]
+## @return 操作结果。默认不返回业务数据。
+## [br]
+## @schema return: Variant，默认值为 null，具体返回值由项目决定。
+func execute() -> Variant:
+	return null

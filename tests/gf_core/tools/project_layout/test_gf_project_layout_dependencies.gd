@@ -22,7 +22,7 @@ func after_each() -> void:
 	_roots.clear()
 
 
-func test_static_closure_cycles_ownership_and_declared_source_budgets() -> void:
+func test_static_closure_cycles_and_startup_budgets() -> void:
 	var snapshot: Dictionary = _snapshot()
 	snapshot["dependencies"] = _make_dependency_input(snapshot)
 	var report: Dictionary = GFProjectLayoutAnalyzer.new().analyze_snapshot(snapshot)
@@ -47,16 +47,9 @@ func test_static_closure_cycles_ownership_and_declared_source_budgets() -> void:
 		GFVariantData.get_option_array(dependency, "cycles").size(),
 		1
 	)
-	assert_eq(
-		GFVariantData.get_option_array(dependency, "duplicate_owners").size(),
-		1
-	)
-	assert_eq(
-		GFVariantData.get_option_array(dependency, "cross_owner_edges").size(),
-		2
-	)
+	assert_false(dependency.has("duplicate_owners"))
+	assert_false(dependency.has("cross_owner_edges"))
 	assert_true(_has_issue(dependency, "startup_source_budget_exceeded"))
-	assert_true(_has_issue(dependency, "owner_source_budget_exceeded"))
 	assert_eq(
 		GFVariantData.get_option_string(dependency, "coverage"),
 		"partial"
@@ -66,6 +59,43 @@ func test_static_closure_cycles_ownership_and_declared_source_budgets() -> void:
 		GFVariantData.get_option_bool(validation, "valid"),
 		str(validation)
 	)
+
+
+func test_report_versions_change_together_without_relabeling_the_inventory() -> void:
+	var snapshot: Dictionary = _snapshot()
+	assert_eq(
+		GFVariantData.get_option_int(snapshot, "schema_version"),
+		2
+	)
+	for include_dependencies: bool in [false, true]:
+		if include_dependencies:
+			snapshot["dependencies"] = _make_dependency_input(snapshot)
+		var report: Dictionary = GFProjectLayoutAnalyzer.new().analyze_snapshot(snapshot)
+		var graph: Dictionary = report["graph"]
+		assert_eq(
+			GFVariantData.get_option_int(report, "schema_version"),
+			3
+		)
+		assert_eq(
+			GFVariantData.get_option_int(graph, "schema_version"),
+			3
+		)
+		for old: String in [
+			"analysis",
+			"graph",
+			"both",
+		]:
+			var stale: Dictionary = report.duplicate(true)
+			if old != "graph":
+				stale["schema_version"] = 2
+			if old != "analysis":
+				var stale_graph: Dictionary = stale["graph"]
+				stale_graph["schema_version"] = 2
+			var validation: Dictionary = CONTRACT_SCRIPT.new().validate_and_index(stale)
+			assert_false(
+				GFVariantData.get_option_bool(validation, "valid"),
+				old
+			)
 
 
 func test_impact_follows_reverse_edges_but_never_claims_dynamic_coverage() -> void:
@@ -86,6 +116,16 @@ func test_impact_follows_reverse_edges_but_never_claims_dynamic_coverage() -> vo
 	var is_dependency: Callable = func(id: String) -> bool:
 		return id.begins_with("dependency:")
 	assert_true(GFVariantData.get_option_array(impact, "evidence_ids").any(is_dependency))
+	var moved: Dictionary = analyzer.analyze_change_impact(
+		report,
+		{
+			"kind": "move",
+			"source_path": "items.tres",
+			"target_path": "renamed.tres",
+		}
+	)
+	assert_true(GFVariantData.get_option_array(moved, "affected_node_ids").has("path:boot.tscn"))
+	assert_true(GFVariantData.get_option_array(moved, "evidence_ids").any(is_dependency))
 	var unrelated: Dictionary = analyzer.analyze_change_impact(
 		report,
 		{ "kind": "delete", "source_path": "unused.bin" }
@@ -204,6 +244,75 @@ func test_runtime_observation_and_declared_edges_preserve_their_provenance() -> 
 	assert_false(
 		GFVariantData.get_option_bool(
 			GFProjectLayoutAnalyzer.new().analyze_snapshot(snapshot),
+			"success"
+		)
+	)
+
+
+func test_frozen_inventory_with_retired_owners_requires_fresh_declaration() -> void:
+	var analyzer: GFProjectLayoutAnalyzer = GFProjectLayoutAnalyzer.new()
+	var snapshot: Dictionary = _snapshot()
+	var input: Dictionary = _make_dependency_input(snapshot)
+	snapshot["dependencies"] = input
+	var declaration: Dictionary = input["declaration"]
+	for owners: Array in [
+		[],
+		[
+			{
+				"id": "legacy",
+				"roots": ["."],
+				"max_source_bytes": 1,
+			},
+		],
+	]:
+		declaration["owners"] = owners
+		var frozen: Dictionary = snapshot.duplicate(true)
+		var invalid: Dictionary = analyzer.analyze_snapshot(snapshot)
+		assert_false(GFVariantData.get_option_bool(invalid, "success"))
+		assert_true(_has_issue(invalid, "dependency_evidence_invalid"))
+		assert_eq(snapshot, frozen)
+	snapshot["dependencies"] = _make_dependency_input(snapshot)
+	assert_true(
+		GFVariantData.get_option_bool(
+			analyzer.analyze_snapshot(snapshot),
+			"success"
+		)
+	)
+
+
+func test_removed_owner_budgets_are_not_silently_accepted() -> void:
+	var policy: Dictionary = {
+		"startup_roots": ["boot.tscn"],
+		"owners": [
+			{
+				"id": "legacy",
+				"roots": ["."],
+				"max_source_bytes": 1,
+			},
+		],
+	}
+	assert_eq(
+		DEPENDENCIES_SCRIPT.normalize_declaration(policy),
+		{}
+	)
+	var profile: Dictionary = {
+		"schema_version": 2,
+		"id": "retired-ownership",
+		"zones": [],
+		"rules": [],
+		"dependency_policy": policy,
+	}
+	var analyzer: GFProjectLayoutAnalyzer = GFProjectLayoutAnalyzer.new()
+	assert_false(
+		GFVariantData.get_option_bool(
+			analyzer.compile_profile(profile),
+			"success"
+		)
+	)
+	var _removed: bool = policy.erase("owners")
+	assert_true(
+		GFVariantData.get_option_bool(
+			analyzer.compile_profile(profile),
 			"success"
 		)
 	)
@@ -607,23 +716,6 @@ func _make_dependency_input(snapshot: Dictionary) -> Dictionary:
 		"declaration": {
 			"startup_roots": ["boot.tscn"],
 			"max_startup_source_bytes": 19,
-			"owners": [
-				{
-					"id": "bootstrap",
-					"roots": ["boot.tscn"],
-					"max_source_bytes": 9,
-				},
-				{
-					"id": "content",
-					"roots": ["items.tres"],
-					"max_source_bytes": -1,
-				},
-				{
-					"id": "shared",
-					"roots": ["items.tres"],
-					"max_source_bytes": -1,
-				},
-			],
 		},
 		"observations": [],
 	}

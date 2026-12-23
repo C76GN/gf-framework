@@ -280,6 +280,8 @@ def _confirm_contract_migration(plan: dict[str, Any], plan_sha256: str) -> bool:
 		raise CLIInteractionError("contract-migrate must run in an interactive human terminal.")
 	expected = f"MIGRATE {plan_sha256}"
 	print("\nThe following project contract migration will be applied:", file=sys.stderr)
+	for change in plan.get("changes", []):
+		print(change["message"], file=sys.stderr)
 	print(json.dumps(plan.get("candidate", {}), ensure_ascii=False, indent=2, allow_nan=False), file=sys.stderr)
 	print(f"Type exactly '{expected}' to approve: ", end="", file=sys.stderr, flush=True)
 	return input().strip() == expected

@@ -1,0 +1,3 @@
+# Public entry point for this module. Expose only the operations its callers need.
+# The application supplies dependencies and decides when to start and release them.
+extends RefCounted

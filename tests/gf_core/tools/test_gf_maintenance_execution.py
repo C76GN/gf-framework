@@ -2320,7 +2320,8 @@ class ValidationCatalogContractTests(unittest.TestCase):
 				mock.patch.object(bootstrap_smoke, "write_runtime_fixtures"),
 				mock.patch.object(bootstrap_smoke, "write_project"),
 				mock.patch.object(bootstrap_smoke, "run_phase", side_effect=successful_phase),
-				mock.patch.object(bootstrap_smoke, "audit_generated_scripts", return_value={"ok": False}),
+				mock.patch.object(bootstrap_smoke, "check_products"),
+				mock.patch.object(bootstrap_smoke, "audit_generated_scripts", return_value={"ok": False}) as audit,
 				mock.patch.object(gf_maintenance, "capture_maintenance_process_environment", return_value={}),
 				mock.patch.object(gf_maintenance, "make_core_plugin_bootstrap_smoke_environment", return_value={}),
 				mock.patch.object(gf_maintenance, "resolve_godot_executable", return_value="godot-fixture"),
@@ -2332,7 +2333,8 @@ class ValidationCatalogContractTests(unittest.TestCase):
 				contextlib.redirect_stdout(output),
 			):
 				self.assertEqual(bootstrap_smoke.main(), 1)
-			self.assertEqual(phases, ["import", "editor"])
+			audit.assert_called_once()
+			self.assertEqual(phases, ["import", "editor_modules"])
 			self.assertFalse(json.loads(output.getvalue())["ok"])
 
 	def test_runner_legacy_projections_come_from_catalog(self) -> None:

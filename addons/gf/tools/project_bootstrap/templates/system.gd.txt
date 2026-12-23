@@ -1,0 +1,2 @@
+# Coordinate long-lived behaviour within this module.
+extends GFSystem

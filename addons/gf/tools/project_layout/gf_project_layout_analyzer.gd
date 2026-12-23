@@ -518,7 +518,7 @@ var _runtime_report: Dictionary = {}
 ## [br]
 ## @return: 只读分析报告。
 ## [br]
-## @schema return: Dictionary，精确包含 schema_version、kind、evaluation_status、evaluation_complete、input_complete、success、profile_id、root_path、input_digest、file_count、directory_count、graph、issues、findings、error_count、warning_count、info_count、rule_results、capabilities 和 effects；graph包含schema_version、kind、complete、capture_status、scope、dependency_coverage、nodes、edges、evidence，以及可选dependencies；dependencies包含input、digest、coverage、capture_status、edges、startup_files、startup_source_bytes、startup_complete、unreachable_files、duplicate_owners、cross_owner_edges、cycles、issues，coverage恒为partial；effects 精确包含 writes_project=false。
+## @schema return: Dictionary，精确包含 schema_version、kind、evaluation_status、evaluation_complete、input_complete、success、profile_id、root_path、input_digest、file_count、directory_count、graph、issues、findings、error_count、warning_count、info_count、rule_results、capabilities 和 effects；graph包含schema_version、kind、complete、capture_status、scope、dependency_coverage、nodes、edges、evidence，以及可选dependencies；dependencies包含input、digest、coverage、capture_status、edges、startup_files、startup_source_bytes、startup_complete、unreachable_files、cycles、issues，coverage恒为partial；effects 精确包含 writes_project=false。
 func analyze(options: Dictionary = {}) -> Dictionary:
 	_capture_binding = {}
 	_reset_evaluation_runtime()
@@ -974,7 +974,7 @@ func analyze_compiled_profile_snapshot(
 ## [br]
 ## @schema options: Dictionary，可包含 root_path、source_root、capture_scope、profile_source_path、include_hidden、max_scanned_files、max_scanned_directories、max_scan_depth 和 allow_missing_root。
 ## [br]
-## @return 完整 v2 analysis report，输入拒绝永远不开始捕获。
+## @return 完整 v3 analysis report，输入拒绝永远不开始捕获。
 ## [br]
 ## @schema return: Dictionary，包含 schema_version、kind、evaluation_status、evaluation_complete、input_complete、success、profile_id、root_path、input_digest、file_count、directory_count、graph、issues、findings、error_count、warning_count、info_count、rule_results、capabilities 和 effects。
 func analyze_compiled_profile(compilation: Dictionary, options: Dictionary = {}) -> Dictionary:
@@ -1878,7 +1878,7 @@ func _make_load_result(
 ## @api private
 func _make_report(profile_id: String, root_path: String) -> Dictionary:
 	var report: Dictionary = {
-		"schema_version": 2,
+		"schema_version": _ANALYSIS_CONTRACT_SCRIPT.REPORT_SCHEMA_VERSION,
 		"kind": "project_layout_analysis",
 		"evaluation_status": "input_incomplete",
 		"evaluation_complete": false,

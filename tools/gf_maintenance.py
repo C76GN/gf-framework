@@ -556,6 +556,34 @@ PACKAGE_EXTERNAL_COMMAND_AUDIT_REFLECTIVE_PROCESS_RE = re.compile(
 PACKAGE_EXTERNAL_COMMAND_AUDIT_SOURCE_EXTENSIONS = {".gd"}
 PACKAGE_EXTERNAL_COMMAND_AUDIT_ALLOWED_CALLS = (
 	{
+		"path": "addons/gf/tools/project_bootstrap/gf_scaffold_publisher.gd",
+		"package_id": "gf.tool.project_bootstrap",
+		"api": "execute",
+		"command": "C:/Windows/System32/fsutil.exe",
+		"reason": "Editor-only Windows createnew, queryfileid and hardlink create reserve, identify and publish files without replacing existing names.",
+	},
+	{
+		"path": "addons/gf/tools/project_bootstrap/gf_scaffold_publisher.gd",
+		"package_id": "gf.tool.project_bootstrap",
+		"api": "execute",
+		"command": "/usr/bin/mktemp",
+		"reason": "Editor-only Linux mktemp reserves a same-volume file without creating a staging directory.",
+	},
+	{
+		"path": "addons/gf/tools/project_bootstrap/gf_scaffold_publisher.gd",
+		"package_id": "gf.tool.project_bootstrap",
+		"api": "execute",
+		"command": "/usr/bin/stat",
+		"reason": "Editor-only Linux stat identifies the original staging file by device and pinned inode before publication and cleanup.",
+	},
+	{
+		"path": "addons/gf/tools/project_bootstrap/gf_scaffold_publisher.gd",
+		"package_id": "gf.tool.project_bootstrap",
+		"api": "execute",
+		"command": "/usr/bin/link",
+		"reason": "Editor-only Linux link(2) publication fails if another writer already owns the name.",
+	},
+	{
 		"path": "addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd",
 		"package_id": "gf.tool.config_pipeline",
 		"api": "create_process",
@@ -566,7 +594,7 @@ PACKAGE_EXTERNAL_COMMAND_AUDIT_ALLOWED_CALLS = (
 		"path": "addons/gf/tools/config_pipeline/editor/gf_config_workbench_dock.gd",
 		"package_id": "gf.tool.config_pipeline",
 		"api": "create_process",
-		"command": "",
+		"command": "powershell.exe",
 		"reason": "A user opening an XLSX issue can navigate to the named cell in the local Excel application.",
 	},
 	{
@@ -10350,13 +10378,17 @@ def audit_package_external_command_source(
 	package_id: str,
 ) -> list[dict[str, Any]]:
 	issues: list[dict[str, Any]] = []
-	for line_number, raw_line in enumerate(source.splitlines(), start=1):
+	lines = source.splitlines()
+	for line_number, raw_line in enumerate(lines, start=1):
 		line = strip_gdscript_line_comment(raw_line)
 		if not line.strip():
 			continue
 		for match in PACKAGE_EXTERNAL_COMMAND_AUDIT_PROCESS_CALL_RE.finditer(line):
 			api = match.group("api")
-			command_literal = package_external_command_literal_from_call_line(line, match.end())
+			arguments = line[match.end():].lstrip()
+			if not arguments and line_number < len(lines):
+				arguments = strip_gdscript_line_comment(lines[line_number]).lstrip()
+			command_literal = package_external_command_literal(arguments)
 			if package_external_command_is_allowed(path, package_id, api, command_literal):
 				continue
 			severity = package_external_command_severity(path, package_id, api, command_literal)
@@ -10431,9 +10463,10 @@ def read_utf8_text_file_for_scan(path: Path, relative_path: str) -> dict[str, An
 		}
 
 
-def package_external_command_literal_from_call_line(line: str, call_args_start: int) -> str:
-	literals = extract_simple_string_literals(line[call_args_start:])
-	return str(literals[0]).strip() if literals else ""
+def package_external_command_literal(arguments: str) -> str:
+	"""Only an entire literal first argument can identify a permitted executable."""
+	match = re.match(r"""(?P<quote>["'])(?P<path>[^"'\\]+)(?P=quote)\s*[,)]""", arguments)
+	return match["path"] if match else ""
 
 
 def package_external_command_is_allowed(

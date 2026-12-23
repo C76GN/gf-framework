@@ -124,11 +124,9 @@ def analyze_documentation_references(
 	base["catalog_issues_truncated"] = len(catalog_issues) > MAX_CATALOG_ISSUES
 	base["catalog_issues"] = catalog_issues[:MAX_CATALOG_ISSUES]
 
-	excluded_roots = _generated_root_identities(architecture)
 	ready_roots, root_states, root_pins = _documentation_roots(
 		project_root,
 		architecture,
-		excluded_roots,
 	)
 	base["documentation_roots"] = root_states
 	if catalog_issues:
@@ -148,7 +146,6 @@ def analyze_documentation_references(
 	_post_roots, post_states, post_pins = _documentation_roots(
 		project_root,
 		architecture,
-		excluded_roots,
 	)
 	if root_states != post_states or root_pins != post_pins:
 		post_by_root = {item["root"]: item for item in post_states}
@@ -818,7 +815,6 @@ def _is_escaped(text: str, index: int) -> bool:
 def _documentation_roots(
 	project_root: Path,
 	architecture: dict[str, Any],
-	excluded_root_identities: frozenset[str] = frozenset(),
 ) -> tuple[
 	tuple[tuple[str, Path], ...],
 	list[dict[str, str]],
@@ -829,7 +825,7 @@ def _documentation_roots(
 	states: list[dict[str, str]] = []
 	pins: dict[str, tuple[int, int, int, int, int]] = {}
 	for root in declarations:
-		status = _documentation_root_status(project_root, root, excluded_root_identities)
+		status = _documentation_root_status(project_root, root)
 		states.append({"root": root, "status": status})
 		if status != "ready":
 			continue
@@ -849,7 +845,6 @@ def _documentation_roots(
 def _documentation_root_status(
 	project_root: Path,
 	root: str,
-	excluded_root_identities: frozenset[str],
 ) -> str:
 	identity = portable_ownership_path_identity(root)
 	if not identity or is_reserved_framework_resource_path(root):
@@ -857,13 +852,6 @@ def _documentation_root_status(
 	parts = [part.casefold() for part in root.removeprefix("res://").split("/")]
 	if any(part in _SCANNER_EXCLUDED_SEGMENTS for part in parts):
 		return "excluded"
-	if any(
-		identity == generated
-		or identity.startswith(generated + "/")
-		or generated.startswith(identity + "/")
-		for generated in excluded_root_identities
-	):
-		return "generated"
 	path = project_root / Path(*root.removeprefix("res://").split("/"))
 	try:
 		metadata = path.lstat()
@@ -876,22 +864,6 @@ def _documentation_root_status(
 	if not stat.S_ISDIR(metadata.st_mode):
 		return "not_directory"
 	return "ready" if _directory_snapshot(project_root, path) is not None else "unsafe"
-
-
-def _generated_root_identities(architecture: dict[str, Any]) -> frozenset[str]:
-	result: set[str] = set()
-	modules = architecture.get("modules", [])
-	if not isinstance(modules, list):
-		return frozenset()
-	for module in modules:
-		if not isinstance(module, dict) or module.get("ownership") != "generated":
-			continue
-		for root in module.get("roots", []):
-			if isinstance(root, str):
-				identity = portable_ownership_path_identity(root)
-				if identity:
-					result.add(identity)
-	return frozenset(result)
 
 
 def _public_owner_records(api_index: dict[str, Any]) -> dict[str, dict[str, Any]]:

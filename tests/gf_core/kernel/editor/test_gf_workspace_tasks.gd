@@ -1137,7 +1137,7 @@ func test_builtin_authoring_records_route_to_their_own_contributed_pages() -> vo
 	assert_true(
 		tasks.any(
 			func(record: Dictionary) -> bool:
-				return (record.get("source_id") == "gf.tool.project_bootstrap:project_bootstrap.task.create" and record.get("action_id") == "new_project"),
+				return (record.get("source_id") == "gf.tool.project_bootstrap:project_bootstrap.task.create" and record.get("action_id") == "create_module"),
 		)
 	)
 	assert_true(

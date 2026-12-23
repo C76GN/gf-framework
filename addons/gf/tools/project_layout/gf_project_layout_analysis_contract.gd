@@ -6,6 +6,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## analysis 和内嵌 graph 共同发布，版本随闭合报告字段变化。
+## [br]
+## @api framework_internal
+const REPORT_SCHEMA_VERSION: int = 3
+
 ## 共用来源声明准入与 binding 身份验证。
 ## [br]
 ## @api private
@@ -578,7 +583,7 @@ func build_inventory_attachment(
 	if digest.is_empty():
 		return {}
 	var graph: Dictionary = {
-		"schema_version": 2,
+		"schema_version": REPORT_SCHEMA_VERSION,
 		"kind": "project_layout_graph",
 		"complete": complete,
 		"capture_status": capture_status,
@@ -819,7 +824,7 @@ func validate_and_index(analysis: Dictionary, checkpoint: Callable = Callable())
 			"analysis 顶层字段必须精确闭合。"
 		)
 		return result
-	if (analysis.get("schema_version") != 2 or analysis.get("kind") != "project_layout_analysis"):
+	if (analysis.get("schema_version") != REPORT_SCHEMA_VERSION or analysis.get("kind") != "project_layout_analysis"):
 		_add_validation_error(
 			result,
 			"analysis_identity_invalid",
@@ -1916,7 +1921,7 @@ func _validate_graph(
 		)
 		return graph_state
 	if (
-		graph.get("schema_version") != 2
+		graph.get("schema_version") != REPORT_SCHEMA_VERSION
 		or graph.get("kind") != "project_layout_graph"
 		or graph.get("dependency_coverage") != ("resource_evidence_partial" if graph.has("dependencies") else "filesystem_only")
 		or not graph.get("complete") is bool

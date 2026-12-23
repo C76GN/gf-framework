@@ -1,5 +1,5 @@
 {
-  "schema_version": 6,
+  "schema_version": 8,
   "project": {
     "id": "gf_project",
     "summary": "A Godot project built with GF Framework.",
@@ -18,20 +18,10 @@
       ],
       "forbidden": []
     },
-    "package_usage": {
-      "allowed": [
-        "gf.kernel"
-      ],
-      "forbidden": []
-    },
     "capability_requirements": [],
     "adapter_boundaries": []
   },
   "architecture": {
-    "modules": [],
-    "owned_resources": [],
-    "path_roles": [],
-    "source_domains": [],
     "documentation_roots": [],
     "global_rules": [
       "Project business code stays outside res://addons/gf.",

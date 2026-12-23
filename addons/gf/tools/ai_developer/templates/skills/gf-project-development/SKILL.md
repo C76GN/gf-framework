@@ -5,7 +5,7 @@ description: Build, refactor, debug, and review Godot projects that use GF Frame
 
 # GF Project Development
 
-Use the installed GF version and the project's declared intent as the source of truth. Do not apply repository-maintenance rules to ordinary game code.
+Start with the installed GF version, project instructions and application entry point. Intent files and the Kit are optional. Skip the contract workflow for projects that do not use it.
 
 ## Start
 
@@ -21,16 +21,28 @@ Use the installed GF version and the project's declared intent as the source of 
    python <gf-ai-cli> context --project-root .
    ```
 
-3. Read `.gf/project_contract.json`. If context reports a supported old schema, plan before writing:
+3. If the project uses the Kit, read its intent file (default `.gf/project_contract.json`). Never derive intent from a generated snapshot. For a legacy contract, preserve the original file and snapshot. Copy the contract to a fresh `.gf/intent-review.json`. Use the same copy for every step. Resolve every `retired_project_policy` in project-owned checks before removing it from the copy. Archive optional package choices separately. Follow `migration.md` for each version and rerun the plan after changes. Missing ownership results cannot be counted as zero violations.
 
-	```powershell
-	python <gf-ai-cli> contract-migration-plan --project-root .
-	python <gf-ai-cli> contract-migrate --project-root . --expected-plan-sha256 <reviewed-plan-sha256>
-	```
+   ```powershell
+   python <gf-ai-cli> contract-migration-plan --project-root . --contract .gf/intent-review.json
+   ```
 
-	Review the complete candidate, source and target hashes, owner defaults, package policy, Recipe selection, acceptance conditions, and warnings before applying. The second command must run in a human-operated interactive terminal and requires the exact `MIGRATE <reviewed-plan-sha256>` phrase. MCP intentionally exposes only the read-only plan. Never derive intent from the generated snapshot.
+   Continue only for a ready plan. Review the complete candidate, source and target hashes, owner defaults, package policy, Recipe selection, acceptance conditions and warnings. A human must run the next command in an interactive terminal and enter `MIGRATE <plan-sha256>` using the same digest. For migration, MCP exposes only the read-only plan. Set `contract` to `.gf/intent-review.json`.
+
+   ```powershell
+   python <gf-ai-cli> contract-migrate --project-root . --contract .gf/intent-review.json --expected-plan-sha256 <plan-sha256>
+   ```
+
+   Validate that copy and write v12 to a fresh path. Keep the old snapshot intact. Switch project consumers only after verification.
+
+   ```powershell
+   python <gf-ai-cli> validate --project-root . --contract .gf/intent-review.json
+   python <gf-ai-cli> context --project-root . --contract .gf/intent-review.json
+   python <gf-ai-cli> snapshot --project-root . --contract .gf/intent-review.json --output .gf/ai/snapshot-v12.json
+   ```
+
 4. Do not infer values that the contract marks unknown. Stop for user input only when an unknown blocks the requested decision.
-5. If the contract is missing, initialize it, then ask only for material intent that cannot be observed:
+5. Initialize an intent file only when requested by the project.
 
    ```powershell
    python <gf-ai-cli> init-contract --project-root .
@@ -51,9 +63,9 @@ python <gf-ai-cli> api-class GFSaveGraphUtility --project-root .
 python <gf-ai-cli> recipe project-feature --project-root .
 ```
 
-Prefer the smallest declared capability that owns the needed mechanism. Verify signatures from the installed catalog; source remains the final authority for behavior, side effects, and lifecycle details. For API adoption, use only the transitive package closure of `framework.package_usage.allowed`; `framework.package_usage.forbidden` takes precedence even when an allowed package depends on it. Independently, `framework.package_presence.required` and `framework.package_presence.forbidden` control source payload presence. Payload presence, complete vendoring, and lockfile presence never authorize API adoption; forbidden usage does not require deleting payload.
+Choose a capability for the task. Check signatures in the installed catalog and verify lifecycle and side effects in the implementation. Package presence refers to installed files only.
 
-For every applicable `framework.capability_requirements` record, require `decision_state: confirmed`, then honor its project/module/adapter owner, selected Recipe ids, package policy, and project-owned acceptance conditions. A migrated `pending_review` requirement blocks implementation. Treat `capability_readiness` as bounded evidence: `available_unobserved` is not a defect and `evidence_incomplete` cannot support a negative conclusion.
+Follow confirmed capability requirements and project-owned acceptance conditions. Resolve pending decisions before relying on them. Recipe availability only confirms package prerequisites.
 
 ## Implement
 
@@ -61,8 +73,8 @@ For every applicable `framework.capability_requirements` record, require `decisi
 - Use project-owned adapters for platform-specific capabilities.
 - Preserve explicit ownership, cancellation, failure, migration, authority, determinism, and trust boundaries.
 - Do not create a Model, System, Utility, extension, or adapter unless its responsibility earns that boundary.
-- Work within declared module roots and dependency rules. Honor `architecture.source_domains`: deepest canonical root wins, unmatched scripts are runtime, and runtime/test/tool/editor observations never authorize one another. Do not turn a reference layout or old test-path heuristic into a universal rule.
-- Resolve invalid contract/catalog prerequisites before interpreting policy. `unclassified` observations and the `unknown` source domain retain lexical evidence without proving undeclared or forbidden usage. Partial scans can retain verified positive violations but never establish absent APIs or complete coverage.
+- Prefer an existing module. Use its public entry point. Let the application supply dependencies, control lifetime and register components.
+- Keep project-specific checks in the project. A GF snapshot makes no claim about game code, module permissions or resource ownership.
 - Keep verification flat and independently reviewed: at most 256 checks, 4096 total argv elements and 256 KiB compact UTF-8 verification data, within the 1 MiB physical contract limit and finite validation work limits. Declaring a command never authorizes execution. Keep each global rule within 400 characters; reference project documentation for longer explanations.
 - Treat `architecture.documentation_roots` as the only opt-in scope for stale GF API documentation checks. Resolve fenced code (including explicit blockquote/list containers) and same-line closed, unescaped inline-code references against the exact installed catalog; container boundaries close unclosed fences, HTML comments produce no evidence, and built-in `new` is current only for class owners. Prose and cross-line or unclosed spans are advisory; lone JSON surrogates, non-UTF-8-safe paths, missing, unsafe, unreadable, truncated, or version-mismatched inputs never prove documentation clean.
 
@@ -70,12 +82,12 @@ Read `addons/gf/tools/ai_developer/knowledge/architecture.md` for boundary decis
 
 ## Verify And Feed Back
 
-Review each `verification.checks` record before execution. The contract is declarative and the kit never executes it. Use `argv` directly without shell concatenation, honor its timeout/network/write declarations and the host approval model, and refuse a check whose real behavior exceeds those declarations. Then refresh observed facts:
+When using the Kit, independently review each verification command, its timeout, network access and writes. A declaration alone gives no authority to run it. Refresh the optional snapshot after project verification. The default command below applies only to projects already using the current default paths. During migration use the explicit copy and output paths in step 3.
 
 ```powershell
 python <gf-ai-cli> snapshot --project-root .
 ```
 
-Resolve unavailable required capabilities, missing selected-Recipe packages, every exact outside-policy or forbidden public API observation, and every high-confidence stale owner/member under declared documentation roots. Dynamic source strings and Markdown prose are advisory only and never create package intent or stale-reference errors. Treat `contract_invalid`, `catalog_invalid`, `partial`, any declared source/documentation root failure, and any truncated/unsafe/unreadable scan as incomplete evidence. Investigate observed classes and AutoLoads as evidence, but do not rewrite contract intent from scan results. Regenerate old snapshots with the current tool rather than migrating generated JSON.
+Resolve unavailable capabilities, missing Recipe packages and actionable references in explicitly selected Markdown roots. Regenerate snapshots after updating consumers for schema changes.
 
 When evidence points to GF rather than project misuse, read `addons/gf/tools/ai_developer/knowledge/feedback.md` and use `feedback-draft`, which already includes analysis, contract checks, and redaction. Use `feedback-analyze` alone when only classification and diagnostics are needed. Submission always requires contract opt-in, duplicate checking, the exact payload hash, and explicit user approval in a human-operated interactive terminal. MCP cannot submit issues. Never upload project files, raw logs, credentials, or private source automatically.

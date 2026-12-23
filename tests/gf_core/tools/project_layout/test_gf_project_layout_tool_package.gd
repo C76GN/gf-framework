@@ -2233,7 +2233,7 @@ func _make_inventory_scope(root_path: String) -> Dictionary:
 
 func _make_analysis_from_inventory_attachment(root_path: String, attachment: Dictionary) -> Dictionary:
 	return {
-		"schema_version": 2,
+		"schema_version": 3,
 		"kind": "project_layout_analysis",
 		"evaluation_status": "complete",
 		"evaluation_complete": true,

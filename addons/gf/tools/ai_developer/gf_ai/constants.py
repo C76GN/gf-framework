@@ -6,13 +6,14 @@ import json
 from pathlib import Path
 
 
-TOOL_VERSION = "10.0.0"
-CONTRACT_SCHEMA_VERSION = 6
-SNAPSHOT_SCHEMA_VERSION = 10
+TOOL_VERSION = "12.0.0"
+# v7 intent and v11 snapshots already identify incompatible, archived draft formats.
+CONTRACT_SCHEMA_VERSION = 8
+MIGRATABLE_CONTRACT_VERSIONS = frozenset({1, 2, 3, 4, 5, 6})
+SNAPSHOT_SCHEMA_VERSION = 12
 FEEDBACK_SCHEMA_VERSION = 1
 CONTEXT_BUNDLE_SCHEMA_VERSION = 1
 DEFAULT_OFFICIAL_REPOSITORY = "C76GN/gf-framework"
-RESERVED_DEPENDENCY_IDS = frozenset({"gf", "godot"})
 MANAGED_BLOCK_START = "<!-- gf-ai-developer:start schema=1 -->"
 MANAGED_BLOCK_END = "<!-- gf-ai-developer:end -->"
 

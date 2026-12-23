@@ -48,7 +48,7 @@ func open_profile_text( text: String, source_path: String, options: Dictionary =
 | `source_path` | 根内真实 Profile 文件路径。 |
 | `options` | 有限捕获配置。 |
 
-返回：闭合 v2 analysis report。
+返回：闭合 v3 analysis report。
 
 结构：
 
@@ -75,11 +75,11 @@ func open_profile(profile: Dictionary, options: Dictionary = {}) -> Dictionary:
 | `profile` | 闭合 schema v2 Profile。 |
 | `options` | 与 open_profile_text 相同的有限捕获选项。 |
 
-返回：与 open_profile_text 相同的闭合 v2 analysis report。
+返回：与 open_profile_text 相同的闭合 v3 analysis report。
 
 结构：
 
-- `profile`: Dictionary，必需 schema_version、id、zones、rules；可选 display_name、description、metadata、capture_scope、dependency_policy；dependency_policy声明startup_roots、owners、edges、max_startup_files和max_startup_source_bytes。
+- `profile`: Dictionary，必需 schema_version、id、zones、rules；可选 display_name、description、metadata、capture_scope、dependency_policy；dependency_policy声明startup_roots、edges、max_startup_files和max_startup_source_bytes。
 - `options`: Dictionary，可包含 root_path、source_root、capture_scope、include_hidden、max_scanned_files、max_scanned_directories、max_scan_depth 和 allow_missing_root；不允许 profile_source_path。
 - `return`: Dictionary，精确包含 schema_version、kind、evaluation_status、evaluation_complete、input_complete、success、profile_id、root_path、input_digest、file_count、directory_count、graph、issues、findings、error_count、warning_count、info_count、rule_results、capabilities 和 effects。
 
@@ -102,7 +102,7 @@ func observe(options: Dictionary = {}) -> Dictionary:
 |---|---|
 | `options` | 有限来源捕获选项。 |
 
-返回：闭合 v2 analysis report，rule_results 为空。
+返回：闭合 v3 analysis report，rule_results 为空。
 
 结构：
 

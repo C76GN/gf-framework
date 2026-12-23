@@ -1,0 +1,14 @@
+# The project owns startup, registration and release.
+extends Node
+
+
+# --- Godot 回调方法 ---
+
+## 在同一启动入口等待 GF 就绪，再继续项目自己的初始化。
+## [br]
+## @api private
+func _ready() -> void:
+	if not await Gf.init():
+		push_error("GF initialization failed.")
+		return
+	# Continue with project-specific setup here.

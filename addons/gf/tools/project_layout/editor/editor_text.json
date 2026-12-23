@@ -508,10 +508,10 @@
     "zh_CN": "资源依赖捕获不可用、过期或不完整；报告只解释已取得的证据。",
     "source": "资源依赖捕获不可用、过期或不完整；报告只解释已取得的证据。"
   },
-  "project_layout.dependency_declarations_must_meet_the_path_ownership_and": {
-    "en": "Dependency declarations must meet the path, ownership, and source file limit requirements.",
-    "zh_CN": "依赖声明必须符合路径、所有权和源文件预算契约。",
-    "source": "依赖声明必须符合路径、所有权和源文件预算契约。"
+  "project_layout.dependency_declarations_support_startup_roots_edges_file_count_and": {
+    "en": "Dependency declarations support startup roots, edges, file count and startup source byte limits only.",
+    "zh_CN": "依赖声明只支持启动根、引用边、启动文件数和启动源文件字节预算。",
+    "source": "依赖声明只支持启动根、引用边、启动文件数和启动源文件字节预算。"
   },
   "project_layout.dependency_evidence_does_not_meet_the_contract_for": {
     "en": "Dependency evidence does not meet the contract for structure, scope binding, digest, or work limits.",

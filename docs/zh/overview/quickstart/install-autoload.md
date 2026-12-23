@@ -1,6 +1,10 @@
 # 安装与 AutoLoad
 
-从 [GitHub Releases](https://github.com/C76GN/gf-framework/releases) 选择所需版本。把安装包解压到项目根目录，与 `project.godot` 同一级。
+从 [GitHub Releases](https://github.com/C76GN/gf-framework/releases) 选择所需版本。新工程可直接在 Godot 项目管理器导入 [GF Starter](../../editor/tools/project-bootstrap.md) 的 `gf-starter-<version>.zip`。
+
+## 在已有工程中安装插件
+
+已有工程使用下表的插件安装包，解压到项目根目录，与 `project.godot` 同一级。
 
 | 你的项目 | 下载 | 解压后 |
 | --- | --- | --- |
@@ -14,7 +18,9 @@
 
 iOS 设备版可以直接使用 Godot 的官方导出模板。Godot 4.7.2 在 Apple Silicon 模拟器上还需要带 arm64 引擎的模板。在本仓库原生 CI 的成功运行中下载 `godot-ios-simulator-template`，解压出 `ios.zip`，将 iOS 导出预设的 **Custom Template → Debug / Release** 都设为此文件，并为移动端选择 **Compatibility** 渲染器。下载过期后，可在 Apple Silicon Mac 上按同版本 GF 源码中 `native/gf_native/README.md` 的步骤重建模板。[Godot 4.7.2 模板重建步骤](https://github.com/C76GN/gf-framework/blob/b684edaddb221a340d597dcd6767a5cfc6515f0c/native/gf_native/README.md#rebuild-the-godot-472-simulator-template) · [Godot 上游问题](https://github.com/godotengine/godot/issues/122379)
 
-插件启用后会自动注册：
+## 确认 Gf AutoLoad
+
+插件启用后会自动注册以下入口。
 
 ```text
 Gf -> res://addons/gf/kernel/core/gf.gd
@@ -25,6 +31,8 @@ Gf -> res://addons/gf/kernel/core/gf.gd
 插件也会默认打开独立的 `GF Workspace`，其中 `GF Extensions` 页面用于查看扩展信息、按需启用默认关闭的可选扩展、控制扩展 Installer 是否自动装配，以及控制导出时是否排除禁用扩展。扩展机制的完整说明见 [GF 内置扩展总览与扩展规范](../../extensions/index.md)。
 
 使用 [Data Batch 的整型行筛选](../../extensions/data-batch/index.md#可选原生-gather)时，在 `GF Extensions` 中启用 Data Batch。相同的业务脚本可以在两种安装包中运行。
+
+## 升级与卸载
 
 升级时先关闭 Godot，提交或备份项目，再用新版本的完整目录替换 `addons/gf`。若安装了原生库，同时替换它所在的目录，使两者版本一致。曾使用 GF 10 模块化安装器的项目，应先按[从 GF 10 模块化安装迁移](package-manager-migration.md)完成迁移和备份。
 

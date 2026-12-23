@@ -5,7 +5,6 @@ extends RefCounted
 # --- 常量 ---
 
 const GF_VARIANT_ACCESS = preload("res://addons/gf/kernel/core/gf_variant_access.gd")
-const INTEGRATION_SNIPPET_PATH: String = ("res://addons/gf/tools/project_bootstrap/templates/empty_project/integration_snippet.gd.txt")
 
 
 # --- 私有变量 ---
@@ -35,12 +34,6 @@ static func render_source(source: String, path: String) -> String:
 	var rendered: String = source.replace("{DatabasePath}", '"res://comment_contract_fixture.tres"')
 	rendered = rendered.replace("{TableName}", '"comment_contract_fixture"')
 	rendered = rendered.replace("__ROOT__", "res://comment_contract_fixture")
-	if path == INTEGRATION_SNIPPET_PATH:
-		# 此资源的消费合同是插入现有 Node 异步函数体；完整保留片段并提供该语法上下文。
-		var wrapped: String = ("extends Node\n\n# --- 私有/辅助方法 ---\n\n## 承载原样集成片段的测试函数。\n## [br]\n## @api private\nfunc _integration_fixture() -> void:\n")
-		for line: String in rendered.split("\n"):
-			wrapped += "\t" + line + "\n"
-		return wrapped
 	return rendered
 
 

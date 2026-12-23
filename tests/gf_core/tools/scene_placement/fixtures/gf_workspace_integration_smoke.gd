@@ -486,11 +486,11 @@ func _check_onboarding_tasks(context: GFEditorToolContext, workspace: Control) -
 	var bootstrap_task: Dictionary = _find_task(
 		tasks,
 		_BOOTSTRAP,
-		"new_project"
+		"create_module"
 	)
 	if not _check(
 		not config_task.is_empty() and not bootstrap_task.is_empty(),
-		"Configuration and project-initialization tasks must be contributed by their own tools."
+		"Configuration and module creation tasks must be contributed by their own tools."
 	):
 		return false
 	var root_files: PackedStringArray = DirAccess.get_files_at("res://")
@@ -520,7 +520,7 @@ func _check_onboarding_tasks(context: GFEditorToolContext, workspace: Control) -
 			true,
 			false
 		) is LineEdit,
-		"The project-initialization task did not open the real wizard."
+		"The module creation task did not open the module creator."
 	):
 		return false
 	if not _check(
