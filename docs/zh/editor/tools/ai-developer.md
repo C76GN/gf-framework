@@ -70,7 +70,15 @@ python addons/gf/tools/ai_developer/gf_ai_project.py contract-migration-plan --p
 python addons/gf/tools/ai_developer/gf_ai_project.py contract-migrate --project-root . --contract .gf/intent-review.json --expected-plan-sha256 <plan-sha256>
 ```
 
-CLI 会再次展示候选，并要求原样输入 `MIGRATE <plan-sha256>`。源或目标发生变化、路径不安全或迁移锁冲突时停止。用同一路径执行 `validate` 和 `context`，核对调用方后由项目切换契约路径并重新生成快照。
+CLI 会再次展示候选，并要求原样输入 `MIGRATE <plan-sha256>`。源或目标发生变化、路径不安全或迁移锁冲突时停止。继续验证这份副本，检查上下文，把 v12 快照写入新路径。保留或归档旧快照，下面的输出位置若已被占用，请另选空闲路径。使用 MCP 生成计划时也要显式传入 `contract` 参数 `.gf/intent-review.json`。
+
+```powershell
+python addons/gf/tools/ai_developer/gf_ai_project.py validate --project-root . --contract .gf/intent-review.json
+python addons/gf/tools/ai_developer/gf_ai_project.py context --project-root . --contract .gf/intent-review.json
+python addons/gf/tools/ai_developer/gf_ai_project.py snapshot --project-root . --contract .gf/intent-review.json --output .gf/ai/snapshot-v12.json
+```
+
+核对新快照和调用方后再由项目切换契约及快照路径。
 
 ## 为 Agent 安装项目规则
 

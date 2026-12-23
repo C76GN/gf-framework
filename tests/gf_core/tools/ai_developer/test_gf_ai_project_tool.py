@@ -38,6 +38,7 @@ from gf_ai.constants import (  # noqa: E402
 	ARTIFACT_POLICY_PATH,
 	CONTRACT_SCHEMA_VERSION,
 	DEFAULT_CONTRACT_PATH,
+	DEFAULT_SNAPSHOT_PATH,
 	PROJECT_ARTIFACT_PATHS,
 	SCHEMA_ROOT,
 	SNAPSHOT_SCHEMA_VERSION,
@@ -410,6 +411,64 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 		self.assertFalse(load_contract(self.project_root)["migration_available"])
 		self.assertFalse(migration.apply_contract_migration(self.project_root, "0" * 64, human_approved=True)["ok"])
 		self.assertEqual(path.read_bytes(), original)
+
+	def test_installed_skill_runs_the_reviewed_copy_through_approval_and_new_snapshot(self) -> None:
+		original = self.project_root / DEFAULT_CONTRACT_PATH
+		review = self.project_root / ".gf/intent-review.json"
+		legacy = read_json_object(original)
+		legacy["schema_version"] = 6
+		review.write_text(json.dumps(legacy), encoding="utf-8")
+		legacy["architecture"]["modules"] = []
+		original.write_text(json.dumps(legacy), encoding="utf-8")
+		previous = self.project_root / DEFAULT_SNAPSHOT_PATH
+		previous.parent.mkdir(parents=True, exist_ok=True)
+		previous.write_text('{"schema_version":10}\n', encoding="utf-8")
+		preserved = {p: p.read_bytes() for p in (original, previous)}
+
+		def run(args: list[str], *, ok: bool = True, answer: str | None = None) -> dict[str, Any]:
+			with (
+				contextlib.redirect_stdout(io.StringIO()) as out,
+				contextlib.redirect_stderr(io.StringIO()),
+				mock.patch("sys.stdin.isatty", return_value=answer is not None),
+				mock.patch("sys.stdout.isatty", return_value=answer is not None),
+				mock.patch("builtins.input", return_value=answer),
+			):
+				code = cli.main(args)
+			result = json.loads(out.getvalue())
+			self.assertEqual(code, 0 if ok else 1, result)
+			self.assertEqual({p: p.read_bytes() for p in preserved}, preserved)
+			return result
+
+		def examples(path: Path) -> list[list[str]]:
+			lines = [line.split()[2:] for line in path.read_text(encoding="utf-8").splitlines() if line.strip().startswith("python ")]
+			start = next(i for i, argv in enumerate(lines) if argv[0] == "contract-migration-plan")
+			return lines[start:start + 5]
+
+		shutil.copytree(ADDON_ROOT, self.project_root / "addons/gf/tools/ai_developer")
+		with contextlib.chdir(self.project_root):
+			run(["agent-install", "--target", "codex", "--project-root", "."])
+			commands = examples(self.project_root / ".codex/skills/gf-project-development/SKILL.md")
+			self.assertEqual(commands, examples(ADDON_ROOT / "knowledge/migration.md"))
+			self.assertEqual(commands, examples(ROOT / "docs/zh/editor/tools/ai-developer.md"))
+			self.assertEqual([args[0] for args in commands], ["contract-migration-plan", "contract-migrate", "validate", "context", "snapshot"])
+			plan, apply, validate, context, write = commands
+			candidate = run(plan)
+			self.assertEqual(candidate["status"], "ready")
+			self.assertEqual(candidate["contract_path"], ".gf/intent-review.json")
+			digest = candidate["plan_sha256"]
+			apply[apply.index("<plan-sha256>")] = digest
+			before = review.read_bytes()
+			self.assertEqual(run(apply, ok=False)["issues"][0]["code"], "interactive_approval_required")
+			self.assertEqual(run(apply, ok=False, answer=digest)["issues"][0]["code"], "human_approval_required")
+			self.assertEqual(review.read_bytes(), before)
+			run(apply, answer="MIGRATE " + digest)
+			self.assertEqual(read_json_object(review), candidate["candidate"])
+			run(validate)
+			run(context)
+			run(write[:write.index("--output")], ok=False)
+			result = run(write)
+			self.assertEqual(result["path"], ".gf/ai/snapshot-v12.json")
+			self.assertEqual(read_json_object(self.project_root / result["path"])["schema_version"], 12)
 
 	def test_v6_copy_requires_review_even_when_retired_fields_are_absent(self) -> None:
 		path = self.project_root / DEFAULT_CONTRACT_PATH

@@ -21,14 +21,26 @@ Start with the installed GF version, project instructions and application entry 
    python <gf-ai-cli> context --project-root .
    ```
 
-3. If the project has opted into the Kit, read `.gf/project_contract.json`. Review a supported migration before writing. For legacy contracts, preserve the original and use a separate copy. Resolve every `retired_project_policy` in project-owned checks before removing it from that copy. Missing ownership results cannot be counted as zero violations.
+3. If the project uses the Kit, read its intent file (default `.gf/project_contract.json`). Never derive intent from a generated snapshot. For a legacy contract, preserve the original file and snapshot. Copy the contract to a fresh `.gf/intent-review.json`. Use the same copy for every step. Resolve every `retired_project_policy` in project-owned checks before removing it from the copy. Archive optional package choices separately. Follow `migration.md` for each version and rerun the plan after changes. Missing ownership results cannot be counted as zero violations.
 
-	```powershell
-	python <gf-ai-cli> contract-migration-plan --project-root .
-	python <gf-ai-cli> contract-migrate --project-root . --expected-plan-sha256 <reviewed-plan-sha256>
-	```
+   ```powershell
+   python <gf-ai-cli> contract-migration-plan --project-root . --contract .gf/intent-review.json
+   ```
 
-	Review the complete candidate, source and target hashes, owner defaults, package policy, Recipe selection, acceptance conditions, and warnings before applying. The second command must run in a human-operated interactive terminal and requires the exact `MIGRATE <reviewed-plan-sha256>` phrase. MCP intentionally exposes only the read-only plan. Never derive intent from the generated snapshot.
+   Continue only for a ready plan. Review the complete candidate, source and target hashes, owner defaults, package policy, Recipe selection, acceptance conditions and warnings. A human must run the next command in an interactive terminal and enter `MIGRATE <plan-sha256>` using the same digest. For migration, MCP exposes only the read-only plan. Set `contract` to `.gf/intent-review.json`.
+
+   ```powershell
+   python <gf-ai-cli> contract-migrate --project-root . --contract .gf/intent-review.json --expected-plan-sha256 <plan-sha256>
+   ```
+
+   Validate that copy and write v12 to a fresh path. Keep the old snapshot intact. Switch project consumers only after verification.
+
+   ```powershell
+   python <gf-ai-cli> validate --project-root . --contract .gf/intent-review.json
+   python <gf-ai-cli> context --project-root . --contract .gf/intent-review.json
+   python <gf-ai-cli> snapshot --project-root . --contract .gf/intent-review.json --output .gf/ai/snapshot-v12.json
+   ```
+
 4. Do not infer values that the contract marks unknown. Stop for user input only when an unknown blocks the requested decision.
 5. Initialize an intent file only when requested by the project.
 
@@ -70,7 +82,7 @@ Read `addons/gf/tools/ai_developer/knowledge/architecture.md` for boundary decis
 
 ## Verify And Feed Back
 
-When using the Kit, independently review each verification command, its timeout, network access and writes. A declaration alone gives no authority to run it. Refresh the optional snapshot after project verification.
+When using the Kit, independently review each verification command, its timeout, network access and writes. A declaration alone gives no authority to run it. Refresh the optional snapshot after project verification. The default command below applies only to projects already using the current default paths. During migration use the explicit copy and output paths in step 3.
 
 ```powershell
 python <gf-ai-cli> snapshot --project-root .
