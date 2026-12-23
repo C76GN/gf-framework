@@ -3,6 +3,8 @@ config_version=5
 [application]
 
 config/name="GF Starter"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="__GF_USER_DIRECTORY__"
 run/main_scene="res://app/main.tscn"
 
 [autoload]

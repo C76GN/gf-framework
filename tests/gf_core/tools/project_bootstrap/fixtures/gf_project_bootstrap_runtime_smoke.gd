@@ -10,8 +10,33 @@ func _ready() -> void:
 
 # --- 私有/辅助方法 ---
 
+func _check_save(starter: String) -> bool:
+	var path: String = "user://gf-starter-probe.txt"
+	if starter == "renamed":
+		return FileAccess.file_exists(path) and FileAccess.get_file_as_string(path) == "counter"
+	if FileAccess.file_exists(path):
+		return false
+	if starter == "empty":
+		return true
+	var save: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	if save == null:
+		return false
+	var stored: bool = save.store_string("counter")
+	save.close()
+	return stored
+
+
 func _observe() -> void:
-	if OS.get_environment("GF_STARTER") == "empty":
+	var starter: String = OS.get_environment("GF_STARTER")
+	if not _check_save(starter):
+		push_error("GF_PROJECT_BOOTSTRAP_RUNTIME_SMOKE_FAILED user directory " + starter)
+		get_tree().quit(1)
+		return
+	if starter == "renamed":
+		print("GF_PROJECT_BOOTSTRAP_RUNTIME_SMOKE_OK save preserved")
+		get_tree().quit()
+		return
+	if starter == "empty":
 		for frame: int in 120:
 			await get_tree().process_frame
 			var root: Node = get_tree().current_scene

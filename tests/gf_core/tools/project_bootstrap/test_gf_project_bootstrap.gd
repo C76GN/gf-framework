@@ -114,6 +114,135 @@ func test_preflight_blocks_the_entire_batch_for_a_late_invalid_target() -> void:
 		assert_true(temp.get_files().is_empty())
 
 
+func test_roles_can_add_subdirectories_but_never_recreate_or_adopt_a_module() -> void:
+	if OS.get_name() not in ["Linux", "Windows"]:
+		pending("Exclusive creation requires a supported editor host.")
+		return
+	for kind: String in _TEMPLATES.ROLES:
+		var files: Dictionary = _TEMPLATES.files(kind, "coins")
+		var role: String = files.keys()[0]
+		for mode: String in [
+			"stable",
+			"moved",
+			"replaced",
+		]:
+			var temp: DirAccess = DirAccess.create_temp("gf_role")
+			temp.include_hidden = true
+			var root: String = temp.get_current_dir()
+			var module: String = "custom/features/inventory"
+			var moved: String = "custom/features/bag"
+			assert_eq(
+				temp.make_dir_recursive(module),
+				OK
+			)
+			var hook: Callable = func(_target: String) -> void:
+				assert_false(temp.dir_exists(module.path_join(role.get_base_dir())))
+				if mode == "stable":
+					return
+				assert_eq(
+					temp.rename(module, moved),
+					OK
+				)
+				if mode == "replaced":
+					assert_eq(
+						temp.make_dir(module),
+						OK
+					)
+			var report: Dictionary = _PUBLISHER.publish_role(
+				root,
+				module,
+				files,
+				hook
+			)
+			assert_eq(
+				str(report["status"]),
+				"created" if mode == "stable" else "module_required",
+				mode
+			)
+			assert_eq(
+				temp.file_exists(module.path_join(role)),
+				mode == "stable"
+			)
+			assert_eq(
+				temp.dir_exists(module),
+				mode != "moved"
+			)
+			assert_false(temp.dir_exists(moved.path_join(role.get_base_dir())))
+			if mode == "replaced":
+				assert_false(temp.dir_exists(module.path_join(role.get_base_dir())))
+			assert_true(temp.get_files().is_empty())
+
+
+func test_starter_identity_is_distinct_and_only_the_directory_is_variable() -> void:
+	var identities: Array[String] = []
+	for starter: String in [
+		"counter",
+		"counter",
+		"empty",
+	]:
+		var payload: Dictionary = _TEMPLATES.files(
+			"project",
+			"",
+			starter
+		)
+		assert_eq(
+			_TEMPLATES.startup_issue(payload),
+			""
+		)
+		var raw: PackedByteArray = payload["project.godot"]
+		var text: String = raw.get_string_from_utf8()
+		var config: ConfigFile = ConfigFile.new()
+		assert_eq(
+			config.parse(text),
+			OK
+		)
+		var identity: String = str(config.get_value("application", "config/custom_user_dir_name"))
+		assert_false(identity.is_empty())
+		assert_false(identities.has(identity))
+		identities.append(identity)
+		for altered: String in [
+			text.replace(identity, "../shared"),
+			text.replace(identity, "__GF_USER_DIRECTORY__"),
+			text.replace("use_custom_user_dir=true", "use_custom_user_dir=false"),
+			text.replace("GF Starter", "Host"),
+		]:
+			payload["project.godot"] = altered.to_utf8_buffer()
+			assert_eq(
+				_TEMPLATES.startup_issue(payload),
+				"project.godot"
+			)
+
+
+func test_release_requires_the_verified_bytes_of_every_kind_of_input() -> void:
+	var payload: Dictionary = _TEMPLATES.files("project", "")
+	var kernel: String = "addons/gf/kernel/core/gf.gd"
+	var creator: String = "addons/gf/tools/project_bootstrap/"
+	for path: String in [
+		kernel,
+		kernel + ".uid",
+		"addons/gf/plugin.gd",
+		"addons/gf/icon.png",
+		"addons/gf/editor_text_catalogs.json",
+		creator + "gf_project_bootstrap_templates.gd",
+		creator + "starter_manifest.json",
+		creator + "templates/main.gd.txt",
+	]:
+		var changed: Dictionary = payload.duplicate()
+		var original: PackedByteArray = payload[path]
+		changed[path] = original + " ".to_utf8_buffer()
+		assert_eq(
+			_TEMPLATES.startup_issue(changed),
+			"res://" + path
+		)
+	var source: PackedByteArray = payload[kernel]
+	var lf: String = source.get_string_from_utf8().replace("\r\n", "\n")
+	payload[kernel] = lf.replace("\n", "\r\n").to_utf8_buffer()
+	assert_eq(
+		_TEMPLATES.startup_issue(payload),
+		""
+	)
+
+
 func test_startup_references_must_be_present_in_the_payload() -> void:
 	var files: Dictionary = _TEMPLATES.files("project", "")
 	assert_eq(

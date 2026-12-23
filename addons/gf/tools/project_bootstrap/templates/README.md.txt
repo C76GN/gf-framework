@@ -9,5 +9,9 @@ The empty template starts GF on a plain Main node. The counter template also pro
 - Treat entry.gd as the public surface. Pass collaborators in from the application. Keep internal scripts local.
 - Keep reusable, independent resources in shared/. Do not make shared depend on features.
 
-This project includes the installed GF kernel and creation tool. Manage other packages separately.
+Each newly generated project has a persistent custom user directory in project.godot.
+Changing the display name keeps your saves. A copy of this project shares the same saves
+until you choose a different application/config/custom_user_dir_name for the copy.
+
+This project includes the verified GF kernel and creation tool. Manage other packages separately.
 The creator will never update these files. Delete or change the sample in your project as needed.

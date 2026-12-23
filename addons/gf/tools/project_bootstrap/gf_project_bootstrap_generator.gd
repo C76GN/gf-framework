@@ -66,17 +66,20 @@ static func create(
 	for part: String in relative.split("/"):
 		if not _PUBLISHER.valid_name(part) or part.begins_with("."):
 			return _failure("invalid", target)
-	if kind != "module" and not DirAccess.dir_exists_absolute(target):
-		return _failure("module_required", target)
 	var sources: Dictionary = _TEMPLATES.files(kind, name)
+	if kind != "module":
+		return _PUBLISHER.publish_role(
+			host,
+			relative,
+			sources
+		)
 	var files: Dictionary = {}
 	for path: String in sources:
 		files[relative.path_join(path)] = sources[path]
-	var exclusive: String = relative.path_join(name) if kind == "module" else ""
 	return _PUBLISHER.publish(
 		host,
 		files,
-		exclusive
+		relative.path_join(name)
 	)
 
 

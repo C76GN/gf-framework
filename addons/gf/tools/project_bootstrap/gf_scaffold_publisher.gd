@@ -11,6 +11,16 @@ extends RefCounted
 ## @api private
 var _root: String
 
+## 添加角色时必须一直存在的模块目录。根到此处的路径段不属于创建范围。
+## [br]
+## @api private
+var _module: String = ""
+
+## 暂存前记录的模块目录身份，防止同名新目录接管。
+## [br]
+## @api private
+var _module_id: String = ""
+
 ## 记录创建位置用于独占判断和失败报告。目录路径不能证明身份，禁止据此删除。
 ## [br]
 ## @api private
@@ -88,6 +98,41 @@ static func publish(
 	)
 
 
+## 只在已有模块下发布角色文件。保留宿主根以便核对忽略标志、链接和嵌套工程。
+## [br]
+## @api framework_internal
+## [br]
+## @param root: 当前工程绝对路径。
+## [br]
+## @param module: 必须已经存在的模块相对目录。
+## [br]
+## @param files: 模块内相对路径到文件内容。
+## [br]
+## @schema files: Dictionary，键为相对路径 String，值为 PackedByteArray。
+## [br]
+## @param hook: 仅测试时在暂存后、补建子目录前接收目标绝对路径。
+## [br]
+## @return 与其他创建操作相同的结果和待复核路径。
+## [br]
+## @schema return: Dictionary，含 ok:bool、status:String、path:String、retained:Array[String]。
+static func publish_role(
+	root: String,
+	module: String,
+	files: Dictionary,
+	hook: Callable = Callable()
+) -> Dictionary:
+	var targets: Dictionary = {}
+	for file: String in files:
+		targets[module.path_join(file)] = files[file]
+	return new()._create(
+		root,
+		targets,
+		"",
+		hook,
+		module
+	)
+
+
 # --- 私有/辅助方法 ---
 
 ## 校验所有父目录，拒绝忽略标志、链接、路径别名和已知冲突。
@@ -125,7 +170,11 @@ func _conflict(relative: String) -> String:
 ## @api private
 func _ensure_parent(relative: String, exclusive: String) -> bool:
 	var path: String = _root
-	for part: String in relative.get_base_dir().split("/", false):
+	var parent: String = relative.get_base_dir()
+	if not _module.is_empty():
+		path = _module
+		parent = _root.path_join(parent).trim_prefix(_module)
+	for part: String in parent.split("/", false):
 		path = path.path_join(part)
 		if DirAccess.dir_exists_absolute(path):
 			if path == _root.path_join(exclusive) and path not in _created_dirs:
@@ -262,6 +311,23 @@ func _stage(path: String, content: PackedByteArray) -> bool:
 	return stored and _matches(path, content)
 
 
+## 模块移动或被替换后，不在旧位置重建，也不跟随它到新位置。
+## [br]
+## @api private
+func _module_available(result: Dictionary) -> bool:
+	if _module.is_empty():
+		return true
+	if (
+		not _module_id.is_empty()
+		and DirAccess.dir_exists_absolute(_module)
+		and _file_id(_module) == _module_id
+	):
+		return true
+	result["status"] = "module_required"
+	result["path"] = _module
+	return false
+
+
 ## 所有退出路径都收敛到同一处清理逻辑。
 ## [br]
 ## @api private
@@ -269,9 +335,12 @@ func _create(
 	root: String,
 	files: Dictionary,
 	exclusive: String,
-	hook: Callable
+	hook: Callable,
+	module: String = ""
 ) -> Dictionary:
 	_root = root
+	if not module.is_empty():
+		_module = root.path_join(module)
 	var result: Dictionary = {
 		"ok": false,
 		"status": "conflict",
@@ -305,6 +374,13 @@ func _create(
 	):
 		result["status"] = "unsupported"
 		return result
+	if not _module.is_empty():
+		if DirAccess.dir_exists_absolute(_module):
+			_module_id = _file_id(_module)
+		if _module_id.is_empty():
+			result["status"] = "module_required"
+			result["path"] = _module
+			return result
 	result["status"] = "write_failed"
 	var sources: Dictionary = {}
 	for relative: String in files:
@@ -336,7 +412,7 @@ func _create(
 			_remove(staged)
 		else:
 			_retained.append(staged)
-	if _published.size() == files.size():
+	if _published.size() == files.size() and _module_available(result):
 		var changed: String = _delivery_issue(files)
 		if changed.is_empty():
 			result["ok"] = true
@@ -361,6 +437,10 @@ func _publish(
 	for relative: String in sources:
 		var path: String = _root.path_join(relative)
 		result["path"] = path
+		if not _module.is_empty() and hook.is_valid():
+			hook.call(path)
+		if not _module_available(result):
+			return
 		if not _conflict(relative).is_empty() or not _ensure_parent(relative, exclusive):
 			return
 		var source: String = sources[relative]
@@ -378,8 +458,10 @@ func _publish(
 		if not conflict.is_empty():
 			result["path"] = conflict
 			return
-		if hook.is_valid():
+		if _module.is_empty() and hook.is_valid():
 			hook.call(path)
+		if not _module_available(result):
+			return
 		var expected: PackedByteArray = files[relative]
 		if not _owns(
 			source,

@@ -24,6 +24,7 @@ import gf_maintenance as maintenance
 import gf_gdscript_readability as readability
 import gf_path_security as path_security
 import gf_process_supervisor as supervisor
+import gf_starter_manifest
 
 # 复用现有的有界清单采集来固定输入，仅作为本测试的准备步骤。
 _SPEC = importlib.util.spec_from_file_location(
@@ -172,11 +173,10 @@ def check_products(project: Path, output: Path, sources: dict[str, str], starter
 		and name.endswith((".gd", ".gd.uid", ".json", ".txt"))
 	}
 	bundled = capture.inventory(output / "addons/gf")
-	actual = {name for name in bundled if name.startswith(("kernel/", "tools/"))}
-	if expected != actual or any(sources[name] != bundled[name] for name in expected):
-		raise ValueError(f"Release inputs differ from the clean inventory: {sorted(expected ^ actual)}")
-	if "host_entry.gd" in bundled or any(sources[name] != bundled.get(name) for name in ("plugin.cfg", "plugin.gd")):
-		raise ValueError("Plugin entry does not match the clean release.")
+	expected.update(gf_starter_manifest.PLUGIN_FILES)
+	changes = sorted(name for name in expected | set(bundled) if name not in expected or sources[name] != bundled.get(name))
+	if changes:
+		raise ValueError(f"Release inputs differ from the clean inventory: {changes}")
 	if (project / "addons/gf/kernel/old_copy/model.gd.uid").exists() or (output / "addons/gf/kernel/old_copy").exists():
 		raise ValueError("Ignored backup was activated.")
 	if (output / ".gf").exists() or (project / ".gf/project_contract.json").exists():
@@ -269,6 +269,18 @@ def main() -> int:
 				settings.write_text(config, encoding="utf-8", newline="\n")
 				marker = RUNTIME_SUCCESS + (" 0 -> 1" if starter == "counter" else " empty initialized")
 				phases.append(run_phase(f"restart_{starter}", [*consumer, "--quit-after", "600"], target, environment, logs, marker))
+			if len(phases) == 7 and phases[-1]["ok"]:
+				# Only the disposable counter's display name changes. Both projects use the same host data root.
+				settings = output / "project.godot"
+				text = settings.read_text(encoding="utf-8")
+				if text.count('config/name="GF Starter"') != 1:
+					raise ValueError("Missing starter display name.")
+				settings.write_text(text.replace('config/name="GF Starter"', 'config/name="Renamed"'), encoding="utf-8", newline="\n")
+				environment["GF_STARTER"] = "renamed"
+				phases.append(run_phase(
+					"restart_renamed", [godot, "--headless", "--path", str(output), "--audio-driver", "Dummy", "--quit-after", "600"],
+					output, environment, logs, RUNTIME_SUCCESS + " save preserved",
+				))
 			report["source_fixtures_unchanged"] = capture.inventory(ROOT / FIXTURES) == fixture_hashes
 			report["gf_sources_unchanged"] = capture.inventory(ROOT / "addons/gf") == gf_hashes
 			report["copied_sources_unchanged"] = all(
@@ -277,7 +289,7 @@ def main() -> int:
 				for name, digest in hashes.items()
 			)
 			report["ok"] = (
-				len(phases) == 7
+				len(phases) == 8
 				and all(phase["ok"] for phase in phases)
 				and all(report[key]["ok"] for key in ("counter_readability", "empty_readability"))
 				and all(report[key] for key in (

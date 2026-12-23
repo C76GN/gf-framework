@@ -196,6 +196,18 @@ func _check_incomplete_install(output: String) -> void:
 		str(report["status"]) == "missing_source" and str(report["path"]) == source,
 		"missing startup input"
 	)
+	var kernel: String = FileAccess.get_file_as_string(source)
+	_write("res://host_trace.gd", "extends RefCounted\n")
+	_write(
+		source,
+		kernel.replace("extends Node", 'extends Node\nconst HostTrace = preload("res://host_trace.gd")')
+	)
+	report = _GENERATOR.create("project", output)
+	_write(source, kernel)
+	_check(
+		str(report["status"]) == "missing_source" and str(report["path"]) == source,
+		"host-only kernel dependency"
+	)
 	var template: String = "res://addons/gf/tools/project_bootstrap/templates/project.godot.txt"
 	var original: String = FileAccess.get_file_as_string(template)
 	for feature: String in [

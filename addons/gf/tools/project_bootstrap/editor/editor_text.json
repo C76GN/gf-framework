@@ -104,8 +104,8 @@
     "zh_CN": "请检查名称和目录。"
   },
   "project_bootstrap.module_required": {
-    "en": "Choose the directory of an existing module.",
-    "zh_CN": "请选择已有模块目录。"
+    "en": "The selected module is missing or has changed. Select an existing module.",
+    "zh_CN": "模块目录不存在或已发生变化，请重新选择已有模块。"
   },
   "project_bootstrap.conflict": {
     "en": "Check for an existing file, a reserved name or an ignored directory.",
@@ -116,8 +116,8 @@
     "zh_CN": "当前系统缺少排他创建文件所需的工具。"
   },
   "project_bootstrap.missing_source": {
-    "en": "Check the installed GF kernel and creator templates.",
-    "zh_CN": "请检查已安装的 GF 内核和创建模板是否完整。"
+    "en": "A startup input is missing or differs from the tested GF release. Check the reported path.",
+    "zh_CN": "启动输入缺失或内容与已验收的 GF 发行清单不符，请核对所列路径。"
   },
   "project_bootstrap.write_failed": {
     "en": "Could not create all files. Check access and hard link support.",
