@@ -33,6 +33,8 @@
 
 `startup_files` 是从显式根出发的已知引用闭包，循环用有限遍历处理。`unreachable_files` 仅表示未从这些根通过现有证据到达，不等于无用资源。`startup_source_bytes` 统计闭包中已捕获的源文件字节；`startup_complete` 只表示这份静态捕获对已知闭包是否充分。部分捕获时，字节统计只是已观察到的下限。源文件大小不代表导出大小、解压内存、GPU 内存或启动耗时。
 
+旧版冻结库存的 `dependencies.declaration.owners` 也已退役。即使是空数组，独立分析仍会返回 `dependency_evidence_invalid`。库存外层版本仍为 v2。请归档原库存，在项目接管需要的分组规则后，使用已更新的声明重新捕获库存，再生成 v3 分析报告。带 Profile 分析时会使用已编译的声明，通过该检查无法证明旧库存可单独使用。
+
 ## 三类证据与冻结输入
 
 快照可附加 `dependencies`，其字段精确为 `capture`、`declaration`、`observations`。`capture` 是捕获器返回的封存记录，未取得时为 `{}`；`declaration` 使用上面的项目声明。带 Profile 分析时，以编译后的 `dependency_policy` 为声明权威。

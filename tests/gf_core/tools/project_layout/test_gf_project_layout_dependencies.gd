@@ -249,6 +249,37 @@ func test_runtime_observation_and_declared_edges_preserve_their_provenance() -> 
 	)
 
 
+func test_frozen_inventory_with_retired_owners_requires_fresh_declaration() -> void:
+	var analyzer: GFProjectLayoutAnalyzer = GFProjectLayoutAnalyzer.new()
+	var snapshot: Dictionary = _snapshot()
+	var input: Dictionary = _make_dependency_input(snapshot)
+	snapshot["dependencies"] = input
+	var declaration: Dictionary = input["declaration"]
+	for owners: Array in [
+		[],
+		[
+			{
+				"id": "legacy",
+				"roots": ["."],
+				"max_source_bytes": 1,
+			},
+		],
+	]:
+		declaration["owners"] = owners
+		var frozen: Dictionary = snapshot.duplicate(true)
+		var invalid: Dictionary = analyzer.analyze_snapshot(snapshot)
+		assert_false(GFVariantData.get_option_bool(invalid, "success"))
+		assert_true(_has_issue(invalid, "dependency_evidence_invalid"))
+		assert_eq(snapshot, frozen)
+	snapshot["dependencies"] = _make_dependency_input(snapshot)
+	assert_true(
+		GFVariantData.get_option_bool(
+			analyzer.analyze_snapshot(snapshot),
+			"success"
+		)
+	)
+
+
 func test_removed_owner_budgets_are_not_silently_accepted() -> void:
 	var policy: Dictionary = {
 		"startup_roots": ["boot.tscn"],
