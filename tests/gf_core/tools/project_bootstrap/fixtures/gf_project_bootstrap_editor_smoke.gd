@@ -62,12 +62,30 @@ func _run() -> void:
 		not _succeeded(dock.run_workspace_task("new_project")),
 		"retired project action"
 	)
-	directory.text = "res://custom"
-	name_field.text = "inventory"
+	_check(
+		directory.text.is_empty() and not name_field.visible,
+		"entry requires an explicit directory and no name"
+	)
+	var selected: String = "res://custom/inventory"
+	_check(
+		DirAccess.make_dir_recursive_absolute(selected) == OK,
+		"create the selected folder"
+	)
+	var chooser: EditorFileDialog = dock.find_children(
+		"*",
+		"EditorFileDialog",
+		true,
+		false
+	)[0] as EditorFileDialog
+	chooser.dir_selected.emit(selected)
+	_check(
+		directory.text == selected,
+		"use the exact selection"
+	)
 	dock.set_editor_context(null)
 	create.pressed.emit()
 	_check(
-		not DirAccess.dir_exists_absolute("res://custom"),
+		not FileAccess.file_exists(selected.path_join("entry.gd")),
 		"retired page"
 	)
 	dock.set_editor_context(GFEditorToolContext.from_plugin(self))
@@ -91,12 +109,16 @@ func _run() -> void:
 		false
 	)
 	_check(
-		FileAccess.file_exists("res://custom/inventory/entry.gd") and label.text.contains("inventory"),
+		_created_at(label, "res://custom/inventory/entry.gd"),
 		label.text
+	)
+	_check(
+		DirAccess.get_directories_at(selected).is_empty(),
+		"entry created extra folders"
 	)
 	await _check_existing(dock)
 	_check_nested_host()
-	_check_rollback(OS.get_environment("GF_CREATOR_RACE"))
+	_check_replacement(OS.get_environment("GF_CREATOR_RACE"))
 	dock.free()
 	for frame: int in 5:
 		await get_tree().process_frame
@@ -108,6 +130,11 @@ func _run() -> void:
 		&"quit",
 		1 if _failed else 0
 	)
+
+
+func _created_at(label: Label, target: String) -> bool:
+	var absolute: String = ProjectSettings.globalize_path(target).replace("\\", "/")
+	return FileAccess.file_exists(target) and label.text == GFEditorText.text("project_bootstrap.ok") + "\n" + absolute
 
 
 func _check_nested_host() -> void:
@@ -129,7 +156,7 @@ func _check_nested_host() -> void:
 		var result: Dictionary = _GENERATOR.create(
 			kind,
 			parent,
-			"score"
+			"" if kind == "module" else "score"
 		)
 		_check(
 			str(result["status"]) == "conflict" and str(result["path"]).ends_with("other_project/project.godot"),
@@ -176,8 +203,7 @@ func _check_existing(dock: _DOCK) -> void:
 			not _succeeded(
 				_GENERATOR.create(
 					"module",
-					parent,
-					invalid
+					parent.path_join(invalid)
 				)
 			),
 			invalid
@@ -211,8 +237,38 @@ func _check_existing(dock: _DOCK) -> void:
 		true,
 		false
 	)
+	var result_label: Label = dock.find_child(
+		"CreationResult",
+		true,
+		false
+	)
+	field.text = "res://custom/inventory"
+	kinds.select(1)
+	kinds.item_selected.emit(1)
+	_check(
+		field.text.is_empty(),
+		"entry selection carried over to role"
+	)
+	identifier.text = "score"
+	button.pressed.emit()
+	_check(
+		not button.disabled and DirAccess.get_directories_at("res://custom/inventory").is_empty(),
+		"missing selection should not start a job"
+	)
+	field.text = "res://custom/inventory"
+	kinds.select(0)
+	kinds.item_selected.emit(0)
+	_check(
+		field.text.is_empty(),
+		"role selection carried over to entry"
+	)
+	field.text = "res://custom"
 	kinds.select(4)
 	kinds.item_selected.emit(4)
+	_check(
+		field.text.is_empty(),
+		"integration kept an output location"
+	)
 	_check(
 		example.visible and not example.editable,
 		"read-only integration"
@@ -232,6 +288,24 @@ func _check_existing(dock: _DOCK) -> void:
 		not button.disabled and not DirAccess.dir_exists_absolute(parent),
 		"guidance started a job"
 	)
+	_check(
+		DirAccess.make_dir_recursive_absolute(module) == OK,
+		"project prepares module"
+	)
+	_check(
+		not _succeeded(
+			_GENERATOR.create(
+				"module",
+				parent,
+				"game"
+			)
+		),
+		"accepted retired form"
+	)
+	_check(
+		not FileAccess.file_exists(parent.path_join("entry.gd")),
+		"old call wrote into parent"
+	)
 	var roles: PackedStringArray = [
 		"module",
 		"model",
@@ -241,8 +315,22 @@ func _check_existing(dock: _DOCK) -> void:
 	for index: int in roles.size():
 		kinds.select(index)
 		kinds.item_selected.emit(index)
-		field.text = parent if index == 0 else module
-		identifier.text = "game" if index == 0 else "score"
+		if index < 2:
+			_check(
+				field.text.is_empty(),
+				"directory implied by mode " + roles[index]
+			)
+			field.text = module
+		else:
+			_check(
+				field.text == module,
+				"role switch lost the selected module"
+			)
+		_check(
+			identifier.visible == (index != 0),
+			"unexpected name field"
+		)
+		identifier.text = "stale" if index == 0 else "score"
 		button.pressed.emit()
 		_check(
 			button.disabled,
@@ -257,8 +345,15 @@ func _check_existing(dock: _DOCK) -> void:
 				% [roles[index], roles[index]]
 			)
 		_check(
-			FileAccess.file_exists(module.path_join(relative)),
-			"missing " + relative
+			_created_at(
+				result_label,
+				module.path_join(relative)
+			),
+			"wrong file or result path " + result_label.text
+		)
+		_check(
+			DirAccess.get_directories_at(module).size() == index,
+			"unexpected role folders"
 		)
 		await get_tree().process_frame
 		while EditorInterface.get_resource_filesystem().is_scanning():
@@ -268,13 +363,7 @@ func _check_existing(dock: _DOCK) -> void:
 		"extends RefCounted\n# handwritten\n"
 	)
 	_check(
-		not _succeeded(
-			_GENERATOR.create(
-				"module",
-				parent,
-				"game"
-			)
-		),
+		not _succeeded(_GENERATOR.create("module", module)),
 		"duplicate module"
 	)
 	for kind: String in [
@@ -303,24 +392,31 @@ func _check_existing(dock: _DOCK) -> void:
 		"missing module"
 	)
 	_check(
-		not _succeeded(
-			_GENERATOR.create(
-				"module",
-				"res://ignored",
-				"game"
-			)
-		),
+		not _succeeded(_GENERATOR.create("module", "res://ignored")),
 		"ignored"
 	)
 	_check(
-		not _succeeded(
+		not _succeeded(_GENERATOR.create("module", "res://occupied/nested")),
+		"parent conflict"
+	)
+	var legacy: String = "res://custom/legacy"
+	_check(
+		DirAccess.make_dir_absolute(legacy) == OK,
+		"existing project folder"
+	)
+	_check(
+		_succeeded(
 			_GENERATOR.create(
-				"module",
-				"res://occupied/nested",
-				"game"
+				"model",
+				legacy,
+				"coins"
 			)
 		),
-		"parent conflict"
+		"role without entry"
+	)
+	_check(
+		not FileAccess.file_exists(legacy.path_join("entry.gd")),
+		"legacy module was forced to have an entry"
 	)
 	_check(
 		FileAccess.get_sha256(settings) == hash_before,
@@ -332,28 +428,47 @@ func _check_existing(dock: _DOCK) -> void:
 	)
 
 
-func _check_rollback(directory: String) -> void:
-	var files: Dictionary = { "nested/one.gd": "first".to_utf8_buffer(), "nested/two.gd": "second".to_utf8_buffer(), }
-	var race: Callable = func(path: String) -> void:
-		if path.ends_with("two.gd"):
-			_write(path, "foreign")
+func _check_replacement(directory: String) -> void:
+	var parent: DirAccess = DirAccess.open(directory)
+	_check(
+		parent.make_dir("inventory") == OK,
+		"prepare module"
+	)
+	var original: String = directory.path_join("inventory")
+	var marker: String = original.path_join("foreign.txt")
+	var replace: Callable = func(phase: String, _path: String) -> void:
+		if phase == "staged":
+			_check(
+				parent.rename("inventory", "bag") == OK,
+				"move module"
+			)
+			_check(
+				parent.make_dir("inventory") == OK,
+				"replace module"
+			)
+			_write(marker, "other writer")
 	var result: Dictionary = _PUBLISHER.publish(
 		directory,
-		files,
-		"",
-		race
+		"inventory",
+		"entry.gd",
+		"extends RefCounted".to_utf8_buffer(),
+		replace
 	)
 	_check(
-		not _succeeded(result),
-		"late conflict"
+		str(result["status"]) == "module_required" and str(result["path"]) == original,
+		"replacement reported as created"
 	)
 	_check(
-		not FileAccess.file_exists(directory.path_join("nested/one.gd")),
-		"first link not rolled back"
+		not parent.file_exists("bag/entry.gd") and not parent.file_exists("inventory/entry.gd"),
+		"unexpected entry"
 	)
 	_check(
-		FileAccess.get_file_as_string(directory.path_join("nested/two.gd")) == "foreign",
-		"competing writer"
+		DirAccess.get_directories_at(original).is_empty(),
+		"wrote into a replacement"
+	)
+	_check(
+		FileAccess.get_file_as_string(marker) == "other writer",
+		"lost project data"
 	)
 
 

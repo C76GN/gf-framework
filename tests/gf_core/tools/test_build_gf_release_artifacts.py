@@ -364,6 +364,23 @@ class ReleaseArtifactTests(unittest.TestCase):
 			self.assertTrue(any("plugin.gd" in issue for issue in issues))
 			self.assertTrue(any("kernel/core/gf.gd" in issue for issue in issues))
 
+	def test_kit_starter_example_matches_the_shipped_main_scene_and_script(self) -> None:
+		kit = release_builder.build_gf_ai_developer_kit
+		with tempfile.TemporaryDirectory() as directory:
+			starter_path = Path(directory) / "starter.zip"
+			kit_path = Path(directory) / "kit.zip"
+			release_builder.build_gf_starter.build_archive(starter_path)
+			kit.build_plugin_archive(kit_path, kit.read_plugin_version())
+			with zipfile.ZipFile(kit_path) as plugin, zipfile.ZipFile(starter_path) as starter:
+				guide = plugin.read("knowledge/architecture.md").decode("utf-8")
+				self.assertIn("application/run/main_scene", guide)
+				self.assertNotIn("app/main.gd", guide)
+				self.assertIn(b'run/main_scene="res://main.tscn"', starter.read("project.godot"))
+				self.assertIn(b'path="res://main.gd"', starter.read("main.tscn"))
+				for member in ("main.tscn", "main.gd"):
+					self.assertIn(member, starter.namelist())
+					self.assertIn(f"`res://{member}`", guide)
+
 	def test_motion_assets_are_reproducible_and_match_installed_paths(self) -> None:
 		assets = release_builder.build_gf_ui_motion_assets
 		sources = assets.archive_sources()

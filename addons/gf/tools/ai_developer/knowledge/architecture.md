@@ -29,7 +29,9 @@ The adapter owns initialization, availability checks, callback-to-async conversi
 
 ## Application and modules
 
-Start with app/main.gd and a working interaction. Keep changes in the selected module until independent loading, lifetime or reuse justifies another boundary. Expose a narrow entry.gd and pass collaborators from the application. Keep internal scripts local. Use shared/ for independent assets.
+Find the project's active main scene from `application/run/main_scene`, including applicable feature overrides. Follow the scene to its startup script. GF Starter uses `res://main.tscn` with `res://main.gd`. Existing projects choose their own entry points.
+
+Start with one working interaction. Keep changes in the selected module until independent loading, lifetime or reuse justifies another boundary. Expose a narrow `entry.gd` and pass collaborators from the application. Keep internal scripts local. Use `shared/` for independent assets.
 
 The project owns registration, release, dependency direction and any project-specific checks. The creator only adds new files. Neither the directory convention nor the Kit enforces module isolation.
 

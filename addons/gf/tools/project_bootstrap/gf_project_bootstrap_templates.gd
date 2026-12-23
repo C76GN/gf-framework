@@ -6,6 +6,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 新模块的入口也是创建成功后交给项目的文件。
+## [br]
+## @api framework_internal
+const ENTRY: String = "entry.gd"
+
 ## 角色到目录的固定映射。
 ## [br]
 ## @api framework_internal
@@ -38,33 +43,19 @@ const _DIRECTORY: String = "addons/gf/tools/project_bootstrap/templates"
 
 # --- 框架内部方法 ---
 
-## 为一个模块或一个角色准备新文件。
+## 只读取本次入口或角色脚本的内容。
 ## [br]
 ## @api framework_internal
 ## [br]
 ## @param kind: module 或一种脚本角色。
 ## [br]
-## @param name: 已校验的模块或功能名。
-## [br]
-## @return 相对路径与文件内容，输入或模板无效时返回空字典。
-## [br]
-## @schema return: Dictionary，键为相对路径 String，值为 PackedByteArray。
-static func files(kind: String, name: String) -> Dictionary:
+## @return 经过摘要核对的单个脚本，输入或模板无效时返回空字节数组。
+static func script_bytes(kind: String) -> PackedByteArray:
 	if kind == "module":
-		var entry: PackedByteArray = _read_template("entry.gd")
-		if entry.is_empty():
-			return {}
-		var result: Dictionary = { name.path_join("entry.gd"): entry }
-		for folder: String in ROLES.values():
-			result[name.path_join(folder).path_join(".gitkeep")] = PackedByteArray()
-		return result
+		return _read_template(ENTRY)
 	if not ROLES.has(kind):
-		return {}
-	var content: PackedByteArray = _read_template(kind + ".gd")
-	if content.is_empty():
-		return {}
-	var path: String = str(ROLES[kind]).path_join(name + "_" + kind + ".gd")
-	return { path: content }
+		return PackedByteArray()
+	return _read_template(kind + ".gd")
 
 
 ## 已有项目可直接查看独立工程的空启动示例，不生成任何文件。

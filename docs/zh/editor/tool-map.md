@@ -11,7 +11,7 @@
 | 检查正在编辑的场景 | 在场景树右键节点 | **GF 状态工具**查看这个场景的状态机；**GF 信号诊断**查看连接；启用 Save 后，**检查场景存档结构**查看场景内的存档作用域。 |
 | 编辑项目输入或流程图 | 在文件系统或素材浏览器选中对应的资源 | 对 `GFInputContext`（`.tres` 或 `.res`）使用**编辑此输入上下文…**；启用 Flow 后对 `GFFlowGraph` 使用**编辑流程图**。也可从 **项目 → 工具 → GF → 资源工具** 打开窗口。 |
 | 浏览项目素材、制作 Tween 或界面动效 | **项目 → 工具 → GF → 资源工具** | 浏览素材、开启资源表格；启用 Action Queue 后可创建 Tween 和打开界面动效工作台。选中已有 Tween，在原生 Inspector 编辑步骤。[素材浏览器](tools/asset-browser.md) · [界面动效](../extensions/action-queue/ui-motion.md) |
-| 创建模块、导出配置、检查工程 | **项目 → 工具 → GF → 项目工具** | [创建模块或脚本](tools/project-bootstrap.md)、[导出配置表](tools/config-pipeline.md)、[检查项目结构](tools/project-layout.md)、[检查脚本](tools/code-quality.md)和[跨场景查询组](tools/scene-groups.md)。打开工具后由作者选择扫描、创建或写入。 |
+| 创建模块入口、导出配置、检查工程 | **项目 → 工具 → GF → 项目工具** | [创建模块入口或脚本](tools/project-bootstrap.md)、[导出配置表](tools/config-pipeline.md)、[检查项目结构](tools/project-layout.md)、[检查脚本](tools/code-quality.md)和[跨场景查询组](tools/scene-groups.md)。打开工具后由作者选择扫描、创建或写入。 |
 | 排查存储、信号或项目状态 | **项目 → 工具 → GF → 诊断工具** | 打开存档查看器、信号诊断或诊断快照。查看运行中游戏的数据时，打开 Godot **调试器 → GF 运行时**。 |
 | 修改单个属性或资源 | 选中对应节点或资源，使用 **Inspector** | 节点状态机、二维图案、音频库、资源路径、Tween、Flow、能力与存档属性使用各自的 Inspector，扩展贡献随启用状态生效。[Inspector 扩展](editor-extensions.md) |
 | 生成模板、访问器或网络契约 | **项目 → 工具 → GF** 对应的生成命令 | 内核脚本模板、状态机模板、访问器、项目常量及已启用的能力、网络和存档扩展命令按项目选择提供。[菜单与模板](menus-templates.md) |

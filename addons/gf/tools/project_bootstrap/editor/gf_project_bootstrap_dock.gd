@@ -65,12 +65,17 @@ var _row: HBoxContainer
 ## @api private
 var _hint: Label
 
-## 模块父目录或已有模块。
+## 经用户明确选择的实际模块目录。
 ## [br]
 ## @api private
 var _directory: LineEdit
 
-## 模块或功能名称。
+## 仅在三种角色间切换时，已选目录仍然表示同一个已有模块。
+## [br]
+## @api private
+var _selecting_role: bool = false
+
+## 角色名称。入口使用固定文件名。
 ## [br]
 ## @api private
 var _identifier: LineEdit
@@ -208,19 +213,20 @@ func _select(index: int) -> void:
 	_result.text = ""
 	var kind: String = _KINDS[index]
 	var guidance: bool = kind == "integration"
+	var role: bool = _TEMPLATES.ROLES.has(kind)
+	if not role or not _selecting_role:
+		_directory.clear()
+	_selecting_role = role
 	_example.visible = guidance
 	_row.visible = not guidance
 	_submit.visible = not guidance
-	_identifier.visible = not guidance
+	_identifier.visible = role
 	if guidance:
 		_example.text = _TEMPLATES.integration_example()
 		_hint.text = GFEditorText.text("project_bootstrap.missing_source" if _example.text.is_empty() else "project_bootstrap.integration_hint")
 	elif kind == "module":
-		_directory.text = "res://modules"
 		_hint.text = GFEditorText.text("project_bootstrap.module_hint")
 	else:
-		if _directory.text == "res://modules" or not _directory.text.begins_with("res://"):
-			_directory.clear()
 		_hint.text = GFEditorText.text("project_bootstrap.script_hint")
 
 
@@ -248,6 +254,10 @@ func _create() -> void:
 	var kind: String = _KINDS[_kind.selected]
 	if kind == "integration":
 		return
+	if _directory.text.strip_edges().is_empty():
+		_result.text = _hint.text
+		_directory.grab_focus()
+		return
 	var host: Control = EditorInterface.get_base_control()
 	var running: Node = host.get_node_or_null(_JOB_NAME)
 	if running != null:
@@ -261,7 +271,7 @@ func _create() -> void:
 	if not job.start(
 		kind,
 		_directory.text,
-		_identifier.text
+		_identifier.text if _selecting_role else ""
 	):
 		job.free()
 		_result.text = GFEditorText.text("project_bootstrap.write_failed")

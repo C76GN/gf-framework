@@ -1,50 +1,30 @@
 @tool
 
-# 同卷暂存，排他创建最终名称。失败时只撤回仍指向原暂存文件且内容未改的链接。
+# 已有目录中的单文件创建。目标只在排他硬链接成功时出现，不删除项目的文件或目录。
 extends RefCounted
 
 
 # --- 私有变量 ---
 
-## 这次调用的根目录及目标，路径全部相对于这个已存在的目录。
+## 已存在的宿主工程根目录。
 ## [br]
 ## @api private
 var _root: String
 
-## 添加角色时必须一直存在的模块目录。根到此处的路径段不属于创建范围。
+## 本次唯一的暂存文件。
 ## [br]
 ## @api private
-var _module: String = ""
+var _source: String
 
-## 暂存前记录的模块目录身份，防止同名新目录接管。
+## 暂存时记录的原始文件标识，发布与清理均使用它。
 ## [br]
 ## @api private
-var _module_id: String = ""
+var _identity: String
 
-## 记录创建位置用于独占判断和失败报告。目录路径不能证明身份，禁止据此删除。
+## Linux 上持有打开的文件直到复核结束，避免 inode 复用。
 ## [br]
 ## @api private
-var _created_dirs: Array[String] = []
-
-## 暂存名称对应的原始文件标识，发布与清理共用，不能通过重新读取内容补建。
-## [br]
-## @api private
-var _identities: Dictionary[String, String] = {}
-
-## Linux 在最后一个链接消失后可立即复用 inode。保留只读句柄直到本批清理结束。
-## [br]
-## @api private
-var _pins: Array[FileAccess] = []
-
-## 已发布路径及其对应的暂存文件。
-## [br]
-## @api private
-var _published: Dictionary = {}
-
-## 失败后需要项目手动复核的位置。
-## [br]
-## @api private
-var _retained: Array[String] = []
+var _pin: FileAccess
 
 
 # --- 框架内部方法 ---
@@ -67,73 +47,172 @@ static func valid_name(part: String) -> bool:
 	return reserved.search(part) == null
 
 
-## 预检整批文件，成功暂存后才逐一发布。每次调用独立持有回滚记录。
+## 在用户指定的已有模块新增一个入口或角色脚本。
 ## [br]
 ## @api framework_internal
 ## [br]
-## @param root: 已存在的绝对目录。
+## @param root: 已存在的宿主工程绝对目录。
 ## [br]
-## @param files: 本次全部文件。
+## @param module: 已选模块相对工程根目录的路径。
 ## [br]
-## @schema files: Dictionary，键是相对路径 String，值是 PackedByteArray。
+## @param script_path: 模块内的脚本名，可含一层角色子目录。
 ## [br]
-## @param exclusive: 新模块必须独占的相对目录，其他模式留空。
+## @param content: 当前脚本内容。
 ## [br]
-## @param hook: 仅测试时在发布前接收目标绝对路径。
+## @param hook: 仅测试使用，在暂存和发布后接收阶段与目标路径。
 ## [br]
-## @return 整批结果，失败时包含阻断路径和需人工复核的位置。
+## @return 成功时指向本次交付的脚本，失败时指出阻断位置。
 ## [br]
 ## @schema return: Dictionary，含 ok:bool、status:String、path:String、retained:Array[String]。
 static func publish(
 	root: String,
-	files: Dictionary,
-	exclusive: String = "",
+	module: String,
+	script_path: String,
+	content: PackedByteArray,
 	hook: Callable = Callable()
 ) -> Dictionary:
 	return new()._create(
 		root,
-		files,
-		exclusive,
+		module,
+		script_path,
+		content,
 		hook
 	)
 
 
-## 只在已有模块下发布角色文件。保留宿主根以便核对忽略标志、链接和嵌套工程。
+# --- 私有/辅助方法 ---
+
+## 核对已有目录和唯一目标，拒绝旧版批量写入语义。
 ## [br]
-## @api framework_internal
-## [br]
-## @param root: 当前工程绝对路径。
-## [br]
-## @param module: 必须已经存在的模块相对目录。
-## [br]
-## @param files: 模块内相对路径到文件内容。
-## [br]
-## @schema files: Dictionary，键为相对路径 String，值为 PackedByteArray。
-## [br]
-## @param hook: 仅测试时在暂存后、补建子目录前接收目标绝对路径。
-## [br]
-## @return 与其他创建操作相同的结果和待复核路径。
-## [br]
-## @schema return: Dictionary，含 ok:bool、status:String、path:String、retained:Array[String]。
-static func publish_role(
+## @api private
+func _create(
 	root: String,
 	module: String,
-	files: Dictionary,
-	hook: Callable = Callable()
+	script_path: String,
+	content: PackedByteArray,
+	hook: Callable
 ) -> Dictionary:
-	var targets: Dictionary = {}
-	for file: String in files:
-		targets[module.path_join(file)] = files[file]
-	return new()._create(
-		root,
-		targets,
-		"",
-		hook,
-		module
+	_root = root
+	var selected: String = root.path_join(module)
+	var relative: String = module.path_join(script_path)
+	var target: String = root.path_join(relative)
+	if (
+		module.is_empty()
+		or script_path.count("/") > 1
+		or not script_path.ends_with(".gd")
+	):
+		return _report("invalid", target)
+	if content.is_empty():
+		return _report("missing_source", target)
+	var conflict: String = _conflict(relative)
+	if not conflict.is_empty():
+		return _report("conflict", conflict)
+	if not DirAccess.dir_exists_absolute(selected):
+		return _report("module_required", selected)
+	if not _supported():
+		return _report("unsupported", target)
+	var module_id: String = _file_id(selected)
+	if module_id.is_empty():
+		return _report("module_required", selected)
+	_source = _reserve()
+	if _source.is_empty():
+		return _report("write_failed", target)
+	if not _stage(content):
+		return _report(
+			"write_failed",
+			target,
+			[_source]
+		)
+	if hook.is_valid():
+		hook.call("staged", target)
+	var report: Dictionary = _deliver(
+		selected,
+		module_id,
+		relative,
+		content
 	)
+	if report["ok"] and hook.is_valid():
+		hook.call("published", target)
+	# 只清理仍属自己的暂存名。目标名称一经发布就交由项目持有。
+	var retained: Array = report["retained"]
+	if not _owns(_source, content) or DirAccess.remove_absolute(_source) != OK:
+		retained.append(_source)
+	if (
+		report["ok"]
+		and (
+			not _owns(target, content)
+			or _file_id(selected) != module_id
+		)
+	):
+		retained.append(target)
+		return _report(
+			"delivery_changed",
+			target,
+			retained
+		)
+	return report
 
 
-# --- 私有/辅助方法 ---
+## 已有模块本身永远不在创建范围内。只允许为角色补建一层子目录。
+## [br]
+## @api private
+func _deliver(
+	selected: String,
+	module_id: String,
+	relative: String,
+	content: PackedByteArray
+) -> Dictionary:
+	var target: String = _root.path_join(relative)
+	var conflict: String = _conflict(relative)
+	if not conflict.is_empty():
+		return _report("conflict", conflict)
+	if not _owns(_source, content):
+		return _report("write_failed", target)
+	if not DirAccess.dir_exists_absolute(selected) or _file_id(selected) != module_id:
+		return _report("module_required", selected)
+	var folder: String = target.get_base_dir()
+	var retained: Array[String] = []
+	if folder != selected and not DirAccess.dir_exists_absolute(folder):
+		if DirAccess.make_dir_absolute(folder) != OK:
+			return _report("write_failed", folder)
+		retained.append(folder)
+		if _file_id(selected) != module_id:
+			return _report(
+				"module_required",
+				selected,
+				retained
+			)
+	if _publish_link(target) != 0:
+		conflict = _conflict(relative)
+		if not conflict.is_empty():
+			return _report(
+				"conflict",
+				conflict,
+				retained
+			)
+		return _report(
+			"write_failed",
+			target,
+			retained
+		)
+	return _report("created", target)
+
+
+## 返回唯一的用户路径和需要手动复核的位置。
+## [br]
+## @api private
+static func _report(
+	status: String,
+	path: String,
+	retained: Array = []
+) -> Dictionary:
+	return {
+		"ok": status == "created",
+		"status": status,
+		"path": path,
+		"retained": retained,
+	}
+
 
 ## 校验所有父目录，拒绝忽略标志、链接、路径别名和已知冲突。
 ## [br]
@@ -145,7 +224,7 @@ func _conflict(relative: String) -> String:
 		var path: String = parent.path_join(part)
 		if not valid_name(part):
 			return path
-		if part.begins_with(".") and part != ".gitkeep":
+		if part.begins_with("."):
 			return path
 		if DirAccess.dir_exists_absolute(parent):
 			var directory: DirAccess = DirAccess.open(parent)
@@ -163,27 +242,6 @@ func _conflict(relative: String) -> String:
 				return path
 		parent = path
 	return ""
-
-
-## 排他创建新模块根。共享的中间目录只登记本次成功创建的部分。
-## [br]
-## @api private
-func _ensure_parent(relative: String, exclusive: String) -> bool:
-	var path: String = _root
-	var parent: String = relative.get_base_dir()
-	if not _module.is_empty():
-		path = _module
-		parent = _root.path_join(parent).trim_prefix(_module)
-	for part: String in parent.split("/", false):
-		path = path.path_join(part)
-		if DirAccess.dir_exists_absolute(path):
-			if path == _root.path_join(exclusive) and path not in _created_dirs:
-				return false
-			continue
-		if DirAccess.make_dir_absolute(path) != OK:
-			return false
-		_created_dirs.append(path)
-	return true
 
 
 ## 在同卷排他预留普通文件。整个发布过程无需创建或删除暂存目录。
@@ -265,19 +323,14 @@ func _file_id(path: String) -> String:
 	return ""
 
 
-## 发布、回滚和删除暂存名称都必须同时证明身份和内容。查询失败时保留现场。
+## 同时核对文件标识、类型与内容。
 ## [br]
 ## @api private
-func _owns(
-	path: String,
-	staged: String,
-	expected: PackedByteArray
-) -> bool:
-	var identity: String = _identities[staged]
+func _owns(path: String, expected: PackedByteArray) -> bool:
 	return (
-		not identity.is_empty()
+		not _identity.is_empty()
 		and _matches(path, expected)
-		and _file_id(path) == identity
+		and _file_id(path) == _identity
 	)
 
 
@@ -288,233 +341,40 @@ func _matches(path: String, expected: PackedByteArray) -> bool:
 	return _regular_file(path) and FileAccess.get_file_as_bytes(path) == expected
 
 
-## 先核实实际暂存的内容。
+## 只写入已排他预留的空文件。
 ## [br]
 ## @api private
-func _stage(path: String, content: PackedByteArray) -> bool:
-	if not _regular_file(path):
+func _stage(content: PackedByteArray) -> bool:
+	if not _regular_file(_source):
 		return false
 	if OS.get_name() == "Linux":
-		var pin: FileAccess = FileAccess.open(path, FileAccess.READ)
-		if pin == null:
+		_pin = FileAccess.open(_source, FileAccess.READ)
+		if _pin == null:
 			return false
-		_pins.append(pin)
-	var identity: String = _file_id(path)
-	if identity.is_empty():
+	_identity = _file_id(_source)
+	if _identity.is_empty():
 		return false
-	_identities[path] = identity
-	var stream: FileAccess = FileAccess.open(path, FileAccess.READ_WRITE)
+	var stream: FileAccess = FileAccess.open(_source, FileAccess.READ_WRITE)
 	if stream == null or stream.get_length() != 0:
 		return false
 	var stored: bool = stream.store_buffer(content)
 	stream.close()
-	return stored and _matches(path, content)
+	return stored and _matches(_source, content)
 
 
-## 模块移动或被替换后，不在旧位置重建，也不跟随它到新位置。
+## 仅使用受支持的宿主能力，不引入命令解释器或回退到普通重命名。
 ## [br]
 ## @api private
-func _module_available(result: Dictionary) -> bool:
-	if _module.is_empty():
-		return true
-	if (
-		not _module_id.is_empty()
-		and DirAccess.dir_exists_absolute(_module)
-		and _file_id(_module) == _module_id
-	):
-		return true
-	result["status"] = "module_required"
-	result["path"] = _module
-	return false
-
-
-## 所有退出路径都收敛到同一处清理逻辑。
-## [br]
-## @api private
-func _create(
-	root: String,
-	files: Dictionary,
-	exclusive: String,
-	hook: Callable,
-	module: String = ""
-) -> Dictionary:
-	_root = root
-	if not module.is_empty():
-		_module = root.path_join(module)
-	var result: Dictionary = {
-		"ok": false,
-		"status": "conflict",
-		"path": _root,
-		"retained": _retained,
-	}
-	if files.is_empty():
-		result["status"] = "missing_source"
-		return result
-	if not DirAccess.dir_exists_absolute(_root):
-		return result
-	for relative: String in files:
-		var conflict: String = _conflict(relative)
-		if not conflict.is_empty():
-			result["path"] = conflict
-			return result
-	if not exclusive.is_empty() and DirAccess.dir_exists_absolute(_root.path_join(exclusive)):
-		result["path"] = _root.path_join(exclusive)
-		return result
-	var missing_linux_tool: bool = (
-		OS.get_name() == "Linux"
-		and (
-			not FileAccess.file_exists("/usr/bin/mktemp")
-			or not FileAccess.file_exists("/usr/bin/stat")
+static func _supported() -> bool:
+	if _link_tool().is_empty() or not FileAccess.file_exists(_link_tool()):
+		return false
+	return (
+		OS.get_name() != "Linux"
+		or (
+			FileAccess.file_exists("/usr/bin/mktemp")
+			and FileAccess.file_exists("/usr/bin/stat")
 		)
 	)
-	if (
-		_link_tool().is_empty()
-		or not FileAccess.file_exists(_link_tool())
-		or missing_linux_tool
-	):
-		result["status"] = "unsupported"
-		return result
-	if not _module.is_empty():
-		if DirAccess.dir_exists_absolute(_module):
-			_module_id = _file_id(_module)
-		if _module_id.is_empty():
-			result["status"] = "module_required"
-			result["path"] = _module
-			return result
-	result["status"] = "write_failed"
-	var sources: Dictionary = {}
-	for relative: String in files:
-		result["path"] = _root.path_join(relative)
-		var staged: String = _reserve()
-		if staged.is_empty():
-			break
-		var payload: PackedByteArray = files[relative]
-		if not _stage(staged, payload):
-			_retained.append(staged)
-			break
-		sources[relative] = staged
-	if sources.size() == files.size():
-		_publish(
-			sources,
-			files,
-			exclusive,
-			hook,
-			result
-		)
-	for relative: String in sources:
-		var staged: String = sources[relative]
-		var expected: PackedByteArray = files[relative]
-		if _owns(
-			staged,
-			staged,
-			expected
-		):
-			_remove(staged)
-		else:
-			_retained.append(staged)
-	if _published.size() == files.size() and _module_available(result):
-		var changed: String = _delivery_issue(files)
-		if changed.is_empty():
-			result["ok"] = true
-			result["status"] = "created"
-			return result
-		result["status"] = "delivery_changed"
-		result["path"] = changed
-	_rollback(files)
-	return result
-
-
-## 只把最终名称传给排他链接操作，不用检查后重命名。
-## [br]
-## @api private
-func _publish(
-	sources: Dictionary,
-	files: Dictionary,
-	exclusive: String,
-	hook: Callable,
-	result: Dictionary
-) -> void:
-	for relative: String in sources:
-		var path: String = _root.path_join(relative)
-		result["path"] = path
-		if not _module.is_empty() and hook.is_valid():
-			hook.call(path)
-		if not _module_available(result):
-			return
-		if not _conflict(relative).is_empty() or not _ensure_parent(relative, exclusive):
-			return
-		var source: String = sources[relative]
-		var args: PackedStringArray = PackedStringArray([source, path])
-		if OS.get_name() == "Windows":
-			args = PackedStringArray(
-				[
-					"hardlink",
-					"create",
-					path,
-					source,
-				]
-			)
-		var conflict: String = _conflict(relative)
-		if not conflict.is_empty():
-			result["path"] = conflict
-			return
-		if _module.is_empty() and hook.is_valid():
-			hook.call(path)
-		if not _module_available(result):
-			return
-		var expected: PackedByteArray = files[relative]
-		if not _owns(
-			source,
-			source,
-			expected
-		) or _publish_link(args) != 0:
-			return
-		_published[relative] = source
-
-
-## 所有名称均发布且暂存清理结束后，才核对整批最终文件。创建过链接不能证明交付完整。
-## [br]
-## @api private
-func _delivery_issue(files: Dictionary) -> String:
-	for relative: String in files:
-		var path: String = _root.path_join(relative)
-		var staged: String = _published[relative]
-		var expected: PackedByteArray = files[relative]
-		if not _owns(
-			path,
-			staged,
-			expected
-		):
-			return path
-	return ""
-
-
-## 仅撤回可以确认的文件链接。目录可能已被替换，交给项目核对。
-## [br]
-## @api private
-func _rollback(files: Dictionary) -> void:
-	for relative: String in _published:
-		var staged: String = _published[relative]
-		var expected: PackedByteArray = files[relative]
-		var path: String = _root.path_join(relative)
-		if staged not in _retained and _owns(
-			path,
-			staged,
-			expected
-		):
-			_remove(path)
-		else:
-			_retained.append(path)
-	for folder: String in _created_dirs:
-		_retained.append(folder)
-
-
-## 只尝试单路径移除，失败时保留准确位置。
-## [br]
-## @api private
-func _remove(path: String) -> void:
-	if DirAccess.remove_absolute(path) != OK:
-		_retained.append(path)
 
 
 ## 返回系统的单目标链接命令。缺失时拒绝发布，不降级到重命名。
@@ -532,13 +392,23 @@ static func _link_tool() -> String:
 	return ""
 
 
-## 使用绝对路径和独立参数，不搜索 PATH，不经过 shell。只允许上一步确认的宿主命令。
+## 最终名称只交给排他链接，不覆盖另一写入者的同名目标。
 ## [br]
 ## @api private
-static func _publish_link(args: PackedStringArray) -> int:
+func _publish_link(target: String) -> int:
+	var args: PackedStringArray
 	match _link_tool():
 		"C:/Windows/System32/fsutil.exe":
+			args = PackedStringArray(
+				[
+					"hardlink",
+					"create",
+					target,
+					_source,
+				]
+			)
 			return OS.execute("C:/Windows/System32/fsutil.exe", args)
 		"/usr/bin/link":
+			args = PackedStringArray([_source, target])
 			return OS.execute("/usr/bin/link", args)
 	return -1

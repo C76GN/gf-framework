@@ -8,12 +8,12 @@
     "zh_CN": "创建"
   },
   "project_bootstrap.task.create.title": {
-    "en": "Create a module or script",
-    "zh_CN": "创建模块或脚本"
+    "en": "Create a module entry or script",
+    "zh_CN": "创建模块入口或脚本"
   },
   "project_bootstrap.task.create.description": {
-    "en": "Add a module or a Model, System or Command script to this project.",
-    "zh_CN": "在当前工程新增模块或 Model、System、Command 脚本。"
+    "en": "Add entry.gd or one Model, System or Command script to a selected directory.",
+    "zh_CN": "在选定的模块目录添加 entry.gd 或一个 Model、System、Command 脚本。"
   },
   "project_bootstrap.task.create.group": {
     "en": "Project",
@@ -40,8 +40,8 @@
     "zh_CN": "命令"
   },
   "project_bootstrap.module": {
-    "en": "New module",
-    "zh_CN": "新建模块"
+    "en": "Create module entry",
+    "zh_CN": "创建模块入口"
   },
   "project_bootstrap.model": {
     "en": "Model · state",
@@ -56,12 +56,12 @@
     "zh_CN": "Command · 操作请求"
   },
   "project_bootstrap.module_hint": {
-    "en": "Choose a parent directory. The new module gets entry.gd and folders for models, systems and commands. Register it in your application when needed.",
-    "zh_CN": "选择父目录。新模块将包含 entry.gd 和三类脚本目录。需要时由项目自行注册。"
+    "en": "Create or select the module folder in the folder picker. This adds only entry.gd. Register it in your application when needed.",
+    "zh_CN": "在目录选择器中新建或选中实际模块目录。仅添加 entry.gd。需要时由项目自行注册。"
   },
   "project_bootstrap.script_hint": {
-    "en": "Choose an existing module. Only one script is added. You decide where to use it.",
-    "zh_CN": "选择已有模块。只添加一个脚本，由项目决定如何使用。"
+    "en": "Select the existing module folder and enter a name. Only the chosen role folder and script are added as needed.",
+    "zh_CN": "请选择已有模块目录并填写名称。只按需补建对应的角色子目录和脚本。"
   },
   "project_bootstrap.name": {
     "en": "Name in snake_case, e.g. score",
@@ -108,8 +108,8 @@
     "zh_CN": "请检查已安装的模块和脚本模板是否完整。"
   },
   "project_bootstrap.write_failed": {
-    "en": "Could not create all files. Check access and hard link support.",
-    "zh_CN": "创建失败，请检查写入权限及硬链接支持。"
+    "en": "Could not create the script. Check write access and hard link support.",
+    "zh_CN": "脚本创建失败，请检查写入权限及硬链接支持。"
   },
   "project_bootstrap.retained": {
     "en": "Review the following paths manually.",
