@@ -325,8 +325,6 @@ func _create(
 			hook,
 			result
 		)
-	if not result["ok"]:
-		_rollback(files)
 	for relative: String in sources:
 		var staged: String = sources[relative]
 		var expected: PackedByteArray = files[relative]
@@ -338,6 +336,15 @@ func _create(
 			_remove(staged)
 		else:
 			_retained.append(staged)
+	if _published.size() == files.size():
+		var changed: String = _delivery_issue(files)
+		if changed.is_empty():
+			result["ok"] = true
+			result["status"] = "created"
+			return result
+		result["status"] = "delivery_changed"
+		result["path"] = changed
+	_rollback(files)
 	return result
 
 
@@ -381,28 +388,37 @@ func _publish(
 		) or _publish_link(args) != 0:
 			return
 		_published[relative] = source
-	result["ok"] = true
-	result["status"] = "created"
+
+
+## 所有名称均发布且暂存清理结束后，才核对整批最终文件。创建过链接不能证明交付完整。
+## [br]
+## @api private
+func _delivery_issue(files: Dictionary) -> String:
+	for relative: String in files:
+		var path: String = _root.path_join(relative)
+		var staged: String = _published[relative]
+		var expected: PackedByteArray = files[relative]
+		if not _owns(
+			path,
+			staged,
+			expected
+		):
+			return path
+	return ""
 
 
 ## 仅撤回可以确认的文件链接。目录可能已被替换，交给项目核对。
 ## [br]
 ## @api private
 func _rollback(files: Dictionary) -> void:
-	var directory: DirAccess = DirAccess.open(_root)
 	for relative: String in _published:
 		var staged: String = _published[relative]
 		var expected: PackedByteArray = files[relative]
 		var path: String = _root.path_join(relative)
-		if (
-			directory != null
-			and _regular_file(staged)
-			and _owns(
-				path,
-				staged,
-				expected
-			)
-			and directory.is_equivalent(path, staged)
+		if staged not in _retained and _owns(
+			path,
+			staged,
+			expected
 		):
 			_remove(path)
 		else:
