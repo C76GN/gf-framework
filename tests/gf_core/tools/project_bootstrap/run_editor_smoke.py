@@ -186,7 +186,7 @@ def exercise_starter(
 	base: Path, project: Path, godot: str, environment: dict[str, str], logs: Path,
 	phases: list[dict[str, object]], report: dict[str, object],
 ) -> None:
-	"""Import the same distribution twice. The host project never supplies the runtime or its settings."""
+	"""Import fresh and preconfigured copies of the same distribution. The host project never supplies the runtime or its settings."""
 	archive = base / "gf-starter.zip"
 	build_gf_starter.build_archive(archive)
 	issues = audit_zip_matches_source(archive, build_gf_starter.archive_sources(), "GF Starter")
@@ -203,7 +203,7 @@ def exercise_starter(
 		phases.append(run_phase(name, command, target, environment, logs, marker))
 		return bool(phases[-1]["ok"])
 
-	for name in ("first", "second"):
+	for name in ("first", "second", "preset"):
 		target = base / name
 		with zipfile.ZipFile(archive) as package:
 			package.extractall(target)
@@ -215,10 +215,18 @@ def exercise_starter(
 			report["starter_readability"] = readability_report
 			if not readability_report["ok"]:
 				return
+		settings = target / "project.godot"
+		preset = 'config/custom_user_dir_name="UserChoice"'
+		if name == "preset":
+			config = settings.read_text(encoding="utf-8")
+			settings.write_text(config.replace("[application]", "[application]\n" + preset), encoding="utf-8", newline="\n")
 		if not phase("open_" + name, target, "--editor", "--import"):
 			return
-		settings = target / "project.godot"
 		config = settings.read_text(encoding="utf-8")
+		if name == "preset":
+			if preset not in config.splitlines() or "initialize_user_directory=true" in config:
+				raise ValueError("First editor import must respect an existing save directory.")
+			continue
 		identity = next((line for line in config.splitlines() if line.startswith('config/custom_user_dir_name="gf_')), "")
 		if not identity or identity in identities or "initialize_user_directory=true" in config:
 			raise ValueError("First import did not assign a distinct persistent user directory.")
@@ -304,7 +312,7 @@ def main() -> int:
 				for name, digest in hashes.items()
 			)
 			report["ok"] = (
-				len(phases) == 9
+				len(phases) == 10
 				and all(phase["ok"] for phase in phases)
 				and all(report[key]["ok"] for key in ("module_readability", "starter_readability"))
 				and all(report[key] for key in (

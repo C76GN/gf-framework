@@ -6,7 +6,7 @@
 
 ### 🚀 新增特性 (Added)
 
-- [GF Starter 与模块创建器](editor/tools/project-bootstrap.md)提供可独立导入的 `gf-starter-<version>.zip`。默认空场景启动，计数器可单独试运行。首次编辑器导入为每个副本设置独立存档目录。已有项目可查看接入示例、创建模块或添加 Model、System、Command 脚本。工具不再从宿主生成整份工程。发行制品清单升级到 v7，加入 `starter` 角色。
+- [GF Starter 与模块创建器](editor/tools/project-bootstrap.md)提供可独立导入的空白工程压缩包。默认空场景启动，计数器可单独试运行。首次编辑器导入为每个副本设置独立存档目录。已有项目可查看接入示例、创建模块或添加 Model、System、Command 脚本。工具不再从宿主生成整份工程。发行制品清单升级到 v7，加入 `starter` 角色。
 - [命令序列回滚](standard/input-flow/command-sequence/failure-cancel.md)在 `run()` 开始时读取失败策略，运行中的修改下次生效。须在启动前开启回滚以保留每次执行的撤销依据。可撤销步骤在公开完成通知前固定结果和撤销依据，监听器可以复用原结果字典。补偿次数只统计实际调用的 `undo()`，未就绪时另报错误。完成凭证确认的步骤保留终态，同帧取消只会阻止后续启动或取消仍在执行的步骤。
 - [配置表导入](editor/tools/config-pipeline-layout.md#xlsx-sheet-identity)按包关系、工作表身份、坐标与单元格类型严格校验 XLSX。只支持 UTF-8 的严格路径会拒绝有损解码、缓存错误、单元格直属的非空白文本、结构损坏的内联或共享字符串、缺失的共享字符串索引及无效关系，并保留旧产物。导表布尔列支持 y/n 和 on/off，严格导表仅接受数值 0 与 1。普通导表沿用 Schema 的转换失败策略和原生数值规则。XLSX 布尔列按单元格来源区分十进制的 0、1 与文本，特殊字段、映射键和值各取自身来源，同值续行也会逐格校验。类型表头重命名时同步更新结构化来源路径，保留原始格类型和坐标。仅含工作表片段的旧文件需要重新导出为完整 XLSX，普通导入也需迁移。两种模式均要求内容类型清单与部件用途匹配。
 - 为 [GFVersionedDataStore](standard/foundation/data-validation/formula-variant/versioned-snapshots.md#record-layouts) 补充可复跑的批量写入、单行替换、旧版回读和分步回收对照。
