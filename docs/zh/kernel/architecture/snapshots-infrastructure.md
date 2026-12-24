@@ -184,6 +184,10 @@ func transfer_all() -> void:
 | `max_model_work` | 33,554,432 | 所有 Model 及重试共用的总步数。超过返回 `work_limit_exceeded`，没有存档载荷 |
 | `include_model_metrics` | false | 在结果的 `model_metrics` 中返回累计 `steps` 和 `identity_comparisons`。后者只计同桶身份比较 |
 
+默认图快照把内容指纹相同的容器分组，在组内按引用身份查找。一次最多比较 256 个候选，命中时只扣到实际命中的位置。许多内容相同、引用独立的容器仍可能耗尽 `max_model_work`。只有在共享字段可以展开成独立副本时，才选择值树模式。
+
+恢复准备分别为当前数据和目标数据建立投影，同时按已识别的共享关系复制原始类型。项目回调后重新读取和核对，失败后按原有顺序回滚。`max_models_per_frame` 控制模型之间的等待，无法把一个模型的写入和最终核验拆到多帧。可运行 `godot --headless --script res://tools/benchmarks/model_projection.gd -- graph_restore` 对照正常恢复和应用失败后回滚的耗时及内存采样。
+
 前三项必须是正整数。`max_models_per_frame` 控制 Model 之间的让帧，传 0 仅关闭这一层。检查键、读取视图与版本、单个标量转换和项目回调不能在中间暂停。所有视图的取得和最后一轮版本检查按 Model 数量计时。实际帧耗时可能超过时间目标。请用 `godot --headless --script res://tools/benchmarks/model_projection.gd` 比较等值独立容器、值树和真实共享容器。共享路径最坏仍需平方级身份比较。调用方应只在 `result.ok` 时更新存档。
 
 ### 历史忙碌时保存 {#saving-while-busy}

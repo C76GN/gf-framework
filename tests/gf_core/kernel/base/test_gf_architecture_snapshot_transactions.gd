@@ -958,6 +958,17 @@ class BalanceModel extends GFModel:
 		transfer(true)
 
 
+class MutatingGraphModel extends BalanceModel:
+	var fail_once: bool = true
+
+	func from_dict(data: Dictionary) -> void:
+		if fail_once:
+			fail_once = false
+			accounts["table"][&"x"][0] = -1
+			data["table"][&"y"][0] = -2
+		super.from_dict(data)
+
+
 func test_budgeted_model_source_rejects_unbounded_callbacks_before_first_read() -> void:
 	var architecture: GFArchitecture = GFArchitecture.new()
 	var model: BlockingOnlyModel = BlockingOnlyModel.new()
@@ -1195,6 +1206,151 @@ func test_budgeted_model_counts_identity_probes_and_keeps_value_semantics_explic
 		)
 	)
 	assert_false(capped.has("snapshot"))
+	architecture.dispose()
+
+
+func test_identity_blocks_resume_and_charge_only_up_to_the_matching_slot() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var model: BalanceModel = BalanceModel.new()
+	assert_true(await architecture.register_model_instance(model))
+	var rows: Array = []
+	for index: int in 270:
+		rows.append({})
+	rows.append(rows[255])
+	rows.append(rows[256])
+	rows.append(rows[269])
+	model.accounts = { "rows": rows }
+	# 270 个未命中，再命中首块末尾、第二块开头和最后一个槽位。
+	var probes: int = ((270 * 269) >> 1) + 256 + 257 + 270
+	var steps: int = probes + rows.size() + 2
+	var options: Dictionary = {
+		"model_steps_per_frame": 509,
+		"max_model_work": steps,
+		"include_model_metrics": true,
+	}
+	var saved: Dictionary = await architecture.get_all_models_state_async(options)
+	assert_true(GFVariantData.get_option_bool(saved, "ok"))
+	if GFVariantData.get_option_bool(saved, "ok"):
+		var metrics: Dictionary = saved["model_metrics"]
+		assert_eq(
+			GFVariantData.get_option_int(metrics, "identity_comparisons"),
+			probes
+		)
+		assert_eq(
+			GFVariantData.get_option_int(metrics, "steps"),
+			steps
+		)
+		var items: Array = saved["snapshot"]["balance"]["rows"]
+		_assert_block_aliases(items, rows)
+	options["max_model_work"] = steps - 1
+	var capped: Dictionary = await architecture.get_all_models_state_async(options)
+	assert_false(capped.has("snapshot"))
+	assert_eq(
+		GFVariantData.get_option_string_name(capped, "phase"),
+		&"work_limit_exceeded"
+	)
+	assert_eq(
+		GFVariantData.get_option_int(
+			GFVariantData.as_dictionary(capped["model_metrics"]),
+			"steps"
+		),
+		steps - 1
+	)
+	var capture: Dictionary = architecture.get_all_models_state()
+	assert_true(GFVariantData.get_option_bool(capture, "ok"))
+	var state: Dictionary = capture["snapshot"]
+	var source: Array = state["balance"]["rows"]
+	_assert_block_aliases(source, rows)
+	var restored: Dictionary = await architecture.restore_all_models_state_async(state)
+	assert_true(GFVariantData.get_option_bool(restored, "ok"))
+	var applied: Array = model.accounts["rows"]
+	_assert_block_aliases(applied, source)
+	architecture.dispose()
+
+
+func _assert_block_aliases(items: Array, source: Array) -> void:
+	assert_true(
+		is_same(
+			items[255],
+			items[270]
+		)
+	)
+	assert_true(
+		is_same(
+			items[256],
+			items[271]
+		)
+	)
+	assert_true(
+		is_same(
+			items[269],
+			items[272]
+		)
+	)
+	assert_false(
+		is_same(
+			items[255],
+			items[256]
+		)
+	)
+	assert_false(
+		is_same(
+			items[256],
+			source[256]
+		)
+	)
+
+
+func test_graph_restore_detaches_typed_edges_and_rolls_back_after_in_place_mutation() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var model: MutatingGraphModel = MutatingGraphModel.new()
+	assert_true(await architecture.register_model_instance(model))
+	var before: Array[int] = [5]
+	var live: Dictionary[StringName, Array] = { &"x": before, &"y": before }
+	model.accounts = { "table": live }
+	var incoming: Array[int] = [7]
+	var table: Dictionary[StringName, Array] = { &"x": incoming, &"y": incoming }
+	var state: Dictionary = {
+		"balance": { "table": table },
+	}
+	var result: Dictionary = architecture.restore_all_models_state(state)
+	assert_false(GFVariantData.get_option_bool(result, "ok"))
+	assert_true(GFVariantData.get_option_bool(result, "rolled_back"))
+	assert_eq(
+		incoming,
+		[7]
+	)
+	var repaired: Dictionary = model.accounts["table"]
+	assert_true(repaired.is_same_typed(live))
+	assert_true(
+		is_same(
+			repaired[&"x"],
+			repaired[&"y"]
+		)
+	)
+	var repaired_row: Array = repaired[&"x"]
+	assert_true(repaired_row.is_same_typed(before))
+	assert_eq(
+		repaired_row,
+		[5]
+	)
+	assert_false(is_same(repaired_row, before))
+	var success: Dictionary = architecture.restore_all_models_state(state)
+	assert_true(GFVariantData.get_option_bool(success, "ok"))
+	var applied: Dictionary = model.accounts["table"]
+	assert_true(applied.is_same_typed(table))
+	assert_true(
+		is_same(
+			applied[&"x"],
+			applied[&"y"]
+		)
+	)
+	assert_false(
+		is_same(
+			applied[&"x"],
+			incoming
+		)
+	)
 	architecture.dispose()
 
 
