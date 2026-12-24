@@ -248,6 +248,62 @@ func _resource_publication_input() -> GFConfigDatabaseResource:
 	return database
 
 
+func test_resource_publication_uses_the_disk_owner_even_when_cached_metadata_disagrees() -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var marker: StringName = &"_gf_config_pipeline_artifact_owner"
+	for ext: String in ["tres", "res"]:
+		for owned: bool in [false, true]:
+			var path: String = _track_path("user://owner-" + GFUuid.generate_v4() + "." + ext)
+			var database: GFConfigDatabaseResource = _resource_publication_input()
+			if owned:
+				var first: Dictionary = pipeline.save_database(database, path)
+				assert_true(GFVariantData.get_option_bool(first, "written"))
+			else:
+				assert_eq(
+					ResourceSaver.save(database, path),
+					OK
+				)
+			var digest: String = FileAccess.get_sha256(path)
+			var held: GFConfigDatabaseResource = ResourceLoader.load(path)
+			held.version = "editing"
+			if owned:
+				held.remove_meta(marker)
+			else:
+				held.set_meta(marker, "gf.tool.config_pipeline")
+			database.version = "published"
+			for preview: bool in [true, false]:
+				var result: Dictionary = pipeline.save_database(
+					database,
+					path,
+					{ "dry_run": preview }
+				)
+				assert_eq(
+					GFVariantData.get_option_bool(result, "success"),
+					owned
+				)
+				assert_eq(
+					GFVariantData.get_option_bool(result, "written"),
+					owned and not preview
+				)
+				assert_eq(held.version, "editing")
+				assert_eq(
+					held.has_meta(marker),
+					not owned
+				)
+				if preview or not owned:
+					assert_eq(
+						FileAccess.get_sha256(path),
+						digest
+					)
+				else:
+					var fresh: GFConfigDatabaseResource = ResourceLoader.load(
+						path,
+						"",
+						ResourceLoader.CACHE_MODE_IGNORE
+					)
+					assert_eq(fresh.version, "published")
+
+
 func test_resource_publication_does_not_reload_over_the_callers_edits() -> void:
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	for ext: String in ["tres", "res"]:

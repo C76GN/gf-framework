@@ -2545,10 +2545,12 @@ func _is_owned_artifact(
 	generator: GFConfigAccessGenerator
 ) -> bool:
 	if artifact_kind == &"database_resource":
+		# 所有权只取根资源的磁盘标记。复用脚本和外部依赖，避免为一次标记检查重载依赖图。
+		# 候选产物的内容核验仍须独立回读完整依赖图。
 		var loaded_value: Variant = ResourceLoader.load(
 			output_path,
 			"",
-			ResourceLoader.CACHE_MODE_IGNORE_DEEP
+			ResourceLoader.CACHE_MODE_IGNORE
 		)
 		if loaded_value is Resource:
 			var loaded_resource: Resource = loaded_value
