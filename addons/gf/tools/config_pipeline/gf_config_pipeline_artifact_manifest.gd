@@ -123,6 +123,7 @@ const _COMPILER_STAGE_DEFINITIONS: Array[Dictionary] = [
 		"path": "res://addons/gf/tools/config_pipeline/gf_config_pipeline.gd",
 		"implementation_dependencies": [
 			"res://addons/gf/tools/config_pipeline/gf_config_resource_integrity.gd",
+			"res://addons/gf/tools/config_pipeline/gf_config_resource_uid.gd",
 			"res://addons/gf/tools/config_pipeline/gf_config_export_recovery.gd",
 			"res://addons/gf/tools/config_pipeline/gf_config_export_paths.gd",
 			"res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd",

@@ -401,6 +401,11 @@
     "zh_CN": "%s 回滚失败：%s",
     "source": "%s 回滚失败：%s"
   },
+  "config_pipeline.resource_uid_unknown": {
+    "en": "Cannot verify the UID of the existing configuration resource %s. Check its identity in the editor before publishing.",
+    "zh_CN": "无法确认已有配置资源 %s 的 UID，请先在编辑器中核对资源身份。",
+    "source": "无法确认已有配置资源 %s 的 UID，请先在编辑器中核对资源身份。"
+  },
   "config_pipeline.resource_staging_directory": {
     "en": "Could not reserve the configuration staging directory %s. Check and preserve any existing files.",
     "zh_CN": "无法独占配置资源暂存目录 %s，请检查并保留已有文件。",

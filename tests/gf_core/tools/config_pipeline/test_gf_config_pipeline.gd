@@ -232,6 +232,255 @@ func test_pipeline_save_database_json_dry_run_reports_artifact_without_writing()
 	)
 
 
+func _resource_publication_input() -> GFConfigDatabaseResource:
+	var database: GFConfigDatabaseResource = GFConfigDatabaseResource.new()
+	database.version = "old"
+	var table: GFConfigTableResource = GFConfigTableResource.new()
+	table.table_name = &"items"
+	table.records.append(
+		{
+			"id": 1,
+			"key": 2,
+			"name": "before",
+		}
+	)
+	database.tables.append(table)
+	return database
+
+
+func test_resource_publication_does_not_reload_over_the_callers_edits() -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	for ext: String in ["tres", "res"]:
+		var path: String = _track_path("user://edit-" + GFUuid.generate_v4() + "." + ext)
+		var initial_save: Dictionary = pipeline.save_database(
+			_resource_publication_input(),
+			path
+		)
+		assert_true(GFVariantData.get_option_bool(initial_save, "success"))
+		var digest: String = FileAccess.get_sha256(path)
+		var edited: GFConfigDatabaseResource = ResourceLoader.load(path)
+		var held: GFConfigTableResource = edited.tables[0]
+		var illegal: String = String.chr(65279) + "after"
+		edited.version = "new"
+		held.records[0]["name"] = illegal
+		for preview: bool in [true, false]:
+			var failed: Dictionary = pipeline.save_database(
+				edited,
+				path,
+				{ "dry_run": preview }
+			)
+			assert_false(GFVariantData.get_option_bool(failed, "success"))
+			assert_false(GFVariantData.get_option_bool(failed, "written"))
+			assert_string_contains(
+				str(failed.get("error")),
+				"U+FEFF"
+			)
+			assert_eq(edited.version, "new")
+			assert_true(
+				is_same(
+					edited.tables[0],
+					held
+				)
+			)
+			assert_eq(
+				GFVariantData.get_option_string(
+					held.records[0],
+					"name"
+				),
+				illegal
+			)
+			assert_eq(
+				FileAccess.get_sha256(path),
+				digest
+			)
+		held.records[0]["name"] = "after"
+		var saved: Dictionary = pipeline.save_database(edited, path)
+		assert_true(GFVariantData.get_option_bool(saved, "written"))
+		var loaded: GFConfigDatabaseResource = _load_database_resource(path)
+		assert_eq(loaded.version, "new")
+		assert_eq(
+			GFVariantData.get_option_string(
+				loaded.tables[0].records[0],
+				"name"
+			),
+			"after"
+		)
+
+
+func test_resource_publication_checks_external_schema_on_disk_and_keeps_the_reference() -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	for ext: String in ["tres", "res"]:
+		var root: String = "user://external-" + GFUuid.generate_v4()
+		var path: String = _track_path(root + "." + ext)
+		var schema_path: String = _track_path(root + "-schema.tres")
+		var database: GFConfigDatabaseResource = _resource_publication_input()
+		var initial_save: Dictionary = pipeline.save_database(database, path)
+		assert_true(GFVariantData.get_option_bool(initial_save, "success"))
+		var digest: String = FileAccess.get_sha256(path)
+		var schema: GFConfigTableSchema = GFConfigTableSchema.new()
+		schema.table_name = &"items"
+		schema.id_field = &"id"
+		assert_eq(
+			ResourceSaver.save(schema, schema_path),
+			OK
+		)
+		var held: GFConfigTableSchema = ResourceLoader.load(schema_path)
+		database.tables[0].schema = held
+		held.id_field = &"key"
+		var rejected: Dictionary = pipeline.save_database(database, path)
+		assert_false(GFVariantData.get_option_bool(rejected, "success"))
+		assert_string_contains(
+			str(rejected.get("error")),
+			"schema.id_field"
+		)
+		assert_eq(held.id_field, &"key")
+		assert_eq(
+			FileAccess.get_sha256(path),
+			digest
+		)
+		assert_eq(
+			ResourceSaver.save(held, schema_path),
+			OK
+		)
+		var saved: Dictionary = pipeline.save_database(database, path)
+		assert_true(GFVariantData.get_option_bool(saved, "written"))
+		# 内存又改回 id 时仍应读到磁盘上的 key。依赖单独更新后，数据库应跟随切换。
+		held.id_field = &"id"
+		for expected: int in [2, 1]:
+			if expected == 1:
+				assert_eq(
+					ResourceSaver.save(held, schema_path),
+					OK
+				)
+			var fresh: GFConfigDatabaseResource = ResourceLoader.load(
+				path,
+				"",
+				ResourceLoader.CACHE_MODE_IGNORE_DEEP
+			)
+			var table: GFConfigTableResource = fresh.tables[0]
+			assert_false(is_same(held, table.schema))
+			assert_true(table.has_record(expected))
+			assert_false(table.has_record(3 - expected))
+
+
+func test_resource_publication_charges_the_author_group_in_either_target_order() -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var root: String = "user://batch-" + GFUuid.generate_v4()
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.source_path = _write_text(
+		root + ".csv",
+		"id,name\n1,Apple\n2,Pear\n"
+	)
+	source.source_format = &"csv"
+	source.table_name = &"items"
+	source.schema = GFConfigTableSchema.new()
+	source.schema.table_name = &"items"
+	for key: StringName in [&"id", &"name"]:
+		var column: GFConfigTableColumn = GFConfigTableColumn.new()
+		column.field_name = key
+		column.value_type = GFConfigTableColumn.ValueType.STRING
+		source.schema.columns.append(column)
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"target"
+	profile.sources.append(source)
+	for key: StringName in [&"client", &"server"]:
+		var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
+		target.target_id = key
+		target.root_tables = ["items"]
+		target.visible_fields = {
+			"items": PackedStringArray(["id", "name"]),
+		}
+		target.output_path = _track_path(root + (".json" if key == &"client" else ".tres"))
+		profile.consumer_targets.append(target)
+	# 两种顺序均能预检。低额度只够构建和预检，无法再支付资源交付的全部消耗。
+	for cap: int in [1200, 2000]:
+		for order: Array in [
+			["server", "client"],
+			["client", "server"],
+		]:
+			var options: Dictionary = {
+				"targets": order,
+				"write_manifest": false,
+				"work_limits": { "max_work_units": cap },
+			}
+			var preview: Dictionary = pipeline.export_profile(
+				profile,
+				options.merged({ "dry_run": true })
+			)
+			assert_true(GFVariantData.get_option_bool(preview, "success"))
+			var result: Dictionary = pipeline.export_profile(profile, options)
+			assert_eq(
+				GFVariantData.get_option_bool(result, "success"),
+				cap == 2000,
+				str(order)
+			)
+			assert_eq(
+				FileAccess.file_exists(root + ".tres"),
+				cap == 2000,
+				str(order)
+			)
+			if cap == 1200:
+				assert_eq(
+					GFVariantData.get_option_string(result, "failed_target"),
+					"server"
+				)
+				assert_false(str(result.get("error")).is_empty())
+
+
+func test_resource_publication_preserves_an_unscanned_uid_and_rejects_unknown_identity() -> void:
+	const Identity = preload("res://addons/gf/tools/config_pipeline/gf_config_resource_uid.gd")
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	for ext: String in ["tres", "res"]:
+		var path: String = _track_path("res://tests/gf_core/generated/uid-" + GFUuid.generate_v4() + "." + ext)
+		var db: GFConfigDatabaseResource = _resource_publication_input()
+		var initial_save: Dictionary = pipeline.save_database(db, path)
+		assert_true(
+			GFVariantData.get_option_bool(initial_save, "success"),
+			str(initial_save.get("error"))
+		)
+		for version: String in ["new", "again"]:
+			var assigned: int = ResourceUID.create_id()
+			assert_eq(
+				ResourceSaver.set_uid(
+					ProjectSettings.globalize_path(path),
+					assigned
+				),
+				OK
+			)
+			db.version = version
+			var saved: Dictionary = pipeline.save_database(db, path)
+			assert_true(
+				GFVariantData.get_option_bool(saved, "written"),
+				str(saved.get("error"))
+			)
+			assert_eq(
+				Identity.read(path),
+				assigned
+			)
+			assert_eq(
+				_load_database_resource(path).version,
+				version
+			)
+		# 允许迁移无所有权标记的文件也不意味着可以猜测未知身份。
+		var unrelated: String = _write_text(path, "unknown\n[ext_resource uid=\"uid://b\"]\n")
+		var digest: String = FileAccess.get_sha256(unrelated)
+		for preview: bool in [true, false]:
+			var denied: Dictionary = pipeline.save_database(
+				db,
+				path,
+				{ "dry_run": preview, "allow_unowned_overwrite": true }
+			)
+			assert_false(GFVariantData.get_option_bool(denied, "success"))
+			assert_string_contains(
+				str(denied.get("error")),
+				"UID"
+			)
+			assert_eq(
+				FileAccess.get_sha256(path),
+				digest
+			)
+
+
 func test_resource_integrity_rejects_lossy_map_keys_before_replacing_outputs() -> void:
 	var root: String = "user://gf_resource_keys_" + GFUuid.generate_v4()
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()

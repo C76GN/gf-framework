@@ -5,6 +5,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 直接保存和后台导出共用的资源身份检查。
+## [br]
+## @api private
+const _DATABASE_UID = preload("../gf_config_resource_uid.gd")
+
 ## 导出与后台交付共享的目标路径计划。
 ## [br]
 ## @api private
@@ -188,11 +193,11 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 		for path: String in paths:
 			prior[path] = _identity(path) if _accepts_destination(path) else ""
 		if format == &"resource" and database_path.get_extension().to_lower() in ["tres", "res"]:
-			var uid: int = ResourceLoader.get_resource_uid(database_path) if FileAccess.file_exists(database_path) else ResourceUID.INVALID_ID
-			if uid == ResourceUID.INVALID_ID and database_path.begins_with("res://"):
-				uid = ResourceUID.create_id_for_path(database_path)
+			var uid: int = _DATABASE_UID.for_output(database_path)
 			if uid != ResourceUID.INVALID_ID:
 				_resource_uids[database_path] = ResourceUID.id_to_text(uid)
+			elif database_path.begins_with("res://"):
+				prior[database_path] = ""
 		_targets[id] = prior
 		_artifact_paths[id] = artifacts
 
@@ -329,8 +334,8 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 				or FileAccess.get_sha256(_staging.file_for(path)) != files[path]
 			):
 				return _fail(terminal, "staged_output_changed")
-			if Engine.is_editor_hint() and _resource_uids.has(path):
-				var staged_uid: int = ResourceLoader.get_resource_uid(ProjectSettings.globalize_path(_staging.file_for(path)))
+			if _resource_uids.has(path):
+				var staged_uid: int = _DATABASE_UID.read(_staging.file_for(path))
 				if ResourceUID.id_to_text(staged_uid) != _resource_uids[path]:
 					return _fail(terminal, "staged_resource_uid_changed")
 			if (

@@ -29,6 +29,11 @@ const _RECOVERY = preload("gf_config_export_recovery.gd")
 ## @api private
 const _STAGING = preload("gf_config_export_staging.gd")
 
+## 直接保存和后台导出共用的资源身份检查。
+## [br]
+## @api private
+const _DATABASE_UID = preload("gf_config_resource_uid.gd")
+
 ## 资源目标的表示能力和交付校验。
 ## [br]
 ## @api private
@@ -792,6 +797,22 @@ func save_database(
 			ERR_INVALID_DATA,
 			issue
 		)
+	if (
+		native
+		and output_path.begins_with("res://")
+		and FileAccess.file_exists(output_path)
+	):
+		if _DATABASE_UID.read(output_path) == ResourceUID.INVALID_ID:
+			return _resource_failure(
+				output_path,
+				options,
+				ERR_INVALID_DATA,
+				GFDiagnosticMessage.create(
+					"config_pipeline.resource_uid_unknown",
+					"无法确认已有配置资源 %s 的 UID，请先在编辑器中核对资源身份。",
+					[output_path]
+				)
+			)
 	if GFVariantData.get_option_bool(resource_artifact_report, "dry_run"):
 		return _make_save_result(
 			true,
@@ -864,7 +885,7 @@ func save_database(
 		var loaded: Resource = ResourceLoader.load(
 			candidate,
 			"",
-			ResourceLoader.CACHE_MODE_IGNORE
+			ResourceLoader.CACHE_MODE_IGNORE_DEEP
 		)
 		if not loaded is GFConfigDatabaseResource or GFVariantData.to_text(loaded.get_meta(_RESOURCE_ARTIFACT_OWNER_META, "")) != _ARTIFACT_OWNER:
 			issue = GFDiagnosticMessage.create(
@@ -2515,7 +2536,7 @@ func _validate_existing_artifact_ownership(
 	)
 
 
-## 按产物类型读取资源元数据或最多 64 KiB 文本标记判断所有权；资源路径会触发替换缓存模式加载，文本标记只作产物识别。
+## 按产物类型读取资源元数据或最多 64 KiB 文本标记判断所有权；独立读盘，避免覆盖调用方持有的缓存实例。
 ## [br]
 ## @api private
 func _is_owned_artifact(
@@ -2527,7 +2548,7 @@ func _is_owned_artifact(
 		var loaded_value: Variant = ResourceLoader.load(
 			output_path,
 			"",
-			ResourceLoader.CACHE_MODE_REPLACE
+			ResourceLoader.CACHE_MODE_IGNORE_DEEP
 		)
 		if loaded_value is Resource:
 			var loaded_resource: Resource = loaded_value
@@ -2623,15 +2644,10 @@ func _validate_provider_accessor(accessor: String) -> Variant:
 ## [br]
 ## @api private
 func _preserve_database_uid(output_path: String, candidate: String) -> Error:
-	var uid: int = ResourceLoader.get_resource_uid(output_path) if FileAccess.file_exists(output_path) else ResourceUID.INVALID_ID
-	if uid == ResourceUID.INVALID_ID and output_path.begins_with("res://"):
-		uid = ResourceUID.create_id_for_path(output_path)
-	if uid == ResourceUID.INVALID_ID:
+	var uid: int = _DATABASE_UID.for_output(output_path)
+	if uid == ResourceUID.INVALID_ID and not output_path.begins_with("res://"):
 		return OK
-	return ResourceSaver.set_uid(
-		ProjectSettings.globalize_path(candidate),
-		uid
-	)
+	return _DATABASE_UID.bind(candidate, uid)
 
 
 ## 暂存资源验证失败时，交付报告不能把已有目标标记为已写入。
@@ -3642,6 +3658,8 @@ func _export_targets(profile: GFConfigPipelineProfile, options: Dictionary) -> D
 		built["profile_id"] = profile.profile_id
 		built["output_path"] = consumer.output_path
 		built["table_results"] = GFVariantData.get_option_array(author, "table_results")
+		# 交付必须沿用本次投影实际消耗的作者组预算，不能回到目标解析时创建的独立会话。
+		consumer["build_options"] = projection
 		var delivery: Dictionary = _export_one(
 			profile,
 			effective,
