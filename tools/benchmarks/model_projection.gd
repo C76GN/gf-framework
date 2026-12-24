@@ -276,15 +276,27 @@ func _graph_rows(count: int, kind: String) -> Array:
 	return rows
 
 
-func _typed_rows_match(rows: Array, expected: Array) -> bool:
+# 在计时结束后逐行核对两个输入，恢复和回滚都不能借用任一侧的可变容器。
+func _graph_rows_match(rows: Array, original: Array, target: Array, fault: bool, shared: bool) -> bool:
+	if is_same(rows, original) or is_same(rows, target):
+		return false
+	var expected: Array = original if fault else target
 	for index: int in rows.size():
 		var row: Variant = rows[index]
 		var source: Variant = expected[index]
-		if row is Dictionary and source is Dictionary and row.is_same_typed(source):
+		if is_same(row, original[index]) or is_same(row, target[index]):
+			push_error("Restored row %d aliases an input." % index)
+			return false
+		if index > 0 and is_same(row, rows[0]) != shared:
+			push_error("Unexpected sharing at restored row %d." % index)
+			return false
+		if row is Dictionary and source is Dictionary and row.is_same_typed(source) and row == source:
 			continue
-		if row is Array and source is Array and row.is_same_typed(source):
+		if row is Array and source is Array and row.is_same_typed(source) and row == source:
 			continue
-		push_error("Restored container type mismatch at row %d." % index)
+		if row is PackedInt32Array and source is PackedInt32Array and row == source:
+			continue
+		push_error("Restored container type or value mismatch at row %d." % index)
 		return false
 	return true
 
@@ -332,10 +344,7 @@ func _measure_graph_restore(
 				ok = ok and model.revision == (1 if fault else 2) and model.apply_count == (2 if fault else 1)
 				ok = ok and (not fault or result.get("rolled_back", false))
 				if ok:
-					ok = is_same(model.rows.front(), model.rows.back()) == (kind == "shared")
-					ok = ok and not is_same(model.rows[0], target[0]) and not is_same(model.rows[0], original[0])
-				if ok and kind in ["typed_array", "typed_dict"]:
-					ok = _typed_rows_match(model.rows, original if fault else target)
+					ok = _graph_rows_match(model.rows, original, target, fault, kind == "shared")
 				print("sample ", JSON.stringify({
 					"mode": "graph_rollback" if fault else "graph_restore",
 					"kind": kind,
