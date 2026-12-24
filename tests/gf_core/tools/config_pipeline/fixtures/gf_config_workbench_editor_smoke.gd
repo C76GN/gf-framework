@@ -37,6 +37,9 @@ func _exit_tree() -> void:
 # --- 私有/辅助方法 ---
 
 func _run() -> void:
+	if DisplayServer.get_name() == "headless":
+		# 给工作台和确认对话框提供足够的编辑器画布。
+		get_tree().root.size = Vector2i(1280, 800)
 	for _frame: int in range(10):
 		await get_tree().process_frame
 	var records: Dictionary = _REGISTRY_SCRIPT.load_manifest_records(_MANIFEST)
@@ -1002,7 +1005,7 @@ func _check_cleared_targets(dock: _CONFIG_DOCK_SCRIPT, with_baseline: bool) -> b
 	var subset: Dictionary = await _selection_result(dock, session)
 	if not _check(
 		GFVariantData.get_option_bool(subset, "success"),
-		"Export a selected consumer"
+		"Export a selected consumer " + GFVariantData.get_option_string(subset, "error")
 	):
 		return false
 	targets.clear()
@@ -1010,7 +1013,7 @@ func _check_cleared_targets(dock: _CONFIG_DOCK_SCRIPT, with_baseline: bool) -> b
 	var full: Dictionary = await _selection_result(dock, session)
 	if not _check(
 		GFVariantData.get_option_bool(full, "success"),
-		"Export all consumers after clearing the selection"
+		"Export all consumers after clearing the selection " + GFVariantData.get_option_string(full, "error")
 	):
 		return false
 	var artifacts: ItemList = dock.find_child(
