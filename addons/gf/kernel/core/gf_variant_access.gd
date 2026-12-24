@@ -2005,8 +2005,15 @@ static func _remember_projection(
 		return projected
 	var index: Dictionary = state["snapshot_links"]
 	var key: int = hash(source)
-	var bucket: _SnapshotBucket = _projection_bucket(index, key)
-	if bucket != null:
+	var candidates: Variant = index.get(key)
+	if candidates is Array:
+		var pairs: Array = candidates
+		var prior: SnapshotProjection = _get_visited_duplicate(pairs, source)
+		if prior != null:
+			state["projection"] = prior
+			return prior.value
+	elif candidates is _SnapshotBucket:
+		var bucket: _SnapshotBucket = candidates
 		var position: int = 0
 		while position < bucket.outputs.size():
 			var slot: int = bucket.find_block(
@@ -2020,10 +2027,12 @@ static func _remember_projection(
 				return existing.value
 			position += _SnapshotBucket.BLOCK_SIZE
 	var node: SnapshotProjection = SnapshotProjection.new(projected, children)
-	if bucket == null:
-		index[key] = [source, node]
-	else:
-		bucket.add(source, node)
+	_add_projection_candidate(
+		index,
+		key,
+		source,
+		node
+	)
 	if state.has("restore_copies"):
 		var copies: Dictionary = state["restore_copies"]
 		copies[node] = _detach_projected_container(
@@ -2061,23 +2070,40 @@ static func _detach_projected_container(
 	return _duplicate_packed_array(source)
 
 
-## 单一指纹只保存一对值。第二次遇到同一指纹才分配候选块。
+## 小桶交替保存源容器与结果。查找确认未命中后才扩容，按原顺序转移，迁移不做身份比较。
 ## [br]
 ## @api private
-static func _projection_bucket(index: Dictionary, key: int) -> _SnapshotBucket:
+static func _add_projection_candidate(
+	index: Dictionary,
+	key: int,
+	source: Variant,
+	output: Variant
+) -> void:
 	var found: Variant = index.get(key)
 	if found == null:
-		return null
+		index[key] = [source, output]
+		return
 	if found is _SnapshotBucket:
-		return found
-	var pair: Array = found
-	var bucket: _SnapshotBucket = _SnapshotBucket.new()
-	bucket.add(
-		pair[0],
-		pair[1]
-	)
-	index[key] = bucket
-	return bucket
+		var bucket: _SnapshotBucket = found
+		bucket.add(source, output)
+		return
+	var pairs: Array = found
+	if pairs.size() < _SnapshotBucket.COMPACT_LIMIT * 2:
+		pairs.append(source)
+		pairs.append(output)
+		return
+	var expanded: _SnapshotBucket = _SnapshotBucket.new()
+	for offset: int in range(
+		0,
+		pairs.size(),
+		2
+	):
+		expanded.add(
+			pairs[offset],
+			pairs[offset + 1]
+		)
+	expanded.add(source, output)
+	index[key] = expanded
 
 
 ## 在已经值相等的前提下，按字段名和下标建立双向一一映射。字典插入顺序不参与比较。
@@ -2637,30 +2663,60 @@ static func _snapshot_branch(
 		return result
 	state["fingerprint"] = fingerprint
 	var index: Dictionary = state["snapshot_links"]
-	var bucket: _SnapshotBucket = _projection_bucket(index, fingerprint)
-	if bucket == null:
+	var candidates: Variant = index.get(fingerprint)
+	if candidates == null:
 		index[fingerprint] = [value, result]
 		return result
+	var bucket: _SnapshotBucket = candidates if candidates is _SnapshotBucket else null
+	var pairs: Array
+	var candidate_count: int
+	if bucket == null:
+		pairs = candidates
+		candidate_count = pairs.size() >> 1
+	else:
+		candidate_count = bucket.outputs.size()
 	var position: int = 0
-	while position < bucket.outputs.size():
+	while position < candidate_count:
 		var available: int = await work.available()
 		if available <= 0:
 			return _fail_json_conversion(
 				state,
 				String(work.failure)
 			)
-		var probes: int = bucket.block_count(position, available)
-		var slot: int = bucket.find_block(
-			value,
-			position,
-			probes
-		)
-		if slot >= 0:
-			work.compared(slot - position + 1)
-			return bucket.outputs[slot]
+		var probes: int
+		if bucket == null:
+			probes = mini(
+				available,
+				candidate_count - position
+			)
+			for slot: int in range(
+				position,
+				position + probes
+			):
+				if is_same(
+					pairs[slot * 2],
+					value
+				):
+					work.compared(slot - position + 1)
+					return pairs[slot * 2 + 1]
+		else:
+			probes = bucket.block_count(position, available)
+			var slot: int = bucket.find_block(
+				value,
+				position,
+				probes
+			)
+			if slot >= 0:
+				work.compared(slot - position + 1)
+				return bucket.outputs[slot]
 		work.compared(probes)
 		position += probes
-	bucket.add(value, result)
+	_add_projection_candidate(
+		index,
+		fingerprint,
+		value,
+		result
+	)
 	return result
 
 
@@ -3057,6 +3113,11 @@ class _SnapshotBucket extends RefCounted:
 
 	# --- 常量 ---
 
+	## 同指纹的不同源身份超过此数才转为分块存储。
+	## [br]
+	## @api private
+	const COMPACT_LIMIT: int = 16
+
 	## 一次批量查找的最大比较次数。
 	## [br]
 	## @api private
@@ -3122,7 +3183,7 @@ class _SnapshotBucket extends RefCounted:
 		if (
 			start == 0
 			and end == block.size()
-			and end >= 16
+			and end >= COMPACT_LIMIT
 		):
 			var found: int = block.find_custom(is_same.bind(source))
 			return position + found if found >= 0 else -1

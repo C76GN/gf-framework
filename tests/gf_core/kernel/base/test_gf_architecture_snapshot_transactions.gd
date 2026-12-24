@@ -1209,6 +1209,99 @@ func test_budgeted_model_counts_identity_probes_and_keeps_value_semantics_explic
 	architecture.dispose()
 
 
+func test_compact_identity_bucket_preserves_order_and_budget_when_it_grows() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var model: BalanceModel = BalanceModel.new()
+	assert_true(await architecture.register_model_instance(model))
+	var rows: Array = []
+	for _index: int in 16:
+		rows.append({})
+	rows.append(rows[0])
+	rows.append(rows[15])
+	rows.append({})
+	rows.append(rows[0])
+	rows.append(rows[15])
+	rows.append(rows[18])
+	model.accounts = { "rows": rows }
+	# 首尾命中后加入第 17 个身份。扩容前后的相同身份必须保持各自的探测顺序。
+	var probes: int = ((16 * 15) >> 1) + 1 + 16 + 16 + 1 + 16 + 17
+	var steps: int = probes + rows.size() + 2
+	var options: Dictionary = {
+		"model_steps_per_frame": 7,
+		"max_model_work": steps,
+		"include_model_metrics": true,
+	}
+	var saved: Dictionary = await architecture.get_all_models_state_async(options)
+	assert_true(GFVariantData.get_option_bool(saved, "ok"))
+	if GFVariantData.get_option_bool(saved, "ok"):
+		var metrics: Dictionary = saved["model_metrics"]
+		assert_eq(
+			GFVariantData.get_option_int(metrics, "identity_comparisons"),
+			probes
+		)
+		assert_eq(
+			GFVariantData.get_option_int(metrics, "steps"),
+			steps
+		)
+		var items: Array = saved["snapshot"]["balance"]["rows"]
+		_assert_compact_aliases(items, rows)
+		var payload: Dictionary = saved["snapshot"]
+		var applied: Dictionary = architecture.restore_all_models_state(payload)
+		assert_true(GFVariantData.get_option_bool(applied, "ok"))
+		var restored: Array = model.accounts["rows"]
+		_assert_compact_aliases(restored, items)
+	# 第 17 个身份还差一次比较，以及最后一个命中还差一次比较。
+	var promotion_steps: int = 2 + 19 + ((16 * 15) >> 1) + 1 + 16 + 16
+	for cap: int in [promotion_steps - 1, steps - 1]:
+		options["max_model_work"] = cap
+		var limited: Dictionary = await architecture.get_all_models_state_async(options)
+		assert_false(limited.has("snapshot"))
+		assert_eq(
+			GFVariantData.get_option_string_name(limited, "phase"),
+			&"work_limit_exceeded"
+		)
+		var spent: Dictionary = limited["model_metrics"]
+		assert_eq(
+			GFVariantData.get_option_int(spent, "steps"),
+			cap
+		)
+	architecture.dispose()
+
+
+func _assert_compact_aliases(items: Array, source: Array) -> void:
+	for pair: Array in [
+		[0, 16],
+		[15, 17],
+		[0, 19],
+		[15, 20],
+		[18, 21],
+	]:
+		assert_true(
+			is_same(
+				items[pair[0]],
+				items[pair[1]]
+			)
+		)
+		assert_false(
+			is_same(
+				items[pair[0]],
+				source[pair[0]]
+			)
+		)
+	assert_false(
+		is_same(
+			items[0],
+			items[15]
+		)
+	)
+	assert_false(
+		is_same(
+			items[15],
+			items[18]
+		)
+	)
+
+
 func test_identity_blocks_resume_and_charge_only_up_to_the_matching_slot() -> void:
 	var architecture: GFArchitecture = GFArchitecture.new()
 	var model: BalanceModel = BalanceModel.new()

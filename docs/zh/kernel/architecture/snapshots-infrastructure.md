@@ -184,7 +184,9 @@ func transfer_all() -> void:
 | `max_model_work` | 33,554,432 | 所有 Model 及重试共用的总步数。超过返回 `work_limit_exceeded`，没有存档载荷 |
 | `include_model_metrics` | false | 在结果的 `model_metrics` 中返回累计 `steps` 和 `identity_comparisons`。后者只计同桶身份比较 |
 
-默认图快照把内容指纹相同的容器分组，在组内按引用身份查找。一次最多比较 256 个候选，命中时只扣到实际命中的位置。许多内容相同、引用独立的容器仍可能耗尽 `max_model_work`。只有在共享字段可以展开成独立副本时，才选择值树模式。
+默认图快照把内容指纹相同的容器分组，在组内按引用身份查找。小组直接保存引用和结果，只有不同身份足够多时才转成分块查找。重复引用不会触发扩容。一次最多比较 256 个候选，命中时只扣到实际命中的位置。许多内容相同、引用独立的容器仍可能耗尽 `max_model_work`。只有在共享字段可以展开成独立副本时，才选择值树模式。
+
+可运行 `godot --headless --script res://tools/benchmarks/model_projection.gd -- pairs` 对照大量小组中的共享引用和等值独立容器。捕获基准的 `last_frame_us` 包含协程返回后的同帧清理，`cleanup_us` 单列这段耗时。静态内存增量取各帧和返回时的采样最大值，无法代表进程峰值。
 
 恢复准备分别为当前数据和目标数据建立投影，同时按已识别的共享关系复制原始类型。项目回调后重新读取和核对，失败后按原有顺序回滚。`max_models_per_frame` 控制模型之间的等待，无法把一个模型的写入和最终核验拆到多帧。可运行 `godot --headless --script res://tools/benchmarks/model_projection.gd -- graph_restore` 对照正常恢复和应用失败后回滚的耗时及内存采样。
 
