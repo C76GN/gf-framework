@@ -651,7 +651,10 @@ func _validate_path(value: Variant, allow_empty: bool) -> Array:
 		"layout.structured.path"
 	):
 		return []
-	return path.duplicate()
+	# 业务传入的 Array[String] 只约束原始字段。框架后续还会追加整数下标。
+	var segments: Array = []
+	segments.assign(path)
+	return segments
 
 
 ## 路径等价或祖先重叠都在读取数据前拒绝，空单元格不能掩盖错误映射。
@@ -888,16 +891,16 @@ func _append_collection(
 	members.assign(GFVariantData.get_option_array(group, "columns"))
 	var key_column: int = GFVariantData.get_option_int(group, "key_column")
 	var key: String = _text(row_number, key_column) if key_column > 0 else ""
-	var any_value: bool = not key.is_empty()
-	for binding: Dictionary in members:
-		if not _text(
-			row_number,
-			GFVariantData.get_option_int(binding, "column")
-		).is_empty():
-			any_value = true
-	if not any_value:
+	var source_column: int = key_column if not key.is_empty() else 0
+	if source_column == 0:
+		for binding: Dictionary in members:
+			var member_column: int = GFVariantData.get_option_int(binding, "column")
+			if not _text(row_number, member_column).is_empty():
+				source_column = member_column
+				break
+	if source_column == 0:
 		return true
-	var path: Array = GFVariantData.get_option_array(group, "path").duplicate()
+	var path: Array = GFVariantData.get_option_array(group, "path")
 	var map_group: bool = group["kind"] == "map"
 	if map_group and key.is_empty():
 		return _fail(
@@ -905,6 +908,7 @@ func _append_collection(
 			GFDiagnosticMessage.create("config_pipeline.layout.a_map_element_requires_a_non_empty_key", "A map element requires a non-empty key."),
 			_cell_location(row_number, key_column)
 		)
+	var source: Dictionary = _cell_location(row_number, source_column)
 	var collection: Variant = _get_path(record, path)
 	if collection == null:
 		if map_group:
@@ -915,20 +919,16 @@ func _append_collection(
 			record,
 			path,
 			collection,
-			_cell_location(
-				row_number,
-				key_column if map_group else GFVariantData.get_option_int(
-					members[0],
-					"column"
-				)
-			)
+			source
 		):
 			return false
 	if map_group:
 		if not collection is Dictionary:
 			return _fail(
 				"conflicting_layout_container",
-				GFDiagnosticMessage.create("config_pipeline.layout.a_map_path_already_holds_another_value", "A map path already holds another value.")
+				GFDiagnosticMessage.create("config_pipeline.layout.a_map_path_already_holds_another_value", "A map path already holds another value."),
+				source,
+				path
 			)
 		var map_value: Dictionary = collection
 		if map_value.has(key):
@@ -942,7 +942,9 @@ func _append_collection(
 		if not collection is Array:
 			return _fail(
 				"conflicting_layout_container",
-				GFDiagnosticMessage.create("config_pipeline.layout.an_array_path_already_holds_another_value", "An array path already holds another value.")
+				GFDiagnosticMessage.create("config_pipeline.layout.an_array_path_already_holds_another_value", "An array path already holds another value."),
+				source,
+				path
 			)
 		var array_value: Array = collection
 		path.append(array_value.size())
@@ -966,13 +968,7 @@ func _append_collection(
 			record,
 			path,
 			{},
-			_cell_location(
-				row_number,
-				GFVariantData.get_option_int(
-					members[0],
-					"column"
-				)
-			)
+			source
 		):
 			return false
 	if map_group:
@@ -1040,7 +1036,13 @@ func _set_path(
 				path
 			)
 		if final:
-			if present and existing != value:
+			if (
+				present
+				and (
+					typeof(existing) != typeof(value)
+					or existing != value
+				)
+			):
 				return _fail(
 					"conflicting_layout_value",
 					GFDiagnosticMessage.create("config_pipeline.layout.continuation_rows_disagree_on_a_scalar_field", "Continuation rows disagree on a scalar field."),
