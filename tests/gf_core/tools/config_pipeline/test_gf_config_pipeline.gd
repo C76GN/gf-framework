@@ -232,6 +232,285 @@ func test_pipeline_save_database_json_dry_run_reports_artifact_without_writing()
 	)
 
 
+func test_resource_integrity_rejects_lossy_map_keys_before_replacing_outputs() -> void:
+	var root: String = "user://gf_resource_keys_" + GFUuid.generate_v4()
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"demo"
+	source.parse_options = {
+		"layout": {
+			"record_key_column": 1,
+			"columns": [
+				{
+					"column": 1,
+					"path": ["id"],
+				},
+			],
+			"collections": [
+				{
+					"kind": "map",
+					"path": ["items"],
+					"key_column": 2,
+					"columns": [
+						{ "column": 3, "path": [] },
+					],
+				},
+			],
+		},
+	}
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"demo"
+	profile.sources.append(source)
+	var options: Dictionary = { "strict": true, "write_manifest": false }
+	var marker: String = String.chr(0xFEFF)
+	for format: String in [
+		"csv",
+		"xlsx",
+		"reference",
+	]:
+		for extension: String in [
+			"tres",
+			"res",
+			"json",
+		]:
+			var prefix: String = root + format + extension
+			profile.output_path = _track_path(prefix + "." + extension)
+			source.source_path = _write_text(
+				prefix + ".csv",
+				"id,key,value\n1,other,old\n,item,bar\n"
+			)
+			var saved: Dictionary = pipeline.export_profile(profile, options)
+			assert_true(
+				GFVariantData.get_option_bool(saved, "success"),
+				str(saved.get("error"))
+			)
+			var previous: String = FileAccess.get_sha256(profile.output_path)
+			var key: String = marker + "item"
+			if format == "csv":
+				source.source_path = _write_text(
+					prefix + ".csv",
+					"id,key,value\n1," + key + ",foo\n,item,bar\n"
+				)
+			else:
+				var rows: Array[PackedStringArray] = [
+					PackedStringArray(
+						[
+							"id",
+							"key",
+							"value",
+						]
+					),
+					PackedStringArray(
+						[
+							"1",
+							key,
+							"foo",
+						]
+					),
+					PackedStringArray(
+						[
+							"",
+							"item",
+							"bar",
+						]
+					),
+				]
+				var sheet: String = _xlsx_sheet_xml(rows)
+				if format == "reference":
+					sheet = sheet.replace(marker, "&#xFEFF;")
+				source.source_path = _write_xlsx_with_xml_overrides(
+					prefix + ".xlsx",
+					"demo",
+					rows,
+					{ "worksheet": sheet }
+				)
+			for dry: bool in [true, false]:
+				var result: Dictionary = pipeline.export_profile(
+					profile,
+					options.merged({ "dry_run": dry })
+				)
+				assert_eq(
+					GFVariantData.get_option_bool(result, "success"),
+					extension == "json",
+					str(result.get("error"))
+				)
+				if extension != "json":
+					var error: String = str(result.get("error"))
+					assert_string_contains(error, "demo")
+					assert_string_contains(error, "items")
+					assert_string_contains(error, "U+FEFF")
+					assert_false(
+						GFVariantData.get_option_bool(
+							GFVariantData.get_option_dictionary(result, "save_result"),
+							"written"
+						)
+					)
+				if dry or extension != "json":
+					assert_eq(
+						FileAccess.get_sha256(profile.output_path),
+						previous
+					)
+			if extension == "json":
+				var data: Dictionary = _load_json_dictionary(profile.output_path)
+				var json_items: Dictionary = data.tables[0].records[0].items
+				assert_eq(
+					json_items,
+					{ key: "foo", "item": "bar" }
+				)
+			else:
+				var loaded: GFConfigDatabaseResource = _load_database_resource(profile.output_path)
+				var resource_items: Dictionary = loaded.tables[0].records[0].items
+				assert_eq(
+					resource_items,
+					{ "other": "old", "item": "bar" }
+				)
+
+
+class StaleDatabaseSaver extends ResourceFormatSaver:
+	var bytes: PackedByteArray
+	var candidate: String = ""
+
+	func _recognize(resource: Resource) -> bool:
+		return resource is GFConfigDatabaseResource
+
+
+	func _get_recognized_extensions(_resource: Resource) -> PackedStringArray:
+		return PackedStringArray(["tres", "res"])
+
+
+	func _save(
+		_resource: Resource,
+		path: String,
+		_flags: int
+	) -> Error:
+		candidate = path
+		var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+		if file == null:
+			return FileAccess.get_open_error()
+		return OK if file.store_buffer(bytes) else ERR_FILE_CANT_WRITE
+
+
+func test_resource_integrity_checks_actual_candidate_and_keeps_prior_database() -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var database: GFConfigDatabaseResource = GFConfigDatabaseResource.new()
+	var table: GFConfigTableResource = GFConfigTableResource.new()
+	table.table_name = &"items"
+	database.tables.append(table)
+	for extension: String in ["tres", "res"]:
+		var path: String = _track_path("user://gf_bytes_" + GFUuid.generate_v4() + "." + extension)
+		var marker: String = String.chr(0xFEFF)
+		table.records = [
+			{
+				"data": ["a" + marker + "b"],
+			},
+		]
+		var preview: Dictionary = pipeline.save_database(
+			database,
+			path,
+			{ "dry_run": true }
+		)
+		assert_true(GFVariantData.get_option_bool(preview, "success"))
+		assert_false(FileAccess.file_exists(path))
+		var limited: Dictionary = pipeline.save_database(
+			database,
+			path,
+			{
+				"work_limits": { "max_work_units": 1 },
+			}
+		)
+		assert_false(GFVariantData.get_option_bool(limited, "success"))
+		assert_false(FileAccess.file_exists(path))
+		var original: Dictionary = pipeline.save_database(database, path)
+		assert_true(
+			GFVariantData.get_option_bool(original, "success"),
+			str(original.get("error"))
+		)
+		var digest: String = FileAccess.get_sha256(path)
+		table.records[0].data[0] = marker + "x"
+		for dry: bool in [true, false]:
+			var rejected: Dictionary = pipeline.save_database(
+				database,
+				path,
+				{ "dry_run": dry }
+			)
+			assert_false(GFVariantData.get_option_bool(rejected, "success"))
+			assert_eq(
+				FileAccess.get_sha256(path),
+				digest
+			)
+		table.records[0].data[0] = "incoming"
+		table.metadata = {
+			"labels": PackedStringArray(["ok", marker + "text"]),
+		}
+		var metadata_failure: Dictionary = pipeline.save_database(
+			database,
+			path,
+			{ "dry_run": true }
+		)
+		assert_false(GFVariantData.get_option_bool(metadata_failure, "success"))
+		assert_string_contains(
+			str(metadata_failure.get("error")),
+			"labels"
+		)
+		table.metadata.clear()
+		var saver: StaleDatabaseSaver = StaleDatabaseSaver.new()
+		saver.bytes = FileAccess.get_file_as_bytes(path)
+		ResourceSaver.add_resource_format_saver(saver, true)
+		var failed: Dictionary = pipeline.save_database(database, path)
+		ResourceSaver.remove_resource_format_saver(saver)
+		assert_false(saver.candidate.is_empty())
+		assert_ne(saver.candidate, path)
+		assert_false(FileAccess.file_exists(saver.candidate))
+		assert_false(DirAccess.dir_exists_absolute(saver.candidate.get_base_dir()))
+		assert_false(GFVariantData.get_option_bool(failed, "success"))
+		assert_false(GFVariantData.get_option_bool(failed, "written"))
+		assert_eq(
+			GFVariantData.get_option_int(failed, "error_code"),
+			ERR_INVALID_DATA
+		)
+		assert_string_contains(
+			str(failed.get("error")),
+			"data"
+		)
+		assert_eq(
+			FileAccess.get_sha256(path),
+			digest
+		)
+		var preserved: String = _load_database_resource(path).tables[0].records[0].data[0]
+		assert_eq(
+			preserved,
+			"a" + marker + "b"
+		)
+		var folder: String = saver.candidate.get_base_dir()
+		assert_eq(
+			DirAccess.make_dir_absolute(folder),
+			OK
+		)
+		var _occupied: String = _write_text(saver.candidate, "keep")
+		var busy: Dictionary = pipeline.save_database(database, path)
+		assert_false(GFVariantData.get_option_bool(busy, "success"))
+		assert_eq(
+			FileAccess.get_file_as_string(saver.candidate),
+			"keep"
+		)
+		assert_eq(
+			FileAccess.get_sha256(path),
+			digest
+		)
+		assert_eq(
+			DirAccess.remove_absolute(saver.candidate),
+			OK
+		)
+		assert_eq(
+			DirAccess.remove_absolute(folder),
+			OK
+		)
+		var retried: Dictionary = pipeline.save_database(database, path)
+		assert_true(GFVariantData.get_option_bool(retried, "success"))
+		var saved: String = _load_database_resource(path).tables[0].records[0].data[0]
+		assert_eq(saved, "incoming")
+
+
 func test_pipeline_resource_routes_reject_unrecognized_target_extension() -> void:
 	var database: GFConfigDatabaseResource = _build_items_database_from_csv("resource_extension")
 	var output_path: String = _track_path("user://gf_config_pipeline_resource_extension_%d.unknown" % Time.get_ticks_usec())

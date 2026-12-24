@@ -94,6 +94,8 @@
 
 - [命令执行](kernel/messaging/command-history/index.md)在直接发送、历史和序列间共用实例运行检查。等待超时、取消或历史工具释放后，异步命令仍须在停止写入时调用原凭证的 `finish()`，方可释放运行占用。
 
+- [导表资源发布](editor/tools/config-pipeline-targets.md#资源发布校验)会在预检时拒绝以 U+FEFF 开头的原生资源字符串。正式保存先回读暂存数据库，防止不同映射键合并后覆盖旧产物。JSON 仍可保留这些键。
+
 - 全局保存拒绝异步执行、撤销或重做尚未完成的历史。即使两次读取内容相同，交付前也复核版本。
 - 创建和校验任务定义时，模式和完成策略可直接传入 `GFQuestDefinition` 常量。持久化记录仍将两者保存为字符串，恢复时会检查包括身份字段在内的所有键类型。[任务定义](extensions/domain/quest-progress.md)
 - JSON 读取器为零字节文件、空字节数组和空文本返回相同的空内容摘要。空文档仍返回解析失败，不产生额外引擎错误。语法、数值和根类型错误优先于重名报告。
@@ -151,6 +153,8 @@
 
 ### 🔧 API 变动说明 (API Changes)
 
+- `GFConfigPipeline.save_database()` 的 `options` 契约补充了独立保存资源时可选的 `work_limits`。Profile 导出沿用构建会话预算。
+
 - [Project Layout](editor/tools/project-layout-dependencies.md) 分析报告与内嵌图升级为 v3。移除 `dependency_policy.owners`、重复归属、跨归属引用和分组体积诊断。旧配置请移除该字段后重新生成报告。启动预算和移动、删除影响预览保留。
 
 - [AI Developer Kit 12](editor/tools/ai-developer.md) 使用 v8 项目契约，移除 `optional_packages`，旧可选包信息由项目归档。旧策略需先由项目接管，含退役字段的迁移会停止并保留原文。快照 v12 移除框架对业务源码、调用关系、模块依赖和资源归属的分析以及使用情况字段。保留项目意图、安装状态、能力查询、显式验证要求、可选文档检查和供项目工具调用的分词接口。
@@ -182,6 +186,8 @@
 - `GFSpatialCanvas2D` 新增 `resolve_wheel_zoom_target()`，返回输入路由结果和受画布约束的缩放目标。
 
 ### 📘 升级指南 (Migration Guide)
+
+- 发布原生配置资源前，请复查以 U+FEFF 开头的键和值。确需保留时改用 JSON，否则修正源表并重新导出。请为暂存回读预留内存和工作量，临近上限时用完整数据复验正式导出。
 
 - 已有项目继续使用自己的场景、Installer 和装配代码。新创建器不再提供设置写回。升级 Kit 前请核对[快照迁移说明](editor/tools/ai-developer.md#迁移项目契约)，特别是将旧版归属警告升级为失败的消费方。
 

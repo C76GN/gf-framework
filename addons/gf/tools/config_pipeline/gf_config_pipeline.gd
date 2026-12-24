@@ -29,6 +29,11 @@ const _RECOVERY = preload("gf_config_export_recovery.gd")
 ## @api private
 const _STAGING = preload("gf_config_export_staging.gd")
 
+## 资源目标的表示能力和交付校验。
+## [br]
+## @api private
+const _RESOURCE_INTEGRITY = preload("gf_config_resource_integrity.gd")
+
 ## 默认输入格式选择标记。
 ## [br]
 ## @api private
@@ -618,7 +623,7 @@ func make_database_export(database: GFConfigDatabaseResource, options: Dictionar
 	return {}
 
 
-## 保存配置数据库资源。
+## 保存配置数据库资源。原生资源预检会检查已知的字符串表示限制。正式保存还会在交付前回读暂存文件并核对数据库字段。
 ## [br]
 ## @api public
 ## [br]
@@ -630,7 +635,7 @@ func make_database_export(database: GFConfigDatabaseResource, options: Dictionar
 ## [br]
 ## @param options: 保存选项，支持 output_format、include_schema、include_indexes、indent、sort_keys、overwrite_existing、allow_parent_output_path、allow_gf_source_output、allow_unowned_overwrite、dry_run 和 artifact_metadata。
 ## [br]
-## @schema options: Dictionary，可包含 output_format、include_schema、include_indexes、max_depth、max_nodes、max_output_bytes、indent、sort_keys、overwrite_existing、allow_parent_output_path、allow_gf_source_output、allow_unowned_overwrite、dry_run 和 artifact_metadata；allow_parent_output_path 只允许规范化 URI 根内的父级片段，allow_gf_source_output 只放行 res://addons/gf 源码目录保护，三个 JSON 预算会被框架绝对上限约束，allow_unowned_overwrite 仅用于调用方已明确确认现有文件所有权的迁移场景。
+## @schema options: Dictionary，独立保存资源时可用 work_limits 约束校验工作量。可包含 output_format、include_schema、include_indexes、max_depth、max_nodes、max_output_bytes、indent、sort_keys、overwrite_existing、allow_parent_output_path、allow_gf_source_output、allow_unowned_overwrite、dry_run 和 artifact_metadata；allow_parent_output_path 只允许规范化 URI 根内的父级片段，allow_gf_source_output 只放行 res://addons/gf 源码目录保护，三个 JSON 预算会被框架绝对上限约束，allow_unowned_overwrite 仅用于调用方已明确确认现有文件所有权的迁移场景。
 ## [br]
 ## @return: 保存结果。
 ## [br]
@@ -772,6 +777,21 @@ func save_database(
 			GFDiagnosticMessage.get_field(resource_artifact_report, "error"),
 			resource_artifact_report
 		)
+	var budget: GFConfigWorkBudget = GFConfigWorkBudget.from_options(options)
+	var guard: _RESOURCE_INTEGRITY = _RESOURCE_INTEGRITY.new()
+	var native: bool = output_path.get_extension().to_lower() in ["tres", "res"]
+	var issue: Variant = guard.check(
+		database,
+		budget,
+		native
+	)
+	if not GFDiagnosticMessage.raw_text(issue).is_empty():
+		return _resource_failure(
+			output_path,
+			options,
+			ERR_INVALID_DATA,
+			issue
+		)
 	if GFVariantData.get_option_bool(resource_artifact_report, "dry_run"):
 		return _make_save_result(
 			true,
@@ -814,35 +834,75 @@ func save_database(
 		)
 	var owned_database: GFConfigDatabaseResource = owned_database_value
 	owned_database.set_meta(_RESOURCE_ARTIFACT_OWNER_META, _ARTIFACT_OWNER)
-	var save_error: Error = ResourceSaver.save(owned_database, output_path)
-	if save_error == OK and _staging != null:
-		save_error = _staging.bind_resource_uid(GFVariantData.get_option_string(options, "logical_output_path"))
-	if save_error != OK:
-		var failed_artifact_report: Dictionary = _make_resource_artifact_report(
-			output_path,
-			output_format,
-			_GENERATED_ARTIFACT_REPORT_SCRIPT.STATUS_FAILED,
-			save_error,
-			GFDiagnosticMessage.create(
-				"config_pipeline.could_not_save_the_configuration_database",
-				"保存配置数据库失败：%s。",
-				[error_string(save_error)]
-			),
-			options,
-			false,
-			GFVariantData.get_option_bool(resource_artifact_report, "changed")
+	# Godot 以路径生成子资源编号。固定暂存路径以免每次重建都改变编号，拒绝接管已有目录。
+	var candidate: String = output_path
+	var scratch: String = ""
+	if _staging == null:
+		scratch = output_path.get_base_dir().path_join(".gf-" + output_path.get_file().sha256_text().left(24))
+		var create_error: Error = DirAccess.make_dir_absolute(ProjectSettings.globalize_path(scratch))
+		if create_error != OK:
+			return _resource_failure(
+				output_path,
+				options,
+				create_error,
+				GFDiagnosticMessage.create(
+					"config_pipeline.resource_staging_directory",
+					"无法独占配置资源暂存目录 %s，请检查并保留已有文件。",
+					[scratch]
+				)
+			)
+		candidate = scratch.path_join(output_path.get_file())
+	var save_error: Error = ResourceSaver.save(owned_database, candidate)
+	if save_error == OK:
+		if _staging != null:
+			save_error = _staging.bind_resource_uid(GFVariantData.get_option_string(options, "logical_output_path"))
+		elif native:
+			save_error = _preserve_database_uid(output_path, candidate)
+	owned_database = null
+	owned_database_value = null
+	if save_error == OK:
+		var loaded: Resource = ResourceLoader.load(
+			candidate,
+			"",
+			ResourceLoader.CACHE_MODE_IGNORE
 		)
-		return _make_save_result(
-			false,
-			output_path,
-			output_format,
-			save_error,
-			GFDiagnosticMessage.create(
+		if not loaded is GFConfigDatabaseResource or GFVariantData.to_text(loaded.get_meta(_RESOURCE_ARTIFACT_OWNER_META, "")) != _ARTIFACT_OWNER:
+			issue = GFDiagnosticMessage.create(
+				"config_pipeline.resource_readback_mismatch",
+				"配置资源回读内容与原始数据不一致：%s。",
+				[output_path]
+			)
+		else:
+			var loaded_database: GFConfigDatabaseResource = loaded
+			issue = guard.check(
+				database,
+				budget,
+				native,
+				loaded_database
+			)
+		if not GFDiagnosticMessage.raw_text(issue).is_empty():
+			save_error = ERR_INVALID_DATA
+	if save_error == OK and _staging == null:
+		save_error = DirAccess.rename_absolute(
+			ProjectSettings.globalize_path(candidate),
+			ProjectSettings.globalize_path(output_path)
+		)
+	if save_error != OK and FileAccess.file_exists(candidate):
+		var _cleanup_file: Error = DirAccess.remove_absolute(ProjectSettings.globalize_path(candidate))
+	if not scratch.is_empty():
+		var _cleanup_directory: Error = DirAccess.remove_absolute(ProjectSettings.globalize_path(scratch))
+	if save_error != OK:
+		if GFDiagnosticMessage.raw_text(issue).is_empty():
+			issue = GFDiagnosticMessage.create(
 				"config_pipeline.could_not_save_the_configuration_database",
 				"保存配置数据库失败：%s。",
 				[error_string(save_error)]
-			),
-			failed_artifact_report
+			)
+		return _resource_failure(
+			output_path,
+			options,
+			save_error,
+			issue
 		)
 	var saved_artifact_report: Dictionary = _make_resource_artifact_report(
 		output_path,
@@ -2559,6 +2619,50 @@ func _validate_provider_accessor(accessor: String) -> Variant:
 	return ""
 
 
+## 保留原生资源已有的 UID，新项目资源按最终路径取得 UID。
+## [br]
+## @api private
+func _preserve_database_uid(output_path: String, candidate: String) -> Error:
+	var uid: int = ResourceLoader.get_resource_uid(output_path) if FileAccess.file_exists(output_path) else ResourceUID.INVALID_ID
+	if uid == ResourceUID.INVALID_ID and output_path.begins_with("res://"):
+		uid = ResourceUID.create_id_for_path(output_path)
+	if uid == ResourceUID.INVALID_ID:
+		return OK
+	return ResourceSaver.set_uid(
+		ProjectSettings.globalize_path(candidate),
+		uid
+	)
+
+
+## 暂存资源验证失败时，交付报告不能把已有目标标记为已写入。
+## [br]
+## @api private
+func _resource_failure(
+	output_path: String,
+	options: Dictionary,
+	code: Error,
+	issue: Variant
+) -> Dictionary:
+	var report: Dictionary = _make_resource_artifact_report(
+		output_path,
+		_OUTPUT_FORMAT_RESOURCE,
+		_GENERATED_ARTIFACT_REPORT_SCRIPT.STATUS_FAILED,
+		code,
+		issue,
+		options,
+		false,
+		false
+	)
+	return _make_save_result(
+		false,
+		output_path,
+		_OUTPUT_FORMAT_RESOURCE,
+		code,
+		issue,
+		report
+	)
+
+
 ## 在写入前以文件存在性判定 NEW 或 CHANGED，关闭覆盖时返回 SKIPPED；written 始终为假，changed 表示待处理变化而非已写入。
 ## [br]
 ## @api private
@@ -2957,11 +3061,17 @@ func _export_one(
 			{},
 			GFVariantData.get_option_dictionary(conflict, "transaction_result")
 		)
+	var publication_budget: GFConfigWorkBudget = null
+	if _EXPORT_PATHS.database_format(output_path, save_options) == _OUTPUT_FORMAT_RESOURCE:
+		publication_budget = GFConfigWorkBudget.from_options(build_options)
+		save_options["work_budget"] = publication_budget
 	var save_preflight_result: Dictionary = save_database(
 		database,
 		output_path,
 		_make_dry_run_options(save_options)
 	)
+	if publication_budget != null:
+		build_result["budget_report"] = publication_budget.get_report()
 	if not GFVariantData.get_option_bool(save_preflight_result, "success"):
 		return _make_profile_export_result(
 			false,
@@ -3149,6 +3259,8 @@ func _export_one(
 		database_file,
 		save_options
 	)
+	if publication_budget != null:
+		build_result["budget_report"] = publication_budget.get_report()
 	if (
 		GFVariantData.get_option_bool(save_result, "success")
 		and not access_output_path.is_empty()
