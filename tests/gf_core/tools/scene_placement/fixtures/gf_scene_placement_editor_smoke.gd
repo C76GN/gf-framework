@@ -60,6 +60,9 @@ var _asset_lifecycle_failures: PackedStringArray = PackedStringArray()
 # --- Godot 生命周期方法 ---
 
 func _enter_tree() -> void:
+	if DisplayServer.get_name() == "headless":
+		# 4.8 的无窗口编辑器初始根窗口只有 64×64。固定验收画布，仍按容器实际边界检查布局。
+		get_tree().root.size = Vector2i(1280, 800)
 	_deadline = Time.get_ticks_msec() + _DEADLINE_MSEC
 	Engine.set_meta(_CANARY_KEY, 0)
 	var connect_error: int = get_tree().process_frame.connect(_on_frame)
@@ -233,8 +236,12 @@ func _check_asset_workbench() -> void:
 	await get_tree().process_frame
 	_results["asset_browser_page_size"] = str(_asset_workbench.size)
 	_results["asset_browser_page_minimum"] = str(_asset_workbench.get_combined_minimum_size())
+	var surface: Rect2 = EditorInterface.get_base_control().get_global_rect()
+	var workbench: Rect2 = _asset_host.get_global_rect()
+	_results["editor_surface"] = str(surface)
+	_results["asset_browser_host"] = str(workbench)
 	if not _require(
-		_asset_host.get_global_rect().end.y <= EditorInterface.get_base_control().size.y,
+		workbench.position.y >= surface.position.y and workbench.end.y <= surface.end.y,
 		"The resource workbench minimum height escaped the available editor surface."
 	):
 		return
@@ -1786,6 +1793,29 @@ func _surface_pointer() -> void:
 			"preview_visible"
 		),
 		"The real editor collision world did not yield a visible surface candidate."
+	):
+		return
+
+	# 复用的结果对象在未命中时保留旧值。把相机转离地面，确认光标清除后可再次命中。
+	var original_view: Transform3D = _camera.global_transform
+	_camera.rotate_object_local(Vector3.RIGHT, PI)
+	var _miss: int = _placement_plugin.process_pointer(_camera, move)
+	_camera.global_transform = original_view
+	if not _require(
+		not _bool(
+			_placement_plugin.get_snapshot(),
+			"preview_visible"
+		),
+		"A missed surface query reused the preceding hit."
+	):
+		return
+	var _hit: int = _placement_plugin.process_pointer(_camera, move)
+	if not _require(
+		_bool(
+			_placement_plugin.get_snapshot(),
+			"preview_visible"
+		),
+		"Surface picking did not recover after a miss."
 	):
 		return
 	var before: int = _parent.get_child_count()
