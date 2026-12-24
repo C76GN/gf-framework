@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "9c2c8569fa942944aeb7e810466912bd0ea5cda84990c4553ecde4236f2e3583",
+  "source_digest": "893636146b1598ff5e8e35e2fc21bbe6ce75743190db38aea1592facb8254991",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -23791,6 +23791,13 @@
         },
         {
           "kind": "var",
+          "name": "fuzzy_completion_enabled",
+          "signature": "var fuzzy_completion_enabled: bool = false",
+          "summary": "按 Tab 找不到命令前缀时，是否显示最多八个模糊候选。模糊候选不会改写输入或执行命令。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
           "name": "debug_only",
           "signature": "var debug_only: bool = true",
           "summary": "是否只在 debug 构建中创建控制台 GUI。发布构建需要显式关闭此项才会创建控制台。",
@@ -30299,7 +30306,7 @@
           "kind": "func",
           "name": "get_window_mode",
           "signature": "func get_window_mode() -> DisplayServer.WindowMode",
-          "summary": "获取窗口模式设置。",
+          "summary": "获取已保存的窗口模式偏好。系统快捷键可以临时改变实际模式。",
           "visibility": "public"
         },
         {
@@ -30311,9 +30318,16 @@
         },
         {
           "kind": "func",
+          "name": "capture_window_mode",
+          "signature": "func capture_window_mode() -> void",
+          "summary": "将当前窗口的实际模式记为偏好，供项目在系统切换完成后显式调用。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "toggle_fullscreen",
           "signature": "func toggle_fullscreen() -> void",
-          "summary": "切换全屏状态。",
+          "summary": "从主窗口实际模式切换全屏。普通全屏和独占全屏均切回窗口模式。",
           "visibility": "public"
         },
         {

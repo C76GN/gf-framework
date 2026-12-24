@@ -11,6 +11,7 @@ const _REGISTRY_SCRIPT = preload("res://addons/gf/kernel/editor/gf_editor_contri
 const _WORKSPACE_SCRIPT = preload("res://addons/gf/kernel/editor/gf_editor_workspace_dock.gd")
 const _MANIFEST: String = "res://addons/gf/tools/config_pipeline/editor/gf_editor_contributions.json"
 const _CONFIG_DOCK_SCRIPT = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_workbench_dock.gd")
+const _CONFIG_SESSION_SCRIPT = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_workbench_session.gd")
 const _PRESET_SCRIPT = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_workbench_preset.gd")
 
 
@@ -243,11 +244,10 @@ func _run_recovery_refresh(
 	docks: Array[Dictionary],
 	page_id: String
 ) -> bool:
-	const Session = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_workbench_session.gd")
 	const Commit = preload("res://tests/gf_core/tools/config_pipeline/fixtures/project_export_commit.gd")
 	var context: GFEditorToolContext = GFEditorToolContext.from_plugin(self)
 	var dock: _CONFIG_DOCK_SCRIPT = _find_config_dock(workspace)
-	var session: Session = dock.get("_session")
+	var session: _CONFIG_SESSION_SCRIPT = dock.get("_session")
 	var source_path: String = "user://refresh.csv"
 	var csv: FileAccess = FileAccess.open(source_path, FileAccess.WRITE)
 	var _saved: bool = csv.store_string("id:int!,name:string\n1,Sword\n")

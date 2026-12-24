@@ -334,7 +334,16 @@ func _handle_mouse_motion(event: InputEventMouseMotion) -> bool:
 ## @api private
 ## [br]
 func _handle_screen_touch(event: InputEventScreenTouch) -> bool:
-	if event.pressed:
+	if event.pressed and event.long_press:
+		# 平台可重发最初按下的位置。长按只更新语义，不回退已移动的触点。
+		if not _active_pointers.has(event.index):
+			return false
+		_update_pointer_snapshot(
+			_active_pointers,
+			event,
+			&"touch_long_press"
+		)
+	elif event.pressed:
 		_start_pointer(
 			event.index,
 			event.position,

@@ -34,6 +34,7 @@
 | 方法 | [`set_window_mode`](#member-gfdisplaysettingsutility-methods-set_window_mode) | `func set_window_mode(mode: DisplayServer.WindowMode) -> void:` |
 | 方法 | [`get_window_mode`](#member-gfdisplaysettingsutility-methods-get_window_mode) | `func get_window_mode() -> DisplayServer.WindowMode:` |
 | 方法 | [`set_fullscreen`](#member-gfdisplaysettingsutility-methods-set_fullscreen) | `func set_fullscreen(enabled: bool) -> void:` |
+| 方法 | [`capture_window_mode`](#member-gfdisplaysettingsutility-methods-capture_window_mode) | `func capture_window_mode() -> void:` |
 | 方法 | [`toggle_fullscreen`](#member-gfdisplaysettingsutility-methods-toggle_fullscreen) | `func toggle_fullscreen() -> void:` |
 | 方法 | [`apply_window_mode`](#member-gfdisplaysettingsutility-methods-apply_window_mode) | `func apply_window_mode() -> void:` |
 | 方法 | [`set_window_size`](#member-gfdisplaysettingsutility-methods-set_window_size) | `func set_window_size(size: Vector2i) -> void:` |
@@ -287,12 +288,13 @@ func set_window_mode(mode: DisplayServer.WindowMode) -> void:
 ### `get_window_mode`
 
 - API：`public`
+- 首次版本：`1.18.0`
 
 ```gdscript
 func get_window_mode() -> DisplayServer.WindowMode:
 ```
 
-获取窗口模式设置。
+获取已保存的窗口模式偏好。系统快捷键可以临时改变实际模式。
 
 返回：窗口模式。
 
@@ -314,17 +316,31 @@ func set_fullscreen(enabled: bool) -> void:
 |---|---|
 | `enabled` | true 时切换到全屏，false 时切回窗口模式。 |
 
+<a id="member-gfdisplaysettingsutility-methods-capture_window_mode"></a>
+
+### `capture_window_mode`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func capture_window_mode() -> void:
+```
+
+将当前窗口的实际模式记为偏好，供项目在系统切换完成后显式调用。 最小化属于临时状态。窗口化时一并记录有效的窗口尺寸，且不重新应用窗口设置。
+
 <a id="member-gfdisplaysettingsutility-methods-toggle_fullscreen"></a>
 
 ### `toggle_fullscreen`
 
 - API：`public`
+- 首次版本：`1.18.0`
 
 ```gdscript
 func toggle_fullscreen() -> void:
 ```
 
-切换全屏状态。
+从主窗口实际模式切换全屏。普通全屏和独占全屏均切回窗口模式。
 
 <a id="member-gfdisplaysettingsutility-methods-apply_window_mode"></a>
 

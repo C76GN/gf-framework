@@ -2960,6 +2960,24 @@ func test_resource_path_editor_prefers_uid_paths_for_saved_resources() -> void:
 	)
 
 
+func test_resource_path_editor_rejects_incompatible_cached_types_for_path_and_uid() -> void:
+	var script_path: String = "res://addons/gf/kernel/core/gf_path_tools.gd"
+	var script_resource: Resource = load(script_path)
+	var uid_path: String = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_stable_resource_path(script_resource, true)
+	for path: String in [script_path, uid_path]:
+		var status: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(path, "Texture2D")
+		assert_false(GFVariantData.get_option_bool(status, "valid"))
+		assert_eq(
+			GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resolved_resource_path(path, "Texture2D"),
+			""
+		)
+		assert_null(GF_RESOURCE_PATH_EDITOR_PROPERTY.load_resource_from_path(path, "Texture2D"))
+		assert_same(
+			GF_RESOURCE_PATH_EDITOR_PROPERTY.load_resource_from_path(path, "Script"),
+			script_resource
+		)
+
+
 func test_resource_path_editor_reports_invalid_resource_paths() -> void:
 	var missing_path: String = "res://tests/gf_core/kernel/editor/missing_resource_path_fixture.tres"
 	var missing_status: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(missing_path, "Resource")

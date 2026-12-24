@@ -1163,6 +1163,7 @@ func _input_event_to_dictionary(event: InputEvent) -> Dictionary:
 	elif event is InputEventScreenTouch:
 		var screen_touch: InputEventScreenTouch = event
 		result["pressed"] = screen_touch.pressed
+		result["long_press"] = screen_touch.long_press
 		result["index"] = screen_touch.index
 	elif event is InputEventAction:
 		var action_event: InputEventAction = event

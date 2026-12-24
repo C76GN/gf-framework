@@ -3168,6 +3168,8 @@ func _wheel_zoom_multiplier(event: InputEventMouseButton) -> float:
 func _handle_screen_touch_input(event: InputEventScreenTouch) -> InputDisposition:
 	if not _input_policy.touch_enabled:
 		return InputDisposition.IGNORED
+	if event.pressed and event.long_press:
+		return InputDisposition.IGNORED
 	if (_input_policy.touch_primary_behavior == GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.NONE and not _has_raw_touch_multi_behavior()):
 		return InputDisposition.IGNORED
 	var tracked: bool = _gesture_tracks_pointer(event.index)

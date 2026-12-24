@@ -2,6 +2,7 @@
 extends GutTest
 
 const GF_ASSET_BROWSER_MODEL_SCRIPT = preload("res://addons/gf/tools/asset_browser/gf_asset_browser_model.gd")
+const PAGE_QUERY_SCRIPT = preload("res://addons/gf/tools/asset_browser/gf_asset_browser_page_query.gd")
 
 
 class ReentrantSubmitRenderer extends GFThumbnailRenderer:
@@ -1029,7 +1030,6 @@ func test_query_filters_fail_closed_and_dispose_is_terminal_for_writes() -> void
 
 
 func test_incremental_pages_match_sync_results_and_respect_item_budget() -> void:
-	const PAGE_QUERY_SCRIPT = preload("res://addons/gf/tools/asset_browser/gf_asset_browser_page_query.gd")
 	var catalog: GFAssetCatalog = GFAssetCatalog.new()
 	for index: int in range(120):
 		catalog.entries.append(
@@ -1093,7 +1093,6 @@ func test_incremental_pages_match_sync_results_and_respect_item_budget() -> void
 
 ## 同一搜索文字切换排序预设会撤销旧任务，新任务分页与同步目录保持相同顺序。
 func test_rank_preset_changes_query_generation_and_page_order() -> void:
-	const PAGE_QUERY_SCRIPT = preload("res://addons/gf/tools/asset_browser/gf_asset_browser_page_query.gd")
 	var model: GF_ASSET_BROWSER_MODEL_SCRIPT = GF_ASSET_BROWSER_MODEL_SCRIPT.new()
 	var catalog: GFAssetCatalog = _make_catalog(
 		[
@@ -1188,7 +1187,6 @@ func test_rank_preset_changes_query_generation_and_page_order() -> void:
 
 
 func test_incremental_queries_cancel_on_generation_disposal_and_explicit_cancel() -> void:
-	const PAGE_QUERY_SCRIPT = preload("res://addons/gf/tools/asset_browser/gf_asset_browser_page_query.gd")
 	for mutation: String in [
 		"query",
 		"catalog",
@@ -1226,7 +1224,6 @@ func test_incremental_queries_cancel_on_generation_disposal_and_explicit_cancel(
 
 
 func test_active_query_workers_cancel_during_scoring_sorting_and_owner_revocation() -> void:
-	const PAGE_QUERY_SCRIPT = preload("res://addons/gf/tools/asset_browser/gf_asset_browser_page_query.gd")
 	var catalog: GFAssetCatalog = GFAssetCatalog.new()
 	for index: int in range(2048):
 		catalog.entries.append(

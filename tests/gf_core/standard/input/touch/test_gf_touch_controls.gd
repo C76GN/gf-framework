@@ -164,6 +164,25 @@ func test_pointer_capture_rejects_inactive_sentinel() -> void:
 	)
 
 
+func test_long_press_does_not_recapture_a_released_control() -> void:
+	var button: GFTouchButton = GFTouchButton.new()
+	var joystick: GFTouchJoystick = GFTouchJoystick.new()
+	add_child_autofree(button)
+	add_child_autofree(joystick)
+	var held: InputEventScreenTouch = _make_touch_event(
+		42,
+		true,
+		Vector2.ZERO
+	)
+	button._handle_touch(held)
+	button.release()
+	held.long_press = true
+	button._handle_touch(held)
+	assert_false(button.is_touch_active())
+	joystick._handle_touch(held)
+	assert_false(joystick.is_touch_active())
+
+
 func test_touch_controls_share_base_touch_capture_state() -> void:
 	var button: GFTouchButton = GFTouchButton.new()
 	add_child_autofree(button)

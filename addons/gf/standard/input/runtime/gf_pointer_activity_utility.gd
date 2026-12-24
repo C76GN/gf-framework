@@ -361,6 +361,8 @@ func _handle_mouse_motion(event: InputEventMouseMotion) -> bool:
 ## @api private
 ## [br]
 func _handle_screen_touch(event: InputEventScreenTouch) -> bool:
+	if event.pressed and event.long_press:
+		return is_pointer_pressed and active_pointer_id == event.index
 	if event.pressed:
 		if active_pointer_id != -1 and active_pointer_id != event.index:
 			return false

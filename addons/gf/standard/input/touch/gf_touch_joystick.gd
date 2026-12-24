@@ -426,6 +426,8 @@ func release() -> void:
 ## @api private
 ## [br]
 func _handle_touch(event: InputEventScreenTouch) -> void:
+	if event.pressed and event.long_press:
+		return
 	var global_pos: Vector2 = _screen_to_global_position(event.position)
 	var local_pos: Vector2 = to_local(global_pos)
 	if event.pressed:

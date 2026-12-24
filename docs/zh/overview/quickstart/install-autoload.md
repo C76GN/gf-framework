@@ -4,6 +4,12 @@ GF 13 要求 Godot 4.8 或更新版本。编辑器与导出模板必须使用相
 
 从 [GitHub Releases](https://github.com/C76GN/gf-framework/releases) 选择所需版本。新工程可直接在 Godot 项目管理器导入 [GF Starter](../../editor/tools/project-bootstrap.md) 的 `gf-starter-<version>.zip`。
 
+## 从 Godot 4.7 迁移
+
+在工程副本里安装相同版本的编辑器和导出模板，重新导入资源。检查[全屏快捷键和窗口偏好](../../standard/utilities/runtime/settings-ui-scene/settings-display/display-application.md)、[触摸长按](../../standard/input-flow/input-assist/input-buffer-pointer-drag/pointer-activity.md)及编辑器停靠面板。自定义主屏工具按 Godot 4.8 的 EditorDock 迁移。以脚本类名调用 `ClassDB.can_instantiate()` 的项目请改用全局脚本类索引。
+
+新建的 Forward+ 项目默认启用多次反弹环境遮蔽，使用 SSAO 或 AO 贴图时请与旧工程对照暗部显示。需要自定义 Android 构建时，在副本中重新生成 Gradle 模板，把应用类和资源迁入 `android/build/dataLib/src/main`。更多差异见 [Godot 4.8 迁移指南](https://docs.godotengine.org/en/4.8/tutorials/migrating/upgrading_to_godot_4.8.html)。
+
 ## 在已有工程中安装插件
 
 已有工程使用下表的插件安装包，解压到项目根目录，与 `project.godot` 同一级。

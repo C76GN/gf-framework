@@ -131,6 +131,38 @@ func test_pointer_activity_ignores_non_primary_mouse_button() -> void:
 	assert_false(utility.is_pointer_pressed, "忽略事件不应改变按压状态。")
 
 
+func test_long_press_preserves_drag_and_only_one_press_is_dispatched() -> void:
+	var utility: GFPointerActivityUtility = GFPointerActivityUtility.new()
+	watch_signals(utility)
+	var touch: InputEventScreenTouch = InputEventScreenTouch.new()
+	touch.index = 4
+	touch.pressed = true
+	touch.long_press = true
+	assert_false(utility.handle_input_event(touch))
+	touch.long_press = false
+	assert_true(utility.handle_input_event(touch))
+	var drag: InputEventScreenDrag = InputEventScreenDrag.new()
+	drag.index = 4
+	drag.position = Vector2(64, 32)
+	assert_true(utility.handle_input_event(drag))
+	touch.position = Vector2(1, 1)
+	touch.long_press = true
+	assert_true(utility.handle_input_event(touch))
+	assert_eq(utility.press_position, Vector2.ZERO)
+	assert_eq(utility.last_position, drag.position)
+	assert_true(utility.is_pointer_dragging)
+	assert_signal_emit_count(
+		utility,
+		"pointer_pressed",
+		1
+	)
+	touch.pressed = false
+	touch.canceled = true
+	assert_true(utility.handle_input_event(touch))
+	assert_false(utility.is_pointer_dragging)
+	assert_false(utility.is_pointer_pressed)
+
+
 func test_pointer_activity_tracks_single_touch_pointer() -> void:
 	var utility: GFPointerActivityUtility = GFPointerActivityUtility.new()
 	var first_touch: InputEventScreenTouch = InputEventScreenTouch.new()

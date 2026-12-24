@@ -6,7 +6,7 @@
 
 | 类别 | 类 | 成员 | 方法 |
 |---|---:|---:|---:|
-| [运行时服务](#category-runtime_service) | 209 | 3616 | 2481 |
+| [运行时服务](#category-runtime_service) | 209 | 3618 | 2482 |
 | [协议与扩展点](#category-protocol) | 32 | 386 | 313 |
 | [资源定义](#category-resource_definition) | 124 | 1611 | 808 |
 | [运行时句柄](#category-runtime_handle) | 69 | 1045 | 699 |

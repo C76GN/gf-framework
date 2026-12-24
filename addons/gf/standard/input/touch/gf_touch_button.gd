@@ -250,6 +250,8 @@ func release() -> void:
 ## @api private
 ## [br]
 func _handle_touch(event: InputEventScreenTouch) -> void:
+	if event.pressed and event.long_press:
+		return
 	var local_pos: Vector2 = to_local(_screen_to_global_position(event.position))
 	if event.pressed:
 		if not is_touch_active() and local_pos.length() <= radius:

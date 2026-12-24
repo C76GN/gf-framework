@@ -2,6 +2,20 @@
 extends GutTest
 
 
+func test_long_press_is_not_a_second_action_but_release_still_matches() -> void:
+	var binding: GFInputBinding = GFInputBinding.new()
+	binding.input_event = InputEventScreenTouch.new()
+	var touch: InputEventScreenTouch = InputEventScreenTouch.new()
+	touch.pressed = true
+	touch.double_tap = true
+	assert_true(binding.matches_event(touch))
+	touch.double_tap = false
+	touch.long_press = true
+	assert_false(binding.matches_event(touch))
+	touch.pressed = false
+	assert_true(binding.matches_event(touch))
+
+
 func test_duplicate_binding_copies_fields_without_aliasing() -> void:
 	var orig: GFInputBinding = GFInputBinding.new()
 	var key: InputEventKey = InputEventKey.new()

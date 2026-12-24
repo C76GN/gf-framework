@@ -85,6 +85,9 @@
 
 ### 🐛 Bug 修复 (Fixed)
 
+- [全屏切换](standard/utilities/runtime/settings-ui-scene/settings-display/display-application.md)按主窗口实际模式判断方向。移动端[长按](standard/input-flow/input-assist/input-buffer-pointer-drag/pointer-activity.md)保留触摸起点和拖动状态，不再重复触发按下。
+- 资源路径编辑器在加载前过滤明确不兼容的原生类型，包括 UID 引用。[场景放置](editor/tools/scene-placement.md)的连续表面拾取复用物理查询对象，未命中时清除预览。
+
 - [严格 XLSX 导入](editor/tools/config-pipeline-layout.md#xlsx-sheet-identity)在预检和导出时拒绝根元素外的字符引用和多余的 U+FEFF，报告具体部件并保留已有产物。仅在部件开头识别 UTF-8 BOM。
 - [严格 XLSX 导入](editor/tools/config-pipeline-layout.md)在原格拒绝错误值标签、无可读缓存的公式和错误缓存，保留真空白与样式空格的默认值语义。
 
@@ -152,6 +155,8 @@
 - 对象池支持同一节点同时作为挂载父节点和借用接收方，修复了重复连接 `tree_exiting` 的引擎报错。该节点在交付前离树时，请求以 `parent_lost` 取消。
 
 ### 🔧 API 变动说明 (API Changes)
+
+- 新增 `GFDisplaySettingsUtility.capture_window_mode()`，供项目显式记住系统切换后的窗口模式。[控制台](standard/utilities/runtime/debug-observability/developer-console/command-registration.md)可以通过 `fuzzy_completion_enabled` 开启 Tab 模糊提示，默认关闭。
 
 - `GFConfigPipeline.save_database()` 的 `options` 契约补充了独立保存资源时可选的 `work_limits`。Profile 导出沿用构建会话预算。
 

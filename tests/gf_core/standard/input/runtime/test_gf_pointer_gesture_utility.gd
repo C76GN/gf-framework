@@ -9,6 +9,58 @@ const _GF_POINTER_GESTURE_UTILITY_SCRIPT = preload("res://addons/gf/standard/inp
 
 # --- 测试方法 ---
 
+func test_long_press_keeps_the_tracked_position_and_does_not_invent_a_pointer() -> void:
+	var utility: Object = _make_utility()
+	watch_signals(utility)
+	var touch: InputEventScreenTouch = _make_touch_event(
+		3,
+		true,
+		Vector2(10, 10)
+	)
+	touch.long_press = true
+	assert_false(_handle_input_event(utility, touch))
+	assert_eq(
+		_get_active_pointer_count(utility),
+		0
+	)
+	touch.long_press = false
+	assert_true(_handle_input_event(utility, touch))
+	var drag: InputEventScreenDrag = InputEventScreenDrag.new()
+	drag.index = 3
+	drag.position = Vector2(40, 30)
+	assert_true(_handle_input_event(utility, drag))
+	touch.long_press = true
+	assert_true(_handle_input_event(utility, touch))
+	var snapshot: Dictionary = _get_gesture_snapshot(utility)
+	assert_eq(
+		GFVariantData.get_option_string_name(snapshot, "source"),
+		&"touch_long_press"
+	)
+	assert_eq(
+		GFVariantData.get_option_vector2(snapshot, "center"),
+		drag.position
+	)
+	assert_eq(
+		GFVariantData.get_option_vector2(snapshot, "pan_delta"),
+		Vector2.ZERO
+	)
+	assert_eq(
+		_get_active_pointer_count(utility),
+		1
+	)
+	touch.pressed = false
+	assert_true(_handle_input_event(utility, touch))
+	assert_eq(
+		_get_active_pointer_count(utility),
+		0
+	)
+	assert_signal_emit_count(
+		utility,
+		"gesture_ended",
+		1
+	)
+
+
 func test_pointer_gesture_tracks_single_pointer_pan() -> void:
 	var utility: Object = _make_utility()
 	watch_signals(utility)

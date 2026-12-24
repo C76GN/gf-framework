@@ -165,6 +165,9 @@ func matches_event(event: InputEvent) -> bool:
 	if input_event is InputEventScreenTouch and event is InputEventScreenTouch:
 		var template_touch: InputEventScreenTouch = input_event
 		var runtime_touch: InputEventScreenTouch = event
+		# 长按由手势层报告。抬起也可能携带 long_press，必须允许它结束动作。
+		if runtime_touch.pressed and runtime_touch.long_press:
+			return false
 		return (not match_touch_index or template_touch.index == runtime_touch.index)
 
 	return input_event.is_match(event, true)
