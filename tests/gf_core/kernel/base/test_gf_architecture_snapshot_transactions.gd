@@ -961,6 +961,10 @@ class BalanceModel extends GFModel:
 class MutatingGraphModel extends BalanceModel:
 	var fail_once: bool = true
 
+	func get_snapshot_source() -> Dictionary:
+		return super.get_snapshot_source()
+
+
 	func from_dict(data: Dictionary) -> void:
 		if fail_once:
 			fail_once = false
@@ -1392,6 +1396,195 @@ func _assert_block_aliases(items: Array, source: Array) -> void:
 			source[256]
 		)
 	)
+
+
+func test_graph_rows_keep_their_aliases_and_never_borrow_another_input_row() -> void:
+	for kind: String in [
+		"typed_dict",
+		"array",
+		"packed",
+	]:
+		var architecture: GFArchitecture = GFArchitecture.new()
+		var model: MutatingGraphModel = MutatingGraphModel.new()
+		assert_true(await architecture.register_model_instance(model))
+		var original: Array = _equal_graph_rows(kind)
+		var target: Array = _equal_graph_rows(kind)
+		model.accounts = {
+			"table": {
+				&"x": [1],
+			},
+			"rows": original,
+		}
+		var state: Dictionary = {
+			"balance": {
+				"table": {
+					&"y": [2],
+				},
+				"rows": target,
+			},
+		}
+		var capture: Dictionary = await architecture.get_all_models_state_async()
+		if not GFVariantData.get_option_bool(capture, "ok"):
+			fail_test(kind + " capture " + str(capture))
+			architecture.dispose()
+			continue
+		var captured: Array = capture["snapshot"]["balance"]["rows"]
+		assert_eq(
+			_graph_row_error(
+				captured,
+				original,
+				target
+			),
+			"",
+			kind + " capture"
+		)
+
+		# 第一次应用会原地修改状态并失败，第二次从修复后的状态恢复。
+		var rollback: Dictionary = await architecture.restore_all_models_state_async(state)
+		assert_false(GFVariantData.get_option_bool(rollback, "ok"))
+		assert_true(GFVariantData.get_option_bool(rollback, "rolled_back"))
+		var repaired: Array = model.accounts["rows"]
+		_check_graph_row_isolation(
+			repaired,
+			original,
+			target,
+			kind + " rollback"
+		)
+		var applied: Dictionary = architecture.restore_all_models_state(state)
+		assert_true(GFVariantData.get_option_bool(applied, "ok"))
+		var restored: Array = model.accounts["rows"]
+		_check_graph_row_isolation(
+			restored,
+			target,
+			repaired,
+			kind + " restore"
+		)
+		assert_eq(
+			_graph_row_error(
+				restored,
+				target,
+				original
+			),
+			"",
+			kind + " original"
+		)
+		assert_eq(
+			original,
+			_equal_graph_rows(kind)
+		)
+		assert_eq(
+			target,
+			_equal_graph_rows(kind)
+		)
+		architecture.dispose()
+
+
+func _equal_graph_rows(kind: String) -> Array:
+	var rows: Array = []
+	for _index: int in 273:
+		match kind:
+			"typed_dict":
+				var fields: Dictionary[String, int] = { "one": 1 }
+				rows.append(fields)
+			"array":
+				rows.append([7])
+			"packed":
+				rows.append(PackedInt32Array([7]))
+	# 跨越紧凑存储和分块的边界，并保留有意共享的引用。
+	for index: int in [
+		0,
+		15,
+		16,
+		17,
+		255,
+		256,
+		257,
+		272,
+	]:
+		rows.append(rows[index])
+	return rows
+
+
+func _check_graph_row_isolation(
+	rows: Array,
+	source: Array,
+	other: Array,
+	label: String
+) -> void:
+	assert_eq(
+		_graph_row_error(
+			rows,
+			source,
+			other
+		),
+		"",
+		label
+	)
+	assert_eq(
+		rows,
+		source,
+		label
+	)
+	# 只改动外层副本，通过两个非首行的等值反例验证检查器本身。
+	var broken: Array = rows.duplicate()
+	broken[271] = source[270]
+	assert_string_contains(
+		_graph_row_error(
+			broken,
+			source,
+			other
+		),
+		"input"
+	)
+	broken[271] = other[270]
+	assert_string_contains(
+		_graph_row_error(
+			broken,
+			source,
+			other
+		),
+		"input"
+	)
+	broken[271] = rows[270]
+	assert_string_contains(
+		_graph_row_error(
+			broken,
+			source,
+			other
+		),
+		"sharing"
+	)
+
+
+# 有界夹具逐对核对别名关系。大样本性能基准不承担这部分平方级检查。
+func _graph_row_error(
+	rows: Array,
+	source: Array,
+	other: Array
+) -> String:
+	if rows.size() != source.size() or rows.size() != other.size():
+		return "row count"
+	if is_same(rows, source) or is_same(rows, other):
+		return "input root"
+	for i: int in rows.size():
+		var row: Variant = rows[i]
+		for j: int in rows.size():
+			var expected: Variant = source[j]
+			var second: Variant = other[j]
+			if is_same(row, expected) or is_same(row, second):
+				return "input " + str(j) + " at " + str(i)
+			if j >= i:
+				continue
+			var shared: bool = is_same(
+				source[i],
+				expected
+			)
+			if is_same(
+				row,
+				rows[j]
+			) != shared:
+				return "sharing " + str(j) + " at " + str(i)
+	return ""
 
 
 func test_graph_restore_detaches_typed_edges_and_rolls_back_after_in_place_mutation() -> void:
