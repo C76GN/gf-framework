@@ -160,13 +160,13 @@ func _validate_options(options: Dictionary) -> bool:
 				)
 			)
 	var orientation: Variant = _layout.get("orientation", "rows")
-	if orientation != "rows" and orientation != "columns":
+	if orientation not in ["rows", "columns"]:
 		return _fail(
 			"invalid_layout_orientation",
 			GFDiagnosticMessage.create("config_pipeline.layout.layout_orientation_must_be_rows_or_columns", "Layout orientation must be rows or columns.")
 		)
 	var blank_rows: Variant = _layout.get("blank_rows", "reject")
-	if blank_rows != "reject" and blank_rows != "skip":
+	if blank_rows not in ["reject", "skip"]:
 		return _fail(
 			"invalid_layout_blank_rows",
 			GFDiagnosticMessage.create("config_pipeline.layout.layout_blank_rows_must_be_reject_or_skip", "Layout blank_rows must be reject or skip.")
@@ -412,6 +412,11 @@ func _expand_merged_headers(ranges: Array[Dictionary]) -> bool:
 ## [br]
 ## @api private
 func _compile_bindings() -> bool:
+	# 完整校验后一起提交列归属和绑定，避免后续把缺失的绑定当作空映射。
+	var claimed: Dictionary = {}
+	var ignored_columns: Dictionary = {}
+	var groups: Array[Dictionary] = []
+	var bindings: Array[Dictionary] = []
 	var ignored_value: Variant = _layout.get("ignored_columns", [])
 	if not ignored_value is Array:
 		return _fail(
@@ -420,9 +425,9 @@ func _compile_bindings() -> bool:
 		)
 	var ignored: Array = ignored_value
 	for column: Variant in ignored:
-		if not _claim_column(column):
+		if not _claim_column(column, claimed):
 			return false
-		_ignored_columns[column] = true
+		ignored_columns[column] = true
 	var collections_value: Variant = _layout.get("collections", [])
 	if not collections_value is Array:
 		return _fail(
@@ -448,7 +453,7 @@ func _compile_bindings() -> bool:
 		):
 			return false
 		var kind: Variant = group.get("kind")
-		if kind != "array" and kind != "map":
+		if kind not in ["array", "map"]:
 			return _fail(
 				"invalid_layout_collection",
 				GFDiagnosticMessage.create("config_pipeline.layout.collection_kind_must_be_array_or_map", "Collection kind must be array or map.")
@@ -457,26 +462,33 @@ func _compile_bindings() -> bool:
 			group.get("path"),
 			false
 		)
-		if not _failure.is_empty():
+		if not _failure.is_empty() or not _budget.is_ok():
 			return false
 		if kind == "map":
-			if not _claim_column(group.get("key_column")):
+			if not _claim_column(
+				group.get("key_column"),
+				claimed
+			):
 				return false
 		elif group.has("key_column"):
 			return _fail(
 				"invalid_layout_collection",
 				GFDiagnosticMessage.create("config_pipeline.layout.array_collections_cannot_declare_key_column", "Array collections cannot declare key_column.")
 			)
-		var members: Array[Dictionary] = _compile_columns(
+		var members: Array[Dictionary] = []
+		if not _compile_columns(
 			group.get("columns"),
-			true
-		)
-		if not _failure.is_empty() or members.is_empty():
+			true,
+			claimed,
+			members
+		):
+			return false
+		if members.is_empty():
 			return _fail(
 				"invalid_layout_collection",
 				GFDiagnosticMessage.create("config_pipeline.layout.collections_require_at_least_one_element_binding", "Collections require at least one element binding.")
 			)
-		_collections.append(
+		groups.append(
 			{
 				"kind": kind,
 				"path": path,
@@ -484,20 +496,20 @@ func _compile_bindings() -> bool:
 				"key_column": group.get("key_column", 0),
 			}
 		)
-		_add_header(path)
 	if _layout.has("columns"):
-		_bindings = _compile_columns(
+		if not _compile_columns(
 			_layout["columns"],
-			false
-		)
-		if not _failure.is_empty():
+			false,
+			claimed,
+			bindings
+		):
 			return false
 	else:
 		for column_number: int in range(
 			1,
 			_width + 1
 		):
-			if _claimed_columns.has(column_number):
+			if claimed.has(column_number):
 				continue
 			var path: Array = []
 			var header_locations: Array[Dictionary] = []
@@ -518,17 +530,15 @@ func _compile_bindings() -> bool:
 						column_number
 					)
 				)
-			if not _claim_column(column_number):
+			if not _claim_column(column_number, claimed):
 				return false
-			_bindings.append(
+			bindings.append(
 				{
 					"column": column_number,
 					"path": path,
 					"header_locations": header_locations,
 				}
 			)
-	for binding: Dictionary in _bindings:
-		_add_header(GFVariantData.get_option_array(binding, "path"))
 	if _layout.has("record_key_column"):
 		var key_column: int = GFVariantData.get_option_int(_layout, "record_key_column")
 		if key_column > _width:
@@ -536,52 +546,65 @@ func _compile_bindings() -> bool:
 				"invalid_layout_record_key",
 				GFDiagnosticMessage.create("config_pipeline.layout.record_key_column_is_outside_the_table", "record_key_column is outside the table.")
 			)
-		_claimed_columns[key_column] = true
+		claimed[key_column] = true
 	var paths: Array = []
-	for binding: Dictionary in _bindings:
+	for binding: Dictionary in bindings:
 		paths.append(binding["path"])
-	for group: Dictionary in _collections:
+	for group: Dictionary in groups:
 		paths.append(group["path"])
-	return _validate_distinct_paths(paths)
+	if not _validate_distinct_paths(paths) or not _budget.is_ok():
+		return false
+	_claimed_columns = claimed
+	_ignored_columns = ignored_columns
+	_bindings = bindings
+	_collections = groups
+	for group: Dictionary in groups:
+		_add_header(GFVariantData.get_option_array(group, "path"))
+	for binding: Dictionary in bindings:
+		_add_header(GFVariantData.get_option_array(binding, "path"))
+	return true
 
 
 ## 为一个字段组校验列归属、路径类型及前缀冲突；元素标量仅允许唯一空路径。
 ## [br]
 ## @api private
-func _compile_columns(value: Variant, allow_empty_path: bool) -> Array[Dictionary]:
-	var bindings: Array[Dictionary] = []
+func _compile_columns(
+	value: Variant,
+	allow_empty_path: bool,
+	claimed: Dictionary,
+	bindings: Array[Dictionary]
+) -> bool:
 	if not value is Array:
-		var _failed: bool = _fail(
+		return _fail(
 			"invalid_layout_columns",
 			GFDiagnosticMessage.create("config_pipeline.layout.columns_must_be_an_array_of_bindings", "columns must be an array of bindings.")
 		)
-		return bindings
 	var entries: Array = value
 	var paths: Array = []
 	for entry: Variant in entries:
 		if not entry is Dictionary:
-			var _failed: bool = _fail(
+			return _fail(
 				"invalid_layout_binding",
 				GFDiagnosticMessage.create("config_pipeline.layout.a_column_binding_must_be_a_dictionary", "A column binding must be a dictionary.")
 			)
-			return []
 		var binding: Dictionary = entry
 		if not _validate_keys(
 			binding,
 			["column", "path"]
-		) or not _claim_column(binding.get("column")):
-			return []
+		) or not _claim_column(
+			binding.get("column"),
+			claimed
+		):
+			return false
 		var path: Array = _validate_path(
 			binding.get("path"),
 			allow_empty_path
 		)
-		if not _failure.is_empty():
-			return []
+		if not _failure.is_empty() or not _budget.is_ok():
+			return false
 		paths.append(path)
 		bindings.append({ "column": binding["column"], "path": path })
-	if not _validate_distinct_paths(paths):
-		return []
-	return bindings
+	return _validate_distinct_paths(paths)
 
 
 ## 路径段本身没有转义语法；字符串键原样保留，整数段表示零基数组下标。
@@ -650,7 +673,7 @@ func _validate_distinct_paths(paths: Array) -> bool:
 				return false
 			var same_prefix: bool = true
 			for segment: int in range(length):
-				if left[segment] != right[segment] or typeof(left[segment]) != typeof(right[segment]):
+				if typeof(left[segment]) != typeof(right[segment]) or left[segment] != right[segment]:
 					same_prefix = false
 					break
 			if same_prefix:
@@ -664,7 +687,7 @@ func _validate_distinct_paths(paths: Array) -> bool:
 ## 列号以转置后的逻辑表格为准；重复列映射不是隐式复制操作。
 ## [br]
 ## @api private
-func _claim_column(value: Variant) -> bool:
+func _claim_column(value: Variant, claimed: Dictionary) -> bool:
 	if not value is int:
 		return _fail(
 			"invalid_layout_column",
@@ -674,7 +697,7 @@ func _claim_column(value: Variant) -> bool:
 	if (
 		column <= 0
 		or column > _width
-		or _claimed_columns.has(column)
+		or claimed.has(column)
 	):
 		return _fail(
 			"invalid_layout_column",
@@ -684,7 +707,7 @@ func _claim_column(value: Variant) -> bool:
 				[column]
 			)
 		)
-	_claimed_columns[column] = true
+	claimed[column] = true
 	return true
 
 
