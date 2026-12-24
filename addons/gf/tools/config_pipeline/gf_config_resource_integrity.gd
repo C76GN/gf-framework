@@ -138,8 +138,33 @@ func _visit(
 					% [path, index]
 				):
 					return false
-	if _reading_back and source != actual:
+	if _reading_back and not _same_leaf(source, actual):
 		return _mismatch(path)
+	return true
+
+
+## 同类型值先按原生相等规则比较。is_same 对值类型逐分量识别同位置的 NaN，
+## 对紧凑数组则比较存储身份，因此浮点数组需要分别核对长度和元素。
+## [br]
+## @api private
+func _same_leaf(source: Variant, actual: Variant) -> bool:
+	if source == actual:
+		return true
+	if typeof(source) not in [
+		TYPE_PACKED_FLOAT32_ARRAY,
+		TYPE_PACKED_FLOAT64_ARRAY,
+		TYPE_PACKED_VECTOR2_ARRAY,
+		TYPE_PACKED_VECTOR3_ARRAY,
+		TYPE_PACKED_VECTOR4_ARRAY,
+		TYPE_PACKED_COLOR_ARRAY,
+	]:
+		return is_same(source, actual)
+	var count: int = len(source)
+	if count != len(actual):
+		return false
+	for index: int in count:
+		if not is_same(source[index], actual[index]):
+			return false
 	return true
 
 

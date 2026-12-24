@@ -639,6 +639,90 @@ class StaleDatabaseSaver extends ResourceFormatSaver:
 		return OK if file.store_buffer(bytes) else ERR_FILE_CANT_WRITE
 
 
+func test_resource_integrity_preserves_nan_and_detects_changed_components() -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var database: GFConfigDatabaseResource = GFConfigDatabaseResource.new()
+	var point: Vector2 = Vector2(NAN, 1.0)
+	var direction: Vector3 = Vector3(
+		2.0,
+		NAN,
+		3.0
+	)
+	var weight: Vector4 = Vector4(
+		1.0,
+		2.0,
+		3.0,
+		NAN
+	)
+	var tint: Color = Color(
+		0.5,
+		NAN,
+		1.0,
+		0.25
+	)
+	var original: Dictionary = {
+		"scalar": NAN,
+		"point": point,
+		"transform": Transform3D(Basis.IDENTITY, direction),
+		"samples": PackedFloat32Array([NAN, 1.0]),
+		"values": PackedFloat64Array([0.0, NAN]),
+		"points": PackedVector2Array([point, Vector2.ONE]),
+		"directions": PackedVector3Array([direction]),
+		"weights": PackedVector4Array([weight]),
+		"colors": PackedColorArray([tint]),
+	}
+	for extension: String in ["tres", "res"]:
+		var path: String = _track_path("user://gf_nan_" + GFUuid.generate_v4() + "." + extension)
+		database.metadata = original.duplicate()
+		var preview: Dictionary = pipeline.save_database(
+			database,
+			path,
+			{ "dry_run": true }
+		)
+		assert_true(GFVariantData.get_option_bool(preview, "success"))
+		var saved: Dictionary = pipeline.save_database(database, path)
+		assert_true(
+			GFVariantData.get_option_bool(saved, "written"),
+			str(saved.get("error"))
+		)
+		if not FileAccess.file_exists(path):
+			continue
+		var stored: Dictionary = _load_database_resource(path).metadata
+		var scalar: float = stored["scalar"]
+		var points: PackedVector2Array = stored["points"]
+		assert_true(is_nan(scalar))
+		assert_true(is_nan(points[0].x))
+		assert_eq(points[0].y, 1.0)
+		var digest: String = FileAccess.get_sha256(path)
+		var saver: StaleDatabaseSaver = StaleDatabaseSaver.new()
+		saver.bytes = FileAccess.get_file_as_bytes(path)
+		# 暂存文件始终返回原值。改变一个分量、NaN 的位置或数组长度均须阻止交付。
+		for change: Dictionary in [
+			{ "scalar": 0.0 },
+			{ "point": Vector2(NAN, 1.0001) },
+			{ "samples": PackedFloat32Array([1.0, NAN]) },
+			{ "values": PackedFloat64Array([0.000000000001, NAN]) },
+			{ "points": PackedVector2Array([point, Vector2.ZERO]) },
+			{ "points": PackedVector2Array([point]) },
+			{ "weights": PackedVector4Array([Vector4.ONE]) },
+			{ "colors": PackedColorArray([Color.WHITE]) },
+		]:
+			database.metadata = original.merged(change, true)
+			ResourceSaver.add_resource_format_saver(saver, true)
+			var rejected: Dictionary = pipeline.save_database(database, path)
+			ResourceSaver.remove_resource_format_saver(saver)
+			assert_false(GFVariantData.get_option_bool(rejected, "success"))
+			assert_false(GFVariantData.get_option_bool(rejected, "written"))
+			assert_string_contains(
+				str(rejected.get("error")),
+				str(change.keys()[0])
+			)
+			assert_eq(
+				FileAccess.get_sha256(path),
+				digest
+			)
+
+
 func test_resource_integrity_checks_actual_candidate_and_keeps_prior_database() -> void:
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	var database: GFConfigDatabaseResource = GFConfigDatabaseResource.new()
