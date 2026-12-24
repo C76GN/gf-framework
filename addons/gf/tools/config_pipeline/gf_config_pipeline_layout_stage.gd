@@ -2719,6 +2719,7 @@ func _prepare_xlsx_xml(
 	var pieces: PackedStringArray = PackedStringArray()
 	var body: PackedStringArray = PackedStringArray()
 	var text_start: int = 0
+	var before_root: bool = true
 	var start: int = 0
 	var position: int = 0
 	while position < xml.length():
@@ -2730,6 +2731,13 @@ func _prepare_xlsx_xml(
 		if opening == "]]>":
 			return PackedByteArray()
 		if opening == "&":
+			# 根前只允许字面 XML 空白。解码后无法区分空格与其字符引用。
+			if strict and before_root:
+				return GFDiagnosticMessage.create(
+					"config_pipeline.validation.xlsx_xml_text",
+					"XLSX %s parse failed: text outside root element.",
+					[entry_path]
+				)
 			position = _xlsx_character_reference_end(
 				xml,
 				offset,
@@ -2772,6 +2780,7 @@ func _prepare_xlsx_xml(
 			# 先取得本标签的工作额度，再分配原文值。结构读取只需另计非标签事件。
 			if not budget.consume_work(1, "layout.xlsx_xml_structure"):
 				return PackedByteArray()
+			before_root = false
 			document.add_tag(
 				element.get_string(),
 				"".join(body)

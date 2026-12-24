@@ -1890,6 +1890,114 @@ func test_xlsx_strict_utf8_rejects_lossy_parts_but_preserves_encoded_replacement
 		)
 
 
+func test_strict_xlsx_validates_raw_references_on_both_sides_of_every_root() -> void:
+	var root: String = "user://gf_xml_root_" + GFUuid.generate_v4()
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"items"
+	profile.output_path = _track_path(root + ".tres")
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"items"
+	source.schema = _make_item_schema()
+	source.source_path = root + ".xlsx"
+	profile.sources.append(source)
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var options: Dictionary = { "strict": true, "write_manifest": false }
+	var rows: Array[PackedStringArray] = [
+		PackedStringArray(
+			[
+				"id",
+				"name",
+				"power",
+			]
+		),
+		PackedStringArray(
+			[
+				"1",
+				"Apple",
+				"9",
+			]
+		),
+	]
+	var declaration: String = '<?xml version="1.0" encoding="UTF-8"?>'
+	var sheet: String = _xlsx_sheet_xml(rows).trim_prefix(declaration)
+	var misc: String = " \r\n\t<!-- &#32; --><?note &#x20;?>"
+	var legal: String = misc + sheet.replace("Apple", "A&#112;ple") + misc
+	var _first: String = _write_xlsx_with_xml_overrides(
+		source.source_path,
+		"Items",
+		rows,
+		{ "worksheet": legal }
+	)
+	var baseline: Dictionary = pipeline.export_profile(profile, options)
+	assert_true(GFVariantData.get_option_bool(baseline, "success"))
+	if not GFVariantData.get_option_bool(baseline, "success"):
+		return
+	var db: GFConfigDatabaseResource = _load_database_resource(profile.output_path)
+	assert_eq(
+		GFVariantData.get_option_string(
+			db.tables[0].records[0],
+			"name"
+		),
+		"Apple"
+	)
+	var digest: String = FileAccess.get_sha256(profile.output_path)
+	var pear: String = sheet.replace("Apple", "Pear")
+	var parts: Dictionary = {
+		"worksheet": ["xl/worksheets/sheet1.xml", pear],
+		"workbook": ["xl/workbook.xml", _xlsx_workbook_xml("Items")],
+		"content_types": ["[Content_Types].xml", _xlsx_content_types_xml()],
+		"root_relationships": ["_rels/.rels", _xlsx_root_relationships_xml()],
+		"relationships": ["xl/_rels/workbook.xml.rels", _xlsx_workbook_relationships_xml()],
+		"shared_strings": ["xl/sharedStrings.xml", '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>Pear</t></si></sst>',],
+	}
+	for key: String in parts:
+		var part: String = parts[key][0]
+		var xml: String = parts[key][1]
+		xml = xml.trim_prefix(declaration)
+		var prefix: String = "&#32;" if key == "workbook" else "&#x20;"
+		var cases: Array[String] = [prefix + xml, xml + "&#32;"]
+		if key == "worksheet":
+			cases.append(declaration + misc + "&#9;" + xml)
+			cases.append("<?note ok?>&#10;" + xml)
+		for invalid: String in cases:
+			var edits: Dictionary = { "worksheet": pear }
+			if key == "shared_strings":
+				edits["worksheet"] = pear.replace('t="inlineStr"><is><t>Pear</t></is>', 't="s"><v>0</v>')
+			edits[key] = invalid
+			var _book: String = _write_xlsx_with_xml_overrides(
+				source.source_path,
+				"Items",
+				rows,
+				edits
+			)
+			for dry: bool in [true, false]:
+				var result: Dictionary = pipeline.export_profile(
+					profile,
+					options.merged({ "dry_run": dry })
+				)
+				assert_false(
+					GFVariantData.get_option_bool(result, "success"),
+					part
+				)
+				var report: Dictionary = GFVariantData.get_option_dictionary(result, "report")
+				var issues: Array = GFVariantData.get_option_array(report, "issues")
+				assert_false(
+					issues.is_empty(),
+					part
+				)
+				if not issues.is_empty():
+					var issue: Dictionary = issues[0]
+					assert_string_contains(
+						GFVariantData.get_option_string(issue, "message"),
+						part
+					)
+				assert_eq(
+					FileAccess.get_sha256(profile.output_path),
+					digest,
+					part
+				)
+
+
 func test_xlsx_attribute_whitespace_precedes_references_and_never_overwrites_ambiguous_sheets() -> void:
 	var root: String = "user://gf_sheet_names_" + GFUuid.generate_v4()
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()

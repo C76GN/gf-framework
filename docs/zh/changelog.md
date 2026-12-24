@@ -85,6 +85,7 @@
 
 ### 🐛 Bug 修复 (Fixed)
 
+- [严格 XLSX 导入](editor/tools/config-pipeline-layout.md#xlsx-sheet-identity)在预检和导出时拒绝根元素前的空白字符引用，报告具体部件并保留已有产物。根前排版请直接写入空白。
 - [严格 XLSX 导入](editor/tools/config-pipeline-layout.md)在原格拒绝错误值标签、无可读缓存的公式和错误缓存，保留真空白与样式空格的默认值语义。
 
 - [架构读档](kernel/architecture/snapshots-infrastructure.md#model-only-timeline)分帧准备并在同一帧整体提交。自定义 Model 的变更通知请使用 `notify_after_restore()`，或监听 `snapshot_restored`。同域执行与恢复互斥。
