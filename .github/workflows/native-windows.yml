@@ -32,6 +32,8 @@ on:
       - "tests/native/**"
       - "tools/gf_native_*.py"
       - "tools/build_gf_release_artifacts.py"
+      - ".github/scripts/godot_release.py"
+      - ".github/actions/setup-godot/action.yml"
       - ".github/scripts/setup_gf_native_windows.py"
       - ".github/workflows/native-windows.yml"
       - ".github/scripts/setup_gf_native_platforms.py"

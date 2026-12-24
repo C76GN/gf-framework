@@ -50,47 +50,6 @@ jobs:
           path: build/native-platforms/
           if-no-files-found: error
 
-  simulator-engine:
-    # The official Godot 4.7.2 simulator archive contains only x86_64.
-    runs-on: macos-26
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        profile: [debug, release]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          repository: godotengine/godot
-          ref: ed1daf0bf001b61586d9930840f2f1394092c079
-          persist-credentials: false
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13"
-      - id: inputs
-        run: echo "key=$(git rev-parse HEAD)-$(xcodebuild -version | awk 'END {print $NF}')" >> "${GITHUB_OUTPUT}"
-      - uses: actions/cache/restore@v5
-        id: archives
-        with:
-          path: bin/libgodot*.ios.template_${{ matrix.profile }}.arm64.simulator.a
-          key: gf-ios-simulator-${{ steps.inputs.outputs.key }}-${{ matrix.profile }}-1
-      - name: Compile the matching arm64 simulator engine
-        if: steps.archives.outputs.cache-hit != 'true'
-        run: |
-          python -m pip install scons==4.9.1
-          scons -j"$(sysctl -n hw.logicalcpu)" platform=ios target=template_${{ matrix.profile }} simulator=yes arch=arm64
-      - uses: actions/cache/save@v5
-        if: steps.archives.outputs.cache-hit != 'true'
-        with:
-          path: bin/libgodot*.ios.template_${{ matrix.profile }}.arm64.simulator.a
-          key: ${{ steps.archives.outputs.cache-primary-key }}
-      - uses: actions/upload-artifact@v7
-        with:
-          name: gf-godot-simulator-${{ matrix.profile }}
-          path: bin/libgodot*.ios.template_${{ matrix.profile }}.arm64.simulator.a
-          if-no-files-found: error
-          retention-days: 1
-
   package:
     needs: build-slices
     runs-on: ubuntu-latest
@@ -162,9 +121,9 @@ jobs:
           if-no-files-found: ignore
 
   apple:
-    needs: [package, simulator-engine]
+    needs: package
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -176,17 +135,59 @@ jobs:
           path: build/native-delivery
       - name: Install the pinned Godot editor and templates
         run: python .github/scripts/setup_gf_native_platforms.py
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: gf-godot-simulator-*
-          path: build/simulator-libraries
-          merge-multiple: true
-      - name: Prepare the arm64 simulator export template
+      - name: Identify the editor, templates and selected Xcode build
+        id: inputs
         shell: bash
         run: |
-          template="$(python -c 'import sys; sys.path.insert(0, ".github/scripts"); from setup_gf_native_windows import VERSION; print(VERSION.replace("-", "."))')"
-          python .github/scripts/prepare_godot_ios_simulator.py --template "${HOME}/Library/Application Support/Godot/export_templates/${template}/ios.zip" --libraries build/simulator-libraries --output build/native-simulator-template/ios.zip
-          echo "GF_IOS_EXPORT_TEMPLATE=${GITHUB_WORKSPACE}/build/native-simulator-template/ios.zip" >> "${GITHUB_ENV}"
+          set -euo pipefail
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import sys
+          sys.path.insert(0, ".github/scripts")
+          from godot_release import COMMIT, VERSION
+          print("revision=" + COMMIT)
+          print("version=" + VERSION.replace("-", "."))
+          PY
+          echo "xcode=$(xcodebuild -version | awk 'END {print $NF}')" >> "$GITHUB_OUTPUT"
+          echo "GF_IOS_EXPORT_TEMPLATE=$GITHUB_WORKSPACE/build/native-simulator-template/ios.zip" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v5
+        id: simulator
+        with:
+          path: build/native-simulator-template/
+          key: ios-template-${{ steps.inputs.outputs.revision }}-${{ steps.inputs.outputs.xcode }}-${{ hashFiles('.github/scripts/godot_release.py', '.github/scripts/prepare_godot_ios_simulator.py', '.github/workflows/native-platforms.yml') }}
+      - name: Verify the cached simulator template
+        if: steps.simulator.outputs.cache-hit == 'true'
+        run: python .github/scripts/prepare_godot_ios_simulator.py --template "$GF_IOS_EXPORT_TEMPLATE" --verify-cached
+      - name: Identify missing simulator profiles
+        id: inspect
+        if: steps.simulator.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          template="$HOME/Library/Application Support/Godot/export_templates/${{ steps.inputs.outputs.version }}/ios.zip"
+          profiles="$(python .github/scripts/prepare_godot_ios_simulator.py --template "$template" --missing)"
+          echo "profiles=$profiles" >> "$GITHUB_OUTPUT"
+          echo "GF_IOS_STOCK_TEMPLATE=$template" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v7
+        if: steps.inspect.outputs.profiles != ''
+        with:
+          repository: godotengine/godot
+          ref: ${{ steps.inputs.outputs.revision }}
+          path: build/godot-simulator
+          persist-credentials: false
+      - name: Compile matching arm64 simulator libraries
+        if: steps.inspect.outputs.profiles != ''
+        working-directory: build/godot-simulator
+        env:
+          PROFILES: ${{ steps.inspect.outputs.profiles }}
+        run: |
+          set -euo pipefail
+          python -m pip install scons==4.9.1
+          for profile in $PROFILES; do
+            scons -j"$(sysctl -n hw.logicalcpu)" platform=ios target="template_$profile" simulator=yes arch=arm64
+          done
+      - name: Prepare the complete Apple Silicon simulator template
+        if: steps.simulator.outputs.cache-hit != 'true'
+        run: python .github/scripts/prepare_godot_ios_simulator.py --template "$GF_IOS_STOCK_TEMPLATE" --libraries build/godot-simulator/bin --output "$GF_IOS_EXPORT_TEMPLATE"
       - name: Link device apps and run the exported simulator games
         shell: bash
         run: |
@@ -196,6 +197,11 @@ jobs:
           for profile in debug release; do
             python tools/gf_native_platform_acceptance.py ios --device "${udid}" --profile "$profile" --archive build/native-delivery/overlay.zip --output "build/native-export-ios-$profile" --receipts build/native-reports
           done
+      - uses: actions/cache/save@v5
+        if: steps.simulator.outputs.cache-hit != 'true'
+        with:
+          path: build/native-simulator-template/
+          key: ${{ steps.simulator.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v7
         with:
           name: gf-native-delivery-apple
@@ -204,7 +210,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: godot-ios-simulator-template
-          path: build/native-simulator-template/ios.zip
+          path: build/native-simulator-template/ios.zip*
           if-no-files-found: error
           retention-days: 3
       - uses: actions/upload-artifact@v7

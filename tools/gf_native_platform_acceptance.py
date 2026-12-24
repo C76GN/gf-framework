@@ -166,20 +166,13 @@ def android(godot: str, project: Path, logs: Path, token: str, serial: str, adb_
 
 
 def check_simulator_diagnostics(engine_log: Path, logs: Path, token: str) -> None:
-    """从模拟器日志中定位本轮开始标记，区分已知启动诊断及验收运行期间的诊断。"""
+    """从模拟器日志中定位本轮开始标记，检查启动和验收运行期间的全部诊断。"""
     shutil.copyfile(engine_log, logs / 'simulator.log')
     output = engine_log.read_text(encoding='utf-8')
     start = 'GF_NATIVE_STARTED=' + token
     lines = output.splitlines()
     if lines.count(start) != 1:
         raise ValueError('Missing or duplicate iOS acceptance start marker.')
-    # Godot ed1daf0bf 的根窗口入树时会无条件查询鼠标。保留完整日志，
-    # 只有测试启动前这条已知诊断符合预期。
-    if lines[0].startswith('Godot Engine v4.7.2.stable.') and '.ed1daf0bf ' in lines[0]:
-        before, marker, after = output.partition(start + '\n')
-        diagnostic = ('ERROR: Mouse is not supported by this display server.\n'
-                      '   at: mouse_get_position (servers/display/display_server.cpp:536)\n')
-        output = re.sub('^' + re.escape(diagnostic), '', before, count=1, flags=re.MULTILINE) + marker + after
     acceptance.check_engine_diagnostics(output, 'simulator.log', logs)
     for name in ('simulator.stdout.log', 'simulator.stderr.log'):
         acceptance.check_engine_diagnostics((logs / name).read_text(encoding='utf-8'), name, logs)

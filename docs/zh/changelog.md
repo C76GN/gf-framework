@@ -2,7 +2,7 @@
 
 ## [未发布]
 
-**版本概述**：GF Framework 13.0.0 正在开发。新增可选并发通知，并降低了稳定画布和战术地图反复进行空间查询的固定开销。
+**版本概述**：GF Framework 13.0.0 的最低引擎版本为 Godot 4.8。新增可选并发通知，并降低了稳定画布和战术地图反复进行空间查询的固定开销。
 
 ### 🚀 新增特性 (Added)
 
@@ -186,6 +186,8 @@
 - `GFSpatialCanvas2D` 新增 `resolve_wheel_zoom_target()`，返回输入路由结果和受画布约束的缩放目标。
 
 ### 📘 升级指南 (Migration Guide)
+
+- GF 13 要求 Godot 4.8。请备份工程，在副本中用 4.8 重新导入资源并安装同版本导出模板。Apple Silicon 上的 iOS 模拟器仍需[补齐 arm64 库](overview/quickstart/install-autoload.md)。自定义 Android Gradle 工程请重新生成模板，将应用类和资源迁入 `android/build/dataLib/src/main`。
 
 - 发布原生配置资源前，请复查以 U+FEFF 开头的键和值。确需保留时改用 JSON，否则修正源表并重新导出。请为暂存回读预留内存和工作量，临近上限时用完整数据复验正式导出。
 
