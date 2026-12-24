@@ -67,19 +67,20 @@ The stock Godot 4.8 device template contains arm64. Its simulator engine and cam
 
 ### Rebuild the Godot 4.8 simulator template
 
-To reproduce the CI artifact after its retention period, install the official Godot 4.8 export templates and Xcode 26 with the iOS simulator SDK on an Apple Silicon Mac. Run these commands from a GF Framework source checkout. The output is `build/native-simulator-template/ios.zip`.
+To reproduce the CI artifact after its retention period, install the official Godot 4.8 export templates, Python 3.14 and Xcode 26 with the iOS simulator SDK on an Apple Silicon Mac. The engine build uses the standard library’s `compression.zstd` module. Run these commands from a GF Framework source checkout. The output is `build/native-simulator-template/ios.zip`.
 
 ```sh
 mkdir -p build
 git clone --depth 1 --branch 4.8-stable https://github.com/godotengine/godot.git build/godot-4.8
 test "$(git -C build/godot-4.8 rev-parse HEAD)" = 6b1d9928daae3867beddb1110a99468b4b09cf34 || exit 1
-python3 -m venv build/godot-scons
-build/godot-scons/bin/python -m pip install scons==4.9.1
+python3.14 -m venv build/godot-scons
+build/godot-scons/bin/python -c "from compression import zstd; zstd.compress(b'godot')" || exit 1
+build/godot-scons/bin/python -m pip install scons==4.11.1 || exit 1
 for profile in debug release; do
-    build/godot-scons/bin/scons -C build/godot-4.8 -j"$(sysctl -n hw.logicalcpu)" \
+    build/godot-scons/bin/python -m SCons -C build/godot-4.8 -j"$(sysctl -n hw.logicalcpu)" \
         platform=ios target="template_$profile" simulator=yes arch=arm64 || exit 1
 done
-python3 .github/scripts/prepare_godot_ios_simulator.py \
+build/godot-scons/bin/python .github/scripts/prepare_godot_ios_simulator.py \
     --template "$HOME/Library/Application Support/Godot/export_templates/4.8.stable/ios.zip" \
     --libraries build/godot-4.8/bin --output build/native-simulator-template/ios.zip
 ```

@@ -128,7 +128,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: "3.14"
       - uses: actions/download-artifact@v8
         with:
           name: gf-native-delivery-overlay
@@ -181,9 +181,11 @@ jobs:
           PROFILES: ${{ steps.inspect.outputs.profiles }}
         run: |
           set -euo pipefail
-          python -m pip install scons==4.9.1
+          # Godot 4.8 compresses the generated GDExtension interface with Zstandard.
+          python -c "from compression import zstd; zstd.compress(b'godot')"
+          python -m pip install scons==4.11.1
           for profile in $PROFILES; do
-            scons -j"$(sysctl -n hw.logicalcpu)" platform=ios target="template_$profile" simulator=yes arch=arm64
+            python -m SCons -j"$(sysctl -n hw.logicalcpu)" platform=ios target="template_$profile" simulator=yes arch=arm64
           done
       - name: Prepare the complete Apple Silicon simulator template
         if: steps.simulator.outputs.cache-hit != 'true'
