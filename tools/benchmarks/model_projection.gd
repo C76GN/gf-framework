@@ -3,7 +3,8 @@
 # godot --headless --path . --script res://tools/benchmarks/model_projection.gd
 # 传入 -- pairs 对照 16,384 组两两共享和等值独立的字典。捕获计时包含同帧协程清理。
 # 传入 -- graph_restore 测量图模式的单模型恢复和失败回滚。可追加 dict、shared、array、packed、typed_array、typed_dict 选择输入。
-# 使用同一脚本测量仅支持旧接口的基线时，在 -- 后传入 baseline 或 before。
+# 捕获可在 -- 后选择 default、values、shared、stepped、guard。所有捕获样本都要求实际工作步数和身份比较计数。
+# 传入 -- restore 对照值树的同步和异步恢复。
 extends SceneTree
 
 
@@ -75,20 +76,27 @@ func _run() -> void:
 		quit(1)
 		return
 	var args: PackedStringArray = OS.get_cmdline_user_args()
-	if args.has("restore") or args.has("graph_restore"):
+	var graph_restore: bool = not args.is_empty() and args[0] == "graph_restore"
+	if graph_restore or args == PackedStringArray(["restore"]):
 		var passed: bool
-		if args.has("graph_restore"):
-			passed = await _measure_graph_restore(architecture, model, args)
+		if graph_restore:
+			passed = await _measure_graph_restore(architecture, model, args.slice(1))
 		else:
 			passed = await _measure_restore(architecture, model)
 		architecture.dispose()
 		quit(0 if passed else 1)
 		return
 	var modes: Array[String] = ["default", "values", "shared", "stepped", "guard"]
-	var paired: bool = args.has("pairs")
+	var paired: bool = args == PackedStringArray(["pairs"])
 	if paired:
 		modes = ["paired_shared", "paired_distinct"]
 	elif not args.is_empty():
+		for arg: String in args:
+			if arg not in modes:
+				push_error("Unknown capture mode or invalid combination: " + arg)
+				architecture.dispose()
+				quit(1)
+				return
 		modes.assign(args)
 	var counts: Array = [16384] if paired else [1024, 2048, 4096]
 	for count: int in counts:
@@ -148,16 +156,22 @@ func _capture_sample(
 	_max_memory = maxi(_max_memory, memory + retained)
 	_finish_capture.call_deferred()
 	await process_frame
-	var metrics: Dictionary = saved.get("model_metrics", {})
-	var comparisons: int = metrics.get("identity_comparisons", 0)
-	var pairs: int = (count * (count - 1)) >> 1
+	var metrics: Variant = saved.get("model_metrics")
+	if not metrics is Dictionary or not metrics.get("steps") is int or not metrics.get("identity_comparisons") is int:
+		push_error("Capture requires integer model_metrics.steps and model_metrics.identity_comparisons.")
+		return false
+	var steps: int = metrics["steps"]
+	var comparisons: int = metrics["identity_comparisons"]
+	if steps <= 0 or comparisons < 0 or comparisons > steps:
+		push_error("Invalid capture counters: steps=%d, identity_comparisons=%d." % [steps, comparisons])
+		return false
 	var ok: bool = false
 	if mode == "guard":
-		ok = saved.get("phase") == &"work_limit_exceeded" and not saved.has("snapshot") and metrics.get("steps") == 2048
+		ok = saved.get("phase") == &"work_limit_exceeded" and not saved.has("snapshot") and steps == 2048
 	elif paired and saved.get("ok", false):
 		var items: Array = saved["snapshot"]["containers"]["rows"]
 		ok = _pairs_match(items, model.rows, mode == "paired_shared")
-		ok = ok and metrics.has("identity_comparisons") and comparisons >= 0 and comparisons <= count
+		ok = ok and comparisons <= count
 	elif saved.get("ok", false):
 		var rows: Array = saved["snapshot"]["models"]["containers"]["rows"]
 		ok = rows.size() == count and is_same(rows.front(), rows.back()) == (mode == "shared")
@@ -166,13 +180,10 @@ func _capture_sample(
 			var last: Dictionary = rows.back()
 			var source: Dictionary = model.rows[0]
 			ok = last.has("test") == (mode == "shared") and not source.has("test")
-		if mode == "before":
-			# 旧版无计数器，按两次遍历同一个空字典桶推算。
-			comparisons = pairs * 2
-		elif mode != "baseline":
-			# 允许减少查找次数。精确的跨帧计费由事务测试覆盖。
-			var ceiling: int = count - 1 if mode == "shared" else (0 if model.values else pairs)
-			ok = ok and metrics.has("identity_comparisons") and comparisons >= 0 and comparisons <= ceiling
+		# 允许减少查找次数。精确的跨帧计费由事务测试覆盖。
+		var pairs: int = (count * (count - 1)) >> 1
+		var ceiling: int = count - 1 if mode == "shared" else (0 if model.values else pairs)
+		ok = ok and comparisons <= ceiling
 	ok = ok and _finished_frame == return_frame
 	print("sample ", JSON.stringify({
 		"mode": mode,
@@ -184,7 +195,7 @@ func _capture_sample(
 		"last_frame_us": _last_frame_us,
 		"cleanup_us": _finished_at - returned,
 		"max_sample_delta_bytes": _max_memory - memory,
-		"steps": metrics.get("steps", 0),
+		"steps": steps,
 		"identity_comparisons": comparisons,
 		"retained_bytes": retained,
 		"callback_us": model.callback_usec,
@@ -195,7 +206,7 @@ func _capture_sample(
 	return ok
 
 
-# 同一脚本可在基线运行。读取量只统计实际交给 to_dict/from_dict 的行数，不估算引擎指令。
+# 读取量只统计实际交给 to_dict/from_dict 的行数，不估算引擎指令。
 func _measure_restore(architecture: GFArchitecture, model: ContainerModel) -> bool:
 	model.values = true
 	for count: int in [100, 2000, 4000, 8000]:
@@ -265,6 +276,19 @@ func _graph_rows(count: int, kind: String) -> Array:
 	return rows
 
 
+func _typed_rows_match(rows: Array, expected: Array) -> bool:
+	for index: int in rows.size():
+		var row: Variant = rows[index]
+		var source: Variant = expected[index]
+		if row is Dictionary and source is Dictionary and row.is_same_typed(source):
+			continue
+		if row is Array and source is Array and row.is_same_typed(source):
+			continue
+		push_error("Restored container type mismatch at row %d." % index)
+		return false
+	return true
+
+
 # 在回调入口采样静态内存增量。保留交给项目的现场和目标，核对隔离与共享关系。
 func _measure_graph_restore(
 	architecture: GFArchitecture,
@@ -272,21 +296,22 @@ func _measure_graph_restore(
 	args: PackedStringArray
 ) -> bool:
 	model.measure_graph = true
+	var passed: bool = true
 	var kinds: Array[String] = ["dict", "shared", "array", "packed", "typed_array", "typed_dict"]
 	for arg: String in args:
-		if arg != "graph_restore" and arg not in kinds:
+		if arg not in kinds:
 			push_error("Unknown graph fixture: " + arg)
 			return false
 	for kind: String in kinds:
-		if args.size() > 1 and not args.has(kind):
+		if not args.is_empty() and not args.has(kind):
 			continue
 		var counts: Array = [1024, 2048, 4096] if kind == "dict" else [1024]
 		for count: int in counts:
 			for fault: bool in [false, true]:
-				var baseline: Array = _graph_rows(count, kind)
+				var original: Array = _graph_rows(count, kind)
 				var target: Array = _graph_rows(count, kind)
 				var state: Dictionary = { "containers": { "rows": target, "revision": 2 } }
-				model.rows = baseline
+				model.rows = original
 				model.revision = 1
 				model.reject_next = fault
 				model.apply_count = 0
@@ -308,7 +333,9 @@ func _measure_graph_restore(
 				ok = ok and (not fault or result.get("rolled_back", false))
 				if ok:
 					ok = is_same(model.rows.front(), model.rows.back()) == (kind == "shared")
-					ok = ok and not is_same(model.rows[0], target[0]) and not is_same(model.rows[0], baseline[0])
+					ok = ok and not is_same(model.rows[0], target[0]) and not is_same(model.rows[0], original[0])
+				if ok and kind in ["typed_array", "typed_dict"]:
+					ok = _typed_rows_match(model.rows, original if fault else target)
 				print("sample ", JSON.stringify({
 					"mode": "graph_rollback" if fault else "graph_restore",
 					"kind": kind,
@@ -321,8 +348,8 @@ func _measure_graph_restore(
 					"ok": ok,
 				}))
 				if not ok:
-					return false
-	return true
+					passed = false
+	return passed
 
 
 # --- 内部类 ---

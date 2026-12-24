@@ -1400,11 +1400,13 @@ func test_graph_restore_detaches_typed_edges_and_rolls_back_after_in_place_mutat
 	assert_true(await architecture.register_model_instance(model))
 	var before: Array[int] = [5]
 	var live: Dictionary[StringName, Array] = { &"x": before, &"y": before }
-	model.accounts = { "table": live }
+	var current_stats: Dictionary[String, int] = { "coins": 5 }
+	model.accounts = { "table": live, "stats": current_stats }
 	var incoming: Array[int] = [7]
 	var table: Dictionary[StringName, Array] = { &"x": incoming, &"y": incoming }
+	var incoming_stats: Dictionary[String, int] = { "coins": 7 }
 	var state: Dictionary = {
-		"balance": { "table": table },
+		"balance": { "table": table, "stats": incoming_stats },
 	}
 	var result: Dictionary = architecture.restore_all_models_state(state)
 	assert_false(GFVariantData.get_option_bool(result, "ok"))
@@ -1413,6 +1415,10 @@ func test_graph_restore_detaches_typed_edges_and_rolls_back_after_in_place_mutat
 		incoming,
 		[7]
 	)
+	var repaired_stats: Dictionary = model.accounts["stats"]
+	assert_true(repaired_stats.is_same_typed(current_stats))
+	assert_eq(repaired_stats, current_stats)
+	assert_false(is_same(repaired_stats, current_stats))
 	var repaired: Dictionary = model.accounts["table"]
 	assert_true(repaired.is_same_typed(live))
 	assert_true(
@@ -1430,6 +1436,10 @@ func test_graph_restore_detaches_typed_edges_and_rolls_back_after_in_place_mutat
 	assert_false(is_same(repaired_row, before))
 	var success: Dictionary = architecture.restore_all_models_state(state)
 	assert_true(GFVariantData.get_option_bool(success, "ok"))
+	var applied_stats: Dictionary = model.accounts["stats"]
+	assert_true(applied_stats.is_same_typed(incoming_stats))
+	assert_eq(applied_stats, incoming_stats)
+	assert_false(is_same(applied_stats, incoming_stats))
 	var applied: Dictionary = model.accounts["table"]
 	assert_true(applied.is_same_typed(table))
 	assert_true(
