@@ -209,7 +209,8 @@ func _resource(
 	if source.get_class() != actual.get_class() or not _same_script(source_script, stored_script):
 		return _mismatch(path)
 	if source is GFConfigTableResource:
-		path += "(%s)" % (source as GFConfigTableResource).get_table_key()
+		var table: GFConfigTableResource = source
+		path += "(%s)" % table.get_table_key()
 	for info: Dictionary in source.get_property_list():
 		var usage: int = info["usage"]
 		if not (usage & PROPERTY_USAGE_STORAGE):
