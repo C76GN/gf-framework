@@ -958,6 +958,21 @@ class BalanceModel extends GFModel:
 		transfer(true)
 
 
+class MutatingGraphModel extends BalanceModel:
+	var fail_once: bool = true
+
+	func get_snapshot_source() -> Dictionary:
+		return super.get_snapshot_source()
+
+
+	func from_dict(data: Dictionary) -> void:
+		if fail_once:
+			fail_once = false
+			accounts["table"][&"x"][0] = -1
+			data["table"][&"y"][0] = -2
+		super.from_dict(data)
+
+
 func test_budgeted_model_source_rejects_unbounded_callbacks_before_first_read() -> void:
 	var architecture: GFArchitecture = GFArchitecture.new()
 	var model: BlockingOnlyModel = BlockingOnlyModel.new()
@@ -1195,6 +1210,443 @@ func test_budgeted_model_counts_identity_probes_and_keeps_value_semantics_explic
 		)
 	)
 	assert_false(capped.has("snapshot"))
+	architecture.dispose()
+
+
+func test_compact_identity_bucket_preserves_order_and_budget_when_it_grows() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var model: BalanceModel = BalanceModel.new()
+	assert_true(await architecture.register_model_instance(model))
+	var rows: Array = []
+	for _index: int in 16:
+		rows.append({})
+	rows.append(rows[0])
+	rows.append(rows[15])
+	rows.append({})
+	rows.append(rows[0])
+	rows.append(rows[15])
+	rows.append(rows[18])
+	model.accounts = { "rows": rows }
+	# 首尾命中后加入第 17 个身份。扩容前后的相同身份必须保持各自的探测顺序。
+	var probes: int = ((16 * 15) >> 1) + 1 + 16 + 16 + 1 + 16 + 17
+	var steps: int = probes + rows.size() + 2
+	var options: Dictionary = {
+		"model_steps_per_frame": 7,
+		"max_model_work": steps,
+		"include_model_metrics": true,
+	}
+	var saved: Dictionary = await architecture.get_all_models_state_async(options)
+	assert_true(GFVariantData.get_option_bool(saved, "ok"))
+	if GFVariantData.get_option_bool(saved, "ok"):
+		var metrics: Dictionary = saved["model_metrics"]
+		assert_eq(
+			GFVariantData.get_option_int(metrics, "identity_comparisons"),
+			probes
+		)
+		assert_eq(
+			GFVariantData.get_option_int(metrics, "steps"),
+			steps
+		)
+		var items: Array = saved["snapshot"]["balance"]["rows"]
+		_assert_compact_aliases(items, rows)
+		var payload: Dictionary = saved["snapshot"]
+		var applied: Dictionary = architecture.restore_all_models_state(payload)
+		assert_true(GFVariantData.get_option_bool(applied, "ok"))
+		var restored: Array = model.accounts["rows"]
+		_assert_compact_aliases(restored, items)
+	# 第 17 个身份还差一次比较，以及最后一个命中还差一次比较。
+	var promotion_steps: int = 2 + 19 + ((16 * 15) >> 1) + 1 + 16 + 16
+	for cap: int in [promotion_steps - 1, steps - 1]:
+		options["max_model_work"] = cap
+		var limited: Dictionary = await architecture.get_all_models_state_async(options)
+		assert_false(limited.has("snapshot"))
+		assert_eq(
+			GFVariantData.get_option_string_name(limited, "phase"),
+			&"work_limit_exceeded"
+		)
+		var spent: Dictionary = limited["model_metrics"]
+		assert_eq(
+			GFVariantData.get_option_int(spent, "steps"),
+			cap
+		)
+	architecture.dispose()
+
+
+func _assert_compact_aliases(items: Array, source: Array) -> void:
+	for pair: Array in [
+		[0, 16],
+		[15, 17],
+		[0, 19],
+		[15, 20],
+		[18, 21],
+	]:
+		assert_true(
+			is_same(
+				items[pair[0]],
+				items[pair[1]]
+			)
+		)
+		assert_false(
+			is_same(
+				items[pair[0]],
+				source[pair[0]]
+			)
+		)
+	assert_false(
+		is_same(
+			items[0],
+			items[15]
+		)
+	)
+	assert_false(
+		is_same(
+			items[15],
+			items[18]
+		)
+	)
+
+
+func test_identity_blocks_resume_and_charge_only_up_to_the_matching_slot() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var model: BalanceModel = BalanceModel.new()
+	assert_true(await architecture.register_model_instance(model))
+	var rows: Array = []
+	for index: int in 270:
+		rows.append({})
+	rows.append(rows[255])
+	rows.append(rows[256])
+	rows.append(rows[269])
+	model.accounts = { "rows": rows }
+	# 270 个未命中，再命中首块末尾、第二块开头和最后一个槽位。
+	var probes: int = ((270 * 269) >> 1) + 256 + 257 + 270
+	var steps: int = probes + rows.size() + 2
+	var options: Dictionary = {
+		"model_steps_per_frame": 509,
+		"max_model_work": steps,
+		"include_model_metrics": true,
+	}
+	var saved: Dictionary = await architecture.get_all_models_state_async(options)
+	assert_true(GFVariantData.get_option_bool(saved, "ok"))
+	if GFVariantData.get_option_bool(saved, "ok"):
+		var metrics: Dictionary = saved["model_metrics"]
+		assert_eq(
+			GFVariantData.get_option_int(metrics, "identity_comparisons"),
+			probes
+		)
+		assert_eq(
+			GFVariantData.get_option_int(metrics, "steps"),
+			steps
+		)
+		var items: Array = saved["snapshot"]["balance"]["rows"]
+		_assert_block_aliases(items, rows)
+	options["max_model_work"] = steps - 1
+	var capped: Dictionary = await architecture.get_all_models_state_async(options)
+	assert_false(capped.has("snapshot"))
+	assert_eq(
+		GFVariantData.get_option_string_name(capped, "phase"),
+		&"work_limit_exceeded"
+	)
+	assert_eq(
+		GFVariantData.get_option_int(
+			GFVariantData.as_dictionary(capped["model_metrics"]),
+			"steps"
+		),
+		steps - 1
+	)
+	var capture: Dictionary = architecture.get_all_models_state()
+	assert_true(GFVariantData.get_option_bool(capture, "ok"))
+	var state: Dictionary = capture["snapshot"]
+	var source: Array = state["balance"]["rows"]
+	_assert_block_aliases(source, rows)
+	var restored: Dictionary = await architecture.restore_all_models_state_async(state)
+	assert_true(GFVariantData.get_option_bool(restored, "ok"))
+	var applied: Array = model.accounts["rows"]
+	_assert_block_aliases(applied, source)
+	architecture.dispose()
+
+
+func _assert_block_aliases(items: Array, source: Array) -> void:
+	assert_true(
+		is_same(
+			items[255],
+			items[270]
+		)
+	)
+	assert_true(
+		is_same(
+			items[256],
+			items[271]
+		)
+	)
+	assert_true(
+		is_same(
+			items[269],
+			items[272]
+		)
+	)
+	assert_false(
+		is_same(
+			items[255],
+			items[256]
+		)
+	)
+	assert_false(
+		is_same(
+			items[256],
+			source[256]
+		)
+	)
+
+
+func test_graph_rows_keep_their_aliases_and_never_borrow_another_input_row() -> void:
+	for kind: String in [
+		"typed_dict",
+		"array",
+		"packed",
+	]:
+		var architecture: GFArchitecture = GFArchitecture.new()
+		var model: MutatingGraphModel = MutatingGraphModel.new()
+		assert_true(await architecture.register_model_instance(model))
+		var original: Array = _equal_graph_rows(kind)
+		var target: Array = _equal_graph_rows(kind)
+		model.accounts = {
+			"table": {
+				&"x": [1],
+			},
+			"rows": original,
+		}
+		var state: Dictionary = {
+			"balance": {
+				"table": {
+					&"y": [2],
+				},
+				"rows": target,
+			},
+		}
+		var capture: Dictionary = await architecture.get_all_models_state_async()
+		if not GFVariantData.get_option_bool(capture, "ok"):
+			fail_test(kind + " capture " + str(capture))
+			architecture.dispose()
+			continue
+		var captured: Array = capture["snapshot"]["balance"]["rows"]
+		assert_eq(
+			_graph_row_error(
+				captured,
+				original,
+				target
+			),
+			"",
+			kind + " capture"
+		)
+
+		# 第一次应用会原地修改状态并失败，第二次从修复后的状态恢复。
+		var rollback: Dictionary = await architecture.restore_all_models_state_async(state)
+		assert_false(GFVariantData.get_option_bool(rollback, "ok"))
+		assert_true(GFVariantData.get_option_bool(rollback, "rolled_back"))
+		var repaired: Array = model.accounts["rows"]
+		_check_graph_row_isolation(
+			repaired,
+			original,
+			target,
+			kind + " rollback"
+		)
+		var applied: Dictionary = architecture.restore_all_models_state(state)
+		assert_true(GFVariantData.get_option_bool(applied, "ok"))
+		var restored: Array = model.accounts["rows"]
+		_check_graph_row_isolation(
+			restored,
+			target,
+			repaired,
+			kind + " restore"
+		)
+		assert_eq(
+			_graph_row_error(
+				restored,
+				target,
+				original
+			),
+			"",
+			kind + " original"
+		)
+		assert_eq(
+			original,
+			_equal_graph_rows(kind)
+		)
+		assert_eq(
+			target,
+			_equal_graph_rows(kind)
+		)
+		architecture.dispose()
+
+
+func _equal_graph_rows(kind: String) -> Array:
+	var rows: Array = []
+	for _index: int in 273:
+		match kind:
+			"typed_dict":
+				var fields: Dictionary[String, int] = { "one": 1 }
+				rows.append(fields)
+			"array":
+				rows.append([7])
+			"packed":
+				rows.append(PackedInt32Array([7]))
+	# 跨越紧凑存储和分块的边界，并保留有意共享的引用。
+	for index: int in [
+		0,
+		15,
+		16,
+		17,
+		255,
+		256,
+		257,
+		272,
+	]:
+		rows.append(rows[index])
+	return rows
+
+
+func _check_graph_row_isolation(
+	rows: Array,
+	source: Array,
+	other: Array,
+	label: String
+) -> void:
+	assert_eq(
+		_graph_row_error(
+			rows,
+			source,
+			other
+		),
+		"",
+		label
+	)
+	assert_eq(
+		rows,
+		source,
+		label
+	)
+	# 只改动外层副本，通过两个非首行的等值反例验证检查器本身。
+	var broken: Array = rows.duplicate()
+	broken[271] = source[270]
+	assert_string_contains(
+		_graph_row_error(
+			broken,
+			source,
+			other
+		),
+		"input"
+	)
+	broken[271] = other[270]
+	assert_string_contains(
+		_graph_row_error(
+			broken,
+			source,
+			other
+		),
+		"input"
+	)
+	broken[271] = rows[270]
+	assert_string_contains(
+		_graph_row_error(
+			broken,
+			source,
+			other
+		),
+		"sharing"
+	)
+
+
+# 有界夹具逐对核对别名关系。大样本性能基准不承担这部分平方级检查。
+func _graph_row_error(
+	rows: Array,
+	source: Array,
+	other: Array
+) -> String:
+	if rows.size() != source.size() or rows.size() != other.size():
+		return "row count"
+	if is_same(rows, source) or is_same(rows, other):
+		return "input root"
+	for i: int in rows.size():
+		var row: Variant = rows[i]
+		for j: int in rows.size():
+			var expected: Variant = source[j]
+			var second: Variant = other[j]
+			if is_same(row, expected) or is_same(row, second):
+				return "input " + str(j) + " at " + str(i)
+			if j >= i:
+				continue
+			var shared: bool = is_same(
+				source[i],
+				expected
+			)
+			if is_same(
+				row,
+				rows[j]
+			) != shared:
+				return "sharing " + str(j) + " at " + str(i)
+	return ""
+
+
+func test_graph_restore_detaches_typed_edges_and_rolls_back_after_in_place_mutation() -> void:
+	var architecture: GFArchitecture = GFArchitecture.new()
+	var model: MutatingGraphModel = MutatingGraphModel.new()
+	assert_true(await architecture.register_model_instance(model))
+	var before: Array[int] = [5]
+	var live: Dictionary[StringName, Array] = { &"x": before, &"y": before }
+	var current_stats: Dictionary[String, int] = { "coins": 5 }
+	model.accounts = { "table": live, "stats": current_stats }
+	var incoming: Array[int] = [7]
+	var table: Dictionary[StringName, Array] = { &"x": incoming, &"y": incoming }
+	var incoming_stats: Dictionary[String, int] = { "coins": 7 }
+	var state: Dictionary = {
+		"balance": { "table": table, "stats": incoming_stats },
+	}
+	var result: Dictionary = architecture.restore_all_models_state(state)
+	assert_false(GFVariantData.get_option_bool(result, "ok"))
+	assert_true(GFVariantData.get_option_bool(result, "rolled_back"))
+	assert_eq(
+		incoming,
+		[7]
+	)
+	var repaired_stats: Dictionary = model.accounts["stats"]
+	assert_true(repaired_stats.is_same_typed(current_stats))
+	assert_eq(repaired_stats, current_stats)
+	assert_false(is_same(repaired_stats, current_stats))
+	var repaired: Dictionary = model.accounts["table"]
+	assert_true(repaired.is_same_typed(live))
+	assert_true(
+		is_same(
+			repaired[&"x"],
+			repaired[&"y"]
+		)
+	)
+	var repaired_row: Array = repaired[&"x"]
+	assert_true(repaired_row.is_same_typed(before))
+	assert_eq(
+		repaired_row,
+		[5]
+	)
+	assert_false(is_same(repaired_row, before))
+	var success: Dictionary = architecture.restore_all_models_state(state)
+	assert_true(GFVariantData.get_option_bool(success, "ok"))
+	var applied_stats: Dictionary = model.accounts["stats"]
+	assert_true(applied_stats.is_same_typed(incoming_stats))
+	assert_eq(applied_stats, incoming_stats)
+	assert_false(is_same(applied_stats, incoming_stats))
+	var applied: Dictionary = model.accounts["table"]
+	assert_true(applied.is_same_typed(table))
+	assert_true(
+		is_same(
+			applied[&"x"],
+			applied[&"y"]
+		)
+	)
+	assert_false(
+		is_same(
+			applied[&"x"],
+			incoming
+		)
+	)
 	architecture.dispose()
 
 

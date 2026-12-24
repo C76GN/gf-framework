@@ -1989,24 +1989,34 @@ func _build_model_restore_plan(data: Dictionary) -> Dictionary:
 		var observed: Dictionary = model.to_dict() if value_tree else {}
 		var before: Dictionary = model.to_dict()
 		var target: Dictionary = data[class_name_key]
-		var before_json: _Projection = _project_model(model, before)
-		var target_json: _Projection = _project_model(model, target)
-		if not before_json.value is Dictionary or not target_json.value is Dictionary:
-			return _make_restore_failure(
-				&"validate",
-				"Invalid Model snapshot data: %s." % class_name_key
-			)
-		restore_entry["before_json"] = before_json
-		restore_entry["target_json"] = target_json
 		if value_tree:
+			var before_json: _Projection = _project_model(model, before)
+			var target_json: _Projection = _project_model(model, target)
+			if not before_json.value is Dictionary or not target_json.value is Dictionary:
+				return _make_restore_failure(
+					&"validate",
+					"Invalid Model snapshot data: %s." % class_name_key
+				)
+			restore_entry["before_json"] = before_json
+			restore_entry["target_json"] = target_json
 			var journal: _ValueTreeRollback = _ValueTreeRollback.new()
 			journal.remember(before, observed)
 			restore_entry["journal"] = journal
 			restore_entry["before"] = before
 			restore_entry["target"] = _GF_VARIANT_ACCESS_SCRIPT.copy_snapshot_tree(target)
 		else:
-			restore_entry["before"] = _GF_VARIANT_ACCESS_SCRIPT.copy_snapshot(before)
-			restore_entry["target"] = _GF_VARIANT_ACCESS_SCRIPT.copy_snapshot(target)
+			# 现场与目标分别冻结，不跨模型、来源或后续回调复用身份。
+			var baseline: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.prepare_snapshot_graph(before, _model_limits)
+			var destination: Dictionary = _GF_VARIANT_ACCESS_SCRIPT.prepare_snapshot_graph(target, _model_limits)
+			if baseline.is_empty() or destination.is_empty():
+				return _make_restore_failure(
+					&"validate",
+					"Invalid Model snapshot data: %s." % class_name_key
+				)
+			restore_entry["before_json"] = baseline["projection"]
+			restore_entry["target_json"] = destination["projection"]
+			restore_entry["before"] = baseline["copy"]
+			restore_entry["target"] = destination["copy"]
 		if not _is_frozen_model_target_current(restore_entry):
 			return _make_restore_failure(&"validate", "The Model snapshot target changed while reading the restore baseline.")
 		restore_entries.append(restore_entry)

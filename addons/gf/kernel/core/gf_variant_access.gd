@@ -515,6 +515,41 @@ static func project_snapshot(
 	return state["projection"]
 
 
+## 恢复预检在一次投影内同时生成保留原始类型的隔离副本。仅用于图模式。
+## [br]
+## @api framework_internal
+## [br]
+## @param source: 要冻结的单个 Model 数据。
+## [br]
+## @schema source: Original model state with string or StringName keys.
+## [br]
+## @param limits: 与普通投影相同的容量限制。
+## [br]
+## @schema limits: Optional max_depth, max_nodes, max_collection_items and max_bytes.
+## [br]
+## @return 成功时交付投影和隔离副本，失败时不交付副本。
+## [br]
+## @schema return: Dictionary with projection: SnapshotProjection, copy: Dictionary on success, empty on failure.
+static func prepare_snapshot_graph(source: Dictionary, limits: Dictionary) -> Dictionary:
+	var state: Dictionary = _make_json_conversion_state(
+		get_option_int(
+			limits,
+			"max_depth",
+			32
+		),
+		limits
+	)
+	state["snapshot"] = true
+	state["snapshot_links"] = {}
+	var copies: Dictionary = {}
+	state["restore_copies"] = copies
+	var result: Variant = _convert_json(source, state)
+	if not result is Dictionary:
+		return {}
+	var root: SnapshotProjection = state["projection"]
+	return { "projection": root, "copy": copies[root] }
+
+
 ## 将已独占的历史数据按输入节点分帧投影。标量转换和容量计量与同步保存一致。
 ## [br]
 ## @api framework_internal
@@ -1969,16 +2004,106 @@ static func _remember_projection(
 	if not _DATA_CAPTURE_SCRIPT.Capture.is_container(typeof(source)):
 		return projected
 	var index: Dictionary = state["snapshot_links"]
-	var bucket: Array = _snapshot_bucket(index, source)
-	var previous: Variant = _get_visited_duplicate(bucket, source)
-	if previous == null:
-		previous = SnapshotProjection.new(projected, children)
-		bucket.append(source)
-		bucket.append(previous)
-	var node: SnapshotProjection = previous
-	# The caller attaches this completed node to its own field or array slot.
+	var key: int = hash(source)
+	var candidates: Variant = index.get(key)
+	if candidates is Array:
+		var pairs: Array = candidates
+		var prior: SnapshotProjection = _get_visited_duplicate(pairs, source)
+		if prior != null:
+			state["projection"] = prior
+			return prior.value
+	elif candidates is _SnapshotBucket:
+		var bucket: _SnapshotBucket = candidates
+		var position: int = 0
+		while position < bucket._outputs.size():
+			var slot: int = bucket._find_block(
+				source,
+				position,
+				_SnapshotBucket._BLOCK_SIZE
+			)
+			if slot >= 0:
+				var existing: SnapshotProjection = bucket._outputs[slot]
+				state["projection"] = existing
+				return existing.value
+			position += _SnapshotBucket._BLOCK_SIZE
+	var node: SnapshotProjection = SnapshotProjection.new(projected, children)
+	_add_projection_candidate(
+		index,
+		key,
+		source,
+		node
+	)
+	if state.has("restore_copies"):
+		var copies: Dictionary = state["restore_copies"]
+		copies[node] = _detach_projected_container(
+			source,
+			children,
+			copies
+		)
 	state["projection"] = node
 	return node.value
+
+
+## 子节点先于父节点完成。浅副本沿用原始键和类型约束，只替换真实容器的边。
+## [br]
+## @api private
+static func _detach_projected_container(
+	source: Variant,
+	children: Dictionary,
+	copies: Dictionary
+) -> Variant:
+	if source is Dictionary:
+		var dictionary: Dictionary = source
+		var fields: Dictionary = dictionary.duplicate(false)
+		if not children.is_empty():
+			for key: Variant in dictionary:
+				var child: SnapshotProjection = children.get(str(key))
+				if child != null:
+					fields[key] = copies[child]
+		return fields
+	if source is Array:
+		var array: Array = source
+		var items: Array = array.duplicate(false)
+		for offset: int in children:
+			items[offset] = copies[children[offset]]
+		return items
+	return _duplicate_packed_array(source)
+
+
+## 小桶交替保存源容器与结果。查找确认未命中后才扩容，按原顺序转移，迁移不做身份比较。
+## [br]
+## @api private
+static func _add_projection_candidate(
+	index: Dictionary,
+	key: int,
+	source: Variant,
+	output: Variant
+) -> void:
+	var found: Variant = index.get(key)
+	if found == null:
+		index[key] = [source, output]
+		return
+	if found is _SnapshotBucket:
+		var bucket: _SnapshotBucket = found
+		bucket._add(source, output)
+		return
+	var pairs: Array = found
+	if pairs.size() < _SnapshotBucket._COMPACT_LIMIT * 2:
+		pairs.append(source)
+		pairs.append(output)
+		return
+	var expanded: _SnapshotBucket = _SnapshotBucket.new()
+	for offset: int in range(
+		0,
+		pairs.size(),
+		2
+	):
+		expanded._add(
+			pairs[offset],
+			pairs[offset + 1]
+		)
+	expanded._add(source, output)
+	index[key] = expanded
 
 
 ## 在已经值相等的前提下，按字段名和下标建立双向一一映射。字典插入顺序不参与比较。
@@ -2538,33 +2663,60 @@ static func _snapshot_branch(
 		return result
 	state["fingerprint"] = fingerprint
 	var index: Dictionary = state["snapshot_links"]
-	var bucket: Array = _snapshot_bucket(index, fingerprint)
+	var candidates: Variant = index.get(fingerprint)
+	if candidates == null:
+		index[fingerprint] = [value, result]
+		return result
+	var bucket: _SnapshotBucket = candidates if candidates is _SnapshotBucket else null
+	var pairs: Array
+	var candidate_count: int
+	if bucket == null:
+		pairs = candidates
+		candidate_count = pairs.size() >> 1
+	else:
+		candidate_count = bucket._outputs.size()
 	var position: int = 0
-	while position < bucket.size():
+	while position < candidate_count:
 		var available: int = await work.available()
 		if available <= 0:
 			return _fail_json_conversion(
 				state,
 				String(work.failure)
 			)
-		var start: int = position
-		var stop: int = position + mini(available, 256) * 2
-		stop = mini(
-			stop,
-			bucket.size()
-		)
-		while position < stop:
-			var same: bool = is_same(
-				bucket[position],
-				value
+		var probes: int
+		if bucket == null:
+			probes = mini(
+				available,
+				candidate_count - position
 			)
-			position += 2
-			if same:
-				work.compared((position - start) >> 1)
-				return bucket[position - 1]
-		work.compared((position - start) >> 1)
-	bucket.append(value)
-	bucket.append(result)
+			for slot: int in range(
+				position,
+				position + probes
+			):
+				if is_same(
+					pairs[slot * 2],
+					value
+				):
+					work.compared(slot - position + 1)
+					return pairs[slot * 2 + 1]
+		else:
+			probes = bucket._block_count(position, available)
+			var slot: int = bucket._find_block(
+				value,
+				position,
+				probes
+			)
+			if slot >= 0:
+				work.compared(slot - position + 1)
+				return bucket._outputs[slot]
+		work.compared(probes)
+		position += probes
+	_add_projection_candidate(
+		index,
+		fingerprint,
+		value,
+		result
+	)
 	return result
 
 
@@ -2952,6 +3104,94 @@ static func _copy_int_array(values: Array[int]) -> Array[int]:
 
 
 # --- 内部类 ---
+
+## 仅按身份判断同桶候选。每次原生扫描最多一个块，保留跨帧检查预算的机会。
+## [br]
+## @api private
+class _SnapshotBucket extends RefCounted:
+
+
+	# --- 常量 ---
+
+	## 同指纹的不同源身份超过此数才转为分块存储。
+	## [br]
+	## @api private
+	const _COMPACT_LIMIT: int = 16
+
+	## 一次批量查找的最大比较次数。
+	## [br]
+	## @api private
+	const _BLOCK_SIZE: int = 256
+
+
+	# --- 私有变量 ---
+
+	## 按同一全局下标取回已完成的投影节点或分帧结果。
+	## [br]
+	## @api private
+	var _outputs: Array = []
+
+	## 原始容器的强引用，按首次出现顺序分块。
+	## [br]
+	## @api private
+	var _blocks: Array[Array] = []
+
+
+	# --- 私有/辅助方法 ---
+
+	## 每个不同的源身份只登记一次。
+	## [br]
+	## @api private
+	func _add(source: Variant, output: Variant) -> void:
+		if _outputs.size() % _BLOCK_SIZE == 0:
+			_blocks.append([])
+		_blocks[-1].append(source)
+		_outputs.append(output)
+
+
+	## 限制在本块的有效后缀和剩余帧预算内。
+	## [br]
+	## @api private
+	func _block_count(position: int, available: int) -> int:
+		return mini(
+			available,
+			mini(
+				_BLOCK_SIZE - position % _BLOCK_SIZE,
+				_outputs.size() - position
+			)
+		)
+
+
+	## 整块批量查找，小桶和被预算切开的区间直接比较，避免为切片分配数组。
+	## [br]
+	## @api private
+	func _find_block(
+		source: Variant,
+		position: int,
+		count: int
+	) -> int:
+		@warning_ignore("integer_division")
+		var block: Array = _blocks[position / _BLOCK_SIZE]
+		var start: int = position % _BLOCK_SIZE
+		var end: int = mini(
+			start + count,
+			block.size()
+		)
+		if (
+			start == 0
+			and end == block.size()
+			and end >= _COMPACT_LIMIT
+		):
+			var found: int = block.find_custom(is_same.bind(source))
+			return position + found if found >= 0 else -1
+		for offset: int in range(start, end):
+			if is_same(
+				block[offset],
+				source
+			):
+				return position + offset - start
+		return -1
+
 
 ## 同次投影的值和真实容器共享关系，仅供交付前比较。对外只交付 value。
 ## [br]
