@@ -2015,17 +2015,17 @@ static func _remember_projection(
 	elif candidates is _SnapshotBucket:
 		var bucket: _SnapshotBucket = candidates
 		var position: int = 0
-		while position < bucket.outputs.size():
-			var slot: int = bucket.find_block(
+		while position < bucket._outputs.size():
+			var slot: int = bucket._find_block(
 				source,
 				position,
-				_SnapshotBucket.BLOCK_SIZE
+				_SnapshotBucket._BLOCK_SIZE
 			)
 			if slot >= 0:
-				var existing: SnapshotProjection = bucket.outputs[slot]
+				var existing: SnapshotProjection = bucket._outputs[slot]
 				state["projection"] = existing
 				return existing.value
-			position += _SnapshotBucket.BLOCK_SIZE
+			position += _SnapshotBucket._BLOCK_SIZE
 	var node: SnapshotProjection = SnapshotProjection.new(projected, children)
 	_add_projection_candidate(
 		index,
@@ -2085,10 +2085,10 @@ static func _add_projection_candidate(
 		return
 	if found is _SnapshotBucket:
 		var bucket: _SnapshotBucket = found
-		bucket.add(source, output)
+		bucket._add(source, output)
 		return
 	var pairs: Array = found
-	if pairs.size() < _SnapshotBucket.COMPACT_LIMIT * 2:
+	if pairs.size() < _SnapshotBucket._COMPACT_LIMIT * 2:
 		pairs.append(source)
 		pairs.append(output)
 		return
@@ -2098,11 +2098,11 @@ static func _add_projection_candidate(
 		pairs.size(),
 		2
 	):
-		expanded.add(
+		expanded._add(
 			pairs[offset],
 			pairs[offset + 1]
 		)
-	expanded.add(source, output)
+	expanded._add(source, output)
 	index[key] = expanded
 
 
@@ -2674,7 +2674,7 @@ static func _snapshot_branch(
 		pairs = candidates
 		candidate_count = pairs.size() >> 1
 	else:
-		candidate_count = bucket.outputs.size()
+		candidate_count = bucket._outputs.size()
 	var position: int = 0
 	while position < candidate_count:
 		var available: int = await work.available()
@@ -2700,15 +2700,15 @@ static func _snapshot_branch(
 					work.compared(slot - position + 1)
 					return pairs[slot * 2 + 1]
 		else:
-			probes = bucket.block_count(position, available)
-			var slot: int = bucket.find_block(
+			probes = bucket._block_count(position, available)
+			var slot: int = bucket._find_block(
 				value,
 				position,
 				probes
 			)
 			if slot >= 0:
 				work.compared(slot - position + 1)
-				return bucket.outputs[slot]
+				return bucket._outputs[slot]
 		work.compared(probes)
 		position += probes
 	_add_projection_candidate(
@@ -3116,23 +3116,20 @@ class _SnapshotBucket extends RefCounted:
 	## 同指纹的不同源身份超过此数才转为分块存储。
 	## [br]
 	## @api private
-	const COMPACT_LIMIT: int = 16
+	const _COMPACT_LIMIT: int = 16
 
 	## 一次批量查找的最大比较次数。
 	## [br]
 	## @api private
-	const BLOCK_SIZE: int = 256
+	const _BLOCK_SIZE: int = 256
 
 
-	# --- 公共变量 ---
+	# --- 私有变量 ---
 
 	## 按同一全局下标取回已完成的投影节点或分帧结果。
 	## [br]
 	## @api private
-	var outputs: Array = []
-
-
-	# --- 私有变量 ---
+	var _outputs: Array = []
 
 	## 原始容器的强引用，按首次出现顺序分块。
 	## [br]
@@ -3140,27 +3137,27 @@ class _SnapshotBucket extends RefCounted:
 	var _blocks: Array[Array] = []
 
 
-	# --- 公共方法 ---
+	# --- 私有/辅助方法 ---
 
 	## 每个不同的源身份只登记一次。
 	## [br]
 	## @api private
-	func add(source: Variant, output: Variant) -> void:
-		if outputs.size() % BLOCK_SIZE == 0:
+	func _add(source: Variant, output: Variant) -> void:
+		if _outputs.size() % _BLOCK_SIZE == 0:
 			_blocks.append([])
 		_blocks[-1].append(source)
-		outputs.append(output)
+		_outputs.append(output)
 
 
 	## 限制在本块的有效后缀和剩余帧预算内。
 	## [br]
 	## @api private
-	func block_count(position: int, available: int) -> int:
+	func _block_count(position: int, available: int) -> int:
 		return mini(
 			available,
 			mini(
-				BLOCK_SIZE - position % BLOCK_SIZE,
-				outputs.size() - position
+				_BLOCK_SIZE - position % _BLOCK_SIZE,
+				_outputs.size() - position
 			)
 		)
 
@@ -3168,14 +3165,14 @@ class _SnapshotBucket extends RefCounted:
 	## 整块批量查找，小桶和被预算切开的区间直接比较，避免为切片分配数组。
 	## [br]
 	## @api private
-	func find_block(
+	func _find_block(
 		source: Variant,
 		position: int,
 		count: int
 	) -> int:
 		@warning_ignore("integer_division")
-		var block: Array = _blocks[position / BLOCK_SIZE]
-		var start: int = position % BLOCK_SIZE
+		var block: Array = _blocks[position / _BLOCK_SIZE]
+		var start: int = position % _BLOCK_SIZE
 		var end: int = mini(
 			start + count,
 			block.size()
@@ -3183,7 +3180,7 @@ class _SnapshotBucket extends RefCounted:
 		if (
 			start == 0
 			and end == block.size()
-			and end >= COMPACT_LIMIT
+			and end >= _COMPACT_LIMIT
 		):
 			var found: int = block.find_custom(is_same.bind(source))
 			return position + found if found >= 0 else -1
