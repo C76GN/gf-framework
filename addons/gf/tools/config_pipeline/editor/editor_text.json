@@ -401,6 +401,26 @@
     "zh_CN": "%s 回滚失败：%s",
     "source": "%s 回滚失败：%s"
   },
+  "config_pipeline.resource_uid_unknown": {
+    "en": "Cannot verify the UID of the existing configuration resource %s. Check its identity in the editor before publishing.",
+    "zh_CN": "无法确认已有配置资源 %s 的 UID，请先在编辑器中核对资源身份。",
+    "source": "无法确认已有配置资源 %s 的 UID，请先在编辑器中核对资源身份。"
+  },
+  "config_pipeline.resource_staging_directory": {
+    "en": "Could not reserve the configuration staging directory %s. Check and preserve any existing files.",
+    "zh_CN": "无法独占配置资源暂存目录 %s，请检查并保留已有文件。",
+    "source": "无法独占配置资源暂存目录 %s，请检查并保留已有文件。"
+  },
+  "config_pipeline.resource_leading_bom": {
+    "en": "The resource cannot preserve a string starting with U+FEFF at %s.",
+    "zh_CN": "配置资源无法无损保存 %s 中以 U+FEFF 开头的字符串。",
+    "source": "配置资源无法无损保存 %s 中以 U+FEFF 开头的字符串。"
+  },
+  "config_pipeline.resource_readback_mismatch": {
+    "en": "The saved resource differs from the original data at %s.",
+    "zh_CN": "配置资源回读内容与原始数据不一致：%s。",
+    "source": "配置资源回读内容与原始数据不一致：%s。"
+  },
   "config_pipeline.could_not_save_the_configuration_database": {
     "en": "Could not save the configuration database: %s.",
     "zh_CN": "保存配置数据库失败：%s。",

@@ -2,6 +2,14 @@
 extends RefCounted
 
 
+# --- 常量 ---
+
+## 直接保存和后台导出共用的资源身份检查。
+## [br]
+## @api private
+const _DATABASE_UID = preload("gf_config_resource_uid.gd")
+
+
 # --- 公共变量 ---
 
 ## 各个已完成目标的文件凭据。
@@ -93,10 +101,8 @@ func bind_resource_uid(destination: String) -> Error:
 	if not _resource_uids.has(destination):
 		return OK
 	var uid: int = ResourceUID.text_to_id(GFVariantData.get_option_string(_resource_uids, destination))
-	if uid == ResourceUID.INVALID_ID:
-		return ERR_INVALID_DATA
-	return ResourceSaver.set_uid(
-		ProjectSettings.globalize_path(file_for(destination)),
+	return _DATABASE_UID.bind(
+		file_for(destination),
 		uid
 	)
 

@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "b80e5f4740af170ec6e5dad3d2305a66e80d45ceb8a03f09d4bf180062579b62",
+  "source_digest": "9c2c8569fa942944aeb7e810466912bd0ea5cda84990c4553ecde4236f2e3583",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -20101,7 +20101,7 @@
           "kind": "func",
           "name": "save_database",
           "signature": "func save_database( database: GFConfigDatabaseResource, output_path: String, options: Dictionary = {} ) -> Dictionary",
-          "summary": "保存配置数据库资源。",
+          "summary": "保存配置数据库资源。原生资源预检会检查已知的字符串表示限制。正式保存还会在交付前回读暂存文件并核对数据库字段。",
           "visibility": "public"
         },
         {
