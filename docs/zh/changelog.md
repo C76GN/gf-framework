@@ -88,6 +88,7 @@
 - [严格 XLSX 导入](editor/tools/config-pipeline-layout.md#xlsx-sheet-identity)在预检和导出时拒绝根元素外的字符引用和多余的 U+FEFF，报告具体部件并保留已有产物。仅在部件开头识别 UTF-8 BOM。
 - [严格 XLSX 导入](editor/tools/config-pipeline-layout.md)在原格拒绝错误值标签、无可读缓存的公式和错误缓存，保留真空白与样式空格的默认值语义。
 
+- [结构化 CSV 与 XLSX](editor/tools/config-pipeline-layout.md)混用字符串键和数组下标时，独立记录保留各自字段，同一记录的容器冲突会阻止导出。集合路径支持 `Array[String]`，创建数组集合时的冲突会定位到首个有值的成员格。
 - [架构读档](kernel/architecture/snapshots-infrastructure.md#model-only-timeline)分帧准备并在同一帧整体提交。自定义 Model 的变更通知请使用 `notify_after_restore()`，或监听 `snapshot_restored`。同域执行与恢复互斥。
 - [仅恢复 Model](kernel/architecture/snapshots-infrastructure.md#model-only-timeline) 时，若目标与本级非空撤销或重做历史冲突，默认在写入前拒绝。可显式传入 `start_new_timeline = true` 让 Model 与空双栈一起提交。自定义本级历史凭证须报告 `has_entries()`，切换非空历史还须支持暂存空栈与检查点。
 

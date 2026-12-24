@@ -368,6 +368,110 @@ func test_explicit_array_paths_reject_holes_and_structural_conflicts() -> void:
 	assert_true(conflict_error_kind_matches, "Empty data cannot hide an invalid mapping.")
 
 
+func test_typed_path_segments_conflict_only_on_writes_to_the_same_record() -> void:
+	for reverse: bool in [false, true]:
+		var key: Dictionary = {
+			"column": 1,
+			"path": ["a", "0"],
+		}
+		var index: Dictionary = {
+			"column": 2,
+			"path": ["a", 0],
+		}
+		var columns: Array = [index, key] if reverse else [key, index]
+		var layout: Dictionary = { "columns": columns }
+		var separate: Dictionary = _csv("x,y\none,\n,two\n", layout)
+		assert_true(GFVariantData.get_option_bool(separate, "success"))
+		var header: PackedStringArray = separate["header"]
+		assert_eq(
+			header,
+			PackedStringArray(["a"])
+		)
+		assert_eq(
+			GFVariantData.get_option_array(separate, "data"),
+			[
+				{
+					"a": { "0": "one" },
+				},
+				{
+					"a": ["two"],
+				},
+			]
+		)
+		var second: int = 1 if reverse else 2
+		var both: Dictionary = _csv("x,y\none,two\n", layout)
+		_assert_container_conflict(
+			both,
+			2,
+			second
+		)
+		var context: Dictionary = both["context"]
+		assert_eq(
+			GFVariantData.get_option_array(context, "field_segments"),
+			GFVariantData.get_option_array(
+				GFVariantData.as_dictionary(columns[1]),
+				"path"
+			)
+		)
+		_assert_container_conflict(
+			_csv("x,y\none,\nthree,two\n", layout),
+			3,
+			second
+		)
+		var continued: Dictionary = layout.merged({ "record_key_column": 3 })
+		_assert_container_conflict(
+			_csv("x,y,id\none,,k\n,two,\n", continued),
+			3,
+			2
+		)
+		var collection: Dictionary = {
+			"kind": "array",
+			"path": ["items"],
+			"columns": columns,
+		}
+		_assert_container_conflict(
+			_csv(
+				"x,y\none,two\n",
+				{
+					"collections": [collection],
+				}
+			),
+			2,
+			second
+		)
+
+
+func test_invalid_layout_option_types_keep_their_diagnostics() -> void:
+	var named: Dictionary = _csv(
+		"x\none\n",
+		{ "orientation": &"rows", "blank_rows": &"reject" }
+	)
+	assert_true(GFVariantData.get_option_bool(named, "success"))
+	var cases: Dictionary[String, String] = {
+		"orientation": "invalid_layout_orientation",
+		"blank_rows": "invalid_layout_blank_rows",
+		"collections": "invalid_layout_collection",
+	}
+	for key: String in cases:
+		var layout: Dictionary = { key: 42 }
+		if key == "collections":
+			layout[key] = [
+				{ "kind": 42 },
+			]
+		var result: Dictionary = _csv("x\none\n", layout)
+		assert_false(GFVariantData.get_option_bool(result, "success"))
+		assert_eq(
+			GFVariantData.get_option_string(result, "error_kind"),
+			cases[key]
+		)
+		assert_true(
+			is_same(
+				result["data"],
+				null
+			)
+		)
+
+
 func test_invalid_binding_and_shared_work_budget_fail_closed() -> void:
 	var typo: Dictionary = _csv(
 		"id\none\n",
@@ -808,6 +912,36 @@ func test_xlsx_sheet_selection_respects_shared_remaining_budget_before_reading_s
 
 
 # --- 私有/辅助方法 ---
+
+func _assert_container_conflict(
+	result: Dictionary,
+	line: int,
+	column: int
+) -> void:
+	assert_false(GFVariantData.get_option_bool(result, "success"))
+	assert_eq(
+		GFVariantData.get_option_string(result, "error_kind"),
+		"conflicting_layout_container"
+	)
+	assert_eq(
+		GFVariantData.get_option_int(result, "error_line"),
+		line
+	)
+	assert_eq(
+		GFVariantData.get_option_int(result, "error_column"),
+		column
+	)
+	assert_true(
+		is_same(
+			result["data"],
+			null
+		)
+	)
+	var header: PackedStringArray = result["header"]
+	assert_true(header.is_empty())
+	var locations: Array = result["row_locations"]
+	assert_true(locations.is_empty())
+
 
 func _csv(
 	text: String,

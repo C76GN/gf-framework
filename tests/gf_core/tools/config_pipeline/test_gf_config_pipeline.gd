@@ -3452,6 +3452,268 @@ func test_xlsx_structured_boolean_uses_its_own_location_with_literal_field_names
 					)
 
 
+func test_collection_source_preserves_typed_keys_and_reports_the_first_populated_member() -> void:
+	var root: String = "user://gf_collection_source_" + GFUuid.generate_v4()
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"demo"
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"demo"
+	profile.output_path = _track_path(root + ".tres")
+	profile.sources.append(source)
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var options: Dictionary = { "strict": true, "write_manifest": false }
+	var names: Array[String] = ["a", "0"]
+	for kind: String in ["csv", "xlsx"]:
+		source.source_path = _write_collection_source(
+			root,
+			kind,
+			"x,y\none,\n,two"
+		)
+		source.parse_options = {
+			"layout": {
+				"columns": [
+					{
+						"column": 1,
+						"path": ["a", 0],
+					},
+				],
+				"collections": [
+					{
+						"kind": "array",
+						"path": names,
+						"columns": [
+							{ "column": 2, "path": [] },
+						],
+					},
+				],
+			},
+		}
+		for dry: bool in [true, false]:
+			var valid: Dictionary = pipeline.export_profile(
+				profile,
+				options.merged({ "dry_run": dry })
+			)
+			assert_true(
+				GFVariantData.get_option_bool(valid, "success"),
+				kind
+			)
+			if not GFVariantData.get_option_bool(valid, "success"):
+				return
+		assert_eq(
+			names,
+			["a", "0"]
+		)
+		var db: GFConfigDatabaseResource = _load_database_resource(profile.output_path)
+		assert_eq(
+			db.tables[0].records,
+			[
+				{
+					"a": ["one"],
+				},
+				{
+					"a": {
+						"0": ["two"],
+					},
+				},
+			]
+		)
+		var digest: String = FileAccess.get_sha256(profile.output_path)
+		var cases: Array[Dictionary] = [
+			{ "csv": "x,y,z\none,,two", "cell": "C2" },
+			{
+				"csv": "x,y,z\none,,two",
+				"cell": "C2",
+				"reverse": true,
+			},
+			{
+				"csv": "x,one\ny,\nz,two",
+				"cell": "B3",
+				"layout": { "orientation": "columns" },
+			},
+			{
+				"csv": "x,y,z,id\none,,,k\n,,two,",
+				"cell": "C3",
+				"layout": { "record_key_column": 4 },
+			},
+			{
+				"csv": "x,y,z\none,,<empty>",
+				"cell": "C2",
+				"layout": { "empty_string_token": "<empty>" },
+			},
+			{ "csv": "x,y,z\none,two,", "cell": "B2" },
+		]
+		for sample: Dictionary in cases:
+			var reverse: bool = GFVariantData.get_option_bool(sample, "reverse")
+			var layout: Dictionary = GFVariantData.get_option_dictionary(sample, "layout")
+			layout["columns"] = [
+				{
+					"column": 1,
+					"path": ["a", 0] if reverse else names,
+				},
+			]
+			layout["collections"] = [
+				{
+					"kind": "array",
+					"path": names if reverse else ["a", 0],
+					"columns": [
+						{
+							"column": 2,
+							"path": ["b"],
+						},
+						{
+							"column": 3,
+							"path": ["c"],
+						},
+					],
+				},
+			]
+			source.parse_options = { "layout": layout }
+			source.source_path = _write_collection_source(
+				root,
+				kind,
+				GFVariantData.get_option_string(sample, "csv")
+			)
+			for dry: bool in [true, false]:
+				var result: Dictionary = pipeline.export_profile(
+					profile,
+					options.merged({ "dry_run": dry })
+				)
+				assert_false(
+					GFVariantData.get_option_bool(result, "success"),
+					kind
+				)
+				assert_eq(
+					FileAccess.get_sha256(profile.output_path),
+					digest
+				)
+				var issue: Dictionary = result["report"]["issues"][0]
+				assert_eq(
+					GFVariantData.get_option_string(issue, "kind"),
+					"conflicting_layout_container"
+				)
+				assert_eq(
+					GFVariantData.get_option_string(issue, "cell"),
+					GFVariantData.get_option_string(sample, "cell"),
+					kind
+				)
+
+
+func _write_collection_source(
+	root: String,
+	kind: String,
+	csv: String
+) -> String:
+	if kind == "csv":
+		return _write_text(
+			root + ".csv",
+			csv + "\n"
+		)
+	var rows: Array[PackedStringArray] = []
+	for line: String in csv.split("\n"):
+		rows.append(line.split(","))
+	return _write_xlsx_with_xml_overrides(
+		root + ".xlsx",
+		"Items",
+		rows,
+		{}
+	)
+
+
+func test_structured_export_keeps_previous_fields_when_typed_paths_conflict() -> void:
+	var root: String = "user://gf_layout_paths_" + GFUuid.generate_v4()
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"demo"
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"demo"
+	profile.output_path = _track_path(root + ".tres")
+	profile.sources.append(source)
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var options: Dictionary = { "strict": true, "write_manifest": false }
+	var rows: Array[PackedStringArray] = [
+		PackedStringArray(
+			[
+				"x",
+				"y",
+				"z",
+			]
+		),
+		PackedStringArray(
+			[
+				"one",
+				"two",
+				"three",
+			]
+		),
+	]
+	var csv: String = _write_text(
+		root + ".csv",
+		"x,y,z\none,two,three\n"
+	)
+	var book: String = _write_xlsx_with_xml_overrides(
+		root + ".xlsx",
+		"Items",
+		rows,
+		{}
+	)
+	for path: String in [csv, book]:
+		source.source_path = path
+		var second: Dictionary = {
+			"column": 2,
+			"path": ["a", "1"],
+		}
+		source.parse_options = {
+			"layout": {
+				"columns": [
+					{
+						"column": 1,
+						"path": ["a", "0"],
+					},
+					second,
+				],
+				"collections": [
+					{
+						"kind": "array",
+						"path": ["other"],
+						"columns": [
+							{ "column": 3, "path": [] },
+						],
+					},
+				],
+			},
+		}
+		var saved: Dictionary = pipeline.export_profile(profile, options)
+		assert_true(
+			GFVariantData.get_option_bool(saved, "success"),
+			str(saved.get("error"))
+		)
+		if not GFVariantData.get_option_bool(saved, "success"):
+			continue
+		var digest: String = FileAccess.get_sha256(profile.output_path)
+		var db: GFConfigDatabaseResource = _load_database_resource(profile.output_path)
+		assert_eq(
+			db.tables[0].records[0],
+			{
+				"a": { "0": "one", "1": "two" },
+				"other": ["three"],
+			}
+		)
+		second["path"] = ["a", 0]
+		for dry: bool in [true, false]:
+			var result: Dictionary = pipeline.export_profile(
+				profile,
+				options.merged({ "dry_run": dry })
+			)
+			assert_false(
+				GFVariantData.get_option_bool(result, "success"),
+				path
+			)
+			assert_eq(
+				FileAccess.get_sha256(profile.output_path),
+				digest,
+				path
+			)
+
+
 func test_structured_xlsx_validates_each_map_and_continuation_cell_before_export() -> void:
 	var root: String = "user://gf_many_sources_" + GFUuid.generate_v4()
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
