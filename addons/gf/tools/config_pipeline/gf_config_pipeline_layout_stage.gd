@@ -2719,25 +2719,43 @@ func _prepare_xlsx_xml(
 	var pieces: PackedStringArray = PackedStringArray()
 	var body: PackedStringArray = PackedStringArray()
 	var text_start: int = 0
-	var before_root: bool = true
+	# 在同一份已解码的文档上判断根外间隔。仅识别完整标签的边界，
+	# 名称、嵌套和命名空间仍由结构读取器核对。
+	var outside_text: RegEx = RegEx.create_from_string(r"[^ \t\r\n]")
+	var depth: int = 0
+	var root_closed: bool = false
 	var start: int = 0
 	var position: int = 0
 	while position < xml.length():
 		var token: RegExMatch = marker.search(xml, position)
-		if token == null:
-			break
-		var offset: int = token.get_start()
-		var opening: String = token.get_string()
-		if opening == "]]>":
-			return PackedByteArray()
-		if opening == "&":
-			# 根前只允许字面 XML 空白。解码后无法区分空格与其字符引用。
-			if strict and before_root:
+		var offset: int = token.get_start() if token != null else xml.length()
+		var opening: String = token.get_string() if token != null else ""
+		if strict and depth == 0:
+			var invalid_text: bool = offset > position and outside_text.search(
+				xml,
+				position,
+				offset
+			) != null
+			var second_root: bool = root_closed and opening == "<"
+			if (
+				invalid_text
+				or second_root
+				or opening in ["&", "<![CDATA["]
+			):
 				return GFDiagnosticMessage.create(
 					"config_pipeline.validation.xlsx_xml_text",
 					"XLSX %s parse failed: text outside root element.",
 					[entry_path]
 				)
+			if root_closed:
+				var work: int = int(offset > position) + int(opening == "<!--")
+				if work > 0 and not budget.consume_work(work, "layout.xlsx_xml_structure"):
+					return PackedByteArray()
+		if token == null:
+			break
+		if opening == "]]>":
+			return PackedByteArray()
+		if opening == "&":
 			position = _xlsx_character_reference_end(
 				xml,
 				offset,
@@ -2780,7 +2798,12 @@ func _prepare_xlsx_xml(
 			# 先取得本标签的工作额度，再分配原文值。结构读取只需另计非标签事件。
 			if not budget.consume_work(1, "layout.xlsx_xml_structure"):
 				return PackedByteArray()
-			before_root = false
+			if strict:
+				if xml[offset + 1] == "/":
+					depth -= 1
+				elif xml[position - 2] != "/":
+					depth += 1
+				root_closed = depth == 0
 			document.add_tag(
 				element.get_string(),
 				"".join(body)
@@ -2839,7 +2862,7 @@ func _prepare_xlsx_xml(
 	return "".join(pieces).to_utf8_buffer()
 
 
-## 根后只剩 XML 空白和完整注释。拒绝解析器可能忽略的截断内容。
+## 宽松模式沿用处理指令移除后的尾部检查。严格模式已在完整文档中核对根前和根后。
 ## [br]
 ## @api private
 func _xlsx_valid_epilog(tail: String, budget: GFConfigWorkBudget) -> bool:
@@ -3031,7 +3054,11 @@ func _open_xlsx_xml(
 		)
 	var end: int = _xlsx_root_end(bytes, parser)
 	var valid_end: bool = end > 0
-	if valid_end and end < bytes.size():
+	if (
+		not strict
+		and valid_end
+		and end < bytes.size()
+	):
 		valid_end = _xlsx_valid_epilog(
 			bytes.slice(end).get_string_from_utf8(),
 			budget

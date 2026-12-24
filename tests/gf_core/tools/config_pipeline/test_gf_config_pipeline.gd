@@ -1921,7 +1921,8 @@ func test_strict_xlsx_validates_raw_references_on_both_sides_of_every_root() -> 
 	var declaration: String = '<?xml version="1.0" encoding="UTF-8"?>'
 	var sheet: String = _xlsx_sheet_xml(rows).trim_prefix(declaration)
 	var misc: String = " \r\n\t<!-- &#32; --><?note &#x20;?>"
-	var legal: String = misc + sheet.replace("Apple", "A&#112;ple") + misc
+	var bom: String = String.chr(65279)
+	var legal: String = bom + misc + sheet.replace("Apple", "A&#112;ple") + misc
 	var _first: String = _write_xlsx_with_xml_overrides(
 		source.source_path,
 		"Items",
@@ -1955,10 +1956,19 @@ func test_strict_xlsx_validates_raw_references_on_both_sides_of_every_root() -> 
 		var xml: String = parts[key][1]
 		xml = xml.trim_prefix(declaration)
 		var prefix: String = "&#32;" if key == "workbook" else "&#x20;"
-		var cases: Array[String] = [prefix + xml, xml + "&#32;"]
+		var cases: Array[String] = [
+			prefix + xml,
+			xml + "&#32;",
+			xml + bom,
+		]
 		if key == "worksheet":
 			cases.append(declaration + misc + "&#9;" + xml)
 			cases.append("<?note ok?>&#10;" + xml)
+			cases.append(xml + "<?note ok?>" + bom)
+			cases.append(xml + bom + "<!-- ok -->")
+			cases.append(xml + "<!-- ok -->" + bom)
+			cases.append(declaration + bom + xml)
+			cases.append(bom + bom + xml)
 		for invalid: String in cases:
 			var edits: Dictionary = { "worksheet": pear }
 			if key == "shared_strings":
@@ -1996,6 +2006,15 @@ func test_strict_xlsx_validates_raw_references_on_both_sides_of_every_root() -> 
 					digest,
 					part
 				)
+			var previous: GFConfigDatabaseResource = _load_database_resource(profile.output_path)
+			assert_eq(
+				GFVariantData.get_option_string(
+					previous.tables[0].records[0],
+					"name"
+				),
+				"Apple",
+				part
+			)
 
 
 func test_xlsx_attribute_whitespace_precedes_references_and_never_overwrites_ambiguous_sheets() -> void:
