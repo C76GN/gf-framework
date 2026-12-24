@@ -692,7 +692,10 @@ func test_resource_integrity_preserves_nan_and_detects_changed_components() -> v
 		var points: PackedVector2Array = stored["points"]
 		assert_true(is_nan(scalar))
 		assert_true(is_nan(points[0].x))
-		assert_eq(points[0].y, 1.0)
+		assert_eq(
+			points[0].y,
+			1.0
+		)
 		var digest: String = FileAccess.get_sha256(path)
 		var saver: StaleDatabaseSaver = StaleDatabaseSaver.new()
 		saver.bytes = FileAccess.get_file_as_bytes(path)
@@ -700,12 +703,24 @@ func test_resource_integrity_preserves_nan_and_detects_changed_components() -> v
 		for change: Dictionary in [
 			{ "scalar": 0.0 },
 			{ "point": Vector2(NAN, 1.0001) },
-			{ "samples": PackedFloat32Array([1.0, NAN]) },
-			{ "values": PackedFloat64Array([0.000000000001, NAN]) },
-			{ "points": PackedVector2Array([point, Vector2.ZERO]) },
-			{ "points": PackedVector2Array([point]) },
-			{ "weights": PackedVector4Array([Vector4.ONE]) },
-			{ "colors": PackedColorArray([Color.WHITE]) },
+			{
+				"samples": PackedFloat32Array([1.0, NAN]),
+			},
+			{
+				"values": PackedFloat64Array([0.000000000001, NAN]),
+			},
+			{
+				"points": PackedVector2Array([point, Vector2.ZERO]),
+			},
+			{
+				"points": PackedVector2Array([point]),
+			},
+			{
+				"weights": PackedVector4Array([Vector4.ONE]),
+			},
+			{
+				"colors": PackedColorArray([Color.WHITE]),
+			},
 		]:
 			database.metadata = original.merged(change, true)
 			ResourceSaver.add_resource_format_saver(saver, true)

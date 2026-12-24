@@ -163,7 +163,10 @@ func _same_leaf(source: Variant, actual: Variant) -> bool:
 	if count != len(actual):
 		return false
 	for index: int in count:
-		if not is_same(source[index], actual[index]):
+		if not is_same(
+			source[index],
+			actual[index]
+		):
 			return false
 	return true
 
