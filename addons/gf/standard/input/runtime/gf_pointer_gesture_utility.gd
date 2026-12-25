@@ -121,10 +121,15 @@ var minimum_pinch_distance: float = _DEFAULT_MINIMUM_PINCH_DISTANCE
 ## [br]
 var _active_pointers: Dictionary = {}
 
-## 长按重发的过期坐标，仅用于识别同一触点紧接着收到的重复释放。
+## 每个触点首次按下的坐标。新位置即使连续出现也不属于起点重发。
 ## [br]
 ## @api private
-var _touch_replays: Dictionary[int, Vector2] = {}
+var _touch_origins: Dictionary[int, Vector2] = {}
+
+## 已回退到过期起点的长按事件，按触点隔离。
+## [br]
+## @api private
+var _touch_replays: Dictionary[int, bool] = {}
 
 ## 最近一次发送或初始化的手势摘要。
 ## [br]
@@ -183,6 +188,7 @@ func handle_input_event(event: InputEvent) -> bool:
 func reset_gesture() -> void:
 	var had_active_gesture: bool = not _active_pointers.is_empty()
 	_active_pointers.clear()
+	_touch_origins.clear()
 	_touch_replays.clear()
 	_last_snapshot = _make_empty_snapshot(&"reset")
 	if had_active_gesture:
@@ -305,7 +311,8 @@ func resolve_touch_release_position(event: InputEventScreenTouch) -> Vector2:
 		not event.pressed
 		and event.long_press
 		and _touch_replays.has(event.index)
-		and _touch_replays[event.index] == event.position
+		and _touch_replays[event.index]
+		and _touch_origins[event.index] == event.position
 	):
 		return _read_point(
 			_active_pointers,
@@ -366,16 +373,16 @@ func _handle_mouse_motion(event: InputEventMouseMotion) -> bool:
 func _handle_screen_touch(event: InputEventScreenTouch) -> bool:
 	if event.pressed and event.long_press:
 		# 平台可重发最初按下的位置。长按只更新语义，不回退已移动的触点。
-		if not _active_pointers.has(event.index):
+		if not _touch_origins.has(event.index):
 			return false
-		if event.position != _read_point(_active_pointers, event.index):
-			_touch_replays[event.index] = event.position
+		_touch_replays[event.index] = (event.position == _touch_origins[event.index] and event.position != _read_point(_active_pointers, event.index))
 		_update_pointer_snapshot(
 			_active_pointers,
 			event,
 			&"touch_long_press"
 		)
 	elif event.pressed:
+		_touch_origins[event.index] = event.position
 		var _previous: bool = _touch_replays.erase(event.index)
 		_start_pointer(
 			event.index,
@@ -385,6 +392,7 @@ func _handle_screen_touch(event: InputEventScreenTouch) -> bool:
 		)
 	else:
 		var end: Vector2 = resolve_touch_release_position(event)
+		var _origin_cleared: bool = _touch_origins.erase(event.index)
 		var _cleared: bool = _touch_replays.erase(event.index)
 		_release_pointer(
 			event.index,

@@ -2914,6 +2914,7 @@ func test_touch_placement_only_corrects_a_replayed_long_press_endpoint() -> void
 		"repeat",
 		"ordinary",
 		"fresh",
+		"new_long_press_position",
 		"drag_again",
 		"cancel",
 	]:
@@ -2957,6 +2958,8 @@ func test_touch_placement_only_corrects_a_replayed_long_press_endpoint() -> void
 				Vector2(106, 100)
 			)
 		)
+		if mode == "new_long_press_position":
+			touch.position.x = 110
 		if mode != "ordinary":
 			touch.long_press = true
 			var _replay: int = canvas.handle_input_event(touch)
