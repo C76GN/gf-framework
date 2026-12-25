@@ -30,6 +30,10 @@ var _temporary_paths: Array[String] = []
 # --- Godot 生命周期方法 ---
 
 func before_each() -> void:
+	assert_eq(
+		DirAccess.make_dir_recursive_absolute("user://gf-output"),
+		OK
+	)
 	_temporary_paths.clear()
 
 
@@ -248,7 +252,241 @@ func _resource_publication_input() -> GFConfigDatabaseResource:
 	return database
 
 
-func test_resource_publication_uses_the_disk_owner_even_when_cached_metadata_disagrees() -> void:
+func test_generated_root_confines_all_outputs_and_never_claims_inputs() -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.schema = _make_item_schema()
+	source.table_name = &"items"
+	var tag: String = GFUuid.generate_v4()
+	source.source_path = _write_text(
+		"user://" + tag + ".csv",
+		"id,name,power\n1,Pear,3\n"
+	)
+	profile.sources = [source]
+	profile.output_path = _track_path("user://gf-output/" + tag + ".json")
+	var neighbor: String = _write_text(
+		"user://gf-output-copy-" + tag + ".json",
+		"untouched"
+	)
+	var permissions: Dictionary = {
+		"allow_unowned_overwrite": true,
+		"allow_parent_output_path": true,
+		"allowed_roots": ["user://"],
+	}
+	var options: Dictionary = {
+		"save_options": permissions,
+		"access_options": permissions,
+		"manifest_options": permissions,
+		"write_manifest": false,
+	}
+	for root: String in [
+		"",
+		"user://",
+		"res://",
+		"user://.",
+		"user://gf-output/../gf-output",
+		"res://addons/gf",
+		"user://gf-output-copy",
+	]:
+		profile.generated_root = root
+		assert_false(
+			GFVariantData.get_option_bool(
+				pipeline.export_profile(profile, options),
+				"success"
+			),
+			root
+		)
+	profile.generated_root = "user://gf-output/"
+	for path_option: String in [
+		"output_path",
+		"access_output_path",
+		"manifest_path",
+	]:
+		for preview: bool in [true, false]:
+			var outside: Dictionary = options.duplicate(true)
+			outside["dry_run"] = preview
+			outside["write_manifest"] = path_option == "manifest_path"
+			outside[path_option] = neighbor
+			var rejected: Dictionary = pipeline.export_profile(profile, outside)
+			assert_false(
+				GFVariantData.get_option_bool(rejected, "success"),
+				path_option
+			)
+			assert_eq(
+				_read_text(neighbor),
+				"untouched"
+			)
+			assert_false(FileAccess.file_exists(profile.output_path))
+	var authored: String = _write_text(
+		"user://gf-output/" + tag + ".csv",
+		"id,name,power\n1,Pear,3\n"
+	)
+	source.source_path = authored
+	assert_false(
+		GFVariantData.get_option_bool(
+			pipeline.export_profile(profile, options),
+			"success"
+		)
+	)
+	assert_eq(
+		_read_text(authored),
+		"id,name,power\n1,Pear,3\n"
+	)
+	assert_false(FileAccess.file_exists(profile.output_path))
+
+
+func test_generated_root_rebuilds_without_loading_the_previous_schema_and_preserves_uid() -> void:
+	const Identity = preload("res://addons/gf/tools/config_pipeline/gf_config_resource_uid.gd")
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.schema = _make_item_schema()
+	source.table_name = &"items"
+	var tag: String = GFUuid.generate_v4()
+	source.source_path = _write_text(
+		"user://" + tag + ".csv",
+		"id,name,power\n1,Pear,3\n"
+	)
+	profile.sources = [source]
+	profile.generated_root = "res://tests/gf_core/generated"
+	assert_eq(
+		DirAccess.make_dir_recursive_absolute(profile.generated_root),
+		OK
+	)
+	var options: Dictionary = { "write_manifest": false, "scan_filesystem": false }
+	for extension: String in ["tres", "res"]:
+		var path: String = _track_path(profile.generated_root.path_join(tag + "." + extension))
+		profile.output_path = path
+		var schema_path: String = _track_path("user://" + tag + extension + ".tres")
+		assert_eq(
+			ResourceSaver.save(source.schema, schema_path),
+			OK
+		)
+		var old: GFConfigDatabaseResource = _resource_publication_input()
+		old.tables[0].schema = ResourceLoader.load(schema_path)
+		assert_eq(
+			ResourceSaver.save(old, path),
+			OK
+		)
+		old = null
+		var uid: int = ResourceUID.create_id()
+		assert_eq(
+			ResourceSaver.set_uid(
+				ProjectSettings.globalize_path(path),
+				uid
+			),
+			OK
+		)
+		var original: PackedByteArray = FileAccess.get_file_as_bytes(path)
+		for warm: bool in [false, true]:
+			var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+			assert_true(file.store_buffer(original))
+			file.close()
+			assert_eq(
+				ResourceSaver.save(source.schema, schema_path),
+				OK
+			)
+			var held: Resource = ResourceLoader.load(schema_path) if warm else null
+			assert_eq(
+				DirAccess.remove_absolute(schema_path),
+				OK
+			)
+			assert_eq(
+				ResourceLoader.has_cached(schema_path),
+				warm
+			)
+			var preview: Dictionary = pipeline.export_profile(
+				profile,
+				options.merged({ "dry_run": true })
+			)
+			assert_true(
+				GFVariantData.get_option_bool(preview, "success"),
+				str(preview.get("error"))
+			)
+			assert_eq(
+				FileAccess.get_file_as_bytes(path),
+				original
+			)
+			var exported: Dictionary = pipeline.export_profile(profile, options)
+			assert_true(
+				GFVariantData.get_option_bool(exported, "success"),
+				str(exported.get("error"))
+			)
+			assert_eq(
+				Identity.read(path),
+				uid
+			)
+			var database: GFConfigDatabaseResource = _load_database_resource(path)
+			assert_not_null(database)
+			if database != null:
+				assert_eq(
+					GFVariantData.get_option_string(
+						database.tables[0].records[0],
+						"name"
+					),
+					"Pear"
+				)
+			assert_eq(
+				held != null,
+				warm
+			)
+		assert_eq(profile.save_options, {})
+		assert_false(options.has("allow_unowned_overwrite"))
+
+
+func test_generated_root_only_replaces_named_outputs_and_respects_overwrite_policy() -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.schema = _make_item_schema()
+	source.table_name = &"items"
+	var tag: String = GFUuid.generate_v4()
+	source.source_path = _write_text(
+		"user://" + tag + ".csv",
+		"id,name,power\n1,Pear,3\n"
+	)
+	profile.generated_root = "user://gf-output"
+	profile.sources = [source]
+	profile.output_path = _write_text(
+		profile.generated_root.path_join(tag + ".json"),
+		"broken"
+	)
+	var neighbor: String = _write_text(
+		profile.generated_root.path_join(tag + ".other"),
+		"retained"
+	)
+	var options: Dictionary = {
+		"write_manifest": false,
+		"save_options": { "overwrite_existing": false },
+	}
+	assert_false(
+		GFVariantData.get_option_bool(
+			pipeline.export_profile(profile, options),
+			"success"
+		)
+	)
+	assert_push_warning("[GFGeneratedArtifactReport][generated_artifact_report.output_exists] Artifact operation for GFConfigPipeline reported the following.\nThe target file already exists and was skipped: %s." % profile.output_path)
+	assert_eq(
+		_read_text(profile.output_path),
+		"broken"
+	)
+	var exported: Dictionary = pipeline.export_profile(
+		profile,
+		{ "write_manifest": false }
+	)
+	assert_true(
+		GFVariantData.get_option_bool(exported, "success"),
+		str(exported.get("error"))
+	)
+	assert_true(_read_text(profile.output_path).contains("Pear"))
+	assert_eq(
+		_read_text(neighbor),
+		"retained"
+	)
+
+
+func test_manual_resource_save_uses_the_disk_owner_even_when_cached_metadata_disagrees() -> void:
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	var marker: StringName = &"_gf_config_pipeline_artifact_owner"
 	for ext: String in ["tres", "res"]:
@@ -437,6 +675,7 @@ func test_resource_publication_charges_the_author_group_in_either_target_order()
 		column.value_type = GFConfigTableColumn.ValueType.STRING
 		source.schema.columns.append(column)
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"target"
 	profile.sources.append(source)
 	for key: StringName in [&"client", &"server"]:
@@ -446,7 +685,7 @@ func test_resource_publication_charges_the_author_group_in_either_target_order()
 		target.visible_fields = {
 			"items": PackedStringArray(["id", "name"]),
 		}
-		target.output_path = _track_path(root + (".json" if key == &"client" else ".tres"))
+		target.output_path = _track_path("user://gf-output/" + root.get_file() + (".json" if key == &"client" else ".tres"))
 		profile.consumer_targets.append(target)
 	# 两种顺序均能预检。低额度只够构建和预检，无法再支付资源交付的全部消耗。
 	for cap: int in [1200, 2000]:
@@ -471,7 +710,7 @@ func test_resource_publication_charges_the_author_group_in_either_target_order()
 				str(order)
 			)
 			assert_eq(
-				FileAccess.file_exists(root + ".tres"),
+				FileAccess.file_exists(profile.consumer_targets[1].output_path),
 				cap == 2000,
 				str(order)
 			)
@@ -564,6 +803,7 @@ func test_resource_integrity_rejects_lossy_map_keys_before_replacing_outputs() -
 		},
 	}
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"demo"
 	profile.sources.append(source)
 	var options: Dictionary = { "strict": true, "write_manifest": false }
@@ -579,7 +819,7 @@ func test_resource_integrity_rejects_lossy_map_keys_before_replacing_outputs() -
 			"json",
 		]:
 			var prefix: String = root + format + extension
-			profile.output_path = _track_path(prefix + "." + extension)
+			profile.output_path = _track_path("user://gf-output/" + prefix.get_file() + "." + extension)
 			source.source_path = _write_text(
 				prefix + ".csv",
 				"id,key,value\n1,other,old\n,item,bar\n"
@@ -1483,8 +1723,9 @@ func test_strict_xlsx_export_preserves_sheet_order_across_prefixes_and_rejects_i
 	var strings: String = '<sst xmlns="%s"><si><t>apple</t></si><si><t>pear</t></si></sst>' % uri
 	var root: String = "user://gf347-" + GFUuid.generate_v4()
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"order"
-	profile.output_path = _track_path(root + ".tres")
+	profile.output_path = _track_path("user://gf-output/" + root.get_file() + ".tres")
 	for index: int in 2:
 		var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 		source.source_path = root + ".xlsx"
@@ -1689,8 +1930,9 @@ func test_xlsx_sheet_ids_normalize_xml_whitespace_and_check_unsigned_range() -> 
 func test_strict_xlsx_checks_index_and_all_relationships_before_writing() -> void:
 	var root: String = "user://gf_xlsx_selection_" + GFUuid.generate_v4()
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"selection"
-	profile.output_path = _track_path(root + ".tres")
+	profile.output_path = _track_path("user://gf-output/" + root.get_file() + ".tres")
 	var path: String = _track_path(root + "-profile.tres")
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 	source.source_path = root + ".xlsx"
@@ -1978,7 +2220,8 @@ func test_xlsx_requires_matching_part_types_before_publishing_in_both_modes() ->
 	source.table_name = &"items"
 	source.schema = _make_item_schema()
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
-	profile.output_path = _track_path(root + ".tres")
+	profile.generated_root = "user://gf-output"
+	profile.output_path = _track_path("user://gf-output/" + root.get_file() + ".tres")
 	profile.sources.append(source)
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	var rows: Array[PackedStringArray] = [
@@ -2100,8 +2343,9 @@ func test_xlsx_requires_matching_part_types_before_publishing_in_both_modes() ->
 func test_strict_xlsx_reads_only_declared_workbook_and_shared_strings() -> void:
 	var root: String = "user://gf_package_" + GFUuid.generate_v4()
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"relations"
-	profile.output_path = _track_path(root + ".tres")
+	profile.output_path = _track_path("user://gf-output/" + root.get_file() + ".tres")
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 	source.table_name = &"items"
 	source.source_path = root + ".xlsx"
@@ -2384,8 +2628,9 @@ func test_xlsx_strict_utf8_rejects_lossy_parts_but_preserves_encoded_replacement
 	source.table_name = &"items"
 	source.schema = _make_item_schema()
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"items"
-	profile.output_path = _track_path(root + ".tres")
+	profile.output_path = _track_path("user://gf-output/" + root.get_file() + ".tres")
 	profile.sources.append(source)
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	var options: Dictionary = { "strict": true, "write_manifest": false }
@@ -2576,8 +2821,9 @@ func test_xlsx_strict_utf8_rejects_lossy_parts_but_preserves_encoded_replacement
 func test_strict_xlsx_validates_raw_references_on_both_sides_of_every_root() -> void:
 	var root: String = "user://gf_xml_root_" + GFUuid.generate_v4()
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"items"
-	profile.output_path = _track_path(root + ".tres")
+	profile.output_path = _track_path("user://gf-output/" + root.get_file() + ".tres")
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 	source.table_name = &"items"
 	source.schema = _make_item_schema()
@@ -2706,8 +2952,9 @@ func test_xlsx_attribute_whitespace_precedes_references_and_never_overwrites_amb
 	source.table_name = &"items"
 	source.schema = _make_item_schema()
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"items"
-	profile.output_path = _track_path(root + ".tres")
+	profile.output_path = _track_path("user://gf-output/" + root.get_file() + ".tres")
 	profile.sources.append(source)
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	var options: Dictionary = { "strict": true, "write_manifest": false }
@@ -3026,8 +3273,9 @@ func test_strict_xlsx_export_rejects_ambiguous_sources_and_keeps_the_last_good_r
 	source.table_name = &"items"
 	source.schema = _make_item_schema()
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"items"
-	profile.output_path = _track_path(root + ".tres")
+	profile.output_path = _track_path("user://gf-output/" + root.get_file() + ".tres")
 	profile.sources.append(source)
 	var options: Dictionary = { "strict": true, "write_manifest": false }
 	var sheet: String = _xlsx_sheet_xml(rows).replace('t="inlineStr"><is><t>9</t></is>', 't="n"><v>9</v>')
@@ -3250,8 +3498,9 @@ func _check_optional_shared_string(strict: bool, structured: bool) -> void:
 	source.schema.columns[1].required = false
 	source.schema.columns[1].allow_null = true
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"items"
-	profile.output_path = _track_path(root + ".tres")
+	profile.output_path = _track_path("user://gf-output/" + root.get_file() + ".tres")
 	profile.sources.append(source)
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	var options: Dictionary = { "strict": strict, "write_manifest": false }
@@ -3349,8 +3598,9 @@ func test_xlsx_implicit_row_follows_the_previous_logical_position() -> void:
 	source.table_name = &"items"
 	source.schema = _make_item_schema()
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"items"
-	profile.output_path = _track_path(root + ".tres")
+	profile.output_path = _track_path("user://gf-output/" + root.get_file() + ".tres")
 	profile.sources.append(source)
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	var rows: Array[PackedStringArray] = [
@@ -3433,8 +3683,9 @@ func test_xlsx_implicit_row_follows_the_previous_logical_position() -> void:
 func test_strict_xlsx_late_table_rejects_bad_formula_without_publishing_earlier_edits() -> void:
 	var root: String = "user://gf_late_formula_" + GFUuid.generate_v4()
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"late"
-	profile.output_path = _track_path(root + ".tres")
+	profile.output_path = _track_path("user://gf-output/" + root.get_file() + ".tres")
 	var rows: Array[PackedStringArray] = [
 		PackedStringArray(
 			[
@@ -3551,8 +3802,9 @@ func test_strict_xlsx_rejects_error_and_unknown_cell_types_before_losing_their_o
 	source.table_name = &"items"
 	source.schema_options = { "typed_headers": true }
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"items"
-	profile.output_path = _track_path(root + ".tres")
+	profile.output_path = _track_path("user://gf-output/" + root.get_file() + ".tres")
 	profile.sources.append(source)
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	var rows: Array[PackedStringArray] = [
@@ -3623,7 +3875,7 @@ func test_strict_xlsx_rejects_error_and_unknown_cell_types_before_losing_their_o
 			assert_eq(
 				GFVariantData.get_option_bool(result, "success"),
 				controls.has(raw),
-				raw
+				raw + str(result.get("error"))
 			)
 			if controls.has(raw):
 				if not dry:
@@ -3687,8 +3939,9 @@ func test_strict_xlsx_boolean_storage_is_checked_before_header_coercion_and_publ
 	source.table_name = &"items"
 	source.schema_options = { "typed_headers": true }
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"items"
-	profile.output_path = _track_path(root + ".tres")
+	profile.output_path = _track_path("user://gf-output/" + root.get_file() + ".tres")
 	profile.sources.append(source)
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	var options: Dictionary = { "strict": true, "write_manifest": false }
@@ -3948,9 +4201,10 @@ func test_xlsx_blank_boolean_defaults_use_schema_types_in_flat_mapped_and_struct
 	source.schema = schema
 	source.coerce_records = true
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"flags"
 	profile.sources.append(source)
-	profile.output_path = _track_path(root + ".tres")
+	profile.output_path = _track_path("user://gf-output/" + root.get_file() + ".tres")
 	source.parse_options = {
 		"comment_column_prefixes": ["#"],
 	}
@@ -4016,9 +4270,10 @@ func test_structured_typed_header_keeps_numeric_cell_and_location_through_rename
 	source.table_name = &"flags"
 	source.schema_options = { "typed_headers": true }
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"flags"
 	profile.sources.append(source)
-	profile.output_path = _track_path("user://gf_typed_source_" + GFUuid.generate_v4() + ".tres")
+	profile.output_path = _track_path("user://gf-output/gf_typed_source_" + GFUuid.generate_v4() + ".tres")
 	var rows: Array[PackedStringArray] = [
 		PackedStringArray(["id:int", "flag:bool"]),
 		PackedStringArray(["1", "INPUT"]),
@@ -4059,9 +4314,10 @@ func test_xlsx_structured_boolean_uses_its_own_location_with_literal_field_names
 	schema.columns = [_make_column(&"id", GFConfigTableColumn.ValueType.INT), flag]
 	source.schema = schema
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"flags"
 	profile.sources.append(source)
-	profile.output_path = _track_path(root + ".tres")
+	profile.output_path = _track_path("user://gf-output/" + root.get_file() + ".tres")
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	var rows: Array[PackedStringArray] = [
 		PackedStringArray(["id", "value"]),
@@ -4140,8 +4396,9 @@ func test_collection_source_preserves_typed_keys_and_reports_the_first_populated
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 	source.table_name = &"demo"
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"demo"
-	profile.output_path = _track_path(root + ".tres")
+	profile.output_path = _track_path("user://gf-output/" + root.get_file() + ".tres")
 	profile.sources.append(source)
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	var options: Dictionary = { "strict": true, "write_manifest": false }
@@ -4307,8 +4564,9 @@ func test_structured_export_keeps_previous_fields_when_typed_paths_conflict() ->
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 	source.table_name = &"demo"
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"demo"
-	profile.output_path = _track_path(root + ".tres")
+	profile.output_path = _track_path("user://gf-output/" + root.get_file() + ".tres")
 	profile.sources.append(source)
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	var options: Dictionary = { "strict": true, "write_manifest": false }
@@ -4409,9 +4667,10 @@ func test_structured_xlsx_validates_each_map_and_continuation_cell_before_export
 	schema.columns = [_make_column(&"id", GFConfigTableColumn.ValueType.INT), flag]
 	source.schema = schema
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"flags"
 	profile.sources.append(source)
-	profile.output_path = _track_path(root + ".tres")
+	profile.output_path = _track_path("user://gf-output/" + root.get_file() + ".tres")
 	var rows: Array[PackedStringArray] = [
 		PackedStringArray(["id", "flag"]),
 		PackedStringArray(["1", "INPUT"]),
@@ -4557,7 +4816,7 @@ func _check_structured_flag(
 ) -> void:
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	profile.sources[0].source_path = _write_xlsx_with_xml_overrides(
-		profile.output_path.get_basename() + ".xlsx",
+		"user://" + profile.output_path.get_file().get_basename() + ".xlsx",
 		"Flags",
 		rows,
 		{ "worksheet": sheet }
@@ -4615,9 +4874,10 @@ func test_xlsx_keeps_native_numbers_distinct_from_text_only_for_boolean_conversi
 	schema.columns.append(_make_column(&"amount", GFConfigTableColumn.ValueType.FLOAT))
 	source.schema = schema
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"flags"
 	profile.sources.append(source)
-	profile.output_path = _track_path(root + ".tres")
+	profile.output_path = _track_path("user://gf-output/" + root.get_file() + ".tres")
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	var rows: Array[PackedStringArray] = [
 		PackedStringArray(
@@ -4808,11 +5068,12 @@ func test_structured_boolean_token_stays_explicit_from_cells_to_disk() -> void:
 	source.table_name = &"items"
 	source.schema = schema
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"items"
 	profile.sources.append(source)
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	for extension: String in [".csv", ".xlsx"]:
-		profile.output_path = _track_path(root + extension + ".tres")
+		profile.output_path = _track_path("user://gf-output/" + root.get_file() + extension + ".tres")
 		for override: bool in [false, true]:
 			var options: Dictionary = { "strict": true, "write_manifest": false }
 			schema.fail_on_coerce_error = not override
@@ -5099,8 +5360,9 @@ func test_boolean_validation_keeps_raw_blanks_and_checks_trailing_cell_width() -
 	source.table_name = &"items"
 	source.schema = schema
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"items"
-	profile.output_path = _track_path(root + ".tres")
+	profile.output_path = _track_path("user://gf-output/" + root.get_file() + ".tres")
 	profile.sources.append(source)
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	var rows: Array[PackedStringArray] = [
@@ -6182,13 +6444,14 @@ func test_pipeline_profile_exports_database_resource() -> void:
 		"user://gf_config_pipeline_profile_items_%d.csv" % Time.get_ticks_usec(),
 		"id,name,power\n1,Potion,2.5\n"
 	)
-	var output_path: String = _track_path("user://gf_config_pipeline_profile_database_%d.tres" % Time.get_ticks_usec())
+	var output_path: String = _track_path("user://gf-output/gf_config_pipeline_profile_database_%d.tres" % Time.get_ticks_usec())
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 	source.table_name = &"items"
 	source.source_path = csv_path
 	source.schema = _make_item_schema()
 
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"dev"
 	profile.database_id = &"main"
 	profile.version = "profile-test"
@@ -6244,13 +6507,14 @@ func test_pipeline_profile_exports_database_json() -> void:
 		"user://gf_config_pipeline_profile_json_items_%d.csv" % Time.get_ticks_usec(),
 		"id,name,power\n1,Potion,2.5\n"
 	)
-	var output_path: String = _track_path("user://gf_config_pipeline_profile_database_%d.json" % Time.get_ticks_usec())
+	var output_path: String = _track_path("user://gf-output/gf_config_pipeline_profile_database_%d.json" % Time.get_ticks_usec())
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 	source.table_name = &"items"
 	source.source_path = csv_path
 	source.schema = _make_item_schema()
 
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"json"
 	profile.database_id = &"main"
 	profile.output_path = output_path
@@ -6292,18 +6556,19 @@ func test_pipeline_profile_manifest_uses_canonical_output_identities() -> void:
 		"user://gf_config_pipeline_canonical_manifest_items_%d.csv" % suffix,
 		"id,name,power\n1,Potion,2.5\n"
 	)
-	var canonical_output_path: String = "user://gf_config_pipeline_canonical_manifest_%d/config.json" % suffix
-	var canonical_access_path: String = "user://gf_config_pipeline_canonical_manifest_%d/access.gd" % suffix
+	var canonical_output_path: String = "user://gf-output/gf_config_pipeline_canonical_manifest_%d/config.json" % suffix
+	var canonical_access_path: String = "user://gf-output/gf_config_pipeline_canonical_manifest_%d/access.gd" % suffix
 	var canonical_manifest_path: String = "%s.manifest.json" % canonical_output_path
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 	source.table_name = &"items"
 	source.source_path = csv_path
 	source.schema = _make_item_schema()
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"canonical_manifest"
 	profile.database_id = &"main"
-	profile.output_path = "  user:\\\\gf_config_pipeline_canonical_manifest_%d/./config.json  " % suffix
-	profile.access_output_path = "user:\\\\gf_config_pipeline_canonical_manifest_%d/./access.gd" % suffix
+	profile.output_path = "  user:\\\\gf-output\\gf_config_pipeline_canonical_manifest_%d/./config.json  " % suffix
+	profile.access_output_path = "user:\\\\gf-output\\gf_config_pipeline_canonical_manifest_%d/./access.gd" % suffix
 	profile.sources = [source]
 
 	var export_result: Dictionary = _call_pipeline(
@@ -6363,7 +6628,7 @@ func test_pipeline_profile_validates_all_output_uris_before_database_preflight()
 		"id,name,power\n1,Potion,2.5\n"
 	)
 	var output_path: String = _write_text(
-		"user://gf_config_pipeline_path_plan_config_%d.json" % suffix,
+		"user://gf-output/gf_config_pipeline_path_plan_config_%d.json" % suffix,
 		"unowned\n"
 	)
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
@@ -6371,16 +6636,18 @@ func test_pipeline_profile_validates_all_output_uris_before_database_preflight()
 	source.source_path = csv_path
 	source.schema = _make_item_schema()
 	var access_profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	access_profile.generated_root = "user://gf-output"
 	access_profile.profile_id = &"path_plan_access"
 	access_profile.database_id = &"main"
 	access_profile.output_path = output_path
 	access_profile.access_output_path = "C:/outside/config_access.gd"
 	access_profile.sources = [source]
 	var manifest_profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	manifest_profile.generated_root = "user://gf-output"
 	manifest_profile.profile_id = &"path_plan_manifest"
 	manifest_profile.database_id = &"main"
 	manifest_profile.output_path = output_path
-	manifest_profile.access_output_path = "user://gf_config_pipeline_path_plan_access_%d.gd" % suffix
+	manifest_profile.access_output_path = "user://gf-output/gf_config_pipeline_path_plan_access_%d.gd" % suffix
 	manifest_profile.sources = [source]
 
 	var access_failure: Dictionary = _call_pipeline(
@@ -6707,10 +6974,11 @@ func test_review_trace_omits_ambiguous_or_nested_only_declarations() -> void:
 
 func _trace_profile(source: GFConfigPipelineTableSource) -> GFConfigPipelineProfile:
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"access"
 	profile.database_id = &"main"
-	profile.output_path = _track_path("user://gf_trace_db_%d.tres" % Time.get_ticks_usec())
-	profile.access_output_path = _track_path("user://gf_trace_accessor_%d.gd" % Time.get_ticks_usec())
+	profile.output_path = _track_path("user://gf-output/gf_trace_db_%d.tres" % Time.get_ticks_usec())
+	profile.access_output_path = _track_path("user://gf-output/gf_trace_accessor_%d.gd" % Time.get_ticks_usec())
 	profile.access_class_name = "TraceItemsConfig"
 	profile.access_options = { "include_typed_records": true }
 	profile.sources = [source]
@@ -6748,14 +7016,15 @@ func test_pipeline_profile_exports_access_script() -> void:
 		"user://gf_config_pipeline_profile_access_items_%d.csv" % Time.get_ticks_usec(),
 		"id,name,power\n1,Potion,2.5\n"
 	)
-	var output_path: String = _track_path("user://gf_config_pipeline_profile_access_database_%d.tres" % Time.get_ticks_usec())
-	var access_path: String = _track_path("user://gf_config_pipeline_access_%d.gd" % Time.get_ticks_usec())
+	var output_path: String = _track_path("user://gf-output/gf_config_pipeline_profile_access_database_%d.tres" % Time.get_ticks_usec())
+	var access_path: String = _track_path("user://gf-output/gf_config_pipeline_access_%d.gd" % Time.get_ticks_usec())
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 	source.table_name = &"items"
 	source.source_path = csv_path
 	source.schema = _make_item_schema()
 
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"access"
 	profile.database_id = &"main"
 	profile.output_path = output_path
@@ -7001,6 +7270,7 @@ func test_pipeline_profile_and_source_duplicate_as_independent_resources() -> vo
 	source_copy.schema.table_name = &"items_copy"
 
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"dev"
 	profile.sources = [source]
 	profile.build_options = {
@@ -7058,6 +7328,7 @@ func test_source_and_profile_copy_reject_uncopyable_explicit_schema() -> void:
 	var valid_source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 	valid_source.table_name = &"valid"
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.sources = [valid_source, source]
 	assert_null(
 		source.duplicate_source(),
@@ -7158,14 +7429,15 @@ func test_pipeline_profile_uses_export_output_override() -> void:
 		"user://gf_config_pipeline_profile_override_%d.csv" % Time.get_ticks_usec(),
 		"id,name,power\n1,Potion,2.5\n"
 	)
-	var default_output_path: String = _track_path("user://gf_config_pipeline_profile_default_%d.tres" % Time.get_ticks_usec())
-	var override_output_path: String = _track_path("user://gf_config_pipeline_profile_override_%d.tres" % Time.get_ticks_usec())
+	var default_output_path: String = _track_path("user://gf-output/gf_config_pipeline_profile_default_%d.tres" % Time.get_ticks_usec())
+	var override_output_path: String = _track_path("user://gf-output/gf_config_pipeline_profile_override_%d.tres" % Time.get_ticks_usec())
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 	source.table_name = &"items"
 	source.source_path = csv_path
 	source.schema = _make_item_schema()
 
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"override"
 	profile.database_id = &"main"
 	profile.output_path = default_output_path
@@ -7196,6 +7468,7 @@ func test_pipeline_profile_uses_export_output_override() -> void:
 
 func test_pipeline_profile_build_options_do_not_include_runner_options() -> void:
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.database_id = &"main"
 	profile.build_options = {
 		"metadata": { "owner": "profile" },
@@ -7243,6 +7516,7 @@ func test_pipeline_profile_build_options_do_not_include_runner_options() -> void
 
 func test_pipeline_profile_reports_empty_sources() -> void:
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"empty"
 
 	var build_result: Dictionary = _call_pipeline(
@@ -7665,9 +7939,9 @@ func test_pipeline_export_profile_preflights_access_before_writing_database() ->
 		"user://gf_config_pipeline_atomic_items_%d.csv" % Time.get_ticks_usec(),
 		"id,name,power\n1,Potion,2.5\n"
 	)
-	var output_path: String = _track_path("user://gf_config_pipeline_atomic_database_%d.tres" % Time.get_ticks_usec())
+	var output_path: String = _track_path("user://gf-output/gf_config_pipeline_atomic_database_%d.tres" % Time.get_ticks_usec())
 	var access_path: String = _write_text(
-		"user://gf_config_pipeline_atomic_access_%d.gd" % Time.get_ticks_usec(),
+		"user://gf-output/gf_config_pipeline_atomic_access_%d.gd" % Time.get_ticks_usec(),
 		"# existing\n"
 	)
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
@@ -7675,6 +7949,7 @@ func test_pipeline_export_profile_preflights_access_before_writing_database() ->
 	source.source_path = csv_path
 	source.schema = _make_item_schema()
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"atomic"
 	profile.database_id = &"main"
 	profile.output_path = output_path
@@ -7720,14 +7995,15 @@ func test_pipeline_runner_exports_profile_from_resource_path() -> void:
 		"id,name,power\n1,Potion,2.5\n"
 	)
 	var profile_path: String = _track_path("user://gf_config_pipeline_runner_profile_%d.tres" % Time.get_ticks_usec())
-	var output_path: String = _track_path("user://gf_config_pipeline_runner_database_%d.tres" % Time.get_ticks_usec())
-	var access_path: String = _track_path("user://gf_config_pipeline_runner_access_%d.gd" % Time.get_ticks_usec())
+	var output_path: String = _track_path("user://gf-output/gf_config_pipeline_runner_database_%d.tres" % Time.get_ticks_usec())
+	var access_path: String = _track_path("user://gf-output/gf_config_pipeline_runner_access_%d.gd" % Time.get_ticks_usec())
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 	source.table_name = &"items"
 	source.source_path = csv_path
 	source.schema = _make_item_schema()
 
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"runner"
 	profile.database_id = &"main"
 	profile.output_path = output_path
@@ -7784,8 +8060,8 @@ func test_pipeline_runner_writes_manifest_for_export() -> void:
 		"id,name,power\n1,Potion,2.5\n"
 	)
 	var profile_path: String = _track_path("user://gf_config_pipeline_manifest_profile_%d.tres" % Time.get_ticks_usec())
-	var output_path: String = _track_path("user://gf_config_pipeline_manifest_database_%d.json" % Time.get_ticks_usec())
-	var manifest_path: String = _track_path("user://gf_config_pipeline_manifest_database_%d.manifest.json" % Time.get_ticks_usec())
+	var output_path: String = _track_path("user://gf-output/gf_config_pipeline_manifest_database_%d.json" % Time.get_ticks_usec())
+	var manifest_path: String = _track_path("user://gf-output/gf_config_pipeline_manifest_database_%d.manifest.json" % Time.get_ticks_usec())
 	_save_runner_profile(
 		&"manifest",
 		csv_path,
@@ -7850,7 +8126,7 @@ func test_pipeline_runner_rejects_manifest_path_inside_gf_source_by_default() ->
 		"id,name,power\n1,Potion,2.5\n"
 	)
 	var profile_path: String = _track_path("user://gf_config_pipeline_manifest_reject_profile_%d.tres" % Time.get_ticks_usec())
-	var output_path: String = _track_path("user://gf_config_pipeline_manifest_reject_database_%d.json" % Time.get_ticks_usec())
+	var output_path: String = _track_path("user://gf-output/gf_config_pipeline_manifest_reject_database_%d.json" % Time.get_ticks_usec())
 	var manifest_path: String = ("res://addons/./gf/tools/config_pipeline/should_not_write_config_pipeline_test.manifest.json")
 	_save_runner_profile(
 		&"manifest_reject",
@@ -7887,16 +8163,16 @@ func test_pipeline_runner_rejects_manifest_path_inside_gf_source_by_default() ->
 	)
 
 
-func test_pipeline_runner_rejects_overwriting_unowned_manifest_before_commit() -> void:
+func test_pipeline_runner_replaces_invalid_manifest_inside_generated_root() -> void:
 	var csv_path: String = _write_text(
 		"user://gf_config_pipeline_manifest_owner_items_%d.csv" % Time.get_ticks_usec(),
 		"id,name,power\n1,Potion,2.5\n"
 	)
 	var profile_path: String = _track_path("user://gf_config_pipeline_manifest_owner_profile_%d.tres" % Time.get_ticks_usec())
-	var output_path: String = _track_path("user://gf_config_pipeline_manifest_owner_database_%d.json" % Time.get_ticks_usec())
+	var output_path: String = _track_path("user://gf-output/gf_config_pipeline_manifest_owner_database_%d.json" % Time.get_ticks_usec())
 	var manifest_path: String = _write_text(
-		"user://gf_config_pipeline_manifest_owner_%d.manifest.json" % Time.get_ticks_usec(),
-		"{\"manual\":true}\n"
+		"user://gf-output/gf_config_pipeline_manifest_owner_%d.manifest.json" % Time.get_ticks_usec(),
+		"truncated"
 	)
 	_save_runner_profile(
 		&"manifest_owner",
@@ -7914,24 +8190,13 @@ func test_pipeline_runner_rejects_overwriting_unowned_manifest_before_commit() -
 	)
 	var manifest_result: Dictionary = GFVariantData.get_option_dictionary(run_result, "manifest_result")
 
-	assert_false(
-		GFVariantData.get_option_bool(run_result, "success"),
-		"未拥有的 manifest 必须在提交任一产物前被拒绝。"
-	)
+	assert_true(GFVariantData.get_option_bool(run_result, "success"))
 	assert_eq(
 		GFVariantData.get_option_int(manifest_result, "error_code"),
-		ERR_UNAUTHORIZED,
-		"manifest ownership 失败应报告未授权。"
+		OK
 	)
-	assert_false(
-		FileAccess.file_exists(output_path),
-		"manifest ownership 预检失败不得留下数据库产物。"
-	)
-	assert_eq(
-		_read_text(manifest_path),
-		"{\"manual\":true}\n",
-		"拒绝覆盖时必须保留原 manifest。"
-	)
+	assert_true(FileAccess.file_exists(output_path))
+	assert_true(JSON.parse_string(_read_text(manifest_path)) is Dictionary)
 
 
 func test_pipeline_runner_rolls_back_all_outputs_when_manifest_commit_fails() -> void:
@@ -7940,11 +8205,11 @@ func test_pipeline_runner_rolls_back_all_outputs_when_manifest_commit_fails() ->
 		"id,name,power\n1,Potion,2.5\n"
 	)
 	var profile_path: String = _track_path("user://gf_config_pipeline_manifest_tx_profile_%d.tres" % Time.get_ticks_usec())
-	var output_path: String = _track_path("user://gf_config_pipeline_manifest_tx_database_%d.json" % Time.get_ticks_usec())
-	var access_path: String = _track_path("user://gf_config_pipeline_manifest_tx_access_%d.gd" % Time.get_ticks_usec())
+	var output_path: String = _track_path("user://gf-output/gf_config_pipeline_manifest_tx_database_%d.json" % Time.get_ticks_usec())
+	var access_path: String = _track_path("user://gf-output/gf_config_pipeline_manifest_tx_access_%d.gd" % Time.get_ticks_usec())
 	var access_uid_path: String = _track_path("%s.uid" % access_path)
 	var blocking_parent: String = _write_text(
-		"user://gf_config_pipeline_manifest_tx_parent_%d" % Time.get_ticks_usec(),
+		"user://gf-output/gf_config_pipeline_manifest_tx_parent_%d" % Time.get_ticks_usec(),
 		"not a directory"
 	)
 	var manifest_path: String = blocking_parent.path_join("artifact.manifest.json")
@@ -7953,6 +8218,7 @@ func test_pipeline_runner_rolls_back_all_outputs_when_manifest_commit_fails() ->
 	source.source_path = csv_path
 	source.schema = _make_item_schema()
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"manifest_transaction"
 	profile.database_id = &"main"
 	profile.output_path = output_path
@@ -8007,8 +8273,8 @@ func test_pipeline_runner_fails_freshness_before_hashing_over_budget_source() ->
 		"id,name,power\n1,Potion,2.5\n"
 	)
 	var profile_path: String = _track_path("user://gf_config_pipeline_freshness_budget_profile_%d.tres" % Time.get_ticks_usec())
-	var output_path: String = _track_path("user://gf_config_pipeline_freshness_budget_database_%d.json" % Time.get_ticks_usec())
-	var manifest_path: String = _track_path("user://gf_config_pipeline_freshness_budget_%d.manifest.json" % Time.get_ticks_usec())
+	var output_path: String = _track_path("user://gf-output/gf_config_pipeline_freshness_budget_database_%d.json" % Time.get_ticks_usec())
+	var manifest_path: String = _track_path("user://gf-output/gf_config_pipeline_freshness_budget_%d.manifest.json" % Time.get_ticks_usec())
 	_save_runner_profile(
 		&"freshness_budget",
 		csv_path,
@@ -8051,8 +8317,9 @@ func test_pipeline_runner_preserves_validation_warnings_on_fresh_export() -> voi
 	)
 	source.infer_schema = false
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"warnings"
-	profile.output_path = _track_path("user://gf_warning_database_%d.json" % stamp)
+	profile.output_path = _track_path("user://gf-output/gf_warning_database_%d.json" % stamp)
 	profile.sources = [source]
 	var profile_path: String = _track_path("user://gf_warning_profile_%d.tres" % stamp)
 	assert_eq(
@@ -8061,7 +8328,7 @@ func test_pipeline_runner_preserves_validation_warnings_on_fresh_export() -> voi
 	)
 	var options: Dictionary = {
 		"write_manifest": true,
-		"manifest_path": _track_path("user://gf_warning_manifest_%d.json" % stamp),
+		"manifest_path": _track_path("user://gf-output/gf_warning_manifest_%d.json" % stamp),
 		"validate_database": false,
 	}
 	var first: Dictionary = _call_runner(
@@ -8110,9 +8377,25 @@ func test_pipeline_runner_preserves_validation_warnings_on_fresh_export() -> voi
 		&"export_profile_path",
 		[profile_path, options]
 	)
-	assert_false(
-		GFVariantData.get_option_bool(tampered_result, "success"),
-		"诊断计数属于摘要，篡改计数不得制造无诊断的 fresh 跳过。"
+	assert_true(GFVariantData.get_option_bool(tampered_result, "success"))
+	assert_eq(
+		GFVariantData.get_option_int(
+			GFVariantData.get_option_dictionary(tampered_result, "report"),
+			"warning_count"
+		),
+		GFVariantData.get_option_int(first_report, "warning_count"),
+		"摘要损坏时应重新验证，恢复原有诊断。"
+	)
+	var repaired: Dictionary = GFVariantData.get_option_dictionary(
+		_load_json_dictionary(manifest_path),
+		"run_summary"
+	)
+	assert_eq(
+		GFVariantData.get_option_int(
+			GFVariantData.get_option_dictionary(repaired, "report"),
+			"warning_count"
+		),
+		GFVariantData.get_option_int(first_report, "warning_count")
 	)
 
 
@@ -8123,7 +8406,7 @@ func test_pipeline_runner_validates_output_uri_before_skip() -> void:
 		"id,name,power\n1,Potion,2.5\n"
 	)
 	var profile_path: String = _track_path("user://gf_config_pipeline_relative_skip_profile_%d.tres" % suffix)
-	var manifest_path: String = _track_path("user://gf_config_pipeline_relative_skip_%d.manifest.json" % suffix)
+	var manifest_path: String = _track_path("user://gf-output/gf_config_pipeline_relative_skip_%d.manifest.json" % suffix)
 	var relative_output_path: String = "gf_config_pipeline_relative_skip_%d.json" % suffix
 	var _legacy_output_path: String = _write_text(
 		"res://%s" % relative_output_path,
@@ -8187,8 +8470,8 @@ func test_pipeline_runner_rebuilds_when_source_changes() -> void:
 		"id,name,power\n1,Potion,2.5\n"
 	)
 	var profile_path: String = _track_path("user://gf_config_pipeline_manifest_changed_profile_%d.tres" % Time.get_ticks_usec())
-	var output_path: String = _track_path("user://gf_config_pipeline_manifest_changed_database_%d.json" % Time.get_ticks_usec())
-	var manifest_path: String = _track_path("user://gf_config_pipeline_manifest_changed_database_%d.manifest.json" % Time.get_ticks_usec())
+	var output_path: String = _track_path("user://gf-output/gf_config_pipeline_manifest_changed_database_%d.json" % Time.get_ticks_usec())
+	var manifest_path: String = _track_path("user://gf-output/gf_config_pipeline_manifest_changed_database_%d.manifest.json" % Time.get_ticks_usec())
 	_save_runner_profile(
 		&"manifest_changed",
 		csv_path,
@@ -8228,8 +8511,8 @@ func test_pipeline_runner_rebuilds_when_explicit_schema_changes() -> void:
 		"id,name,power\n1,Potion,2.5\n"
 	)
 	var profile_path: String = _track_path("user://gf_config_pipeline_manifest_schema_profile_%d.tres" % Time.get_ticks_usec())
-	var output_path: String = _track_path("user://gf_config_pipeline_manifest_schema_database_%d.json" % Time.get_ticks_usec())
-	var manifest_path: String = _track_path("user://gf_config_pipeline_manifest_schema_database_%d.manifest.json" % Time.get_ticks_usec())
+	var output_path: String = _track_path("user://gf-output/gf_config_pipeline_manifest_schema_database_%d.json" % Time.get_ticks_usec())
+	var manifest_path: String = _track_path("user://gf-output/gf_config_pipeline_manifest_schema_database_%d.manifest.json" % Time.get_ticks_usec())
 	_save_runner_profile(
 		&"manifest_schema",
 		csv_path,
@@ -8337,9 +8620,10 @@ func test_pipeline_runner_rebuilds_when_validator_implementation_changes() -> vo
 	source.source_path = csv_path
 	source.schema = schema
 	var profile_path: String = _track_path("user://gf_config_pipeline_manifest_validator_profile_%d.tres" % suffix)
-	var output_path: String = _track_path("user://gf_config_pipeline_manifest_validator_database_%d.json" % suffix)
-	var manifest_path: String = _track_path("user://gf_config_pipeline_manifest_validator_database_%d.manifest.json" % suffix)
+	var output_path: String = _track_path("user://gf-output/gf_config_pipeline_manifest_validator_database_%d.json" % suffix)
+	var manifest_path: String = _track_path("user://gf-output/gf_config_pipeline_manifest_validator_database_%d.manifest.json" % suffix)
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"manifest_validator"
 	profile.database_id = &"main"
 	profile.output_path = output_path
@@ -8474,16 +8758,17 @@ func test_pipeline_command_exports_profile_dry_run_as_json_report() -> void:
 		"id,name,power\n1,Potion,2.5\n"
 	)
 	var profile_path: String = _track_path("user://gf_config_pipeline_command_profile_%d.tres" % Time.get_ticks_usec())
-	var output_path: String = _track_path("user://gf_config_pipeline_command_database_%d.tres" % Time.get_ticks_usec())
+	var output_path: String = _track_path("user://gf-output/gf_config_pipeline_command_database_%d.tres" % Time.get_ticks_usec())
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 	source.table_name = &"items"
 	source.source_path = csv_path
 	source.schema = _make_item_schema()
 
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"command"
 	profile.database_id = &"main"
-	profile.output_path = "user://unused_profile_output.tres"
+	profile.output_path = "user://gf-output/unused_profile_output.tres"
 	profile.sources = [source]
 	assert_eq(
 		ResourceSaver.save(profile, profile_path),
@@ -8708,10 +8993,11 @@ func test_pipeline_element_rule_failure_keeps_existing_artifact_unchanged() -> v
 	source.schema.get_column(&"item_ids").element_validation_rules = [allowed]
 	var original: String = "{\"previous\":true}\n"
 	var path: String = _write_text(
-		"user://gf_element_previous_%d.json" % Time.get_ticks_usec(),
+		"user://gf-output/gf_element_previous_%d.json" % Time.get_ticks_usec(),
 		original
 	)
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"element_failure"
 	profile.sources = [source]
 	profile.output_path = path
@@ -8917,12 +9203,13 @@ func test_pipeline_array_reference_failure_does_not_publish_artifacts() -> void:
 	var sources: Array[GFConfigPipelineTableSource] = _make_array_reference_sources("no_publish")
 	var previous_text: String = "{\"previous_artifact\":true}\n"
 	var output_path: String = _write_text(
-		"user://gf_config_pipeline_array_previous_%d.json" % Time.get_ticks_usec(),
+		"user://gf-output/gf_config_pipeline_array_previous_%d.json" % Time.get_ticks_usec(),
 		previous_text
 	)
-	var access_path: String = "user://gf_config_pipeline_array_access_%d.gd" % Time.get_ticks_usec()
+	var access_path: String = "user://gf-output/gf_config_pipeline_array_access_%d.gd" % Time.get_ticks_usec()
 	_temporary_paths.append(access_path)
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"array_reference_failure"
 	profile.sources = sources
 	profile.output_path = output_path
@@ -8992,7 +9279,7 @@ func test_pipeline_reports_unsupported_auto_format() -> void:
 
 func test_pipeline_save_database_rejects_unsupported_output_format() -> void:
 	var database: GFConfigDatabaseResource = _build_items_database_from_csv("unsupported_output")
-	var output_path: String = _track_path("user://gf_config_pipeline_database_%d.gfconfig" % Time.get_ticks_usec())
+	var output_path: String = _track_path("user://gf-output/gf_config_pipeline_database_%d.gfconfig" % Time.get_ticks_usec())
 
 	var save_result: Dictionary = _call_pipeline(
 		&"save_database",
@@ -9024,8 +9311,8 @@ func test_pipeline_runner_rejects_tampered_manifest_digest() -> void:
 		"id,name,power\n1,Potion,2.5\n"
 	)
 	var profile_path: String = _track_path("user://gf_config_pipeline_manifest_tamper_profile_%d.tres" % Time.get_ticks_usec())
-	var output_path: String = _track_path("user://gf_config_pipeline_manifest_tamper_database_%d.json" % Time.get_ticks_usec())
-	var manifest_path: String = _track_path("user://gf_config_pipeline_manifest_tamper_database_%d.manifest.json" % Time.get_ticks_usec())
+	var output_path: String = _track_path("user://gf-output/gf_config_pipeline_manifest_tamper_database_%d.json" % Time.get_ticks_usec())
+	var manifest_path: String = _track_path("user://gf-output/gf_config_pipeline_manifest_tamper_database_%d.manifest.json" % Time.get_ticks_usec())
 	_save_runner_profile(
 		&"manifest_tamper",
 		csv_path,
@@ -9118,13 +9405,14 @@ func test_pipeline_export_profile_rolls_back_database_when_access_commit_fails()
 		"user://gf_config_pipeline_transaction_items_%d.csv" % Time.get_ticks_usec(),
 		"id,name,power\n1,Potion,2.5\n"
 	)
-	var output_path: String = _track_path("user://gf_config_pipeline_transaction_database_%d.json" % Time.get_ticks_usec())
-	var access_path: String = _track_path("user://gf_config_pipeline_transaction_access_%d.gd" % Time.get_ticks_usec())
+	var output_path: String = _track_path("user://gf-output/gf_config_pipeline_transaction_database_%d.json" % Time.get_ticks_usec())
+	var access_path: String = _track_path("user://gf-output/gf_config_pipeline_transaction_access_%d.gd" % Time.get_ticks_usec())
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 	source.table_name = &"items"
 	source.source_path = csv_path
 	source.schema = _make_item_schema()
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"transaction"
 	profile.database_id = &"main"
 	profile.output_path = output_path
@@ -9155,12 +9443,13 @@ func test_pipeline_export_scans_only_once_after_successful_batch() -> void:
 		"user://gf_config_pipeline_single_scan_items_%d.csv" % Time.get_ticks_usec(),
 		"id,name,power\n1,Potion,2.5\n"
 	)
-	var output_path: String = _track_path("user://gf_config_pipeline_single_scan_database_%d.json" % Time.get_ticks_usec())
+	var output_path: String = _track_path("user://gf-output/gf_config_pipeline_single_scan_database_%d.json" % Time.get_ticks_usec())
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 	source.table_name = &"items"
 	source.source_path = csv_path
 	source.schema = _make_item_schema()
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"single_scan"
 	profile.database_id = &"main"
 	profile.output_path = output_path
@@ -9185,12 +9474,13 @@ func test_pipeline_export_profile_propagates_transaction_recovery_contract() -> 
 		"user://gf_config_pipeline_recovery_items_%d.csv" % Time.get_ticks_usec(),
 		"id,name,power\n1,Potion,2.5\n"
 	)
-	var output_path: String = _track_path("user://gf_config_pipeline_recovery_database_%d.json" % Time.get_ticks_usec())
+	var output_path: String = _track_path("user://gf-output/gf_config_pipeline_recovery_database_%d.json" % Time.get_ticks_usec())
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 	source.table_name = &"items"
 	source.source_path = csv_path
 	source.schema = _make_item_schema()
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"transaction_recovery"
 	profile.database_id = &"main"
 	profile.output_path = output_path
@@ -9255,12 +9545,13 @@ func test_pipeline_export_profile_propagates_begin_recovery_contract() -> void:
 		"user://gf_config_pipeline_begin_recovery_items_%d.csv" % Time.get_ticks_usec(),
 		"id,name,power\n1,Potion,2.5\n"
 	)
-	var output_path: String = _track_path("user://gf_config_pipeline_begin_recovery_database_%d.json" % Time.get_ticks_usec())
+	var output_path: String = _track_path("user://gf-output/gf_config_pipeline_begin_recovery_database_%d.json" % Time.get_ticks_usec())
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 	source.table_name = &"items"
 	source.source_path = csv_path
 	source.schema = _make_item_schema()
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"begin_recovery"
 	profile.database_id = &"main"
 	profile.output_path = output_path
@@ -9304,7 +9595,7 @@ func test_pipeline_export_profile_propagates_begin_recovery_contract() -> void:
 func test_pipeline_json_export_rejects_non_finite_vector_components() -> void:
 	var database: GFConfigDatabaseResource = _build_items_database_from_csv("non_finite_vector")
 	database.metadata["position"] = Vector2(NAN, 1.0)
-	var output_path: String = _track_path("user://gf_config_pipeline_non_finite_%d.json" % Time.get_ticks_usec())
+	var output_path: String = _track_path("user://gf-output/gf_config_pipeline_non_finite_%d.json" % Time.get_ticks_usec())
 
 	var save_result: Dictionary = _call_pipeline(
 		&"save_database",
@@ -9965,7 +10256,7 @@ func test_pipeline_profile_admits_export_options_only_when_exporting() -> void:
 	schema.columns = [id_column]
 	declared_source.schema = schema
 	var output_path: String = _write_text(
-		"user://gf_config_pipeline_unused_options_%d.json" % Time.get_ticks_usec(),
+		"user://gf-output/gf_config_pipeline_unused_options_%d.json" % Time.get_ticks_usec(),
 		"existing artifact"
 	)
 	for option_name: String in ["save_options", "access_options"]:
@@ -10033,8 +10324,9 @@ func test_pipeline_profile_admits_export_options_only_when_exporting() -> void:
 
 func test_pipeline_export_options_share_the_build_value_budget() -> void:
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.sources = [_make_work_budget_source("profile_export_budget", "id\n1\n")]
-	profile.output_path = _track_path("user://gf_config_pipeline_export_budget_%d.json" % Time.get_ticks_usec())
+	profile.output_path = _track_path("user://gf-output/gf_config_pipeline_export_budget_%d.json" % Time.get_ticks_usec())
 	profile.build_options = {
 		"work_limits": { "max_value_bytes": 1048576 },
 	}
@@ -10072,10 +10364,11 @@ func test_pipeline_export_options_share_the_build_value_budget() -> void:
 func test_pipeline_profile_budget_failure_preserves_artifact_and_returns_no_database() -> void:
 	var source: GFConfigPipelineTableSource = _make_work_budget_source("profile", "id\n12345\n")
 	var output_path: String = _write_text(
-		"user://gf_config_pipeline_budget_output_%d.json" % Time.get_ticks_usec(),
+		"user://gf-output/gf_config_pipeline_budget_output_%d.json" % Time.get_ticks_usec(),
 		"existing artifact"
 	)
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.sources = [source]
 	profile.output_path = output_path
 	profile.build_options = {
@@ -10110,6 +10403,7 @@ func test_pipeline_profile_budget_failure_preserves_artifact_and_returns_no_data
 func test_pipeline_profile_work_limits_match_composed_build_options() -> void:
 	var source: GFConfigPipelineTableSource = _make_work_budget_source("profile_limits", "id\n1\n")
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.sources = [source]
 	profile.build_options = {
 		"work_limits": { "max_input_bytes": 4, "max_work_units": 100000 },
@@ -10170,6 +10464,7 @@ func test_pipeline_profile_rejects_invalid_limits_in_overridden_layers() -> void
 	source.source_path = "user://missing_profile_limits.csv"
 	for layer_index: int in range(3):
 		var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+		profile.generated_root = "user://gf-output"
 		profile.sources = [source]
 		profile.build_options = {
 			"work_limits": { "max_input_bytes": 64 },
@@ -10200,7 +10495,7 @@ func test_pipeline_profile_rejects_invalid_limits_in_overridden_layers() -> void
 
 func test_pipeline_rejects_statement_shaped_provider_accessor() -> void:
 	var database: GFConfigDatabaseResource = _build_items_database_from_csv("provider_accessor")
-	var output_path: String = _track_path("user://gf_config_pipeline_accessor_%d.gd" % Time.get_ticks_usec())
+	var output_path: String = _track_path("user://gf-output/gf_config_pipeline_accessor_%d.gd" % Time.get_ticks_usec())
 
 	var result: Dictionary = _call_pipeline(
 		&"generate_access",
@@ -10409,6 +10704,7 @@ func _save_runner_profile(
 	source.schema = _make_item_schema()
 
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = profile_id
 	profile.database_id = &"main"
 	profile.output_path = output_path
@@ -11136,9 +11432,10 @@ class _BeginRecoveryReportingCommitStage extends GFConfigPipelineCommitStage:
 
 func test_xlsx_export_fingerprints_the_selected_archive_reader() -> void:
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.sources = [_make_work_budget_source("items", "unused")]
 	profile.sources[0].schema = _make_item_schema()
-	profile.output_path = _track_path("user://reader-" + GFUuid.generate_v4() + ".json")
+	profile.output_path = _track_path("user://gf-output/reader-" + GFUuid.generate_v4() + ".json")
 	var manifest_path: String = _track_path(profile.output_path + ".manifest.json")
 	var source: GFConfigPipelineTableSource = profile.sources[0]
 	source.source_format = GFConfigPipelineTableSource.FORMAT_XLSX
@@ -11260,16 +11557,17 @@ func test_export_validates_the_effective_strict_row_width_policy() -> void:
 	note.value_type = GFConfigTableColumn.ValueType.STRING
 	source.schema.columns[2] = note
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"strict_cache"
 	profile.sources = [source]
 	var prefix: String = "user://gf-strict-cache-" + GFUuid.generate_v4()
-	profile.output_path = _track_path(prefix + ".json")
+	profile.output_path = _track_path("user://gf-output/" + prefix.get_file() + ".json")
 	var path: String = _track_path(prefix + ".tres")
 	assert_eq(
 		ResourceSaver.save(profile, path),
 		OK
 	)
-	var options: Dictionary = { "write_manifest": true, "manifest_path": _track_path(prefix + ".manifest.json") }
+	var options: Dictionary = { "write_manifest": true, "manifest_path": _track_path(profile.output_path + ".manifest.json") }
 	var runner: GFConfigPipelineRunner = GFConfigPipelineRunner.new()
 	assert_true(
 		GFVariantData.get_option_bool(
@@ -11338,6 +11636,7 @@ func test_project_profile_exports_two_consumers_with_one_read_and_project_valida
 	source.schema.record_validation_rules = [Rule.new()]
 	profile.sources = [source]
 	var folder: String = "user://gf-project-export-" + GFUuid.generate_v4()
+	profile.generated_root = folder
 	assert_eq(
 		DirAccess.make_dir_recursive_absolute(folder),
 		OK
@@ -11358,7 +11657,7 @@ func test_project_profile_exports_two_consumers_with_one_read_and_project_valida
 		profile.consumer_targets.append(target)
 	var code_path: String = _track_path(folder.path_join("tables.js"))
 	profile.consumer_targets[0].access_output_path = code_path
-	var path: String = _track_path(folder.path_join("project.tres"))
+	var path: String = _track_path(folder + ".project.tres")
 	assert_eq(
 		ResourceSaver.save(profile, path),
 		OK
@@ -11513,6 +11812,7 @@ func test_native_values_and_target_failure_stay_in_the_project_export_directory(
 	)
 	source.schema.columns.append(bounds)
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = root
 	profile.sources = [source]
 	for id: String in ["client", "server"]:
 		var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
@@ -11586,6 +11886,7 @@ func test_native_values_and_target_failure_stay_in_the_project_export_directory(
 
 func test_selectors_share_author_validation_and_project_policy() -> void:
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.sources = _make_array_reference_sources("author_policy", false)
 	var consumer: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
 	consumer.target_id = &"client"
@@ -11593,7 +11894,7 @@ func test_selectors_share_author_validation_and_project_policy() -> void:
 	consumer.visible_fields = {
 		"owners": ["owner_key"],
 	}
-	consumer.output_path = _track_path("user://author-policy-" + GFUuid.generate_v4() + ".tres")
+	consumer.output_path = _track_path("user://gf-output/author-policy-" + GFUuid.generate_v4() + ".tres")
 	profile.consumer_targets = [consumer]
 	for selector: Dictionary in [
 		{ "target": "client" },
@@ -11665,6 +11966,7 @@ func _check_background_job_delivery_and_recovery(single: bool) -> void:
 	source.schema = _make_item_schema()
 	profile.sources = [source]
 	var folder: String = "user://config-job-owner-" + GFUuid.generate_v4()
+	profile.generated_root = folder
 	assert_eq(
 		DirAccess.make_dir_recursive_absolute(folder),
 		OK
@@ -11679,7 +11981,7 @@ func _check_background_job_delivery_and_recovery(single: bool) -> void:
 	target.output_path = _track_path(folder.path_join("client.txt"))
 	target.access_output_path = _track_path(folder.path_join("access.js"))
 	profile.consumer_targets = [target]
-	var path: String = _track_path(folder.path_join("profile.tres"))
+	var path: String = _track_path(folder + ".profile.tres")
 	assert_eq(
 		ResourceSaver.save(profile, path),
 		OK
@@ -11873,6 +12175,7 @@ func test_rollback_blocks_overlapping_writers_until_original_host_recovers() -> 
 		OK
 	)
 	var profile: GFConfigPipelineProfile = preload("fixtures/project_export_profile.gd").new()
+	profile.generated_root = folder
 	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,power\n7,Sword,3\n")
 	source.schema = _make_item_schema()
 	profile.sources = [source]
@@ -11885,15 +12188,16 @@ func test_rollback_blocks_overlapping_writers_until_original_host_recovers() -> 
 	target.output_format = &"json"
 	target.output_path = _track_path(folder.path_join("client.json"))
 	profile.consumer_targets = [target]
-	var path: String = _track_path(folder.path_join("targets.tres"))
+	var path: String = _track_path(folder + ".targets.tres")
 	assert_eq(
 		ResourceSaver.save(profile, path),
 		OK
 	)
 	var plain: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	plain.generated_root = folder
 	plain.sources = [source]
 	plain.output_path = folder.path_join("./client.json")
-	var plain_path: String = _track_path(folder.path_join("plain.tres"))
+	var plain_path: String = _track_path(folder + ".plain.tres")
 	assert_eq(
 		ResourceSaver.save(plain, plain_path),
 		OK
@@ -12081,6 +12385,7 @@ func test_background_poll_only_scans_changed_project_files_when_enabled() -> voi
 	source.schema = _make_item_schema()
 	profile.sources = [source]
 	var folder: String = "res://tests/gf_core/generated/scan-" + GFUuid.generate_v4()
+	profile.generated_root = folder
 	var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
 	target.target_id = &"client"
 	target.root_tables = ["items"]
@@ -12147,16 +12452,17 @@ func test_background_poll_only_scans_changed_project_files_when_enabled() -> voi
 
 func test_export_rebuilds_shared_output_for_each_effective_consumer() -> void:
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,power\n7,Sword,3\n")
 	source.schema = _make_item_schema()
 	profile.sources = [source]
 	profile.default_consumer_target = &"client"
 	var prefix: String = "user://consumer-cache-" + GFUuid.generate_v4()
-	var shared_output: String = _track_path(prefix + ".json")
+	var shared_output: String = _track_path("user://gf-output/" + prefix.get_file() + ".json")
 	var profile_path: String = _track_path(prefix + ".tres")
 	var options: Dictionary = {
 		"output_path": shared_output,
-		"manifest_path": _track_path(prefix + ".manifest.json"),
+		"manifest_path": _track_path("user://gf-output/" + prefix.get_file() + ".manifest.json"),
 		"write_manifest": true,
 	}
 	for id: String in ["client", "server"]:
@@ -12171,7 +12477,7 @@ func test_export_rebuilds_shared_output_for_each_effective_consumer() -> void:
 			] if id == "server" else ["id", "name"],
 		}
 		target.output_format = &"json"
-		target.output_path = prefix + "-" + id + ".json"
+		target.output_path = "user://gf-output/" + prefix.get_file() + "-" + id + ".json"
 		profile.consumer_targets.append(target)
 	assert_eq(
 		ResourceSaver.save(profile, profile_path),
@@ -12234,6 +12540,7 @@ func test_export_rebuilds_shared_output_for_each_effective_consumer() -> void:
 func test_background_accessor_marker_and_source_keep_the_final_path_across_jobs() -> void:
 	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
 	var profile: GFConfigPipelineProfile = preload("fixtures/project_export_profile.gd").new()
+	profile.generated_root = "user://gf-output"
 	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,power\n7,Sword,3\n")
 	source.schema = _make_item_schema()
 	profile.sources = [source]
@@ -12246,8 +12553,8 @@ func test_background_accessor_marker_and_source_keep_the_final_path_across_jobs(
 		"items": ["id", "name"],
 	}
 	target.output_format = &"names"
-	target.output_path = _track_path(prefix + ".txt")
-	target.access_output_path = _track_path(prefix + ".js")
+	target.output_path = _track_path("user://gf-output/" + prefix.get_file() + ".txt")
+	target.access_output_path = _track_path("user://gf-output/" + prefix.get_file() + ".js")
 	profile.consumer_targets = [target]
 	var arguments: PackedStringArray = [
 		"--profile",
@@ -12298,6 +12605,7 @@ func test_background_accessor_marker_and_source_keep_the_final_path_across_jobs(
 
 func test_named_accessor_batch_rejects_duplicate_classes_before_writing() -> void:
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,power\n7,Sword,3\n")
 	source.schema = _make_item_schema()
 	profile.sources = [source]
@@ -12309,8 +12617,8 @@ func test_named_accessor_batch_rejects_duplicate_classes_before_writing() -> voi
 		target.visible_fields = {
 			"items": ["id", "name"],
 		}
-		target.output_path = _track_path(prefix + id + ".json")
-		target.access_output_path = _track_path(prefix + id + ".gd")
+		target.output_path = _track_path("user://gf-output/" + prefix.get_file() + id + ".json")
+		target.access_output_path = _track_path("user://gf-output/" + prefix.get_file() + id + ".gd")
 		target.access_class_name = "CommonAccess"
 		profile.consumer_targets.append(target)
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
@@ -12402,6 +12710,7 @@ class PartialAccess extends UntrackedAccess:
 
 func test_export_checks_generator_implementation_input_and_instance_configuration() -> void:
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,power\n7,Sword,3\n")
 	source.schema = _make_item_schema()
 	profile.sources = [source]
@@ -12412,8 +12721,8 @@ func test_export_checks_generator_implementation_input_and_instance_configuratio
 	target.visible_fields = {
 		"items": ["id", "name"],
 	}
-	target.output_path = _track_path(prefix + ".json")
-	target.access_output_path = _track_path(prefix + ".gd")
+	target.output_path = _track_path("user://gf-output/" + prefix.get_file() + ".json")
+	target.access_output_path = _track_path("user://gf-output/" + prefix.get_file() + ".gd")
 	target.access_class_name = "ProofClientAccess"
 	profile.consumer_targets = [target]
 	var template_path: String = _write_text(
@@ -12423,7 +12732,7 @@ func test_export_checks_generator_implementation_input_and_instance_configuratio
 	var options: Dictionary = {
 		"targets": ["client"],
 		"write_manifest": true,
-		"manifest_path": _track_path(prefix + ".manifest.json"),
+		"manifest_path": _track_path("user://gf-output/" + prefix.get_file() + ".manifest.json"),
 	}
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	var generator: UntrackedAccess = AccessA.new()

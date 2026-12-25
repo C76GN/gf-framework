@@ -520,7 +520,7 @@ func resolve_export_consumer(profile: GFConfigPipelineProfile, options: Dictiona
 	return consumer
 
 
-## 将所选消费目标直接导出到声明路径。dry_run 只预检本次文件写入；多目标导出使用同一份作者输入。
+## 只在 Profile 的专属生成目录中写入所选产物。dry_run 只预检本次文件写入，多目标导出使用同一份作者输入。
 ## [br]
 ## @api public
 ## [br]
@@ -532,7 +532,7 @@ func resolve_export_consumer(profile: GFConfigPipelineProfile, options: Dictiona
 ## [br]
 ## @param options: 本次导出覆盖选项，支持 output_path、build_options、save_options、access_output_path、access_options、access_class_name、access_provider_accessor、manifest_path、write_manifest、manifest_options、manifest_metadata、scan_filesystem 以及 build_database() 的直接选项；三个非空产物路径都必须位于 res:// 或 user:// URI 域。
 ## [br]
-## @schema options: Dictionary，可包含 output_path、build_options、save_options、access_output_path、access_options、access_class_name、access_provider_accessor、database_id、version、metadata、validate_database、validate_schema、parse_options、rebuild_indexes、manifest_path、write_manifest、manifest_options、manifest_metadata、scan_filesystem、max_freshness_file_bytes、max_freshness_total_bytes 和 max_freshness_entries；save_options、access_options 与 manifest_options 可分别包含 allow_parent_output_path、allow_gf_source_output 和 allow_unowned_overwrite。allow_parent_output_path 只允许在既有 resource URI 域内规范化，不能越过 URI 根。targets 可指定一个或多个命名目标，不能和 target 同时使用。单目标的文件写入完成后，按 scan_filesystem 选项扫描。dry_run只预览，expected_input_digest必须匹配capture_inputs的凭据。
+## @schema options: Dictionary，可包含 output_path、build_options、save_options、access_output_path、access_options、access_class_name、access_provider_accessor、database_id、version、metadata、validate_database、validate_schema、parse_options、rebuild_indexes、manifest_path、write_manifest、manifest_options、manifest_metadata、scan_filesystem、max_freshness_file_bytes、max_freshness_total_bytes 和 max_freshness_entries；save_options、access_options 与 manifest_options 可分别包含 allow_parent_output_path 和 allowed_roots。规范化后的所有产物必须位于 Profile 声明的 generated_root 内。targets 可指定一个或多个命名目标，不能和 target 同时使用。单目标的文件写入完成后，按 scan_filesystem 选项扫描。dry_run只预览，expected_input_digest必须匹配capture_inputs的凭据。
 ## [br]
 ## @return: 导出结果。
 ## [br]
@@ -742,6 +742,13 @@ func save_database(
 			resource_extension_error,
 			extension_artifact_report
 		)
+	if options.has("allowed_roots") and not _GENERATED_ARTIFACT_REPORT_SCRIPT.destination_matches(output_path, options):
+		return _resource_failure(
+			output_path,
+			options,
+			ERR_FILE_NO_PERMISSION,
+			"export_destination_changed"
+		)
 	var ownership_error: Variant = _validate_existing_artifact_ownership(
 		output_path,
 		&"database_resource",
@@ -903,12 +910,20 @@ func save_database(
 			)
 		if not GFDiagnosticMessage.raw_text(issue).is_empty():
 			save_error = ERR_INVALID_DATA
+	var unchanged: bool = false
 	if save_error == OK and _staging == null:
-		save_error = DirAccess.rename_absolute(
-			ProjectSettings.globalize_path(candidate),
-			ProjectSettings.globalize_path(output_path)
-		)
-	if save_error != OK and FileAccess.file_exists(candidate):
+		if not _GENERATED_ARTIFACT_REPORT_SCRIPT.destination_matches(output_path, options):
+			save_error = ERR_FILE_NO_PERMISSION
+		elif native and FileAccess.file_exists(output_path):
+			var previous: String = FileAccess.get_sha256(output_path)
+			unchanged = not previous.is_empty() and previous == FileAccess.get_sha256(candidate)
+		if save_error == OK and not unchanged:
+			save_error = DirAccess.rename_absolute(
+				ProjectSettings.globalize_path(candidate),
+				ProjectSettings.globalize_path(output_path)
+			)
+	var discard: bool = save_error != OK or unchanged
+	if discard and FileAccess.file_exists(candidate):
 		var _cleanup_file: Error = DirAccess.remove_absolute(ProjectSettings.globalize_path(candidate))
 	if not scratch.is_empty():
 		var _cleanup_directory: Error = DirAccess.remove_absolute(ProjectSettings.globalize_path(scratch))
@@ -928,12 +943,12 @@ func save_database(
 	var saved_artifact_report: Dictionary = _make_resource_artifact_report(
 		output_path,
 		output_format,
-		GFVariantData.get_option_string_name(resource_artifact_report, "status"),
+		_GENERATED_ARTIFACT_REPORT_SCRIPT.STATUS_UNCHANGED if unchanged else GFVariantData.get_option_string_name(resource_artifact_report, "status"),
 		OK,
 		"",
 		options,
-		true,
-		GFVariantData.get_option_bool(resource_artifact_report, "changed")
+		not unchanged,
+		not unchanged and GFVariantData.get_option_bool(resource_artifact_report, "changed")
 	)
 	return _make_save_result(
 		true,
@@ -2177,20 +2192,6 @@ func _join_commit_error(result: Dictionary) -> Variant:
 	return message
 
 
-## 将每个路径规范化后取父目录，并按首次出现顺序去重。
-## [br]
-## @api private
-## [br]
-func _collect_commit_roots(paths: PackedStringArray) -> PackedStringArray:
-	var roots: PackedStringArray = PackedStringArray()
-	for path: String in paths:
-		var root_path: String = _normalize_output_path(path).get_base_dir()
-		if root_path.is_empty() or roots.has(root_path):
-			continue
-		var _root_appended: bool = roots.append(root_path)
-	return roots
-
-
 ## 构造表编译失败结果，并通过 GFConfigValidationReport 创建错误报告。
 ## [br]
 ## @api private
@@ -2545,12 +2546,11 @@ func _is_owned_artifact(
 	generator: GFConfigAccessGenerator
 ) -> bool:
 	if artifact_kind == &"database_resource":
-		# 所有权只取根资源的磁盘标记。复用脚本和外部依赖，避免为一次标记检查重载依赖图。
-		# 候选产物的内容核验仍须独立回读完整依赖图。
+		# 单文件手动保存仍需独立确认磁盘归属，避免改动编辑中的资源。
 		var loaded_value: Variant = ResourceLoader.load(
 			output_path,
 			"",
-			ResourceLoader.CACHE_MODE_IGNORE
+			ResourceLoader.CACHE_MODE_IGNORE_DEEP
 		)
 		if loaded_value is Resource:
 			var loaded_resource: Resource = loaded_value
@@ -2785,21 +2785,6 @@ func _make_dry_run_options(options: Dictionary) -> Dictionary:
 	return result
 
 
-## 统一分隔符和边缘空白，再简化路径；含协议时小写协议名并独立简化协议后的路径段，不执行路径许可校验。
-## [br]
-## @api private
-func _normalize_output_path(path: String) -> String:
-	var normalized: String = path.replace("\\", "/").strip_edges()
-	if normalized.contains("://"):
-		var scheme: String = normalized.get_slice("://", 0).to_lower()
-		var body: String = normalized.get_slice("://", 1).simplify_path()
-		return (
-			"%s://%s"
-			% [scheme, body]
-		)
-	return normalized.simplify_path()
-
-
 ## 扩展名与数据库 ResourceSaver 可识别扩展名不区分大小写匹配时通过。
 ## [br]
 ## @api private
@@ -2933,6 +2918,23 @@ func _export_one(
 		)
 	if plan.is_empty():
 		plan = resolve_export_consumer(profile, options)
+	if GFVariantData.get_option_bool(plan, "success"):
+		var overlap: String = _EXPORT_PATHS.conflicting_input(
+			GFVariantData.get_option_string(plan, "generated_root"),
+			profile,
+			GFVariantData.get_option_dictionary(input_capture, "files")
+		)
+		if not overlap.is_empty():
+			plan = { "success": false, "artifact": "destination" }
+			GFDiagnosticMessage.set_field(
+				plan,
+				"error",
+				GFDiagnosticMessage.create(
+					"config_pipeline.authoring_input_in_generated_root",
+					"请将作者输入 %s 移到专属生成目录之外。",
+					[overlap]
+				)
+			)
 	if not GFVariantData.get_option_bool(plan, "success"):
 		var reason: Variant = GFDiagnosticMessage.get_field(plan, "error")
 		var artifact: String = GFVariantData.get_option_string(plan, "artifact")
@@ -3045,9 +3047,17 @@ func _export_one(
 		"scan_filesystem",
 		true
 	)
-	save_options["scan_filesystem"] = false
-	access_options["scan_filesystem"] = false
-	manifest_options["scan_filesystem"] = false
+	# 已独立核验全部目标和作者输入。仅授权本次计划内的文件，保留调用方更窄的限制。
+	var generated_root: String = plan.generated_root
+	for write_options: Dictionary in [
+		save_options,
+		access_options,
+		manifest_options,
+	]:
+		write_options["scan_filesystem"] = false
+		write_options["allow_unowned_overwrite"] = true
+		if not write_options.has("allowed_roots"):
+			write_options["allowed_roots"] = PackedStringArray([generated_root])
 
 	var manifest_path: String = plan.manifest_path
 	var should_write_manifest: bool = _should_write_manifest(effective_options, manifest_path)
@@ -3226,7 +3236,7 @@ func _export_one(
 	var transaction_snapshot: Dictionary = {} if _staging != null else _commit_stage.begin(
 		commit_paths,
 		{
-			"allowed_roots": _collect_commit_roots(commit_paths),
+			"allowed_roots": PackedStringArray([generated_root]),
 			"metadata": { "artifact_owner": _ARTIFACT_OWNER },
 		}
 	)

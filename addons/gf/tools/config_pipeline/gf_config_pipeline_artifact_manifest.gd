@@ -1710,6 +1710,7 @@ func _make_tracked_options(profile: GFConfigPipelineProfile, options: Dictionary
 				profile.default_consumer_target
 			)
 		),
+		"generated_root": profile.generated_root,
 		"output_path": profile.resolve_output_path(semantic_options),
 		"access_output_path": profile.resolve_access_output_path(semantic_options),
 		"access_class_name": profile.resolve_access_class_name(semantic_options),

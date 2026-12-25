@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "9c2c8569fa942944aeb7e810466912bd0ea5cda84990c4553ecde4236f2e3583",
+  "source_digest": "8b3099ea60c26b0768c027ed6d23969b52542d99c02652e393ae09c153c400cb",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -20080,7 +20080,7 @@
           "kind": "func",
           "name": "export_profile",
           "signature": "func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary",
-          "summary": "将所选消费目标直接导出到声明路径。dry_run 只预检本次文件写入；多目标导出使用同一份作者输入。",
+          "summary": "只在 Profile 的专属生成目录中写入所选产物。dry_run 只预检本次文件写入，多目标导出使用同一份作者输入。",
           "visibility": "public"
         },
         {
@@ -20543,6 +20543,13 @@
           "name": "version",
           "signature": "var version: String = \"\"",
           "summary": "写入数据库资源的版本字符串。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "generated_root",
+          "signature": "var generated_root: String = \"\"",
+          "summary": "自动导表独占的输出目录。必须显式指定 res:// 或 user:// 子目录，作者输入和手写文件应放在目录外。纯构建无需指定。",
           "visibility": "public"
         },
         {

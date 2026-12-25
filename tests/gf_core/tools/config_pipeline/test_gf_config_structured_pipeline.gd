@@ -245,9 +245,10 @@ func test_explicit_recursive_schema_copy_failure_cannot_fall_back_to_inferred_sc
 func test_export_reload_freshness_and_failed_rebuild_preserve_last_valid_artifacts() -> void:
 	var source: GFConfigPipelineTableSource = _source(_CSV_VALID_ROWS)
 	var profile_path: String = _path("profile.tres")
-	var output_path: String = _path("database.tres")
-	var manifest_path: String = _path("manifest.json")
+	var output_path: String = _path("database.tres", "user://gf-output/")
+	var manifest_path: String = _path("manifest.json", "user://gf-output/")
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"structured"
 	profile.database_id = &"structured"
 	profile.sources = [source]
@@ -463,10 +464,11 @@ func _issue_for_path(report: Dictionary, path: String) -> Dictionary:
 	return {}
 
 
-func _path(suffix: String) -> String:
+func _path(suffix: String, root: String = "user://") -> String:
 	var path: String = (
-		"user://gf_structured_pipeline_%d_%d_%s"
+		"%sgf_structured_pipeline_%d_%d_%s"
 		% [
+			root,
 			Time.get_ticks_usec(),
 			_paths.size(),
 			suffix,

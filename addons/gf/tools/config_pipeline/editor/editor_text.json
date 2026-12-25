@@ -401,6 +401,21 @@
     "zh_CN": "%s 回滚失败：%s",
     "source": "%s 回滚失败：%s"
   },
+  "config_pipeline.invalid_generated_root": {
+    "en": "Set generated_root to a dedicated subdirectory under res:// or user://. Current value: %s.",
+    "zh_CN": "请将 generated_root 设为 res:// 或 user:// 下的专属生成目录，当前值为 %s。",
+    "source": "请将 generated_root 设为 res:// 或 user:// 下的专属生成目录，当前值为 %s。"
+  },
+  "config_pipeline.outside_generated_root": {
+    "en": "Output %s must stay within the dedicated directory %s. Check path aliases and links.",
+    "zh_CN": "产物 %s 必须位于专属生成目录 %s 内，请检查路径别名和链接。",
+    "source": "产物 %s 必须位于专属生成目录 %s 内，请检查路径别名和链接。"
+  },
+  "config_pipeline.authoring_input_in_generated_root": {
+    "en": "Move authoring input %s outside the dedicated output directory.",
+    "zh_CN": "请将作者输入 %s 移到专属生成目录之外。",
+    "source": "请将作者输入 %s 移到专属生成目录之外。"
+  },
   "config_pipeline.resource_uid_unknown": {
     "en": "Cannot verify the UID of the existing configuration resource %s. Check its identity in the editor before publishing.",
     "zh_CN": "无法确认已有配置资源 %s 的 UID，请先在编辑器中核对资源身份。",
@@ -1103,6 +1118,10 @@
   "config_pipeline.profile.default_consumer_target": {
     "en": "Default consumer target",
     "zh_CN": "默认使用方"
+  },
+  "config_pipeline.profile.generated_root": {
+    "en": "Dedicated output directory",
+    "zh_CN": "专属生成目录"
   },
   "config_pipeline.profile.infer_schema": {
     "en": "Infer schema",

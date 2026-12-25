@@ -73,6 +73,11 @@ var _single: bool = false
 ## @api private
 var _profile: GFConfigPipelineProfile
 
+## 预览时固定的生成目录，用于提交前复核。
+## [br]
+## @api private
+var _generated_root: String
+
 ## 用于核对作者文件的共同输入凭据。
 ## [br]
 ## @api private
@@ -168,6 +173,13 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 			helper
 		)
 		if not GFVariantData.get_option_bool(plan, "success"):
+			return
+		_generated_root = plan.generated_root
+		if not _EXPORT_PATHS.conflicting_input(
+			_generated_root,
+			_profile,
+			GFVariantData.get_option_dictionary(captured, "files")
+		).is_empty():
 			return
 		var database_path: String = plan.output_path
 		var database_options: Dictionary = plan.save_options
@@ -456,14 +468,14 @@ func _install(
 	var changed_resource: bool = false
 	var prior: Dictionary = _targets[id]
 	var paths: PackedStringArray = PackedStringArray(prior.keys())
-	var roots: PackedStringArray = []
 	for path: String in paths:
 		if not _accepts_destination(path) or _identity(path) != prior[path]:
 			return { "ok": false, "status": "export_destination_changed" }
-		var _added: bool = roots.append(path.get_base_dir())
 	var transaction: Dictionary = owner.begin(
 		paths,
-		{ "allowed_roots": roots }
+		{
+			"allowed_roots": PackedStringArray([_generated_root]),
+		}
 	)
 	if not GFVariantData.get_option_bool(transaction, "ok"):
 		return transaction
@@ -532,6 +544,8 @@ func _pin_text_guard(path: String, options: Dictionary) -> void:
 ## [br]
 ## @api private
 func _accepts_destination(path: String) -> bool:
+	if not _EXPORT_PATHS.accepts_destination(_generated_root, path):
+		return false
 	if not _destination_guards.has(path):
 		return true
 	var guard: Dictionary = _destination_guards[path]

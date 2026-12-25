@@ -45,13 +45,14 @@ func _initialize() -> void:
 		return
 	csv.close()
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"commit_drift"
 	profile.database_id = &"main"
 	profile.sources = [source]
 	var reader: DriftReader = DriftReader.new()
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(reader)
 	var digest: String = FileAccess.get_sha256(HELPER)
-	profile.output_path = "user://control.tres"
+	profile.output_path = "user://gf-output/control.tres"
 	var control: Dictionary = pipeline.export_profile(profile)
 	if (
 		digest.is_empty()
@@ -62,7 +63,7 @@ func _initialize() -> void:
 		quit(1)
 		return
 
-	profile.output_path = "user://drift.tres"
+	profile.output_path = "user://gf-output/drift.tres"
 	reader.change_helper = true
 	var result: Dictionary = pipeline.export_profile(profile)
 	var error: String = GFVariantData.get_option_string(result, "error")

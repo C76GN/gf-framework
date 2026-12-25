@@ -63,6 +63,7 @@ static func make_profile(
 		access_name = candidate.to_pascal_case() + "ConfigAccess"
 	profile.profile_id = StringName(identifier)
 	profile.database_id = StringName(identifier)
+	profile.generated_root = output_root
 	profile.output_path = output_path
 	profile.access_output_path = access_path
 	profile.access_class_name = access_name

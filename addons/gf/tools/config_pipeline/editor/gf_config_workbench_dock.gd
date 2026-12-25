@@ -1043,6 +1043,7 @@ func _refresh_profile() -> void:
 		"profile_id",
 		"database_id",
 		"version",
+		"generated_root",
 		"output_path",
 		"access_output_path",
 		"access_class_name",

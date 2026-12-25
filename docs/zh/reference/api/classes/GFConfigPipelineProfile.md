@@ -18,6 +18,7 @@
 | 属性 | [`profile_id`](#member-gfconfigpipelineprofile-properties-profile_id) | `var profile_id: StringName = &""` |
 | 属性 | [`database_id`](#member-gfconfigpipelineprofile-properties-database_id) | `var database_id: StringName = &""` |
 | 属性 | [`version`](#member-gfconfigpipelineprofile-properties-version) | `var version: String = ""` |
+| 属性 | [`generated_root`](#member-gfconfigpipelineprofile-properties-generated_root) | `var generated_root: String = ""` |
 | 属性 | [`output_path`](#member-gfconfigpipelineprofile-properties-output_path) | `var output_path: String = ""` |
 | 属性 | [`access_output_path`](#member-gfconfigpipelineprofile-properties-access_output_path) | `var access_output_path: String = ""` |
 | 属性 | [`access_class_name`](#member-gfconfigpipelineprofile-properties-access_class_name) | `var access_class_name: String = "GFConfigAccess"` |
@@ -84,6 +85,20 @@ var version: String = ""
 ```
 
 写入数据库资源的版本字符串。
+
+<a id="member-gfconfigpipelineprofile-properties-generated_root"></a>
+
+### `generated_root`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+@export_dir
+var generated_root: String = ""
+```
+
+自动导表独占的输出目录。必须显式指定 res:// 或 user:// 子目录，作者输入和手写文件应放在目录外。纯构建无需指定。
 
 <a id="member-gfconfigpipelineprofile-properties-output_path"></a>
 
@@ -193,7 +208,7 @@ var save_options: Dictionary = {}
 
 结构：
 
-- `save_options`: Dictionary，可包含 output_format、include_schema、include_indexes、indent、sort_keys、overwrite_existing、allow_parent_output_path、allow_gf_source_output、allow_unowned_overwrite 和 dry_run；parent opt-in 不能越过 resource URI 根。
+- `save_options`: Dictionary，可包含 output_format、include_schema、include_indexes、indent、sort_keys、overwrite_existing、allow_parent_output_path、allowed_roots 和 dry_run；目标须在 generated_root 内，allowed_roots 只能缩小范围。
 
 <a id="member-gfconfigpipelineprofile-properties-access_options"></a>
 
@@ -211,7 +226,7 @@ var access_options: Dictionary = {}
 
 结构：
 
-- `access_options`: Dictionary，可包含 method_name_style、constant_prefix、record_method_pattern、table_method_pattern、include_schema_comments、include_typed_records、typed_record_method_pattern、typed_record_class_suffix、overwrite_existing、allow_parent_output_path、allow_gf_source_output、allow_unowned_overwrite 和 dry_run；parent opt-in 不能越过 resource URI 根。
+- `access_options`: Dictionary，可包含 method_name_style、constant_prefix、record_method_pattern、table_method_pattern、include_schema_comments、include_typed_records、typed_record_method_pattern、typed_record_class_suffix、overwrite_existing、allow_parent_output_path、allowed_roots 和 dry_run；目标须在 generated_root 内，allowed_roots 只能缩小范围。
 
 <a id="member-gfconfigpipelineprofile-properties-metadata"></a>
 
@@ -355,7 +370,7 @@ func make_save_options(overrides: Dictionary = {}) -> Dictionary:
 
 结构：
 
-- `overrides`: Dictionary，可包含 save_options；save_options 可包含 output_format、include_schema、include_indexes、indent、sort_keys、overwrite_existing、allow_parent_output_path、allow_gf_source_output、allow_unowned_overwrite 和 dry_run。
+- `overrides`: Dictionary，可包含 save_options；save_options 可包含 output_format、include_schema、include_indexes、indent、sort_keys、overwrite_existing、allow_parent_output_path、allowed_roots 和 dry_run。
 - `return`: Dictionary，包含合成后的保存选项。
 
 <a id="member-gfconfigpipelineprofile-methods-make_access_options"></a>
@@ -381,7 +396,7 @@ func make_access_options(overrides: Dictionary = {}) -> Dictionary:
 
 结构：
 
-- `overrides`: Dictionary，可包含 access_options；access_options 可包含生成器选项、overwrite_existing、allow_parent_output_path、allow_gf_source_output、allow_unowned_overwrite 和 dry_run。
+- `overrides`: Dictionary，可包含 access_options；access_options 可包含生成器选项、overwrite_existing、allow_parent_output_path、allowed_roots 和 dry_run。
 - `return`: Dictionary，包含合成后的访问器生成选项。
 
 <a id="member-gfconfigpipelineprofile-methods-resolve_output_path"></a>
@@ -516,4 +531,4 @@ func describe() -> Dictionary:
 
 结构：
 
-- `return`: Dictionary，包含 profile_id、database_id、version、output_path、access_output_path、access_class_name、access_provider_accessor、source_count、sources、build_options、save_options、access_options 和 metadata。另含consumer_targets:Array[Dictionary]（各目标capture结果）、default_consumer_target:String。
+- `return`: Dictionary，包含 profile_id、database_id、version、generated_root、output_path、access_output_path、access_class_name、access_provider_accessor、source_count、sources、build_options、save_options、access_options 和 metadata。另含consumer_targets:Array[Dictionary]（各目标capture结果）、default_consumer_target:String。

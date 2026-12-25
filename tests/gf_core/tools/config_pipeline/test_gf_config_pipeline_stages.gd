@@ -164,6 +164,7 @@ func test_pipeline_descriptors_and_freshness_fingerprint_share_stage_contracts()
 	)
 
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	var manifest: Dictionary = GFConfigPipelineArtifactManifest.new().make_manifest("", profile)
 	var fingerprint: Dictionary = GFVariantData.get_option_dictionary(manifest, "compiler_fingerprint")
 	var fingerprint_ids: PackedStringArray = PackedStringArray()
@@ -194,9 +195,10 @@ func test_custom_stage_implementation_is_recorded_in_export_fingerprint() -> voi
 		"id,name,power\n1,Potion,2.5\n"
 	)
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"custom_stage"
 	profile.database_id = &"main"
-	profile.output_path = _track_path("user://gf_config_pipeline_custom_stage_%d.tres" % Time.get_ticks_usec())
+	profile.output_path = _track_path("user://gf-output/gf_config_pipeline_custom_stage_%d.tres" % Time.get_ticks_usec())
 	profile.sources = [
 		_make_source(
 			source_path,
@@ -248,6 +250,7 @@ func test_compiler_fingerprint_tracks_declared_stage_dependencies() -> void:
 	var manifest_helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
 	manifest_helper.configure_compiler_stages(pipeline.get_stage_descriptors())
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	var first_manifest: Dictionary = manifest_helper.make_manifest("", profile)
 	var _rewritten_dependency: String = _write_text(dependency_path, "extends RefCounted\nconst SEMANTIC_VALUE := 2\n")
 	var second_manifest: Dictionary = manifest_helper.make_manifest("", profile)
@@ -834,9 +837,10 @@ func test_export_rolls_back_when_source_changes_after_compilation() -> void:
 		"user://gf_config_pipeline_receipt_source_%d.csv" % Time.get_ticks_usec(),
 		"id,name,power\n1,Potion,2.5\n"
 	)
-	var output_path: String = _track_path("user://gf_config_pipeline_receipt_database_%d.json" % Time.get_ticks_usec())
-	var manifest_path: String = _track_path("user://gf_config_pipeline_receipt_manifest_%d.json" % Time.get_ticks_usec())
+	var output_path: String = _track_path("user://gf-output/gf_config_pipeline_receipt_database_%d.json" % Time.get_ticks_usec())
+	var manifest_path: String = _track_path("user://gf-output/gf_config_pipeline_receipt_manifest_%d.json" % Time.get_ticks_usec())
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"source_receipt"
 	profile.database_id = &"main"
 	profile.output_path = output_path
@@ -1196,7 +1200,7 @@ func test_cli_target_and_targets_expose_the_same_projected_warnings() -> void:
 		profile,
 		["client"]
 	)
-	var path: String = _track_path(profile.consumer_targets[0].output_path + ".profile.tres")
+	var path: String = _track_path("user://" + profile.consumer_targets[0].output_path.get_file() + ".profile.tres")
 	assert_eq(
 		ResourceSaver.save(profile, path),
 		OK
@@ -1319,7 +1323,7 @@ func test_export_rejects_deleted_resource_while_godot_still_holds_it() -> void:
 			JSON.stringify(alias)
 		)
 	var saved: String = _track_path(source.source_path + ".profile.tres")
-	var cold_output: String = _track_path(source.source_path + ".cold.json")
+	var cold_output: String = _track_path("user://gf-output/" + source.source_path.get_file() + ".cold.json")
 	profile.consumer_targets[0].output_path = cold_output
 	assert_eq(
 		ResourceSaver.save(profile, saved),
@@ -1463,7 +1467,7 @@ func test_compiler_template_change_during_generation_rolls_back_before_next_cli_
 		["client"]
 	)
 	var target: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
-	var path: String = _track_path(target.output_path + ".profile.tres")
+	var path: String = _track_path("user://" + profile.consumer_targets[0].output_path.get_file() + ".profile.tres")
 	var template: String = _write_text(
 		profile.sources[0].source_path + ".template",
 		"healthy"
@@ -1596,7 +1600,7 @@ func test_host_rechecks_worker_compiler_files_before_installing_staged_outputs()
 		profile.sources[0].source_path + ".template",
 		"A"
 	)
-	var path: String = _track_path(target.output_path + ".profile.tres")
+	var path: String = _track_path("user://" + profile.consumer_targets[0].output_path.get_file() + ".profile.tres")
 	assert_eq(
 		ResourceSaver.save(profile, path),
 		OK
@@ -1648,7 +1652,7 @@ func test_adopted_worker_result_checks_content_when_size_and_timestamp_are_prese
 	)
 	profile.sources[0].source_path = ProjectSettings.globalize_path(profile.sources[0].source_path)
 	var output: String = profile.consumer_targets[0].output_path
-	var path: String = _track_path(output + ".profile.tres")
+	var path: String = _track_path("user://" + profile.consumer_targets[0].output_path.get_file() + ".profile.tres")
 	var _manifest: String = _track_path(GFConfigPipelineArtifactManifest.new().get_default_manifest_path(output))
 	assert_eq(
 		ResourceSaver.save(profile, path),
@@ -1856,6 +1860,7 @@ func test_in_memory_profile_retains_null_declarations_and_rejects_current_schema
 
 
 func _setup_consumer_profile(profile: GFConfigPipelineProfile, ids: Array) -> void:
+	profile.generated_root = "user://gf-output"
 	var prefix: String = "user://consumer-stage-" + GFUuid.generate_v4()
 	profile.sources = [
 		_make_source(
@@ -1869,7 +1874,7 @@ func _setup_consumer_profile(profile: GFConfigPipelineProfile, ids: Array) -> vo
 	for id: String in ids:
 		var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
 		target.target_id = StringName(id)
-		target.output_path = _track_path(prefix + id + ".json")
+		target.output_path = _track_path("user://gf-output/" + prefix.get_file() + id + ".json")
 		target.root_tables = ["items"]
 		target.visible_fields = {
 			"items": ["id", "name"],
