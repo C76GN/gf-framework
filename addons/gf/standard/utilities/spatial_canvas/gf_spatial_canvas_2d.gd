@@ -2005,56 +2005,11 @@ func get_input_policy() -> GFSpatialCanvasInputPolicy:
 ## [br]
 ## @return [enum InputDisposition] 值。
 func handle_input_event(event: InputEvent) -> InputDisposition:
-	if not _input_enabled or event == null:
-		return InputDisposition.IGNORED
-	_ensure_gesture_utility()
-
-	if event.is_canceled():
-		return _handle_canceled_input_event(event)
-
-	if _matches_cancel_action(event):
-		if has_active_placement():
-			var _cancel_report: Dictionary = cancel_placement(&"input_cancelled")
-			_reset_transient_input()
-			return _general_disposition()
-		if _has_transient_input_state():
-			_reset_transient_input()
-			return _general_disposition()
-		return InputDisposition.IGNORED
-
-	if _input_capture_conflicts_with_event(event):
-		return InputDisposition.IGNORED
-
-	var mouse_button: InputEventMouseButton = event as InputEventMouseButton
-	if mouse_button != null:
-		if _is_mouse_wheel_button(mouse_button.button_index):
-			return _handle_wheel_input(mouse_button)
-		return _handle_mouse_button_input(mouse_button)
-
-	var mouse_motion: InputEventMouseMotion = event as InputEventMouseMotion
-	if mouse_motion != null:
-		return _handle_mouse_motion_input(mouse_motion)
-
-	var screen_touch: InputEventScreenTouch = event as InputEventScreenTouch
-	if screen_touch != null:
-		return _handle_screen_touch_input(screen_touch)
-	var screen_drag: InputEventScreenDrag = event as InputEventScreenDrag
-	if screen_drag != null:
-		return _handle_screen_drag_input(screen_drag)
-
-	if event is InputEventPanGesture:
-		if not _input_policy.system_pan_gesture_enabled:
-			return InputDisposition.IGNORED
-		return _handle_system_gesture_input(event)
-	if event is InputEventMagnifyGesture:
-		if not _input_policy.system_magnify_gesture_enabled:
-			return InputDisposition.IGNORED
-		return _handle_system_gesture_input(event)
-
-	return InputDisposition.IGNORED
+	return _dispatch_input(event, null)
 
 
 ## 处理一个使用 Viewport 屏幕坐标的输入事件。
+## 拖动中画布可能移动时，整段交互应使用此入口，以便在变换前识别长按起点重发。
 ##
 ## 适合从 `_input()` 或自定义全局路由转发事件；事件会先复制并转换到本 Control
 ## 的局部画布坐标。`_gui_input()` 已提供局部事件，应直接使用 handle_input_event()。
@@ -2074,7 +2029,7 @@ func handle_screen_input_event(event: InputEvent) -> InputDisposition:
 	if not _is_finite_float(determinant) or is_zero_approx(determinant):
 		return InputDisposition.IGNORED
 	var local_event: InputEvent = make_input_local(event)
-	return handle_input_event(local_event)
+	return _dispatch_input(local_event, event)
 
 
 ## 启用或禁用画布输入处理。
@@ -3161,11 +3116,70 @@ func _wheel_zoom_multiplier(event: InputEventMouseButton) -> float:
 	return factor
 
 
+## 局部坐标用于交互和预览，屏幕入口额外携带变换前的事件以识别长按重发。
+## [br]
+## @api private
+func _dispatch_input(event: InputEvent, screen: InputEvent) -> InputDisposition:
+	if not _input_enabled or event == null:
+		return InputDisposition.IGNORED
+	_ensure_gesture_utility()
+
+	if event.is_canceled():
+		return _handle_canceled_input_event(event)
+
+	if _matches_cancel_action(event):
+		if has_active_placement():
+			var _cancel_report: Dictionary = cancel_placement(&"input_cancelled")
+			_reset_transient_input()
+			return _general_disposition()
+		if _has_transient_input_state():
+			_reset_transient_input()
+			return _general_disposition()
+		return InputDisposition.IGNORED
+
+	if _input_capture_conflicts_with_event(event):
+		return InputDisposition.IGNORED
+
+	var mouse_button: InputEventMouseButton = event as InputEventMouseButton
+	if mouse_button != null:
+		if _is_mouse_wheel_button(mouse_button.button_index):
+			return _handle_wheel_input(mouse_button)
+		return _handle_mouse_button_input(mouse_button)
+
+	var mouse_motion: InputEventMouseMotion = event as InputEventMouseMotion
+	if mouse_motion != null:
+		return _handle_mouse_motion_input(mouse_motion)
+
+	var screen_touch: InputEventScreenTouch = event as InputEventScreenTouch
+	if screen_touch != null:
+		return _handle_screen_touch_input(
+			screen_touch,
+			screen as InputEventScreenTouch
+		)
+	var screen_drag: InputEventScreenDrag = event as InputEventScreenDrag
+	if screen_drag != null:
+		return _handle_screen_drag_input(
+			screen_drag,
+			screen as InputEventScreenDrag
+		)
+
+	if event is InputEventPanGesture:
+		if not _input_policy.system_pan_gesture_enabled:
+			return InputDisposition.IGNORED
+		return _handle_system_gesture_input(event)
+	if event is InputEventMagnifyGesture:
+		if not _input_policy.system_magnify_gesture_enabled:
+			return InputDisposition.IGNORED
+		return _handle_system_gesture_input(event)
+
+	return InputDisposition.IGNORED
+
+
 ## 按触摸策略建立指针捕获、选择状态并转发事件到手势工具。
 ## [br]
 ## @api private
 ## [br]
-func _handle_screen_touch_input(event: InputEventScreenTouch) -> InputDisposition:
+func _handle_screen_touch_input(event: InputEventScreenTouch, screen: InputEventScreenTouch) -> InputDisposition:
 	if not _input_policy.touch_enabled:
 		return InputDisposition.IGNORED
 	if (_input_policy.touch_primary_behavior == GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.NONE and not _has_raw_touch_multi_behavior()):
@@ -3180,7 +3194,7 @@ func _handle_screen_touch_input(event: InputEventScreenTouch) -> InputDispositio
 	if event.pressed:
 		if event.long_press:
 			if tracked:
-				var _observed: bool = _gesture_utility.handle_input_event(event)
+				var _observed: bool = _gesture_utility.handle_touch_contact(event, screen)
 			return InputDisposition.IGNORED
 		if tracked:
 			return InputDisposition.IGNORED
@@ -3205,7 +3219,7 @@ func _handle_screen_touch_input(event: InputEventScreenTouch) -> InputDispositio
 			):
 				_release_input_capture(_InputCaptureOwner.RAW_TOUCH)
 				return InputDisposition.IGNORED
-		if _gesture_utility.handle_input_event(event):
+		if _gesture_utility.handle_touch_contact(event, screen):
 			return _general_disposition()
 		if starts_capture:
 			_reset_transient_input()
@@ -3214,8 +3228,8 @@ func _handle_screen_touch_input(event: InputEventScreenTouch) -> InputDispositio
 	if not tracked:
 		return InputDisposition.IGNORED
 	if _touch_selection_index == event.index:
-		_finish_selection_capture_at(_gesture_utility.resolve_touch_release_position(event))
-	var handled: bool = _gesture_utility.handle_input_event(event)
+		_finish_selection_capture_at(_gesture_utility.resolve_touch_release_position(event, screen))
+	var handled: bool = _gesture_utility.handle_touch_contact(event, screen)
 	if handled:
 		return _general_disposition()
 	return InputDisposition.IGNORED
@@ -3225,7 +3239,7 @@ func _handle_screen_touch_input(event: InputEventScreenTouch) -> InputDispositio
 ## [br]
 ## @api private
 ## [br]
-func _handle_screen_drag_input(event: InputEventScreenDrag) -> InputDisposition:
+func _handle_screen_drag_input(event: InputEventScreenDrag, screen: InputEventScreenDrag) -> InputDisposition:
 	if (
 		not _input_policy.touch_enabled
 		or _input_capture_owner != _InputCaptureOwner.RAW_TOUCH
@@ -3241,7 +3255,7 @@ func _handle_screen_drag_input(event: InputEventScreenDrag) -> InputDisposition:
 		elif _selection_drag_active:
 			_selection_drag_end = event.position
 			_request_overlay_redraw()
-	var handled: bool = _gesture_utility.handle_input_event(event)
+	var handled: bool = _gesture_utility.handle_touch_drag(event, screen)
 	if handled:
 		return _general_disposition()
 	return InputDisposition.IGNORED

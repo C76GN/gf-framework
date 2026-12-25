@@ -2994,6 +2994,67 @@ func test_touch_placement_only_corrects_a_replayed_long_press_endpoint() -> void
 		)
 
 
+func test_screen_touch_replays_preserve_the_local_preview_when_canvas_moves() -> void:
+	for release_x: float in [
+		100.0,
+		105.0,
+		110.0,
+	]:
+		var canvas: GFSpatialCanvas2D = _make_canvas(Vector2(200, 200))
+		var policy: GFSpatialCanvasInputPolicy = GFSpatialCanvasInputPolicy.new()
+		policy.touch_primary_behavior = GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.SELECT
+		assert_true(canvas.set_input_policy(policy))
+		var history: Array[Vector2] = []
+		var commits: Array[Vector2] = []
+		var _history: int = canvas.history_operation_requested.connect(
+			func(operation: Dictionary) -> void:
+				history.append(GFVariantData.get_option_vector2(operation, "world_position"))
+		)
+		var _commit: int = canvas.placement_committed.connect(
+			func(report: Dictionary) -> void:
+				var operation: Dictionary = GFVariantData.get_option_dictionary(report, "operation")
+				commits.append(GFVariantData.get_option_vector2(operation, "world_position"))
+		)
+		assert_gt(
+			canvas.begin_placement(
+				&"shop",
+				Rect2(
+					0,
+					0,
+					2,
+					2
+				)
+			),
+			0
+		)
+		var touch: InputEventScreenTouch = _touch_event(
+			3,
+			true,
+			Vector2(100, 100)
+		)
+		var _down: int = canvas.handle_screen_input_event(touch)
+		var _drag: int = canvas.handle_screen_input_event(
+			_touch_drag_event(
+				3,
+				Vector2(106, 100)
+			)
+		)
+		canvas.position.x += 5.0
+		touch.long_press = true
+		var _replay: int = canvas.handle_screen_input_event(touch)
+		touch.pressed = false
+		touch.position.x = release_x
+		var _up: int = canvas.handle_screen_input_event(touch)
+		assert_eq(
+			touch.position,
+			Vector2(release_x, 100)
+		)
+		var local_x: float = 106.0 if release_x == 100.0 else release_x - 5.0
+		var expected: Array[Vector2] = [canvas.canvas_to_world(Vector2(local_x, 100))]
+		assert_eq(commits, expected)
+		assert_eq(history, expected)
+
+
 func test_touch_policy_selects_pans_and_can_disable_raw_touch() -> void:
 	var canvas: GFSpatialCanvas2D = _make_canvas()
 	assert_true(

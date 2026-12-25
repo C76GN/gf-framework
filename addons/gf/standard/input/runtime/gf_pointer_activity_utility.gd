@@ -152,6 +152,11 @@ signal pointer_idle_ended(pointer_id: int, position: Vector2)
 ## [br]
 const _INPUT_EVENT_TOOLS = preload("res://addons/gf/standard/input/common/gf_input_event_tools.gd")
 
+## 单个设备触点的来源与长按重发状态。
+## [br]
+## @api private
+const _TOUCH_CAPTURE = preload("res://addons/gf/standard/input/common/gf_touch_capture.gd")
+
 
 # --- 公共变量 ---
 
@@ -234,10 +239,10 @@ var _idle_elapsed_seconds: float = 0.0
 ## @api private
 var _pointer_generation: int = 0
 
-## 只在活动触点长按重发起点后、下一次移动之前，识别重复的释放位置。
+## 按下至释放期间持有的触点。鼠标和触点 0 不共用捕获。
 ## [br]
 ## @api private
-var _replayed_touch_start: bool = false
+var _touch: _TOUCH_CAPTURE
 
 
 # --- 公共方法 ---
@@ -253,10 +258,18 @@ func handle_input_event(event: InputEvent) -> bool:
 	if event == null:
 		return false
 	var mouse_button: InputEventMouseButton = _INPUT_EVENT_TOOLS.get_mouse_button_event(event)
-	if track_mouse and mouse_button != null:
+	if (
+		track_mouse
+		and mouse_button != null
+		and _touch == null
+	):
 		return _handle_mouse_button(mouse_button)
 	var mouse_motion: InputEventMouseMotion = _INPUT_EVENT_TOOLS.get_mouse_motion_event(event)
-	if track_mouse and mouse_motion != null:
+	if (
+		track_mouse
+		and mouse_motion != null
+		and _touch == null
+	):
 		return _handle_mouse_motion(mouse_motion)
 	var screen_touch: InputEventScreenTouch = _INPUT_EVENT_TOOLS.get_screen_touch_event(event)
 	if track_touch and screen_touch != null:
@@ -289,7 +302,7 @@ func tick(delta: float) -> void:
 ## [br]
 ## @api public
 func reset_activity() -> void:
-	_replayed_touch_start = false
+	_touch = null
 	_pointer_generation += 1
 	is_pointer_pressed = false
 	is_pointer_dragging = false
@@ -367,44 +380,41 @@ func _handle_mouse_motion(event: InputEventMouseMotion) -> bool:
 ## @api private
 ## [br]
 func _handle_screen_touch(event: InputEventScreenTouch) -> bool:
-	if event.pressed and event.long_press:
-		if not is_pointer_pressed or active_pointer_id != event.index:
+	if _touch != null and not _touch.owns(event.device, event.index):
+		return false
+	if event.pressed and not event.long_press:
+		if is_pointer_pressed:
 			return false
-		_replayed_touch_start = event.position == press_position and event.position != last_position
-		return true
-	if event.pressed:
-		if active_pointer_id != -1 and active_pointer_id != event.index:
-			return false
+		_touch = _TOUCH_CAPTURE.new(event)
 		_press_pointer(
 			event.index,
 			event.position,
 			event
 		)
-	else:
-		if active_pointer_id != event.index:
-			return false
-		var end: Vector2 = event.position
-		if (
-			_replayed_touch_start
-			and event.long_press
-			and end == press_position
-		):
-			end = last_position
-		_release_pointer(
-			event.index,
-			end,
-			event
-		)
+		return true
+	if _touch == null:
+		return false
+	if event.pressed:
+		_touch.long_press(event)
+		return true
+	var end: Vector2 = _touch.release_position(event, last_position)
+	_touch = null
+	_release_pointer(
+		event.index,
+		end,
+		event
+	)
 	return true
 
 
-## 活动指针未锁定或索引与当前活动触点一致时，将拖动事件转发为移动。
+## 只接受当前捕获设备上的同一触点的拖动。
 ## [br]
 ## @api private
 ## [br]
 func _handle_screen_drag(event: InputEventScreenDrag) -> bool:
-	if active_pointer_id != -1 and active_pointer_id != event.index:
+	if _touch == null or not _touch.owns(event.device, event.index):
 		return false
+	_touch.drag(event)
 	_move_pointer(
 		event.index,
 		event.position,
@@ -422,7 +432,6 @@ func _press_pointer(
 	position: Vector2,
 	event: InputEvent
 ) -> void:
-	_replayed_touch_start = false
 	_pointer_generation += 1
 	var generation: int = _pointer_generation
 	active_pointer_id = pointer_id
@@ -452,7 +461,6 @@ func _release_pointer(
 	if active_pointer_id != -1 and active_pointer_id != pointer_id:
 		return
 
-	_replayed_touch_start = false
 	_pointer_generation += 1
 	var generation: int = _pointer_generation
 	_mark_pointer_activity(pointer_id, position)
@@ -489,7 +497,6 @@ func _move_pointer(
 	if active_pointer_id != -1 and active_pointer_id != pointer_id:
 		return
 
-	_replayed_touch_start = false
 	var previous_position: Vector2 = last_position
 	var generation: int = _pointer_generation
 	last_position = position

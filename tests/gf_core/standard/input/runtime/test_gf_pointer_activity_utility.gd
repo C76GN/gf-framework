@@ -131,6 +131,45 @@ func test_pointer_activity_ignores_non_primary_mouse_button() -> void:
 	assert_false(utility.is_pointer_pressed, "忽略事件不应改变按压状态。")
 
 
+func test_foreign_touch_cannot_borrow_or_replace_an_active_capture() -> void:
+	var utility: GFPointerActivityUtility = GFPointerActivityUtility.new()
+	var primary: InputEventScreenTouch = InputEventScreenTouch.new()
+	primary.pressed = true
+	primary.position = Vector2(100, 100)
+	assert_true(utility.handle_input_event(primary))
+	var drag: InputEventScreenDrag = InputEventScreenDrag.new()
+	drag.position = Vector2(116, 100)
+	assert_true(utility.handle_input_event(drag))
+	var other: InputEventScreenTouch = InputEventScreenTouch.new()
+	other.device = 2
+	other.position = primary.position
+	other.pressed = true
+	assert_false(utility.handle_input_event(other))
+	other.long_press = true
+	assert_false(utility.handle_input_event(other))
+	drag.device = other.device
+	drag.position = Vector2(151, 100)
+	assert_false(utility.handle_input_event(drag))
+	other.pressed = false
+	assert_false(utility.handle_input_event(other))
+	assert_eq(
+		utility.last_position,
+		Vector2(116, 100)
+	)
+	primary.pressed = false
+	primary.long_press = true
+	assert_true(utility.handle_input_event(primary))
+	assert_eq(utility.last_position, primary.position)
+	other.long_press = false
+	other.pressed = true
+	assert_true(utility.handle_input_event(other))
+	utility.reset_activity()
+	assert_false(utility.handle_input_event(drag))
+	primary.long_press = false
+	primary.pressed = true
+	assert_true(utility.handle_input_event(primary))
+
+
 func test_long_press_preserves_drag_and_only_one_press_is_dispatched() -> void:
 	var utility: GFPointerActivityUtility = GFPointerActivityUtility.new()
 	watch_signals(utility)

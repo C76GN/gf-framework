@@ -85,7 +85,7 @@
 
 ### 🐛 Bug 修复 (Fixed)
 
-- 编辑器在资源文件头不能确认具体类型时，显示尚未核实。加载后按真实原生类型或脚本继承链复核，路径和 UID 使用相同规则。长按重发旧坐标后松手，画布放置与历史记录沿用最后有效的拖动位置。
+- 编辑器在资源文件头不能确认具体类型时，单项和数组均标为待核实，数组单独统计无效项。加载后按真实原生类型或脚本继承链复核，路径和 UID 使用相同规则。长按按设备及触点隔离，画布屏幕入口在变换前识别重发，放置与历史记录沿用最后有效的拖动位置。
 - [全屏切换](standard/utilities/runtime/settings-ui-scene/settings-display/display-application.md)按主窗口实际模式判断方向。移动端[长按](standard/input-flow/input-assist/input-buffer-pointer-drag/pointer-activity.md)保留触摸起点和拖动状态，不再重复触发按下。
 - 资源路径编辑器在加载前过滤明确不兼容的原生类型，包括 UID 引用。[场景放置](editor/tools/scene-placement.md)的连续表面拾取复用物理查询对象，未命中时清除预览。
 

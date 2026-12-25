@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFSpatialCanvas2D" path="addons/gf/standard/utilities/spatial_canvas/gf_spatial_canvas_2d.gd" module="standard" extends="Control" classDigest="d36476e2f78e5a800c1976483cb4c314997db3eabd763d47a5bd62e66ae4e7cc">
+<class name="GFSpatialCanvas2D" path="addons/gf/standard/utilities/spatial_canvas/gf_spatial_canvas_2d.gd" module="standard" extends="Control" classDigest="492edc5adbf39dc9e9945a44b159158500fea362fdf69089d53cf66f7f9fb9db">
 	<description>GFSpatialCanvas2D: 有界运行时 2D 空间交互画布。
 统一管理画布视图、世界/画布/格子坐标转换、显式条目查询、稳定选择和项目校验的
 放置会话。项目仍拥有内容节点、占位与权限规则、业务命令、存档和网络同步。</description>
@@ -704,6 +704,7 @@ GF 只更新该节点的位置与缩放，不扫描、重挂或主动释放项�
 		<member kind="method" name="handle_screen_input_event">
 			<signature>func handle_screen_input_event(event: InputEvent) -&gt; InputDisposition:</signature>
 			<description>处理一个使用 Viewport 屏幕坐标的输入事件。
+拖动中画布可能移动时，整段交互应使用此入口，以便在变换前识别长按起点重发。
 适合从 `_input()` 或自定义全局路由转发事件；事件会先复制并转换到本 Control
 的局部画布坐标。`_gui_input()` 已提供局部事件，应直接使用 handle_input_event()。</description>
 			<tags>

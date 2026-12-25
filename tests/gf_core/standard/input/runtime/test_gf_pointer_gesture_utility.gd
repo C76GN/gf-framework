@@ -9,6 +9,54 @@ const _GF_POINTER_GESTURE_UTILITY_SCRIPT = preload("res://addons/gf/standard/inp
 
 # --- 测试方法 ---
 
+func test_foreign_touch_cannot_borrow_or_replace_an_active_capture() -> void:
+	var utility: Object = _make_utility()
+	var primary: InputEventScreenTouch = InputEventScreenTouch.new()
+	primary.pressed = true
+	primary.position = Vector2(100, 100)
+	assert_true(_handle_input_event(utility, primary))
+	var drag: InputEventScreenDrag = InputEventScreenDrag.new()
+	drag.position = Vector2(116, 100)
+	assert_true(_handle_input_event(utility, drag))
+	var other: InputEventScreenTouch = InputEventScreenTouch.new()
+	other.device = 2
+	other.position = primary.position
+	other.pressed = true
+	assert_false(_handle_input_event(utility, other))
+	other.long_press = true
+	assert_false(_handle_input_event(utility, other))
+	drag.device = other.device
+	drag.position = Vector2(151, 100)
+	assert_false(_handle_input_event(utility, drag))
+	other.pressed = false
+	assert_false(_handle_input_event(utility, other))
+	assert_eq(
+		GFVariantData.get_option_vector2(
+			_get_gesture_snapshot(utility),
+			"center"
+		),
+		Vector2(116, 100)
+	)
+	primary.pressed = false
+	primary.long_press = true
+	assert_true(_handle_input_event(utility, primary))
+	assert_eq(
+		GFVariantData.get_option_vector2(
+			_get_gesture_snapshot(utility),
+			"center"
+		),
+		primary.position
+	)
+	other.long_press = false
+	other.pressed = true
+	assert_true(_handle_input_event(utility, other))
+	utility.call(&"reset_gesture")
+	assert_false(_handle_input_event(utility, drag))
+	primary.long_press = false
+	primary.pressed = true
+	assert_true(_handle_input_event(utility, primary))
+
+
 func test_long_press_keeps_the_tracked_position_and_does_not_invent_a_pointer() -> void:
 	var utility: Object = _make_utility()
 	watch_signals(utility)

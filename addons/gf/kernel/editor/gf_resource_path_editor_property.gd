@@ -44,8 +44,8 @@ const _STATUS_OK: String = "ok"
 
 ## 文件头不能确认脚本类或更具体原生类型，需显式加载后再确认。
 ## [br]
-## @api private
-const _STATUS_UNVERIFIED: String = "unverified_type"
+## @api framework_internal
+const STATUS_UNVERIFIED: String = "unverified_type"
 
 ## UID 文本无法解析或 UID 未登记时使用的状态值。
 ## [br]
@@ -421,7 +421,7 @@ static func get_resource_path_status(path: String, base_type: String = DEFAULT_B
 			)
 		)
 	var state: String = _resource_type_state(resolved_path, normalized_base_type)
-	if state == _STATUS_UNVERIFIED:
+	if state == STATUS_UNVERIFIED:
 		return _make_resource_path_status(
 			normalized_path,
 			resolved_path,
@@ -473,7 +473,7 @@ static func load_resource_from_path(path: String, base_type: String = DEFAULT_BA
 	var normalized_base_type: String = _normalize_base_type(base_type)
 	var status: Dictionary = get_resource_path_status(path, normalized_base_type)
 	var state: String = _get_string_option(status, "state")
-	if state != _STATUS_OK and state != _STATUS_UNVERIFIED:
+	if state != _STATUS_OK and state != STATUS_UNVERIFIED:
 		return null
 	var resource: Resource = ResourceLoader.load(
 		_get_string_option(status, "resolved_path"),
@@ -500,11 +500,11 @@ static func _resource_type_state(path: String, base_type: String) -> String:
 		return _STATUS_MISSING_OR_TYPE_MISMATCH
 	var actual: String = ResourceLoader.get_resource_type(path)
 	if actual.is_empty() or not ClassDB.class_exists(actual):
-		return _STATUS_UNVERIFIED
+		return STATUS_UNVERIFIED
 	var expected: String = _get_native_resource_base_type(base_type)
 	if ClassDB.is_parent_class(actual, expected):
-		return _STATUS_OK if expected == base_type else _STATUS_UNVERIFIED
-	return _STATUS_UNVERIFIED if ClassDB.is_parent_class(expected, actual) else _STATUS_MISSING_OR_TYPE_MISMATCH
+		return _STATUS_OK if expected == base_type else STATUS_UNVERIFIED
+	return STATUS_UNVERIFIED if ClassDB.is_parent_class(expected, actual) else _STATUS_MISSING_OR_TYPE_MISMATCH
 
 
 ## 复核加载器返回的实例。脚本类允许通过未注册全局名称的中间脚本继承。
@@ -697,7 +697,8 @@ func _apply_status(status: Dictionary) -> void:
 	_status_label.text = message
 	_status_label.tooltip_text = message
 	_status_label.visible = not message.is_empty()
-	_status_label.modulate = _INFO_TEXT_COLOR if valid else _WARNING_TEXT_COLOR
+	var pending: bool = _get_string_option(status, "state") == STATUS_UNVERIFIED
+	_status_label.modulate = _INFO_TEXT_COLOR if valid or pending else _WARNING_TEXT_COLOR
 
 
 # --- 信号处理函数 ---

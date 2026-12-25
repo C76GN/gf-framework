@@ -277,6 +277,29 @@ static func make_property_value(paths: PackedStringArray, property_type: Variant
 	return result
 
 
+## 汇总路径状态。文件头无法确认的类型保持待核实，不主动加载资源。
+## [br]
+## @api framework_internal
+## [br]
+## @param paths: 资源路径或 UID。
+## [br]
+## @param base_type: 期望的资源类型。
+## [br]
+## @return 分别统计已确认无效和待核实的路径数。
+## [br]
+## @schema return: Dictionary with invalid_count: int and unverified_count: int.
+static func summarize_resource_paths(paths: PackedStringArray, base_type: String) -> Dictionary:
+	var invalid: int = 0
+	var unverified: int = 0
+	for path: String in paths:
+		var status: Dictionary = _GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(path, base_type)
+		if _get_string_option(status, "state") == _GF_RESOURCE_PATH_EDITOR_PROPERTY.STATUS_UNVERIFIED:
+			unverified += 1
+		elif not _get_bool_option(status, "valid"):
+			invalid += 1
+	return { "invalid_count": invalid, "unverified_count": unverified }
+
+
 # --- 私有/辅助方法 ---
 
 ## 将 String 或 StringName 转为修剪空白后的路径；其他 Variant 转为空字符串。
@@ -402,38 +425,43 @@ func _create_row(index: int) -> Control:
 		status_label.tooltip_text = message
 		status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		status_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-		status_label.modulate = _INFO_TEXT_COLOR if _get_bool_option(status, "valid") else _WARNING_TEXT_COLOR
+		var pending: bool = _get_string_option(status, "state") == _GF_RESOURCE_PATH_EDITOR_PROPERTY.STATUS_UNVERIFIED
+		status_label.modulate = _INFO_TEXT_COLOR if pending or _get_bool_option(status, "valid") else _WARNING_TEXT_COLOR
 		wrapper.add_child(status_label)
 
 	return wrapper
 
 
-## 统计无效路径并更新摘要文本及对应颜色。
+## 已确认无效的路径使用警告色，待核实项单独显示数量。
 ## [br]
 ## @api private
 func _apply_summary() -> void:
-	var invalid_count: int = _count_invalid_paths()
-	if invalid_count > 0:
+	var summary: Dictionary = summarize_resource_paths(_paths, _base_type)
+	var invalid: int = summary["invalid_count"]
+	var unverified: int = summary["unverified_count"]
+	var total: int = _paths.size()
+	if invalid > 0 and unverified > 0:
+		_summary_label.text = (
+			GFEditorText.text("editor.resource_path_array_editor_property.resource_paths_mixed")
+			% [
+				total,
+				invalid,
+				unverified,
+			]
+		)
+	elif invalid > 0:
 		_summary_label.text = (
 			GFEditorText.text("editor.resource_path_array_editor_property.resource_paths_invalid")
-			% [_paths.size(), invalid_count]
+			% [total, invalid]
 		)
-		_summary_label.modulate = _WARNING_TEXT_COLOR
+	elif unverified > 0:
+		_summary_label.text = (
+			GFEditorText.text("editor.resource_path_array_editor_property.resource_paths_unverified")
+			% [total, unverified]
+		)
 	else:
-		_summary_label.text = GFEditorText.text("editor.resource_path_array_editor_property.resource_paths") % _paths.size()
-		_summary_label.modulate = _INFO_TEXT_COLOR
-
-
-## 查询 _paths 中每个路径的资源状态并返回无效项数量。
-## [br]
-## @api private
-func _count_invalid_paths() -> int:
-	var count: int = 0
-	for path: String in _paths:
-		var status: Dictionary = _GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(path, _base_type)
-		if not _get_bool_option(status, "valid"):
-			count += 1
-	return count
+		_summary_label.text = GFEditorText.text("editor.resource_path_array_editor_property.resource_paths") % total
+	_summary_label.modulate = _WARNING_TEXT_COLOR if invalid > 0 else _INFO_TEXT_COLOR
 
 
 ## 暂停属性更新反馈，重建行后恢复标记，并按配置类型发出属性变更。
