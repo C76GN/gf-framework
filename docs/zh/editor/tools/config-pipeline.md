@@ -11,7 +11,7 @@
 ## 从第一张表开始
 
 1. 点击 **创建可运行示例**，确认项目中的样例根目录。工具以 create-only 事务创建 `data/config/items.csv`、对应的 Keep 导入配置、`config/build/main.tres`、读取脚本和示例场景；已有目标不会被覆盖。Keep 避免 Godot 把配置 CSV 当作翻译表导入。对已有配置 CSV，请在 Import 面板显式选择 Keep，工具不会改写已有来源的导入选项。
-2. 点击 **导出**。默认生成 `generated/config/main.tres`、`generated/gf_config_access.gd` 和数据库旁的 manifest。默认访问器类名为 `GFConfigAccess`；路径或全局类名已被占用时，新任务会选择带序号的建议名称，并在产物页展示。
+2. 点击 **导出**。默认生成 `generated/config/main.tres`、`generated/config/gf_config_access.gd` 和数据库旁的 manifest。默认访问器类名为 `GFConfigAccess`；路径或全局类名已被占用时，新任务会选择带序号的建议名称，并在产物页展示。
 3. 运行 `config/examples/read_config.tscn`，应看到 Potion 和 Ether。读取示例使用真实数据库路径，通过 `GFResourceConfigProvider.from_database()` 显式创建 Provider，不要求项目安装全局配置单例。
 4. 修改 CSV 后重新导出。工作台显示旧结果已过期，不自动改写来源或执行导出。
 
@@ -167,7 +167,7 @@ var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
 profile.profile_id = &"dev"
 profile.database_id = &"main"
 profile.version = "dev"
-profile.generated_root = "res://generated"
+profile.generated_root = "res://generated/config"
 profile.output_path = "res://generated/config/main_config.tres"
 profile.sources = [source]
 

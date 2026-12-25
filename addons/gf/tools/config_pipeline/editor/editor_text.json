@@ -406,6 +406,10 @@
     "zh_CN": "请将 generated_root 设为 res:// 或 user:// 下的专属生成目录，当前值为 %s。",
     "source": "请将 generated_root 设为 res:// 或 user:// 下的专属生成目录，当前值为 %s。"
   },
+  "config_pipeline.outside_allowed_roots": {
+    "en": "The %s output path is outside the permitted directories. Check allowed_roots and links: %s.",
+    "zh_CN": "%s输出路径不在允许的目录内，请检查 allowed_roots 和路径链接：%s。"
+  },
   "config_pipeline.outside_generated_root": {
     "en": "Output %s must stay within the dedicated directory %s. Check path aliases and links.",
     "zh_CN": "产物 %s 必须位于专属生成目录 %s 内，请检查路径别名和链接。",

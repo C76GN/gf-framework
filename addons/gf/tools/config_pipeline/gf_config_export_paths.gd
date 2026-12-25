@@ -208,25 +208,14 @@ static func accepts_destination(root: String, path: String) -> bool:
 ## [br]
 ## @param root: 规范生成目录。
 ## [br]
-## @param profile: 同时检查尚未保存的 Profile 引用的外部结构。
-## [br]
 ## @param inputs: 已固定的输入文件与摘要。
 ## [br]
 ## @schema inputs: Dictionary mapping authoring paths to digests.
 ## [br]
 ## @return: 首个冲突的输入路径，没有冲突时为空。
-static func conflicting_input(
-	root: String,
-	profile: GFConfigPipelineProfile,
-	inputs: Dictionary
-) -> String:
-	var paths: Array = inputs.keys()
-	paths.append(profile.resource_path)
-	for entry: GFConfigPipelineTableSource in profile.sources:
-		if entry != null and entry.schema != null:
-			paths.append(entry.schema.resource_path.get_slice("::", 0))
+static func conflicting_input(root: String, inputs: Dictionary) -> String:
 	var directory: String = ProjectSettings.globalize_path(root).replace("\\", "/").simplify_path().to_lower()
-	for path: String in paths:
+	for path: String in inputs:
 		if path.is_empty():
 			continue
 		var source: String = ProjectSettings.globalize_path(path).replace("\\", "/").simplify_path().to_lower()

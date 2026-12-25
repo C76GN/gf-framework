@@ -336,6 +336,188 @@ func test_generated_root_confines_all_outputs_and_never_claims_inputs() -> void:
 	assert_false(FileAccess.file_exists(profile.output_path))
 
 
+func test_generated_root_protects_the_actual_declaration_graph_before_any_write() -> void:
+	const Uid = preload("res://addons/gf/tools/config_pipeline/gf_config_resource_uid.gd")
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+	var root: String = "res://tests/gf_core/generated"
+	assert_eq(
+		DirAccess.make_dir_recursive_absolute(root),
+		OK
+	)
+	for mode: String in [
+		"source",
+		"saved",
+		"column",
+		"sibling",
+	]:
+		var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+		var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,power\n1,Pear,3\n")
+		source.schema = _make_item_schema()
+		var extension: String = ".res" if mode == "column" else ".tres"
+		var path: String = _track_path(root.path_join(GFUuid.generate_v4() + extension))
+		var author: Resource = source
+		if mode == "column":
+			author = source.schema.columns[1]
+		assert_eq(
+			ResourceSaver.save(author, path),
+			OK
+		)
+		var uid: int = ResourceUID.create_id()
+		assert_eq(
+			ResourceSaver.set_uid(
+				ProjectSettings.globalize_path(path),
+				uid
+			),
+			OK
+		)
+		if mode == "column":
+			source.schema.columns[1] = ResourceLoader.load(path)
+		else:
+			source = ResourceLoader.load(path)
+		profile.generated_root = root
+		profile.sources = [source]
+		profile.output_path = _track_path(path + ".json") if mode == "sibling" else path
+		if mode == "saved":
+			var saved: String = _track_path("user://" + GFUuid.generate_v4() + ".tres")
+			assert_eq(
+				ResourceSaver.save(profile, saved),
+				OK
+			)
+			profile = ResourceLoader.load(
+				saved,
+				"",
+				ResourceLoader.CACHE_MODE_IGNORE_DEEP
+			)
+		var original: String = FileAccess.get_sha256(path)
+		var captured: Dictionary = helper.capture_inputs(profile)
+		assert_true(
+			GFVariantData.get_option_bool(captured, "success"),
+			mode
+		)
+		assert_eq(
+			GFVariantData.get_option_string(
+				GFVariantData.get_option_dictionary(captured, "files"),
+				path
+			),
+			original,
+			mode
+		)
+		for preview: bool in [true, false]:
+			var result: Dictionary = pipeline.export_profile(
+				profile,
+				{ "dry_run": preview, "scan_filesystem": false }
+			)
+			assert_false(
+				GFVariantData.get_option_bool(result, "success"),
+				mode
+			)
+			assert_eq(
+				FileAccess.get_sha256(path),
+				original
+			)
+			assert_eq(
+				Uid.read(path),
+				uid
+			)
+			var actual: Resource = ResourceLoader.load(
+				path,
+				"",
+				ResourceLoader.CACHE_MODE_IGNORE_DEEP
+			)
+			var actual_script: Script = actual.get_script()
+			var author_script: Script = author.get_script()
+			assert_same(actual_script, author_script)
+			if mode == "sibling":
+				assert_false(FileAccess.file_exists(profile.output_path))
+
+
+func test_generated_root_default_keeps_other_project_generators_outside_config() -> void:
+	const Preset = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_workbench_preset.gd")
+	const Access = preload("res://addons/gf/kernel/editor/gf_access_generator.gd")
+	const Paths = preload("res://addons/gf/kernel/core/gf_project_artifact_paths.gd")
+	var csv: String = _write_text(
+		"user://" + GFUuid.generate_v4() + ".csv",
+		"id,name\n1,Pear\n"
+	)
+	var profile: GFConfigPipelineProfile = Preset.make_profile(csv)
+	assert_eq(profile.generated_root, "res://generated/config")
+	assert_eq(
+		profile.output_path.get_base_dir(),
+		profile.generated_root
+	)
+	assert_eq(
+		profile.access_output_path.get_base_dir(),
+		profile.generated_root
+	)
+	assert_eq(Paths.CONFIG_ACCESS_OUTPUT_PATH, "res://generated/config/gf_config_access.gd")
+	assert_ne(
+		Access.DEFAULT_OUTPUT_PATH.get_base_dir(),
+		profile.generated_root
+	)
+	var paths: Dictionary = GFConfigPipeline.new().resolve_export_consumer(
+		profile,
+		{ "access_output_path": Access.DEFAULT_OUTPUT_PATH }
+	)
+	assert_false(GFVariantData.get_option_bool(paths, "success"))
+	var custom: GFConfigPipelineProfile = Preset.make_profile(
+		csv,
+		"sample",
+		"user://gf-output"
+	)
+	assert_eq(custom.output_path, "user://gf-output/sample.tres")
+	assert_eq(custom.access_output_path, "user://gf-output/sample_config_access.gd")
+
+
+func test_generated_root_applies_allowed_roots_before_dispatching_a_custom_writer() -> void:
+	var writer: _CountWriter = _CountWriter.new()
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
+		null,
+		null,
+		null,
+		writer
+	)
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.generated_root = "user://gf-output"
+	profile.output_path = _track_path(profile.generated_root.path_join(GFUuid.generate_v4() + ".count"))
+	profile.sources = [_make_work_budget_source("items", "id,name,power\n1,Pear,3\n")]
+	profile.save_options = {
+		"output_format": &"count",
+		"allowed_roots": [profile.generated_root.path_join("restricted")],
+	}
+	for preview: bool in [true, false]:
+		var options: Dictionary = profile.make_save_options()
+		options["dry_run"] = preview
+		var direct: Dictionary = pipeline.save_database(
+			_resource_publication_input(),
+			profile.output_path,
+			options
+		)
+		assert_false(GFVariantData.get_option_bool(direct, "success"))
+		assert_eq(
+			GFVariantData.get_option_int(direct, "error_code"),
+			ERR_FILE_NO_PERMISSION
+		)
+		var exported: Dictionary = pipeline.export_profile(
+			profile,
+			{ "dry_run": preview, "scan_filesystem": false }
+		)
+		assert_false(GFVariantData.get_option_bool(exported, "success"))
+		assert_eq(writer.calls, 0)
+		assert_false(FileAccess.file_exists(profile.output_path))
+	profile.save_options["allowed_roots"] = [profile.generated_root]
+	var result: Dictionary = pipeline.export_profile(
+		profile,
+		{ "scan_filesystem": false }
+	)
+	assert_true(GFVariantData.get_option_bool(result, "success"))
+	assert_gt(writer.calls, 0)
+	assert_eq(
+		FileAccess.get_file_as_bytes(profile.output_path).decode_u32(0),
+		1
+	)
+
+
 func test_generated_root_rebuilds_without_loading_the_previous_schema_and_preserves_uid() -> void:
 	const Identity = preload("res://addons/gf/tools/config_pipeline/gf_config_resource_uid.gd")
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
@@ -11239,6 +11421,39 @@ class _ReceiptBudgetFailingLayoutStage extends GFConfigPipelineLayoutStage:
 		return { "success": false }
 
 
+class _CountWriter extends GFConfigPipelineTargetStage:
+	var calls: int = 0
+
+
+	func get_stage_descriptor() -> Dictionary:
+		var descriptor: Dictionary = super.get_stage_descriptor()
+		descriptor["implementation_variant"] = "test_count"
+		descriptor["configuration_key"] = ""
+		return descriptor
+
+
+	func write_custom_format(
+		database: GFConfigDatabaseResource,
+		path: String,
+		_format: StringName,
+		options: Dictionary
+	) -> Dictionary:
+		calls += 1
+		var preview: bool = GFVariantData.get_option_bool(options, "dry_run")
+		if not preview:
+			var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+			if file == null:
+				return { "error_code": FileAccess.get_open_error() }
+			var _stored: bool = file.store_32(database.tables[0].records.size())
+			file.close()
+		return {
+			"error_code": OK,
+			"written": not preview,
+			"changed": true,
+			"dry_run": preview,
+		}
+
+
 class _ReceiptFailingTargetStage extends GFConfigPipelineTargetStage:
 	var call_count: int = 0
 
@@ -11952,6 +12167,42 @@ func test_selectors_share_author_validation_and_project_policy() -> void:
 		}
 
 
+func test_background_custom_writer_cannot_redirect_an_unauthorized_file_to_staging() -> void:
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	var profile: GFConfigPipelineProfile = preload("fixtures/project_export_profile.gd").new()
+	profile.sources = [_make_work_budget_source("items", "id,name,power\n7,Sword,3\n")]
+	profile.generated_root = "user://gf-output"
+	profile.output_path = _track_path(profile.generated_root.path_join(GFUuid.generate_v4() + ".txt"))
+	profile.save_options = {
+		"output_format": &"names",
+		"allowed_roots": ["user://gf-output/restricted"],
+	}
+	var path: String = _track_path("user://" + GFUuid.generate_v4() + ".tres")
+	assert_eq(
+		ResourceSaver.save(profile, path),
+		OK
+	)
+	var job: Job = Job.new()
+	assert_true(
+		job.start(
+			[
+				"--profile",
+				path,
+				"--operation",
+				"export",
+			]
+		)
+	)
+	var result: Dictionary = {}
+	var deadline: int = Time.get_ticks_msec() + 30000
+	while result.is_empty() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+		result = job.poll()
+	assert_false(result.is_empty())
+	assert_false(GFVariantData.get_option_bool(result, "success"))
+	assert_false(FileAccess.file_exists(profile.output_path))
+
+
 func test_background_job_delivers_and_recovers_in_its_host() -> void:
 	for single: bool in [false, true]:
 		await _check_background_job_delivery_and_recovery(single)
@@ -11967,6 +12218,9 @@ func _check_background_job_delivery_and_recovery(single: bool) -> void:
 	profile.sources = [source]
 	var folder: String = "user://config-job-owner-" + GFUuid.generate_v4()
 	profile.generated_root = folder
+	profile.save_options = {
+		"allowed_roots": [folder],
+	}
 	assert_eq(
 		DirAccess.make_dir_recursive_absolute(folder),
 		OK

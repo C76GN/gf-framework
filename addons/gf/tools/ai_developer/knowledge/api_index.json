@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "8b3099ea60c26b0768c027ed6d23969b52542d99c02652e393ae09c153c400cb",
+  "source_digest": "d01d4c7fd4b23119898804971cb429b46af1a51f2600c9b79e385f3d9c248777",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -20163,7 +20163,7 @@
           "kind": "func",
           "name": "capture_inputs",
           "signature": "func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary",
-          "summary": "捕获作者文件、Profile 依赖的有界摘要，不读取或写入产物。",
+          "summary": "捕获作者文件、当前声明图中资源的宿主文件和已保存依赖的有界摘要，不读取或写入产物。",
           "visibility": "public"
         },
         {

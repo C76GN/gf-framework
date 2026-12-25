@@ -51,6 +51,15 @@ const ACCESS_OUTPUT_PATH: String = "res://generated/gf_access.gd"
 ## @since 9.0.0
 const PROJECT_ACCESS_OUTPUT_PATH: String = "res://generated/gf_project_access.gd"
 
+## 配置工具独占的默认生成目录，隔离项目访问器和其他生成器。
+## [br]
+## @api framework_internal
+## [br]
+## @layer kernel/core
+## [br]
+## @since unreleased
+const CONFIG_GENERATED_ROOT: String = "res://generated/config"
+
 ## GF 配置访问入口的规范生成路径。
 ## [br]
 ## @api framework_internal
@@ -58,7 +67,7 @@ const PROJECT_ACCESS_OUTPUT_PATH: String = "res://generated/gf_project_access.gd
 ## @layer kernel/core
 ## [br]
 ## @since 9.0.0
-const CONFIG_ACCESS_OUTPUT_PATH: String = "res://generated/gf_config_access.gd"
+const CONFIG_ACCESS_OUTPUT_PATH: String = CONFIG_GENERATED_ROOT + "/gf_config_access.gd"
 
 ## 网络代码生成物的规范根目录。
 ## [br]

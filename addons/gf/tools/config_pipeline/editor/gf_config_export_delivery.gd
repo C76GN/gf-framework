@@ -177,7 +177,6 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 		_generated_root = plan.generated_root
 		if not _EXPORT_PATHS.conflicting_input(
 			_generated_root,
-			_profile,
 			GFVariantData.get_option_dictionary(captured, "files")
 		).is_empty():
 			return
@@ -189,14 +188,17 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 		var manifest_path: String = GFVariantData.get_option_string(effective, "manifest_path")
 		var artifacts: Dictionary = { "save_result": database_path }
 		var format: StringName = _EXPORT_PATHS.database_format(database_path, database_options)
-		if format == &"json":
-			_pin_text_guard(database_path, database_options)
+		_pin_destination_guard(
+			database_path,
+			database_options,
+			format == &"json"
+		)
 		if not access_path.is_empty():
 			artifacts["access_result"] = access_path
-			_pin_text_guard(access_path, access_options)
+			_pin_destination_guard(access_path, access_options)
 		if not manifest_path.is_empty():
 			artifacts["manifest_result"] = manifest_path
-			_pin_text_guard(
+			_pin_destination_guard(
 				manifest_path,
 				GFVariantData.get_option_dictionary(effective, "manifest_options")
 			)
@@ -530,11 +532,15 @@ func _install(
 ## 从固定计划中只保留针对最终文件的约束；文本摘要仅用于采用文本写入器的产物。
 ## [br]
 ## @api private
-func _pin_text_guard(path: String, options: Dictionary) -> void:
+func _pin_destination_guard(
+	path: String,
+	options: Dictionary,
+	text: bool = true
+) -> void:
 	var guard: Dictionary = {}
 	if options.has("allowed_roots"):
 		guard["allowed_roots"] = options["allowed_roots"]
-	if options.has("expected_previous_sha256"):
+	if text and options.has("expected_previous_sha256"):
 		guard["expected_previous_sha256"] = options["expected_previous_sha256"]
 	if not guard.is_empty():
 		_destination_guards[path] = guard.duplicate(true)

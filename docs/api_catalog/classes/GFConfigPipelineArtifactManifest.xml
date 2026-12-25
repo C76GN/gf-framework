@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipelineArtifactManifest" path="addons/gf/tools/config_pipeline/gf_config_pipeline_artifact_manifest.gd" module="tools" extends="RefCounted" classDigest="4042d8cd2bf80b821d698f33be877d44e2f02cbe4df2b1f4adcf2558b1661bcb">
+<class name="GFConfigPipelineArtifactManifest" path="addons/gf/tools/config_pipeline/gf_config_pipeline_artifact_manifest.gd" module="tools" extends="RefCounted" classDigest="c339402d93b1fcd82b20c0e8c726d9fdb2409ffd4e9a745b5fd3ff91361703be">
 	<description>GFConfigPipelineArtifactManifest: 配置导表产物 manifest 辅助。
 为 GFConfigPipelineProfile 生成输入摘要、输出摘要和 freshness 报告，支持 CI、
 编辑器和命令行可记录本次导出使用的来源及实际产物。
@@ -50,7 +50,7 @@
 		</member>
 		<member kind="method" name="capture_inputs">
 			<signature>func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) -&gt; Dictionary:</signature>
-			<description>捕获作者文件、Profile 依赖的有界摘要，不读取或写入产物。</description>
+			<description>捕获作者文件、当前声明图中资源的宿主文件和已保存依赖的有界摘要，不读取或写入产物。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">profile: 当前作者声明；同时摘要内存声明与已保存资源依赖。</tag>

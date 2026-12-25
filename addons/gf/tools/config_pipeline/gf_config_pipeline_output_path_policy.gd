@@ -23,7 +23,7 @@ const _GF_PATH_TOOLS = preload("res://addons/gf/kernel/core/gf_path_tools.gd")
 ## [br]
 ## @param output_path: 待解析的输出路径。
 ## [br]
-## @param options: 路径策略选项；可包含 allow_parent_output_path 与 allow_gf_source_output。
+## @param options: 路径策略选项，可包含 allowed_roots、allow_parent_output_path 和 allow_gf_source_output。
 ## [br]
 ## @param artifact_label: 用于诊断的产物标签。
 ## [br]
@@ -115,6 +115,20 @@ static func resolve_output_path(
 				[artifact_label, output_path]
 			)
 		)
+	# 业务写入器只负责内容。路径准入在分派及后台重定向到暂存目录前完成。
+	if options.has("allowed_roots") and not preload("res://addons/gf/kernel/editor/gf_generated_artifact_report.gd").destination_matches(
+		canonical_path,
+		{ "allowed_roots": options["allowed_roots"] }
+	):
+		return _make_failure(
+			output_path,
+			GFDiagnosticMessage.create(
+				"config_pipeline.outside_allowed_roots",
+				"%s输出路径不在允许的目录内，请检查 allowed_roots 和路径链接：%s。",
+				[artifact_label, canonical_path]
+			),
+			ERR_FILE_NO_PERMISSION
+		)
 	return {
 		"success": true,
 		"path": canonical_path,
@@ -185,13 +199,17 @@ static func _is_gf_source_output_path(path: String) -> bool:
 ## [br]
 ## @api private
 ## [br]
-static func _make_failure(output_path: String, message: Variant) -> Dictionary:
+static func _make_failure(
+	output_path: String,
+	message: Variant,
+	code: Error = ERR_INVALID_PARAMETER
+) -> Dictionary:
 	var message_report: Dictionary = {
 		"success": false,
 		"path": "",
 		"input_path": output_path,
 		"scheme": &"",
-		"error_code": ERR_INVALID_PARAMETER,
+		"error_code": code,
 	}
 	GFDiagnosticMessage.set_field(
 		message_report,

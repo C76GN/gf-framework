@@ -880,7 +880,7 @@ func _show_new_dialog() -> void:
 	var output: LineEdit = _line(
 		form,
 		GFEditorText.text("config_pipeline.output_directory"),
-		"res://generated"
+		preload("res://addons/gf/kernel/core/gf_project_artifact_paths.gd").CONFIG_GENERATED_ROOT
 	)
 	add_child(dialog)
 	var _confirm_connection: int = dialog.confirmed.connect(

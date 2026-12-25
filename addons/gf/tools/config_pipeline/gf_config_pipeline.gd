@@ -638,9 +638,9 @@ func make_database_export(database: GFConfigDatabaseResource, options: Dictionar
 ## [br]
 ## @param output_path: res:// 或 user:// 输出 URI；resource 格式必须使用当前 ResourceSaver 为 database 声明的扩展名，JSON 格式不受该扩展名规则约束；成功结果会返回规范化后的 URI。
 ## [br]
-## @param options: 保存选项，支持 output_format、include_schema、include_indexes、indent、sort_keys、overwrite_existing、allow_parent_output_path、allow_gf_source_output、allow_unowned_overwrite、dry_run 和 artifact_metadata。
+## @param options: 保存选项，支持 output_format、include_schema、include_indexes、indent、sort_keys、overwrite_existing、allowed_roots、allow_parent_output_path、allow_gf_source_output、allow_unowned_overwrite、dry_run 和 artifact_metadata。
 ## [br]
-## @schema options: Dictionary，独立保存资源时可用 work_limits 约束校验工作量。可包含 output_format、include_schema、include_indexes、max_depth、max_nodes、max_output_bytes、indent、sort_keys、overwrite_existing、allow_parent_output_path、allow_gf_source_output、allow_unowned_overwrite、dry_run 和 artifact_metadata；allow_parent_output_path 只允许规范化 URI 根内的父级片段，allow_gf_source_output 只放行 res://addons/gf 源码目录保护，三个 JSON 预算会被框架绝对上限约束，allow_unowned_overwrite 仅用于调用方已明确确认现有文件所有权的迁移场景。
+## @schema options: Dictionary，所有格式均在分派前检查 allowed_roots，显式提供时须指定非空的有效目录集合。独立保存资源时可用 work_limits 约束校验工作量。可包含 output_format、include_schema、include_indexes、max_depth、max_nodes、max_output_bytes、indent、sort_keys、overwrite_existing、allowed_roots、allow_parent_output_path、allow_gf_source_output、allow_unowned_overwrite、dry_run 和 artifact_metadata；allow_parent_output_path 只允许规范化 URI 根内的父级片段，allow_gf_source_output 只放行 res://addons/gf 源码目录保护，三个 JSON 预算会被框架绝对上限约束，allow_unowned_overwrite 仅用于调用方已明确确认现有文件所有权的迁移场景。
 ## [br]
 ## @return: 保存结果。
 ## [br]
@@ -741,13 +741,6 @@ func save_database(
 			ERR_FILE_UNRECOGNIZED,
 			resource_extension_error,
 			extension_artifact_report
-		)
-	if options.has("allowed_roots") and not _GENERATED_ARTIFACT_REPORT_SCRIPT.destination_matches(output_path, options):
-		return _resource_failure(
-			output_path,
-			options,
-			ERR_FILE_NO_PERMISSION,
-			"export_destination_changed"
 		)
 	var ownership_error: Variant = _validate_existing_artifact_ownership(
 		output_path,
@@ -2921,7 +2914,6 @@ func _export_one(
 	if GFVariantData.get_option_bool(plan, "success"):
 		var overlap: String = _EXPORT_PATHS.conflicting_input(
 			GFVariantData.get_option_string(plan, "generated_root"),
-			profile,
 			GFVariantData.get_option_dictionary(input_capture, "files")
 		)
 		if not overlap.is_empty():

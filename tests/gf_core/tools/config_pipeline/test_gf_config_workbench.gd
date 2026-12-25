@@ -1601,6 +1601,17 @@ func test_sample_is_create_only_and_exports_readable_records() -> void:
 		FileAccess.get_sha256(source_path),
 		baseline
 	)
+	var sample: GFConfigPipelineProfile = ResourceLoader.load(GFVariantData.get_option_string(created, "profile_path"))
+	var dedicated: String = _root_path.path_join("generated/config")
+	assert_eq(sample.generated_root, dedicated)
+	assert_eq(
+		sample.output_path.get_base_dir(),
+		dedicated
+	)
+	assert_eq(
+		sample.access_output_path.get_base_dir(),
+		dedicated
+	)
 	var result: Dictionary = (GFConfigPipelineRunner.new().export_profile_path(GFVariantData.get_option_string(created, "profile_path")))
 	assert_true(
 		GFVariantData.get_option_bool(result, "success"),

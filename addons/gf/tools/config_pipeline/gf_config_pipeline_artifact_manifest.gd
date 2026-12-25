@@ -346,7 +346,12 @@ func make_manifest(
 		)
 
 	var budget_state: Dictionary = _make_digest_budget_state(options) if _compiled_budget.is_empty() else _compiled_budget.duplicate(true)
-	var profile_entries: Array[Dictionary] = _make_profile_resource_entries(profile_path, budget_state)
+	var evidence: _DECLARATION_EVIDENCE = _DECLARATION_EVIDENCE.new(profile)
+	var profile_entries: Array[Dictionary] = _make_profile_resource_entries(
+		profile_path,
+		budget_state,
+		evidence
+	)
 	var receipt_entries_result: Dictionary = _make_compilation_source_entries(
 		profile,
 		run_result,
@@ -371,7 +376,7 @@ func make_manifest(
 		"profile_path": profile_path,
 		"profile_id": String(profile.profile_id),
 		"profile_digest": _profile_digest(
-			profile,
+			evidence,
 			profile_entries,
 			budget_state
 		),
@@ -394,7 +399,7 @@ func make_manifest(
 	return manifest
 
 
-## 捕获作者文件、Profile 依赖的有界摘要，不读取或写入产物。
+## 捕获作者文件、当前声明图中资源的宿主文件和已保存依赖的有界摘要，不读取或写入产物。
 ## [br]
 ## @api public
 ## [br]
@@ -431,7 +436,12 @@ func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 			"error": "Profile 为空。",
 		}
 	var budget: Dictionary = _make_digest_budget_state(options)
-	var resources: Array[Dictionary] = _make_profile_resource_entries(profile.resource_path, budget)
+	var evidence: _DECLARATION_EVIDENCE = _DECLARATION_EVIDENCE.new(profile)
+	var resources: Array[Dictionary] = _make_profile_resource_entries(
+		profile.resource_path,
+		budget,
+		evidence
+	)
 	var sources: Array[Dictionary] = _make_source_entries(profile, budget)
 	for source: Dictionary in sources:
 		if (
@@ -446,7 +456,7 @@ func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 				GFDiagnosticMessage.create("config_pipeline.could_not_read_the_full_authoring_source", "作者来源无法完整读取。")
 			)
 	var profile_digest: String = _profile_digest(
-		profile,
+		evidence,
 		resources,
 		budget
 	)
@@ -1063,15 +1073,18 @@ func _make_empty_manifest(
 	return manifest
 
 
-## 从 Profile 路径广度遍历资源依赖，各层依赖排序并按路径去重；每文件计入共享摘要预算，依赖不可用或预算失败时停止并保留已有条目。
+## 从内存声明中各宿主文件与已保存 Profile 广度遍历资源依赖，各层依赖排序并按路径去重；每文件计入共享摘要预算，依赖不可用或预算失败时停止并保留已有条目。
 ## [br]
 ## @api private
-func _make_profile_resource_entries(profile_path: String, budget_state: Dictionary) -> Array[Dictionary]:
+func _make_profile_resource_entries(
+	profile_path: String,
+	budget_state: Dictionary,
+	evidence: _DECLARATION_EVIDENCE
+) -> Array[Dictionary]:
 	var entries: Array[Dictionary] = []
-	if profile_path.strip_edges().is_empty() or not FileAccess.file_exists(profile_path):
-		return entries
-
-	var pending_paths: PackedStringArray = PackedStringArray([profile_path])
+	var pending_paths: PackedStringArray = evidence.get_backing_paths()
+	if not profile_path.strip_edges().is_empty() and FileAccess.file_exists(profile_path):
+		var _added: bool = pending_paths.append(profile_path)
 	var visited_paths: Dictionary = {}
 	var pending_index: int = 0
 	while pending_index < pending_paths.size():
@@ -2356,7 +2369,7 @@ func _normalize_compiler_fingerprint(fingerprint: Dictionary) -> Dictionary:
 ## [br]
 ## @api private
 func _profile_digest(
-	profile: GFConfigPipelineProfile,
+	evidence: _DECLARATION_EVIDENCE,
 	resources: Array[Dictionary],
 	budget: Dictionary
 ) -> String:
@@ -2366,8 +2379,7 @@ func _profile_digest(
 		true
 	):
 		return ""
-	var digest: String = _DECLARATION_EVIDENCE.new().hash_profile(
-		profile,
+	var digest: String = evidence.hash_profile(
 		resources,
 		_digest_limits()
 	)

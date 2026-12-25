@@ -38,15 +38,15 @@ const _READER_TEMPLATE: String = "res://addons/gf/tools/config_pipeline/template
 static func make_profile(
 	source_path: String,
 	database_name: String = "main",
-	output_root: String = "res://generated"
+	output_root: String = _PATHS_SCRIPT.CONFIG_GENERATED_ROOT
 ) -> GFConfigPipelineProfile:
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
 	var identifier: String = database_name.validate_node_name().to_snake_case()
 	if identifier.is_empty() or not identifier.is_valid_identifier():
 		identifier = "main"
 	var suffix: int = 1
-	var output_path: String = output_root.path_join("config/%s.tres" % identifier)
-	var access_path: String = (_PATHS_SCRIPT.CONFIG_ACCESS_OUTPUT_PATH if identifier == "main" and output_root == _PATHS_SCRIPT.GENERATED_ROOT else output_root.path_join("%s_config_access.gd" % identifier))
+	var output_path: String = output_root.path_join("%s.tres" % identifier)
+	var access_path: String = (_PATHS_SCRIPT.CONFIG_ACCESS_OUTPUT_PATH if identifier == "main" and output_root == _PATHS_SCRIPT.CONFIG_GENERATED_ROOT else output_root.path_join("%s_config_access.gd" % identifier))
 	var access_name: String = ("GFConfigAccess" if access_path == _PATHS_SCRIPT.CONFIG_ACCESS_OUTPUT_PATH else identifier.to_pascal_case() + "ConfigAccess")
 	while (
 		FileAccess.file_exists(output_path)
@@ -58,7 +58,7 @@ static func make_profile(
 			"%s_%d"
 			% [identifier, suffix]
 		)
-		output_path = output_root.path_join("config/%s.tres" % candidate)
+		output_path = output_root.path_join("%s.tres" % candidate)
 		access_path = output_root.path_join("%s_config_access.gd" % candidate)
 		access_name = candidate.to_pascal_case() + "ConfigAccess"
 	profile.profile_id = StringName(identifier)
@@ -181,7 +181,7 @@ static func create_sample(root_path: String) -> Dictionary:
 	var profile: GFConfigPipelineProfile = make_profile(
 		source_path,
 		"main",
-		root_path.path_join("generated")
+		root_path.path_join(_PATHS_SCRIPT.CONFIG_GENERATED_ROOT.trim_prefix("res://"))
 	)
 	var temporary_path: String = "user://gf_config_profile_%d.tres" % Time.get_ticks_usec()
 	var save_error: Error = ResourceSaver.save(profile, temporary_path)

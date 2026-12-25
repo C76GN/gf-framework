@@ -445,14 +445,14 @@ func _run_xlsx_wizard(workspace: Control, export_button: Button) -> bool:
 	saver.file_selected.emit("res://tests/gf_core/generated/config_workbench/config/build/xlsx.tres")
 	saver.hide()
 	var deadline: int = Time.get_ticks_msec() + 20000
-	while (not FileAccess.file_exists("res://tests/gf_core/generated/config_workbench/generated/config/xlsx.tres") and Time.get_ticks_msec() < deadline):
+	while (not FileAccess.file_exists("res://tests/gf_core/generated/config_workbench/generated/xlsx.tres") and Time.get_ticks_msec() < deadline):
 		await get_tree().process_frame
 	if not _check(
-		FileAccess.file_exists("res://tests/gf_core/generated/config_workbench/generated/config/xlsx.tres.manifest.json"),
+		FileAccess.file_exists("res://tests/gf_core/generated/config_workbench/generated/xlsx.tres.manifest.json"),
 		"XLSX wizard export must commit its manifest."
 	):
 		return false
-	var database: GFConfigDatabaseResource = load("res://tests/gf_core/generated/config_workbench/generated/config/xlsx.tres")
+	var database: GFConfigDatabaseResource = load("res://tests/gf_core/generated/config_workbench/generated/xlsx.tres")
 	var provider: GFResourceConfigProvider = GFResourceConfigProvider.from_database(database)
 	if not _check(
 		GFVariantData.get_option_int(

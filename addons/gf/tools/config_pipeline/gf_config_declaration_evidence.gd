@@ -33,14 +33,42 @@ var _nodes: Array[Resource] = []
 ## @api private
 var _items: int = 0
 
+## 同一遍历得到的声明内容和路径构成同一份凭据，空数组表示无法完整取证。
+## [br]
+## @api private
+var _declaration: Array[Dictionary] = []
+
+
+# --- Godot 生命周期方法 ---
+
+## 枚举传入的实际资源图，包含尚未写入 Profile 文件的引用。
+## [br]
+## @api private
+func _init(profile: GFConfigPipelineProfile) -> void:
+	_declaration = _capture(profile)
+
 
 # --- 框架内部方法 ---
 
-## 为传入的资源声明和已保存依赖生成完整的输入身份。
+## 返回声明中所有资源的宿主文件。内嵌资源归属于其外层文件。
 ## [br]
 ## @api framework_internal
 ## [br]
-## @param profile: 当前作者声明。
+## @return 去重后的作者资源路径。
+func get_backing_paths() -> PackedStringArray:
+	var paths: Dictionary = {}
+	for node: Dictionary in _declaration:
+		var path: String = GFVariantData.get_option_string(node, "origin").get_slice("::", 0)
+		if not path.is_empty():
+			paths[path] = true
+	var result: PackedStringArray = PackedStringArray(paths.keys())
+	result.sort()
+	return result
+
+
+## 为已捕获声明和文件依赖生成完整的输入身份。
+## [br]
+## @api framework_internal
 ## [br]
 ## @param dependencies: 已验收的作者资源依赖。
 ## [br]
@@ -51,11 +79,24 @@ var _items: int = 0
 ## @schema limits: Same bounds as GFDeterministicVariantSerializer.hash_result.
 ## [br]
 ## @return: 完整 SHA-256，无法完整取证时为空。
-func hash_profile(
-	profile: GFConfigPipelineProfile,
-	dependencies: Array[Dictionary],
-	limits: Dictionary
-) -> String:
+func hash_profile(dependencies: Array[Dictionary], limits: Dictionary) -> String:
+	if _declaration.is_empty():
+		return ""
+	var encoder: _ENCODER = _ENCODER.new(
+		limits,
+		&"hash",
+		true
+	)
+	var encoded: Dictionary = encoder.encode({ "declaration": _declaration, "resources": dependencies })
+	return GFVariantData.get_option_string(encoded, "hash")
+
+
+# --- 私有/辅助方法 ---
+
+## 逐节点编码存储属性和引用边，遇到不可表示的数据或超限时丢弃整份声明。
+## [br]
+## @api private
+func _capture(profile: GFConfigPipelineProfile) -> Array[Dictionary]:
 	var _root: int = _id(profile)
 	var nodes: Array[Dictionary] = []
 	while nodes.size() < _nodes.size() and _items <= _MAX_ITEMS:
@@ -71,7 +112,7 @@ func hash_profile(
 		if resource is Script:
 			var script: Script = resource
 			if not script.has_source_code():
-				return ""
+				return []
 			node["source"] = script.source_code
 			var base: Script = script.get_base_script()
 			if base != null:
@@ -105,7 +146,7 @@ func hash_profile(
 						references.append(_id(linked))
 					else:
 						if child != null:
-							return ""
+							return []
 						references.append(-1)
 				var element_script: Script = children.get_typed_script()
 				edges[key] = {
@@ -117,17 +158,9 @@ func hash_profile(
 				data[key] = value
 		nodes.append(node)
 	if _items > _MAX_ITEMS:
-		return ""
-	var encoder: _ENCODER = _ENCODER.new(
-		limits,
-		&"hash",
-		true
-	)
-	var encoded: Dictionary = encoder.encode({ "declaration": nodes, "resources": dependencies })
-	return GFVariantData.get_option_string(encoded, "hash")
+		return []
+	return nodes
 
-
-# --- 私有/辅助方法 ---
 
 ## 为已发现的声明资源返回稳定的图内编号。
 ## [br]

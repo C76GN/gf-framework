@@ -95,7 +95,7 @@ func make_manifest( profile_path: String, profile: GFConfigPipelineProfile, opti
 func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
 ```
 
-捕获作者文件、Profile 依赖的有界摘要，不读取或写入产物。
+捕获作者文件、当前声明图中资源的宿主文件和已保存依赖的有界摘要，不读取或写入产物。
 
 参数：
 

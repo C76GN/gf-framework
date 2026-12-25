@@ -6,9 +6,12 @@
 
 每份 Profile 通过 `generated_root` 显式声明一个工具独占的输出子目录。目录名称由项目决定。选择 `res://` 或 `user://` 下的子目录，将 Profile、原始表、外部 Schema 和手写代码放在外部。不要把协议根、GF 源码目录、链接或重解析点当成生成目录。使用独立目录隔离不同任务，避免多个 Profile 争用同名文件。
 
-**迁移已有任务**时，在工作台的「专属生成目录」或 Profile 的 `generated_root` 中显式指定项目自己的输出子目录。选择一个只放生成物的目录，例如将表格、Schema、Profile 分别放在 `res://config/source/`、`res://config/schemas/`、`res://config/build/`，生成物统一放在 `res://config/generated/`。同步调整所有目标的数据库、访问器和显式清单路径，先运行预检再导出。移动已有的 Godot 资源时请通过编辑器移动并核对 UID。
+工作台新任务默认使用 `res://generated/config/`。数据库默认仍在 `main.tres`，配置访问器改为该目录下的 `gf_config_access.gd`。自选目录时，两者直接写到所选目录内。通用入口 `res://generated/gf_access.gd` 和网络生成物位于默认配置目录之外。
 
-- 预检、选定目标、命令行覆盖和后台提交都受目录约束。数据库、访问器和启用的清单必须位于该目录内。额外的 `allowed_roots` 只能缩小范围，`overwrite_existing = false` 仍可阻止替换。
+**迁移已有任务**时，在工作台的「专属生成目录」或 Profile 的 `generated_root` 中显式指定项目自己的输出子目录。选择一个只放生成物的目录，例如将表格、Schema、Profile 分别放在 `res://config/source/`、`res://config/schemas/`、`res://config/build/`，生成物统一放在 `res://config/generated/`。同步调整所有目标的数据库、访问器和显式清单路径，请通过 Godot 编辑器将旧的 `res://generated/gf_config_access.gd` 移至新目录并核对 UID，更新引用该脚本的路径。避免同时保留两个声明 `GFConfigAccess` 的脚本。先运行预检再导出。
+
+- 无论 Profile 是否已保存，工具都会遍历当前声明的资源图。独立保存的表来源、字段及内嵌资源的宿主文件都属于输入。文件摘要纳入共享扫描预算，输入在生成目录内时整批拒绝写入。
+- 预检、选定目标、命令行覆盖和后台提交都受目录约束。数据库、访问器和启用的清单必须位于该目录内。额外的 `allowed_roots` 只能缩小范围，`overwrite_existing = false` 仍可阻止替换。框架在分派 JSON、资源和项目写入器前检查目标路径，直接保存同样执行 `allowed_roots` 限制。后台导出先核验最终路径，再写入暂存目录，宿主在提交前重新检查最终路径。自定义写入器须遵守传入的路径和预检选项。
 - 自动导表按目录和本次声明的文件路径确定覆盖范围。即使旧库引用的 Schema 已删除，也可用新的有效输入重建。工具不会扫描并清空整个目录，改名或删除目标时请自行核对废弃文件。
 - 单独调用 `GFConfigPipeline.save_database()` 只处理指定文件，默认仍检查磁盘上的归属标记。请先修复该文件缺失的依赖，或经人工确认后为该次保存显式传入 `allow_unowned_overwrite`。生成目录不会给手工保存授予额外权限。
 
@@ -19,7 +22,7 @@
 Profile 的 `consumer_targets` 最多容纳 64 个 `GFConfigPipelineConsumerTarget`。每个目标声明唯一 `target_id`、根表 `root_tables`、每表可见字段 `visible_fields`，以及数据库和可选访问器的输出路径。构建单个目标可使用 `--target` 或 `default_consumer_target`。导出时省略选择器会生成全部声明目标。`--targets client,server` 可指定目标集合，`--target client` 可单独导出一端。`--dry-run` 可预检同一选择。
 
 ```gdscript
-profile.generated_root = "res://generated"
+profile.generated_root = "res://generated/config"
 var client := GFConfigPipelineConsumerTarget.new()
 client.target_id = &"client"
 client.root_tables = ["items"]
