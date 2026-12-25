@@ -12201,6 +12201,15 @@ func test_background_custom_writer_cannot_redirect_an_unauthorized_file_to_stagi
 	assert_false(result.is_empty())
 	assert_false(GFVariantData.get_option_bool(result, "success"))
 	assert_false(FileAccess.file_exists(profile.output_path))
+	var log_text: String = FileAccess.get_file_as_string(job.directory.path_join("worker.log"))
+	assert_true(
+		log_text.contains("config_pipeline.outside_allowed_roots"),
+		log_text
+	)
+	assert_true(
+		log_text.contains(profile.output_path),
+		log_text
+	)
 
 
 func test_background_job_delivers_and_recovers_in_its_host() -> void:

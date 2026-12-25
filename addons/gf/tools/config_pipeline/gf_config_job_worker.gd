@@ -63,6 +63,12 @@ func _initialize() -> void:
 		directory.get_file(),
 		result
 	)
+	# 路径准入等失败发生在写入器之前。终态只含有界消息，日志额外保留结构化诊断标识。
+	if not GFVariantData.get_option_bool(terminal, "success"):
+		var diagnostic: Variant = GFDiagnosticMessage.get_field(result, "error")
+		if GFDiagnosticMessage.is_record(diagnostic):
+			var record: Dictionary = diagnostic
+			print(JSON.stringify({ "diagnostic": GFVariantData.get_option_string(record, "id"), "message": terminal["error"], }))
 	terminal["prepared_targets"] = staging.groups
 	var serial: String = JSON.stringify(terminal)
 	var ok: bool = file.store_string(serial)

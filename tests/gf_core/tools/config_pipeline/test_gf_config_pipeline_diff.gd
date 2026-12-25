@@ -1497,11 +1497,21 @@ func test_background_staging_keeps_destination_constraints_on_installed_artifact
 					error
 				)
 				var log_text: String = FileAccess.get_file_as_string(job.directory.path_join("worker.log"))
-				var diagnostic: String = "generated_artifact_report.read_baseline_changed" if mode == "wrong_baseline" else "generated_artifact_report.output_path_invalid"
-				assert_true(
-					log_text.contains(diagnostic),
-					mode
-				)
+				if mode == "wrong_root":
+					assert_true(
+						log_text.contains("config_pipeline.outside_allowed_roots"),
+						log_text
+					)
+					assert_true(
+						log_text.contains(client.output_path),
+						log_text
+					)
+					assert_false(log_text.contains("generated_artifact_report.output_path_invalid"))
+				else:
+					assert_true(
+						log_text.contains("generated_artifact_report.read_baseline_changed"),
+						mode
+					)
 			for output: String in [client.access_output_path, manifest]:
 				var original: String = old[output]
 				assert_eq(
