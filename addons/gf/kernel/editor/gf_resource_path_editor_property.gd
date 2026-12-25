@@ -42,6 +42,11 @@ const _STATUS_EMPTY: String = "empty"
 ## @api private
 const _STATUS_OK: String = "ok"
 
+## 文件头不能确认脚本类或更具体原生类型，需显式加载后再确认。
+## [br]
+## @api private
+const _STATUS_UNVERIFIED: String = "unverified_type"
+
 ## UID 文本无法解析或 UID 未登记时使用的状态值。
 ## [br]
 ## @api private
@@ -374,7 +379,7 @@ static func get_resolved_resource_path(path: String, base_type: String = DEFAULT
 ## [br]
 ## @return 路径状态字典。
 ## [br]
-## @schema return: Dictionary with `path: String`, `resolved_path: String`, `valid: bool`, `state: String`, and `message: String`. `state` is one of `empty`, `ok`, `invalid_uid`, `missing_or_type_mismatch`, or `unsupported_scheme`.
+## @schema return: Dictionary with `path: String`, `resolved_path: String`, `valid: bool`, `state: String`, and `message: String`. `state` is one of `empty`, `ok`, `unverified_type`, `invalid_uid`, `missing_or_type_mismatch`, or `unsupported_scheme`.
 static func get_resource_path_status(path: String, base_type: String = DEFAULT_BASE_TYPE) -> Dictionary:
 	var normalized_path: String = path.strip_edges()
 	var normalized_base_type: String = _normalize_base_type(base_type)
@@ -387,27 +392,7 @@ static func get_resource_path_status(path: String, base_type: String = DEFAULT_B
 			""
 		)
 
-	if normalized_path.begins_with(RESOURCE_PREFIX):
-		if not _matches_resource_path(normalized_path, normalized_base_type):
-			return _make_resource_path_status(
-				normalized_path,
-				"",
-				false,
-				_STATUS_MISSING_OR_TYPE_MISMATCH,
-				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
-					"editor.resource_path_editor_property.resource_missing_or_type_mismatch",
-					"资源不存在或类型不匹配: %s",
-					[normalized_path]
-				)
-			)
-		return _make_resource_path_status(
-			normalized_path,
-			normalized_path,
-			true,
-			_STATUS_OK,
-			""
-		)
-
+	var resolved_path: String = normalized_path
 	if normalized_path.begins_with(UID_PREFIX):
 		var uid: int = ResourceUID.text_to_id(normalized_path)
 		if uid == ResourceUID.INVALID_ID or not ResourceUID.has_id(uid):
@@ -422,39 +407,54 @@ static func get_resource_path_status(path: String, base_type: String = DEFAULT_B
 					[normalized_path]
 				)
 			)
-
-		var resolved_path: String = ResourceUID.get_id_path(uid)
-		if resolved_path.is_empty() or not _matches_resource_path(resolved_path, normalized_base_type):
-			return _make_resource_path_status(
-				normalized_path,
-				resolved_path,
-				false,
-				_STATUS_MISSING_OR_TYPE_MISMATCH,
-				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
-					"editor.resource_path_editor_property.resource_missing_or_type_mismatch",
-					"资源不存在或类型不匹配: %s",
-					[normalized_path]
-				)
+		resolved_path = ResourceUID.get_id_path(uid)
+	elif not normalized_path.begins_with(RESOURCE_PREFIX):
+		return _make_resource_path_status(
+			normalized_path,
+			"",
+			false,
+			_STATUS_UNSUPPORTED_SCHEME,
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+				"editor.resource_path_editor_property.only_res_or_uid_resource_paths_are_supported",
+				"只支持 res:// 或 uid:// 资源路径: %s",
+				[normalized_path]
 			)
+		)
+	var state: String = _resource_type_state(resolved_path, normalized_base_type)
+	if state == _STATUS_UNVERIFIED:
 		return _make_resource_path_status(
 			normalized_path,
 			resolved_path,
-			true,
-			_STATUS_OK,
-			"%s -> %s"
-			% [normalized_path, resolved_path]
+			false,
+			state,
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+				"editor.resource_path_editor_property.type_unverified",
+				"加载前无法确认资源类型: %s",
+				[normalized_path]
+			)
 		)
-
+	if state != _STATUS_OK:
+		return _make_resource_path_status(
+			normalized_path,
+			resolved_path,
+			false,
+			state,
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+				"editor.resource_path_editor_property.resource_missing_or_type_mismatch",
+				"资源不存在或类型不匹配: %s",
+				[normalized_path]
+			)
+		)
+	var message: String = (
+		"%s -> %s"
+		% [normalized_path, resolved_path]
+	) if resolved_path != normalized_path else ""
 	return _make_resource_path_status(
 		normalized_path,
-		"",
-		false,
-		_STATUS_UNSUPPORTED_SCHEME,
-		_DIAGNOSTIC_MESSAGE_SCRIPT.create(
-			"editor.resource_path_editor_property.only_res_or_uid_resource_paths_are_supported",
-			"只支持 res:// 或 uid:// 资源路径: %s",
-			[normalized_path]
-		)
+		resolved_path,
+		true,
+		state,
+		message
 	)
 
 
@@ -471,38 +471,59 @@ static func get_resource_path_status(path: String, base_type: String = DEFAULT_B
 ## @return 加载出的资源；失败时返回 null。
 static func load_resource_from_path(path: String, base_type: String = DEFAULT_BASE_TYPE) -> Resource:
 	var normalized_base_type: String = _normalize_base_type(base_type)
-	var resolved_path: String = get_resolved_resource_path(path, normalized_base_type)
-	if resolved_path.is_empty():
+	var status: Dictionary = get_resource_path_status(path, normalized_base_type)
+	var state: String = _get_string_option(status, "state")
+	if state != _STATUS_OK and state != _STATUS_UNVERIFIED:
 		return null
 	var resource: Resource = ResourceLoader.load(
-		resolved_path,
-		normalized_base_type,
+		_get_string_option(status, "resolved_path"),
+		_get_native_resource_base_type(normalized_base_type),
 		ResourceLoader.CACHE_MODE_REUSE
 	)
-	if (
-		resource != null
-		and ClassDB.class_exists(normalized_base_type)
-		and not resource.is_class(normalized_base_type)
-	):
-		return null
-	return resource
+	return resource if _matches_resource(resource, normalized_base_type) else null
 
 
 # --- 私有/辅助方法 ---
 
-## 文件头只能证明原生类型。保留通用基类和未知类型，让加载器继续解析脚本或导入资源。
+## 仅读取已有缓存或原生文件头。文件头的父类关系无法证明实际对象具有更具体的类型。
 ## [br]
 ## @api private
-static func _matches_resource_path(path: String, base_type: String) -> bool:
-	if not ResourceLoader.exists(path, base_type):
-		return false
+static func _resource_type_state(path: String, base_type: String) -> String:
+	if path.is_empty() or not ResourceLoader.exists(path):
+		return _STATUS_MISSING_OR_TYPE_MISMATCH
+	var cached: Resource = ResourceLoader.get_cached_ref(path)
+	if cached != null:
+		return _STATUS_OK if _matches_resource(cached, base_type) else _STATUS_MISSING_OR_TYPE_MISMATCH
 	if base_type == DEFAULT_BASE_TYPE:
-		return true
+		return _STATUS_OK
+	if not _is_resource_class(base_type):
+		return _STATUS_MISSING_OR_TYPE_MISMATCH
 	var actual: String = ResourceLoader.get_resource_type(path)
 	if actual.is_empty() or not ClassDB.class_exists(actual):
-		return true
+		return _STATUS_UNVERIFIED
 	var expected: String = _get_native_resource_base_type(base_type)
-	return ClassDB.is_parent_class(actual, expected) or ClassDB.is_parent_class(expected, actual)
+	if ClassDB.is_parent_class(actual, expected):
+		return _STATUS_OK if expected == base_type else _STATUS_UNVERIFIED
+	return _STATUS_UNVERIFIED if ClassDB.is_parent_class(expected, actual) else _STATUS_MISSING_OR_TYPE_MISMATCH
+
+
+## 复核加载器返回的实例。脚本类允许通过未注册全局名称的中间脚本继承。
+## [br]
+## @api private
+static func _matches_resource(resource: Resource, base_type: String) -> bool:
+	if resource == null:
+		return false
+	if ClassDB.class_exists(base_type):
+		return resource.is_class(base_type)
+	var attached: Variant = resource.get_script()
+	if not attached is Script:
+		return false
+	var script: Script = attached
+	while script != null:
+		if script.get_global_name() == StringName(base_type):
+			return true
+		script = script.get_base_script()
+	return false
 
 
 ## 修剪基础类型首尾空白；结果为空时回退到默认 Resource 类型。

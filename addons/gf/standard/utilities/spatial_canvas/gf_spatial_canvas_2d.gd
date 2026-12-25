@@ -3168,8 +3168,6 @@ func _wheel_zoom_multiplier(event: InputEventMouseButton) -> float:
 func _handle_screen_touch_input(event: InputEventScreenTouch) -> InputDisposition:
 	if not _input_policy.touch_enabled:
 		return InputDisposition.IGNORED
-	if event.pressed and event.long_press:
-		return InputDisposition.IGNORED
 	if (_input_policy.touch_primary_behavior == GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.NONE and not _has_raw_touch_multi_behavior()):
 		return InputDisposition.IGNORED
 	var tracked: bool = _gesture_tracks_pointer(event.index)
@@ -3180,6 +3178,10 @@ func _handle_screen_touch_input(event: InputEventScreenTouch) -> InputDispositio
 		return InputDisposition.IGNORED
 
 	if event.pressed:
+		if event.long_press:
+			if tracked:
+				var _observed: bool = _gesture_utility.handle_input_event(event)
+			return InputDisposition.IGNORED
 		if tracked:
 			return InputDisposition.IGNORED
 		var active_pointer_count: int = _gesture_utility.get_active_pointer_count()
@@ -3212,7 +3214,7 @@ func _handle_screen_touch_input(event: InputEventScreenTouch) -> InputDispositio
 	if not tracked:
 		return InputDisposition.IGNORED
 	if _touch_selection_index == event.index:
-		_finish_selection_capture_at(event.position)
+		_finish_selection_capture_at(_gesture_utility.resolve_touch_release_position(event))
 	var handled: bool = _gesture_utility.handle_input_event(event)
 	if handled:
 		return _general_disposition()

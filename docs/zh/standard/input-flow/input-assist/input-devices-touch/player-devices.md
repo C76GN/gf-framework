@@ -17,7 +17,7 @@ for assignment in devices.get_assignments():
 
 `get_assignment()`、`get_active_assignment()` 和 `get_assignments()` 都返回隔离副本；修改返回 Resource 不会重写运行时分配表。变更归属必须使用 `set_assignment()`、`remove_assignment()`、`clear_assignments()` 或容量配置入口，才能保持设备唯一性、诊断事件和玩家动作清理一致。
 
-Godot 4.7 下键盘和鼠标事件使用引擎提供的键盘/鼠标设备 ID；GF 会把旧资源中的键鼠 `device = 0` 视为兼容占位。AI、虚拟触屏或自定义席位可以继续使用项目约定的 ID。
+`match_device = true` 时，按下和释放都必须匹配绑定的设备 ID，0 也只匹配 0。旧键鼠绑定如需限定设备，请重新采集输入事件并保存。允许跨设备输入时，设置 `match_device = false`。AI、虚拟触屏或自定义席位可以继续使用项目约定的 ID。
 
 `GFInputDeviceUtility` 会把输入事件解析到玩家席位；`GFInputMappingUtility` 在存在该工具时会同步维护玩家级动作状态。活动玩家通知回调撤销或改派设备时，本次事件按通知返回后的当前归属解析；未分配设备不会重新写入已撤销玩家的动作。
 

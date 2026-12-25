@@ -34,7 +34,7 @@ Documentation: https://gf-framework.readthedocs.io/
 - Repository host: `GitHub`
 - Repository URL: `https://github.com/C76GN/gf-framework`
 - Issues URL: `https://github.com/C76GN/gf-framework/issues`
-- Minimum Godot Version: `4.8`
+- Minimum Godot Version: `4.7`
 - Asset Version: `12.0.1`
 - Download Commit/URL: `12.0.1`
 - Preferred Package URL: `https://github.com/C76GN/gf-framework/releases/download/12.0.1/gf-framework-12.0.1.zip`

@@ -85,6 +85,7 @@
 
 ### 🐛 Bug 修复 (Fixed)
 
+- 编辑器在资源文件头不能确认具体类型时，显示尚未核实。加载后按真实原生类型或脚本继承链复核，路径和 UID 使用相同规则。长按重发旧坐标后松手，画布放置与历史记录沿用最后有效的拖动位置。
 - [全屏切换](standard/utilities/runtime/settings-ui-scene/settings-display/display-application.md)按主窗口实际模式判断方向。移动端[长按](standard/input-flow/input-assist/input-buffer-pointer-drag/pointer-activity.md)保留触摸起点和拖动状态，不再重复触发按下。
 - 资源路径编辑器在加载前过滤明确不兼容的原生类型，包括 UID 引用。[场景放置](editor/tools/scene-placement.md)的连续表面拾取复用物理查询对象，未命中时清除预览。
 
@@ -156,6 +157,7 @@
 
 ### 🔧 API 变动说明 (API Changes)
 
+- `GFInputBinding.match_device` 启用时严格比较设备 ID。键盘和鼠标的 0 只匹配 0。
 - 新增 `GFDisplaySettingsUtility.capture_window_mode()`，供项目显式记住系统切换后的窗口模式。[控制台](standard/utilities/runtime/debug-observability/developer-console/command-registration.md)可以通过 `fuzzy_completion_enabled` 开启 Tab 模糊提示，默认关闭。
 
 - `GFConfigPipeline.save_database()` 的 `options` 契约补充了独立保存资源时可选的 `work_limits`。Profile 导出沿用构建会话预算。
@@ -192,6 +194,7 @@
 
 ### 📘 升级指南 (Migration Guide)
 
+- 检查旧键鼠绑定。跨设备使用的操作关闭 `match_device`，限定设备的操作重新采集并保存实际 ID。详见[玩家设备](standard/input-flow/input-assist/input-devices-touch/player-devices.md)。
 - GF 13 要求 Godot 4.8。请备份工程，在副本中用 4.8 重新导入资源并安装同版本导出模板。Apple Silicon 上的 iOS 模拟器仍需[补齐 arm64 库](overview/quickstart/install-autoload.md)。自定义 Android Gradle 工程请重新生成模板，将应用类和资源迁入 `android/build/dataLib/src/main`。
 
 - 发布原生配置资源前，请复查以 U+FEFF 开头的键和值。确需保留时改用 JSON，否则修正源表并重新导出。请为暂存回读预留内存和工作量，临近上限时用完整数据复验正式导出。

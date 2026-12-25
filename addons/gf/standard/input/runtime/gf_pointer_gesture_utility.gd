@@ -121,6 +121,11 @@ var minimum_pinch_distance: float = _DEFAULT_MINIMUM_PINCH_DISTANCE
 ## [br]
 var _active_pointers: Dictionary = {}
 
+## 长按重发的过期坐标，仅用于识别同一触点紧接着收到的重复释放。
+## [br]
+## @api private
+var _touch_replays: Dictionary[int, Vector2] = {}
+
 ## 最近一次发送或初始化的手势摘要。
 ## [br]
 ## @api private
@@ -178,6 +183,7 @@ func handle_input_event(event: InputEvent) -> bool:
 func reset_gesture() -> void:
 	var had_active_gesture: bool = not _active_pointers.is_empty()
 	_active_pointers.clear()
+	_touch_replays.clear()
 	_last_snapshot = _make_empty_snapshot(&"reset")
 	if had_active_gesture:
 		gesture_ended.emit(_last_snapshot.duplicate(true))
@@ -285,6 +291,30 @@ static func calculate_gesture(
 	}
 
 
+# --- 框架内部方法 ---
+
+## 画布与手势摘要共用触摸终点。只有长按释放重发已识别的旧坐标时才使用最后轨迹。
+## [br]
+## @api framework_internal
+## [br]
+## @param event: 原始触摸事件，保持不变。
+## [br]
+## @return 本次触摸的有效释放位置。
+func resolve_touch_release_position(event: InputEventScreenTouch) -> Vector2:
+	if (
+		not event.pressed
+		and event.long_press
+		and _touch_replays.has(event.index)
+		and _touch_replays[event.index] == event.position
+	):
+		return _read_point(
+			_active_pointers,
+			event.index,
+			event.position
+		)
+	return event.position
+
+
 # --- 私有/辅助方法 ---
 
 ## 将鼠标滚轮按钮交给缩放处理；否则只处理配置的鼠标按钮并开始或释放鼠标指针。
@@ -338,12 +368,15 @@ func _handle_screen_touch(event: InputEventScreenTouch) -> bool:
 		# 平台可重发最初按下的位置。长按只更新语义，不回退已移动的触点。
 		if not _active_pointers.has(event.index):
 			return false
+		if event.position != _read_point(_active_pointers, event.index):
+			_touch_replays[event.index] = event.position
 		_update_pointer_snapshot(
 			_active_pointers,
 			event,
 			&"touch_long_press"
 		)
 	elif event.pressed:
+		var _previous: bool = _touch_replays.erase(event.index)
 		_start_pointer(
 			event.index,
 			event.position,
@@ -351,9 +384,11 @@ func _handle_screen_touch(event: InputEventScreenTouch) -> bool:
 			&"touch_press"
 		)
 	else:
+		var end: Vector2 = resolve_touch_release_position(event)
+		var _cleared: bool = _touch_replays.erase(event.index)
 		_release_pointer(
 			event.index,
-			event.position,
+			end,
 			event,
 			&"touch_release"
 		)
@@ -367,6 +402,7 @@ func _handle_screen_touch(event: InputEventScreenTouch) -> bool:
 func _handle_screen_drag(event: InputEventScreenDrag) -> bool:
 	if not _active_pointers.has(event.index):
 		return false
+	var _cleared: bool = _touch_replays.erase(event.index)
 	_move_pointer(
 		event.index,
 		event.position,

@@ -79,7 +79,7 @@ The new Asset Store settings tab may change while the site is in beta. Prefer co
 - Visibility: public when the release tag is ready.
 - Support / contact URL: `https://github.com/C76GN/gf-framework/issues`
 - Documentation URL: `https://gf-framework.readthedocs.io/`
-- Minimum Godot version: `4.8`
+- Minimum Godot version: `4.7`
 
 ## Media
 
@@ -92,7 +92,7 @@ Before adding screenshots, prefer images that show actual GF editor tooling or d
 
 - Current release version: `12.0.1`
 - Release tag: `12.0.1`
-- Minimum Godot version: `4.8`
+- Minimum Godot version: `4.7`
 - Primary download package: `gf-framework-12.0.1.zip`
 - Primary download URL: `https://github.com/C76GN/gf-framework/releases/download/12.0.1/gf-framework-12.0.1.zip`
 - Download package should use the attached `gf-framework-12.0.1.zip` release asset generated inside the single-pass `tools/build_gf_release_artifacts.py` artifact set, not GitHub's automatic source archive.
@@ -129,7 +129,7 @@ When the asset version changes, update these locations together:
 Use these values for the `12.0.1` Store update:
 
 1. Create or edit version `12.0.1`.
-2. Set minimum Godot version to `4.8`.
+2. Set minimum Godot version to `4.7`.
 3. Upload `gf-framework-12.0.1.zip` as the version download.
 4. Do not upload legacy kernel-only, registry, offline-bundle, or per-module artifacts.
 5. Keep documentation URL as `https://gf-framework.readthedocs.io/`.

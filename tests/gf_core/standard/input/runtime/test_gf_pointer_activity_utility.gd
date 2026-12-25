@@ -163,6 +163,31 @@ func test_long_press_preserves_drag_and_only_one_press_is_dispatched() -> void:
 	assert_false(utility.is_pointer_pressed)
 
 
+func test_repeated_long_press_release_preserves_the_drag_end_and_raw_event() -> void:
+	var utility: GFPointerActivityUtility = GFPointerActivityUtility.new()
+	var touch: InputEventScreenTouch = InputEventScreenTouch.new()
+	touch.pressed = true
+	assert_true(utility.handle_input_event(touch))
+	var drag: InputEventScreenDrag = InputEventScreenDrag.new()
+	drag.position = Vector2(32, 10)
+	assert_true(utility.handle_input_event(drag))
+	touch.long_press = true
+	assert_true(utility.handle_input_event(touch))
+	watch_signals(utility)
+	touch.pressed = false
+	assert_true(utility.handle_input_event(touch))
+	assert_signal_emitted_with_parameters(
+		utility,
+		"pointer_drag_ended",
+		[
+			touch.index,
+			drag.position,
+			touch,
+		]
+	)
+	assert_eq(touch.position, Vector2.ZERO)
+
+
 func test_pointer_activity_tracks_single_touch_pointer() -> void:
 	var utility: GFPointerActivityUtility = GFPointerActivityUtility.new()
 	var first_touch: InputEventScreenTouch = InputEventScreenTouch.new()

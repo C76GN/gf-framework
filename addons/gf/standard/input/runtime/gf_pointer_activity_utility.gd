@@ -234,6 +234,11 @@ var _idle_elapsed_seconds: float = 0.0
 ## @api private
 var _pointer_generation: int = 0
 
+## 只在活动触点长按重发起点后、下一次移动之前，识别重复的释放位置。
+## [br]
+## @api private
+var _replayed_touch_start: bool = false
+
 
 # --- 公共方法 ---
 
@@ -284,6 +289,7 @@ func tick(delta: float) -> void:
 ## [br]
 ## @api public
 func reset_activity() -> void:
+	_replayed_touch_start = false
 	_pointer_generation += 1
 	is_pointer_pressed = false
 	is_pointer_dragging = false
@@ -362,7 +368,10 @@ func _handle_mouse_motion(event: InputEventMouseMotion) -> bool:
 ## [br]
 func _handle_screen_touch(event: InputEventScreenTouch) -> bool:
 	if event.pressed and event.long_press:
-		return is_pointer_pressed and active_pointer_id == event.index
+		if not is_pointer_pressed or active_pointer_id != event.index:
+			return false
+		_replayed_touch_start = event.position == press_position and event.position != last_position
+		return true
 	if event.pressed:
 		if active_pointer_id != -1 and active_pointer_id != event.index:
 			return false
@@ -374,9 +383,16 @@ func _handle_screen_touch(event: InputEventScreenTouch) -> bool:
 	else:
 		if active_pointer_id != event.index:
 			return false
+		var end: Vector2 = event.position
+		if (
+			_replayed_touch_start
+			and event.long_press
+			and end == press_position
+		):
+			end = last_position
 		_release_pointer(
 			event.index,
-			event.position,
+			end,
 			event
 		)
 	return true
@@ -406,6 +422,7 @@ func _press_pointer(
 	position: Vector2,
 	event: InputEvent
 ) -> void:
+	_replayed_touch_start = false
 	_pointer_generation += 1
 	var generation: int = _pointer_generation
 	active_pointer_id = pointer_id
@@ -435,6 +452,7 @@ func _release_pointer(
 	if active_pointer_id != -1 and active_pointer_id != pointer_id:
 		return
 
+	_replayed_touch_start = false
 	_pointer_generation += 1
 	var generation: int = _pointer_generation
 	_mark_pointer_activity(pointer_id, position)
@@ -471,6 +489,7 @@ func _move_pointer(
 	if active_pointer_id != -1 and active_pointer_id != pointer_id:
 		return
 
+	_replayed_touch_start = false
 	var previous_position: Vector2 = last_position
 	var generation: int = _pointer_generation
 	last_position = position

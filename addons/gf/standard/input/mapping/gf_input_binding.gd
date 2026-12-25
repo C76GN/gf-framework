@@ -76,7 +76,7 @@ enum ValueTarget {
 @export var modifiers: Array[GFInputModifier] = []
 
 ## 是否按设备 ID 精确匹配。关闭时同类按键、鼠标按钮或手柄按钮可跨设备匹配。
-## 旧资源中的键鼠设备 ID 0 会兼容 Godot 4.7 的键鼠设备 ID。
+## 开启后所有设备 ID（包括 0）都只与自身匹配。
 ## [br]
 ## @api public
 ## [br]
@@ -134,7 +134,7 @@ func duplicate_binding() -> GFInputBinding:
 func matches_event(event: InputEvent) -> bool:
 	if input_event == null or event == null:
 		return false
-	if match_device and not _devices_match(event, input_event):
+	if match_device and event.device != input_event.device:
 		return false
 
 	if input_event is InputEventAction and event is InputEventAction:
@@ -359,26 +359,6 @@ func get_display_name() -> String:
 
 
 # --- 私有/辅助方法 ---
-
-## 设备 ID 相同时匹配；两端均指定非零且不同设备时拒绝，其余仅允许键盘/鼠标事件跨设备匹配。
-## [br]
-## @api private
-## [br]
-func _devices_match(event: InputEvent, template: InputEvent) -> bool:
-	if event.device == template.device:
-		return true
-	if event.device != 0 and template.device != 0:
-		return false
-	return _is_keyboard_mouse_event(event) and _is_keyboard_mouse_event(template)
-
-
-## 判断事件是否为 InputEventKey 或任一 InputEventMouse 派生事件。
-## [br]
-## @api private
-## [br]
-func _is_keyboard_mouse_event(event: InputEvent) -> bool:
-	return event is InputEventKey or event is InputEventMouse
-
 
 ## 比较优先物理键码；事件未按下时只比键码，按下时还要求四种修饰键状态一致。
 ## [br]

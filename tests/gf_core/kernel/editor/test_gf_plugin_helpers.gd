@@ -2978,6 +2978,56 @@ func test_resource_path_editor_rejects_incompatible_cached_types_for_path_and_ui
 		)
 
 
+func test_resource_paths_defer_script_type_checks_and_verify_cached_and_loaded_instances() -> void:
+	var path: String = "res://ai_analysis/path-type-%d.tres" % Time.get_ticks_usec()
+	var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	assert_eq(
+		ResourceSaver.save(
+			GFInputDeadzoneModifier.new(),
+			path
+		),
+		OK
+	)
+	var id: int = ResourceUID.create_id()
+	assert_eq(
+		ResourceSaver.set_uid(path, id),
+		OK
+	)
+	if not ResourceUID.has_id(id):
+		ResourceUID.add_id(id, path)
+	var uid: String = ResourceUID.id_to_text(id)
+	for address: String in [path, uid]:
+		var status: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(address, "GFInputModifier")
+		assert_eq(
+			GFVariantData.get_option_string(status, "state"),
+			"unverified_type"
+		)
+		assert_false(GFVariantData.get_option_bool(status, "valid"))
+	assert_false(ResourceLoader.has_cached(path))
+	assert_null(GF_RESOURCE_PATH_EDITOR_PROPERTY.load_resource_from_path(uid, "GFNetworkContract"))
+	var cached: Resource = GF_RESOURCE_PATH_EDITOR_PROPERTY.load_resource_from_path(path, "GFInputModifier")
+	assert_true(cached is GFInputDeadzoneModifier)
+	for address: String in [path, uid]:
+		for kind: String in ["Script", "GFNetworkContract"]:
+			var status: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(address, kind)
+			assert_eq(
+				GFVariantData.get_option_string(status, "state"),
+				"missing_or_type_mismatch"
+			)
+			assert_false(GFVariantData.get_option_bool(status, "valid"))
+			assert_eq(
+				GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resolved_resource_path(address, kind),
+				""
+			)
+			assert_null(GF_RESOURCE_PATH_EDITOR_PROPERTY.load_resource_from_path(address, kind))
+		assert_same(
+			GF_RESOURCE_PATH_EDITOR_PROPERTY.load_resource_from_path(address, "GFInputModifier"),
+			cached
+		)
+	ResourceUID.remove_id(id)
+	var _removed: Error = DirAccess.remove_absolute(path)
+
+
 func test_resource_path_editor_reports_invalid_resource_paths() -> void:
 	var missing_path: String = "res://tests/gf_core/kernel/editor/missing_resource_path_fixture.tres"
 	var missing_status: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(missing_path, "Resource")

@@ -3369,6 +3369,52 @@ func test_switching_to_manual_cancels_pending_attach_and_switching_back_routes_o
 	)
 
 
+func test_explicit_keyboard_and_mouse_bindings_ignore_device_zero_releases() -> void:
+	var key: InputEventKey = _make_key_event(KEY_F, true)
+	var mouse: InputEventMouseButton = InputEventMouseButton.new()
+	mouse.button_index = MOUSE_BUTTON_LEFT
+	mouse.pressed = true
+	var bindings: Array[GFInputBinding] = []
+	for original: InputEvent in [key, mouse]:
+		var binding: GFInputBinding = GFInputBinding.new()
+		binding.input_event = original
+		binding.match_device = true
+		bindings.append(binding)
+	_utility.enable_context(
+		_make_context(
+			&"gameplay",
+			[
+				_make_mapping(
+					_make_action(&"fire"),
+					bindings
+				),
+			]
+		)
+	)
+	await get_tree().process_frame
+	watch_signals(_utility)
+	for original: InputEvent in [key, mouse]:
+		assert_ne(original.device, 0)
+		_utility.handle_input_event(original)
+		assert_true(_utility.is_action_active(&"fire"))
+		var release: InputEvent = original.duplicate() as InputEvent
+		if release is InputEventKey:
+			(release as InputEventKey).pressed = false
+		else:
+			(release as InputEventMouseButton).pressed = false
+		release.device = 0
+		_utility.handle_input_event(release)
+		assert_true(_utility.is_action_active(&"fire"))
+		release.device = original.device
+		_utility.handle_input_event(release)
+		assert_false(_utility.is_action_active(&"fire"))
+	assert_signal_emit_count(
+		_utility,
+		"action_completed",
+		2
+	)
+
+
 func test_focus_loss_releases_joypad_when_the_platform_drops_unfocused_input() -> void:
 	var context: GFInputContext = _make_context(
 		&"gameplay",

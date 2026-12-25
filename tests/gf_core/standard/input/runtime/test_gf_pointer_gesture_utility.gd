@@ -51,6 +51,17 @@ func test_long_press_keeps_the_tracked_position_and_does_not_invent_a_pointer() 
 	touch.pressed = false
 	assert_true(_handle_input_event(utility, touch))
 	assert_eq(
+		GFVariantData.get_option_vector2(
+			_get_gesture_snapshot(utility),
+			"center"
+		),
+		drag.position
+	)
+	assert_eq(
+		touch.position,
+		Vector2(10, 10)
+	)
+	assert_eq(
 		_get_active_pointer_count(utility),
 		0
 	)
