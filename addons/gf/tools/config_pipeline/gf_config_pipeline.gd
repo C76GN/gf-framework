@@ -19,6 +19,11 @@ extends RefCounted
 ## @api private
 const _DIRECTORIES = preload("gf_config_export_directories.gd")
 
+## 本次批量导出的联合检查与预检凭据。
+## [br]
+## @api private
+const _BATCH = preload("gf_config_export_batch.gd")
+
 ## 导出与后台交付共享的目标路径计划。
 ## [br]
 ## @api private
@@ -525,7 +530,7 @@ func resolve_export_consumer(profile: GFConfigPipelineProfile, options: Dictiona
 	return consumer
 
 
-## 批量导出任务。在首次写入前统一核验各任务的当前与已保存目录、输入凭据及产物路径。各任务仍按原有文件事务依次交付。
+## 每个任务只调用一次 create_pipeline()，预检和交付复用该实例。调用方实例的配置不传给任务。首次写入前跨任务核验当前与已保存目录、作者输入、编译依赖、产物路径及生成器声明的全局类名。各任务仍按原有文件事务依次交付。
 ## [br]
 ## @api public
 ## [br]
@@ -550,7 +555,8 @@ func export_profiles(profiles: Array[GFConfigPipelineProfile], options: Dictiona
 	}
 	if profiles.is_empty():
 		return report
-	var directories: _DIRECTORIES = _DIRECTORIES.new()
+	var batch: _BATCH = _BATCH.new()
+	var pipelines: Array[GFConfigPipeline] = []
 	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
 	var jobs: Array[Dictionary] = []
 	for index: int in profiles.size():
@@ -569,7 +575,7 @@ func export_profiles(profiles: Array[GFConfigPipelineProfile], options: Dictiona
 		if digest.is_empty() or stale:
 			report.error = "stale_authoring_inputs"
 			return report
-		var conflict: String = directories.admit(profile, capture)
+		var conflict: String = batch.admit(profile, capture)
 		if not conflict.is_empty():
 			GFDiagnosticMessage.set_field(
 				report,
@@ -577,34 +583,39 @@ func export_profiles(profiles: Array[GFConfigPipelineProfile], options: Dictiona
 				_DIRECTORIES.diagnostic(conflict)
 			)
 			return report
+		var pipeline: GFConfigPipeline = profile.create_pipeline()
+		if pipeline == null:
+			report.error = "invalid_profile_pipeline"
+			return report
+		pipelines.append(pipeline)
 		jobs.append(
 			options.merged(
 				{ "expected_input_digest": digest },
 				true
 			)
 		)
-	var destinations: Array[String] = []
 	for index: int in profiles.size():
 		report.failed_index = index
-		var preview: Dictionary = export_profile(
+		batch.task_index = index
+		var preview: Dictionary = pipelines[index]._run_profile_export(
 			profiles[index],
-			_make_dry_run_options(jobs[index])
+			_make_dry_run_options(jobs[index]),
+			batch
 		)
 		results.append(preview)
 		if not GFVariantData.get_option_bool(preview, "success"):
 			report.error = preview.get("error")
 			return report
-		for path: String in GFVariantData.get_option_packed_string_array(preview, "artifact_paths"):
-			if not _EXPORT_PATHS.reserve(destinations, path):
-				report.error = "duplicate_export_destination"
-				return report
+	batch.seal()
 	if not GFVariantData.get_option_bool(options, "dry_run"):
 		results.clear()
 		for index: int in profiles.size():
 			report.failed_index = index
-			var exported: Dictionary = export_profile(
+			batch.task_index = index
+			var exported: Dictionary = pipelines[index]._run_profile_export(
 				profiles[index],
-				jobs[index]
+				jobs[index],
+				batch
 			)
 			results.append(exported)
 			if not GFVariantData.get_option_bool(exported, "success"):
@@ -634,38 +645,10 @@ func export_profiles(profiles: Array[GFConfigPipelineProfile], options: Dictiona
 ## [br]
 ## @schema return: Dictionary，含 success、error、profile_id。完成预检或写入后，dry_run 表示实际执行模式。单目标含 database、report、table_results、build_result、save_result、access_result、manifest_path、manifest、manifest_result、source_validation_report、output_path 和 transaction_result。多目标含 targets（各目标的 success、dry_run 与产物路径）及 failed_target，report 按 target_id 标记各目标问题并仅统计一次共享作者问题，共用作者表且逐目标完成文件事务。失败时已成功的目标可以留在暂存目录。来源变化会拒绝或回滚当前目标。recovery_required 为 true 时，在同一宿主调用 recover_export(recovery_transaction) 让原提交阶段重试。
 func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
-	if profile != null:
-		var admission: GFConfigWorkBudget = _admit_profile_options(
-			profile,
-			options,
-			true
-		)
-		if not admission.is_ok():
-			var failure: Dictionary = _make_database_work_failure(admission)
-			return _make_profile_export_result(
-				false,
-				failure,
-				{},
-				{},
-				profile.profile_id,
-				"",
-				GFDiagnosticMessage.get_field(failure, "error")
-			)
-	if (
-		profile != null
-		and (
-			options.has("targets")
-			or (
-				not options.has("target")
-				and not profile.consumer_targets.is_empty()
-			)
-		)
-	):
-		return _export_targets(profile, options)
-	return _export_one(
+	return _run_profile_export(
 		profile,
 		options,
-		{}
+		null
 	)
 
 
@@ -1199,6 +1182,78 @@ func generate_access(
 
 
 # --- 私有/辅助方法 ---
+
+## 单任务与批量任务共用调度。批次凭据由框架传递，不进入可被业务覆盖或序列化的 options。
+## [br]
+## @api private
+func _run_profile_export(
+	profile: GFConfigPipelineProfile,
+	options: Dictionary,
+	batch: _BATCH
+) -> Dictionary:
+	if profile != null:
+		var admission: GFConfigWorkBudget = _admit_profile_options(
+			profile,
+			options,
+			true
+		)
+		if not admission.is_ok():
+			var failure: Dictionary = _make_database_work_failure(admission)
+			return _make_profile_export_result(
+				false,
+				failure,
+				{},
+				{},
+				profile.profile_id,
+				"",
+				GFDiagnosticMessage.get_field(failure, "error")
+			)
+	if (
+		profile != null
+		and (
+			options.has("targets")
+			or (
+				not options.has("target")
+				and not profile.consumer_targets.is_empty()
+			)
+		)
+	):
+		return _export_targets(
+			profile,
+			options,
+			batch
+		)
+	return _export_one(
+		profile,
+		options,
+		{},
+		{},
+		batch
+	)
+
+
+## 固定实际采用的编译器。批次在预检时登记依赖，交付前复核同一目标。
+## [br]
+## @api private
+func _prepare_export_plan(
+	profile: GFConfigPipelineProfile,
+	plan: Dictionary,
+	batch: _BATCH
+) -> Dictionary:
+	var compiler: GFConfigPipelineArtifactManifest = plan.compiler
+	var options: Dictionary = plan.options
+	var scan: Dictionary = compiler._pin_compiler(
+		self,
+		profile,
+		options
+	)
+	if batch == null or not GFVariantData.get_option_bool(scan, "success"):
+		return scan
+	var conflict: String = batch.check_target(plan)
+	if not conflict.is_empty():
+		return { "success": false, "error": conflict }
+	return scan
+
 
 ## 按本次计划持有的生成器构造访问器，预检和交付共享同一实例。
 ## [br]
@@ -2966,7 +3021,8 @@ func _export_one(
 	profile: GFConfigPipelineProfile,
 	options: Dictionary,
 	prepared: Dictionary,
-	plan: Dictionary = {}
+	plan: Dictionary,
+	batch: _BATCH
 ) -> Dictionary:
 	if profile == null:
 		return _make_profile_export_result(
@@ -3054,10 +3110,10 @@ func _export_one(
 	var build_options: Dictionary = plan.build_options
 	var build_result: Dictionary = prepared
 	if prepared.is_empty():
-		var compiler_scan: Dictionary = manifest_helper._pin_compiler(
-			self,
+		var compiler_scan: Dictionary = _prepare_export_plan(
 			profile,
-			effective_options
+			plan,
+			batch
 		)
 		if not GFVariantData.get_option_bool(compiler_scan, "success"):
 			return _make_profile_export_result(
@@ -3535,7 +3591,11 @@ func _export_one(
 ## 从一份已校验的作者数据导出所选目标。各目标写入项目指定的制作目录。
 ## [br]
 ## @api private
-func _export_targets(profile: GFConfigPipelineProfile, options: Dictionary) -> Dictionary:
+func _export_targets(
+	profile: GFConfigPipelineProfile,
+	options: Dictionary,
+	batch: _BATCH
+) -> Dictionary:
 	var result: Dictionary = {
 		"success": false,
 		"error": "invalid_export_targets",
@@ -3657,11 +3717,10 @@ func _export_targets(profile: GFConfigPipelineProfile, options: Dictionary) -> D
 				result.failed_target = target_id
 				return result
 		plans[target_id] = consumer
-		var compiler: GFConfigPipelineArtifactManifest = consumer.compiler
-		var scan: Dictionary = compiler._pin_compiler(
-			self,
+		var scan: Dictionary = _prepare_export_plan(
 			profile,
-			effective
+			consumer,
+			batch
 		)
 		if not GFVariantData.get_option_bool(scan, "success"):
 			result.error = GFDiagnosticMessage.get_field(scan, "error")
@@ -3752,7 +3811,8 @@ func _export_targets(profile: GFConfigPipelineProfile, options: Dictionary) -> D
 			profile,
 			effective,
 			built,
-			consumer
+			consumer,
+			batch
 		)
 		var successful: bool = GFVariantData.get_option_bool(delivery, "success")
 		result.targets[target_id] = {

@@ -4,6 +4,8 @@ extends GutTest
 
 # --- 常量 ---
 
+const BatchProfile = preload("fixtures/batch_profile.gd")
+
 ## 编译代次标记。每次 GDScript 重编译都会创建新的只读数组。
 ## [br]
 ## @api private
@@ -1148,6 +1150,188 @@ func test_export_freezes_dynamic_target_and_next_export_rechecks_field_projectio
 					1
 				)
 				var _manifest: String = _track_path(target.output_path + ".manifest.json")
+
+
+func test_cross_profile_export_protects_all_active_compiler_dependencies_before_writing() -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var producer: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	_setup_consumer_profile(
+		producer,
+		["client"]
+	)
+	var other: BatchProfile = BatchProfile.new()
+	_setup_consumer_profile(
+		other,
+		["server"]
+	)
+	var template: String = producer.consumer_targets[0].output_path
+	assert_eq(
+		DirAccess.make_dir_recursive_absolute(producer.generated_root),
+		OK
+	)
+	var _authored: String = _write_text(template, "authored")
+	other.template_path = template
+	other.generated_root = "user://gf-batch-code"
+	var target: GFConfigPipelineConsumerTarget = other.consumer_targets[0]
+	target.output_path = _track_path(other.generated_root.path_join(template.get_file()))
+	target.access_output_path = _track_path(target.output_path + ".gd")
+	target.access_class_name = "DependentAccess"
+	var tasks: Array[GFConfigPipelineProfile] = [producer, other]
+	for _order: int in 2:
+		for preview: bool in [true, false]:
+			var result: Dictionary = pipeline.export_profiles(
+				tasks,
+				{ "scan_filesystem": false, "dry_run": preview }
+			)
+			assert_false(GFVariantData.get_option_bool(result, "success"))
+			assert_string_contains(
+				GFVariantData.get_option_string(result, "error"),
+				"compiler_dependency_in_generated_root"
+			)
+			assert_eq(
+				FileAccess.get_file_as_string(template),
+				"authored"
+			)
+			assert_false(FileAccess.file_exists(target.output_path))
+			assert_false(FileAccess.file_exists(target.access_output_path))
+		tasks.reverse()
+	# 未启用访问器时，生成器的模板不参与本次编译。
+	target.access_output_path = ""
+	var dry: Dictionary = pipeline.export_profiles(
+		tasks,
+		{ "scan_filesystem": false, "dry_run": true }
+	)
+	assert_true(GFVariantData.get_option_bool(dry, "success"))
+	assert_eq(
+		FileAccess.get_file_as_string(template),
+		"authored"
+	)
+
+
+func test_cross_profile_export_rejects_duplicate_symbols_but_allows_anonymous_access() -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var profiles: Array[GFConfigPipelineProfile] = []
+	for id: String in ["client", "server"]:
+		var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+		_setup_consumer_profile(
+			profile,
+			[id]
+		)
+		var target: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
+		target.access_output_path = _track_path(target.output_path + ".gd")
+		target.access_class_name = "SharedAccess"
+		profiles.append(profile)
+	for preview: bool in [true, false]:
+		var result: Dictionary = pipeline.export_profiles(
+			profiles,
+			{ "scan_filesystem": false, "dry_run": preview }
+		)
+		assert_false(GFVariantData.get_option_bool(result, "success"))
+		assert_string_contains(
+			GFVariantData.get_option_string(result, "error"),
+			"duplicate_access_class_name"
+		)
+		for profile: GFConfigPipelineProfile in profiles:
+			assert_false(FileAccess.file_exists(profile.consumer_targets[0].output_path))
+			assert_false(FileAccess.file_exists(profile.consumer_targets[0].access_output_path))
+	var anonymous: BatchProfile = BatchProfile.new()
+	_setup_consumer_profile(
+		anonymous,
+		["client"]
+	)
+	anonymous.consumer_targets[0].access_output_path = _track_path(anonymous.consumer_targets[0].output_path + ".js")
+	anonymous.consumer_targets[0].access_class_name = "SharedAccess"
+	profiles[0] = anonymous
+	var accepted: Dictionary = pipeline.export_profiles(
+		profiles,
+		{ "scan_filesystem": false, "dry_run": true }
+	)
+	assert_true(GFVariantData.get_option_bool(accepted, "success"))
+
+
+func test_cross_profile_export_forbids_reusing_another_tasks_approved_destination() -> void:
+	var first: BatchProfile = BatchProfile.new()
+	var second: BatchProfile = BatchProfile.new()
+	for profile: BatchProfile in [first, second]:
+		_setup_consumer_profile(
+			profile,
+			["client"]
+		)
+	var before: String = first.consumer_targets[0].output_path
+	var other: String = second.consumer_targets[0].output_path
+	first.redirect_on_write = other
+	var result: Dictionary = GFConfigPipeline.new().export_profiles(
+		[first, second],
+		{ "scan_filesystem": false }
+	)
+	assert_false(GFVariantData.get_option_bool(result, "success"))
+	assert_string_contains(
+		GFVariantData.get_option_string(result, "error"),
+		"export_plan_changed_during_batch"
+	)
+	assert_eq(
+		GFVariantData.get_option_int(result, "failed_index"),
+		0
+	)
+	assert_false(FileAccess.file_exists(before))
+	assert_false(FileAccess.file_exists(other))
+
+
+func test_cross_profile_export_preserves_individual_validation_and_factory_identity() -> void:
+	var client: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	_setup_consumer_profile(
+		client,
+		["client"]
+	)
+	var server: GFConfigPipelineProfile = preload("fixtures/target_warning_profile.gd").new()
+	server.set("reject_server", true)
+	_setup_consumer_profile(
+		server,
+		["server"]
+	)
+	var tasks: Array[GFConfigPipelineProfile] = [client, server]
+	for preview: bool in [true, false]:
+		var rejected: Dictionary = client.create_pipeline().export_profiles(
+			tasks,
+			{ "scan_filesystem": false, "dry_run": preview }
+		)
+		assert_false(GFVariantData.get_option_bool(rejected, "success"))
+		assert_eq(
+			GFVariantData.get_option_int(rejected, "failed_index"),
+			1
+		)
+		assert_eq(
+			GFVariantData.get_option_string(rejected, "error"),
+			"name_budget_exceeded"
+		)
+		assert_false(FileAccess.file_exists(client.consumer_targets[0].output_path))
+		assert_false(FileAccess.file_exists(server.consumer_targets[0].output_path))
+	var project: BatchProfile = BatchProfile.new()
+	_setup_consumer_profile(
+		project,
+		["server"]
+	)
+	tasks[1] = project
+	var client_target: GFConfigPipelineConsumerTarget = client.consumer_targets[0]
+	client_target.access_class_name = "ClientAccess"
+	client_target.access_output_path = _track_path(client_target.output_path + ".gd")
+	var module: GFConfigPipelineConsumerTarget = project.consumer_targets[0]
+	module.access_class_name = "ServerAccess"
+	module.access_output_path = _track_path(module.output_path + ".js")
+	var result: Dictionary = client.create_pipeline().export_profiles(
+		tasks,
+		{ "scan_filesystem": false }
+	)
+	assert_true(GFVariantData.get_option_bool(result, "success"))
+	assert_eq(project.factory_calls, 1)
+	assert_string_contains(
+		FileAccess.get_file_as_string(client_target.access_output_path),
+		"extends RefCounted"
+	)
+	assert_string_contains(
+		FileAccess.get_file_as_string(module.access_output_path),
+		"export const tables"
+	)
 
 
 func test_batch_reports_each_evaluated_target_and_counts_author_issues_once() -> void:

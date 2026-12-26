@@ -14,11 +14,29 @@
 **迁移已有任务**时，请同时填写作者输入目录和专属生成目录，并保存任务。选择一个只放生成物的目录，例如将表格、Schema、Profile 分别放在 `res://config/source/`、`res://config/schemas/`、`res://config/build/`，生成物统一放在 `res://config/generated/`。同步调整所有目标的数据库、访问器和显式清单路径，请通过 Godot 编辑器将旧的 `res://generated/gf_config_access.gd` 移至新目录并核对 UID，更新引用该脚本的路径。避免同时保留两个声明 `GFConfigAccess` 的脚本。先运行预检再导出。
 
 - 临时换源时，只能使用当前任务声明的输入目录。已保存任务还会从磁盘独立读取原声明，避免未保存的修改把旧原表所在的目录变成输出。旧声明缺少目录时应先补齐并保存。若要重新分配目录，先保存新的表来源、外部资源和目录声明。纯内存任务也可以导出，纯构建无需填写目录。
-- 跨任务使用 `pipeline.export_profiles([items, skills], {"dry_run": true})` 统一预检，正式导出时去掉 `dry_run`。批次在首次写入前统一检查当前和磁盘上的目录、输入摘要与各目标路径。每份任务只能使用自己的输入范围。冲突时整批不写入。各任务仍按顺序独立提交，运行中途失败时，已完成的任务可能已发布，可按 `failed_index` 和 `results` 排查。
+- 独立保存的 `GFConfigPipelineTableSource` 也有自己的磁盘声明。即使它只挂在内存任务中，临时换源也不能覆盖磁盘声明引用的旧原表。要重新分配这块目录，需先保存外置来源，并更新仍声明该目录为输入的任务。
 - 保护范围是本次调用中声明的目录、任务及其依赖。独立调用之间没有全项目登记或扫描。请勿将未声明的手写文件放入生成目录。
 - 预检、选定目标、命令行覆盖和后台提交都受目录约束。数据库、访问器和启用的清单必须位于该目录内。额外的 `allowed_roots` 只能缩小范围，`overwrite_existing = false` 仍可阻止替换。框架在分派 JSON、资源和项目写入器前检查目标路径，直接保存同样执行 `allowed_roots` 限制。后台导出先核验最终路径，再写入暂存目录，宿主在提交前重新检查最终路径。自定义写入器须遵守传入的路径和预检选项。
 - 自动导表按目录和本次声明的文件路径确定覆盖范围。即使旧库引用的 Schema 已删除，也可用新的有效输入重建。工具不会扫描并清空整个目录，改名或删除目标时请自行核对废弃文件。
 - 单独调用 `GFConfigPipeline.save_database()` 只处理指定文件，默认仍检查磁盘上的归属标记。请先修复该文件缺失的依赖，或经人工确认后为该次保存显式传入 `allow_unowned_overwrite`。生成目录不会给手工保存授予额外权限。
+
+## 批量导出
+
+```gdscript
+var tasks: Array[GFConfigPipelineProfile] = [items, skills]
+var pipeline := GFConfigPipeline.new()
+var preview := pipeline.export_profiles(tasks, {"dry_run": true})
+if preview.success:
+    var result := pipeline.export_profiles(tasks)
+    if not result.success:
+        push_error(str(result.failed_index, " ", result.error))
+```
+
+一次调用为每个任务调用一次 `create_pipeline()`，同一实例负责该任务的预检和交付。可在同一批次使用不同的校验器、输出语言和文件写入器。接收调用的 `pipeline` 只负责调度。此前通过调用方 `configure_stages()` 注入的定制行为，需移入相应 Profile 的工厂。单任务导出仍由调用方选择实例。
+
+每份任务只能使用自己的输入范围。首次写入前，框架统一核验当前与磁盘声明、输入摘要、各活动目标的产物路径、编译阶段实现及 `implementation_dependencies`，并检查 `get_global_class_names()` 返回的符号。模板不能位于批次的生成目录内。匿名生成器可返回空名称列表。未启用的访问器不会占用模板或类名。
+
+预检冲突时整批不写入。实际交付前再次核对目标与编译器指纹。各任务按顺序独立提交，运行中途失败时，先前完成的任务可能已发布，可按 `failed_index` 和 `results` 排查。
 
 ## 消费目标与字段边界
 

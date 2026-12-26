@@ -66,6 +66,21 @@ func get_backing_paths() -> PackedStringArray:
 	return result
 
 
+## 返回声明图可达的独立表来源路径，包含项目扩展的存储字段引用。
+## [br]
+## @api framework_internal
+## [br]
+## @return: 按首次访问顺序排列的外部表来源文件。
+func get_external_source_paths() -> PackedStringArray:
+	var paths: PackedStringArray = []
+	if _declaration.is_empty():
+		return paths
+	for node: Resource in _nodes:
+		if node is GFConfigPipelineTableSource and not node.is_built_in():
+			var _added: bool = paths.append(node.resource_path)
+	return paths
+
+
 ## 为已捕获声明和文件依赖生成完整的输入身份。
 ## [br]
 ## @api framework_internal

@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "73ed184ff21041117f9b662ac3688fb270fa20504982bd7118a75c6af4605d55",
+  "source_digest": "a8b3d856a31d869aab1312beee0f5a7a3b5e2e43c45912abb6aa31da0eccb0ea",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -20080,7 +20080,7 @@
           "kind": "func",
           "name": "export_profiles",
           "signature": "func export_profiles(profiles: Array[GFConfigPipelineProfile], options: Dictionary = {}) -> Dictionary",
-          "summary": "批量导出任务。在首次写入前统一核验各任务的当前与已保存目录、输入凭据及产物路径。各任务仍按原有文件事务依次交付。",
+          "summary": "每个任务只调用一次 create_pipeline()，预检和交付复用该实例。调用方实例的配置不传给任务。首次写入前跨任务核验当前与已保存目录、作者输入、编译依赖、产物路径及生成器声明的全局类名。各任务仍按原有文件事务依次交付。",
           "visibility": "public"
         },
         {

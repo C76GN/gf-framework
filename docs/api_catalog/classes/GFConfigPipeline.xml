@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipeline" path="addons/gf/tools/config_pipeline/gf_config_pipeline.gd" module="tools" extends="RefCounted" classDigest="f63b27e2159905bde2a10d7f92125bd2a2a951b98afc865eee8f2b4a501a71ac">
+<class name="GFConfigPipeline" path="addons/gf/tools/config_pipeline/gf_config_pipeline.gd" module="tools" extends="RefCounted" classDigest="ac17ccba8f5042e52665a6a53a5d2530c86ad77728c3b4d3025914a26e59c0fe">
 	<description>GFConfigPipeline: 配置导表工具的资源构建入口。
 负责把 CSV / JSON / ConfigFile / XLSX 文件来源构建为 GFConfigTableResource 与 GFConfigDatabaseResource。
 该工具只处理通用导入、校验、索引重建和 Resource 保存，不绑定任何项目业务表或发布流程。</description>
@@ -106,7 +106,7 @@
 		</member>
 		<member kind="method" name="export_profiles">
 			<signature>func export_profiles(profiles: Array[GFConfigPipelineProfile], options: Dictionary = {}) -&gt; Dictionary:</signature>
-			<description>批量导出任务。在首次写入前统一核验各任务的当前与已保存目录、输入凭据及产物路径。各任务仍按原有文件事务依次交付。</description>
+			<description>每个任务只调用一次 create_pipeline()，预检和交付复用该实例。调用方实例的配置不传给任务。首次写入前跨任务核验当前与已保存目录、作者输入、编译依赖、产物路径及生成器声明的全局类名。各任务仍按原有文件事务依次交付。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">profiles: 待导出的非空任务列表。相同批次内任一输入目录都不能用作生成目录。</tag>

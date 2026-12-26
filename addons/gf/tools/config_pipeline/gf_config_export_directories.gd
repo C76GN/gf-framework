@@ -33,6 +33,11 @@ var _outputs: Dictionary = {}
 ## @api private
 var _files: Dictionary = {}
 
+## 每个根只记一个已确认无交集的路径，兄弟路径可以在公共父目录停止磁盘判等。
+## [br]
+## @api private
+var _checked_paths: Dictionary = {}
+
 ## 从同一个目录句柄检查文件系统身份，传入绝对路径。
 ## [br]
 ## @api private
@@ -59,15 +64,22 @@ func admit(profile: GFConfigPipelineProfile, captured: Dictionary) -> String:
 		or not GFVariantData.get_option_bool(captured, "success")
 	):
 		return "profile"
+	_checked_paths.clear()
 	var files: Dictionary = GFVariantData.get_option_dictionary(captured, "files")
-	var invalid: String = _include_declaration(profile, files)
+	var stored_sources: Dictionary = {}
+	var invalid: String = _include_declaration(
+		profile,
+		files,
+		stored_sources,
+		false
+	)
 	if not invalid.is_empty():
 		return invalid
 	var path: String = profile.resource_path
 	if not path.is_empty():
 		if not files.has(path):
 			return path
-		# 逐个绕过声明文件自身的缓存。递归重载还会刷新正在使用的校验脚本，改变本次输入凭据。
+		# 只绕过声明文件自身的缓存，避免递归重载改变正在使用的校验脚本。
 		var saved: GFConfigPipelineProfile = ResourceLoader.load(
 			path,
 			"",
@@ -75,35 +87,36 @@ func admit(profile: GFConfigPipelineProfile, captured: Dictionary) -> String:
 		) as GFConfigPipelineProfile
 		if saved == null:
 			return path
-		for index: int in saved.sources.size():
-			var source: GFConfigPipelineTableSource = saved.sources[index]
-			if source == null:
-				return path
-			var external: String = source.resource_path
-			if external.is_empty() or external.get_slice("::", 0) == path:
-				continue
-			if not files.has(external):
-				return external
-			var stored: GFConfigPipelineTableSource = ResourceLoader.load(
-				external,
-				"",
-				ResourceLoader.CACHE_MODE_IGNORE
-			) as GFConfigPipelineTableSource
-			if stored == null:
-				return external
-			saved.sources[index] = stored
-		invalid = _include_declaration(saved, files)
+		invalid = _include_declaration(
+			saved,
+			files,
+			stored_sources,
+			true
+		)
 		if not invalid.is_empty():
 			return invalid
-	for file: String in files:
-		_files[_absolute(file)] = file
-	for output: String in _outputs:
-		for input: String in _inputs:
-			if _contains(output, input) or _contains(input, output):
-				return _inputs[input]
-		for file: String in _files:
+	return admit_dependencies(PackedStringArray(files.keys()))
+
+
+## 将本次实际使用的作者文件或编译器依赖纳入批次保护。依赖和任务可按任意顺序加入。
+## [br]
+## @api framework_internal
+## [br]
+## @param paths: 已捕获的文件路径。
+## [br]
+## @return: 首个冲突的依赖路径。空串表示可继续。
+func admit_dependencies(paths: PackedStringArray) -> String:
+	_checked_paths.clear()
+	for path: String in paths:
+		if path.is_empty():
+			return "dependency"
+		var file: String = _absolute(path)
+		if _files.has(file):
+			continue
+		for output: String in _outputs:
 			if _contains(output, file):
-				return _files[file]
+				return path
+		_files[file] = path
 	return ""
 
 
@@ -129,7 +142,12 @@ static func diagnostic(path: String) -> Dictionary:
 ## 每份声明只用自己的输入范围授权。不能从其他任务借用目录。
 ## [br]
 ## @api private
-func _include_declaration(profile: GFConfigPipelineProfile, files: Dictionary) -> String:
+func _include_declaration(
+	profile: GFConfigPipelineProfile,
+	files: Dictionary,
+	stored_sources: Dictionary,
+	from_disk: bool
+) -> String:
 	if profile.input_roots.is_empty():
 		return "input_roots"
 	var roots: PackedStringArray = []
@@ -138,17 +156,54 @@ func _include_declaration(profile: GFConfigPipelineProfile, files: Dictionary) -
 		if root.is_empty():
 			return value if not value.is_empty() else "input_roots"
 		var _added: bool = roots.append(root)
-		_inputs[_absolute(root)] = root
+		var directory: String = _absolute(root)
+		if _inputs.has(directory):
+			continue
+		for output: String in _outputs:
+			if _contains(output, directory) or _contains(directory, output):
+				return root
+		_inputs[directory] = root
 	var output: String = _directory(profile.generated_root)
 	if output.is_empty():
 		return "generated_root"
-	_outputs[_absolute(output)] = output
-	for source: GFConfigPipelineTableSource in profile.sources:
-		if source == null or source.source_path.is_empty():
+	var conflict: String = _include_output(output)
+	if not conflict.is_empty():
+		return conflict
+	var evidence: _EVIDENCE = _EVIDENCE.new(profile)
+	for external: String in evidence.get_external_source_paths():
+		if stored_sources.has(external):
+			continue
+		if not files.has(external):
+			return external
+		var stored: GFConfigPipelineTableSource = ResourceLoader.load(
+			external,
+			"",
+			ResourceLoader.CACHE_MODE_IGNORE
+		) as GFConfigPipelineTableSource
+		if stored == null or stored.source_path.is_empty():
+			return external
+		# 外部来源自身就是磁盘声明。即使宿主是临时任务，旧表仍是受保护的输入。
+		conflict = admit_dependencies(PackedStringArray([stored.source_path]))
+		if not conflict.is_empty():
+			return conflict
+		stored_sources[external] = stored
+	var restored: bool = false
+	for index: int in profile.sources.size():
+		var source: GFConfigPipelineTableSource = profile.sources[index]
+		if source == null:
+			return "source_path"
+		if from_disk and stored_sources.has(source.resource_path):
+			# 仅在独立读取的磁盘任务中使用原始来源，当前任务仍按临时换源后的值执行。
+			source = stored_sources[source.resource_path]
+			profile.sources[index] = source
+			restored = true
+		if source.source_path.is_empty():
 			return "source_path"
 		if not _authorized(source.source_path, roots):
 			return source.source_path
-	for path: String in _EVIDENCE.new(profile).get_backing_paths():
+	if restored:
+		evidence = _EVIDENCE.new(profile)
+	for path: String in evidence.get_backing_paths():
 		if not files.has(path):
 			return path
 		if path == profile.resource_path or path.get_extension().to_lower() in [
@@ -160,6 +215,23 @@ func _include_declaration(profile: GFConfigPipelineProfile, files: Dictionary) -
 			continue
 		if not _authorized(path, roots):
 			return path
+	return ""
+
+
+## 新增目录只与此前登记的输入比较，避免在每次准入时重扫已检查的关系。
+## [br]
+## @api private
+func _include_output(value: String) -> String:
+	var output: String = _absolute(value)
+	if _outputs.has(output):
+		return ""
+	for input: String in _inputs:
+		if _contains(output, input) or _contains(input, output):
+			return _inputs[input]
+	for file: String in _files:
+		if _contains(output, file):
+			return _files[file]
+	_outputs[output] = value
 	return ""
 
 
@@ -234,12 +306,16 @@ func _contains(root: String, path: String) -> bool:
 		return true
 	if not DirAccess.dir_exists_absolute(root):
 		return false
+	var checked: String = GFVariantData.get_option_string(_checked_paths, root)
 	var current: String = path
 	while not current.is_empty():
+		if current == checked or checked.begins_with(current + "/"):
+			break
 		if DirAccess.dir_exists_absolute(current) and _fs.is_equivalent(root, current):
 			return true
 		var parent: String = current.get_base_dir()
 		if parent == current:
 			break
 		current = parent
+	_checked_paths[root] = path
 	return false
