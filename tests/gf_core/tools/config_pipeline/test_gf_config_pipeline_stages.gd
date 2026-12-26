@@ -1257,11 +1257,7 @@ func test_export_admission_checks_all_worker_dependencies_before_installing_any_
 		)
 		var terminal: String = job.directory.path_join("result.json")
 		var deadline: int = Time.get_ticks_msec() + 60000
-		while (
-			not FileAccess.file_exists(terminal)
-			and OS.is_process_running(job.pid)
-			and Time.get_ticks_msec() < deadline
-		):
+		while OS.is_process_running(job.pid) and Time.get_ticks_msec() < deadline:
 			await get_tree().process_frame
 		assert_true(FileAccess.file_exists(terminal))
 		if not conflict_in_worker and FileAccess.file_exists(terminal):
@@ -2077,11 +2073,7 @@ func test_host_rechecks_worker_compiler_files_before_installing_staged_outputs()
 		)
 	)
 	var deadline: int = Time.get_ticks_msec() + 30000
-	while (
-		not FileAccess.file_exists(job.directory.path_join("result.json"))
-		and OS.is_process_running(job.pid)
-		and Time.get_ticks_msec() < deadline
-	):
+	while OS.is_process_running(job.pid) and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
 	assert_true(FileAccess.file_exists(job.directory.path_join("result.json")))
 	var _edit: String = _write_text(template, "B")

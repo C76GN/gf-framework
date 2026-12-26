@@ -1467,7 +1467,7 @@ func test_background_staging_keeps_destination_constraints_on_installed_artifact
 		var job: Job = Job.new()
 		assert_true(job.start(session.make_arguments("export", options)))
 		var deadline: int = Time.get_ticks_msec() + 30000
-		while not FileAccess.file_exists(job.directory.path_join("result.json")) and Time.get_ticks_msec() < deadline:
+		while OS.is_process_running(job.pid) and Time.get_ticks_msec() < deadline:
 			await get_tree().process_frame
 		assert_true(FileAccess.file_exists(job.directory.path_join("result.json")))
 		if mode == "changed_before_install":
@@ -1700,6 +1700,14 @@ func test_destroyed_workbench_leaves_live_writer_staging_until_exit() -> void:
 	while not FileAccess.file_exists(entered) and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
 	assert_true(FileAccess.file_exists(entered))
+	# 结果路径提前可见不代表生产者已经放弃写入权。
+	var terminal: String = directory.path_join("result.json")
+	_write(terminal, "{}")
+	assert_true(job.poll().is_empty())
+	assert_eq(
+		DirAccess.remove_absolute(terminal),
+		OK
+	)
 	var weak_job: WeakRef = weakref(job)
 	job = null
 	dock.free()
@@ -1768,10 +1776,10 @@ func test_worker_artifacts_describe_only_final_delivery_for_both_selectors() -> 
 			var job: Job = Job.new()
 			assert_true(job.start(session.make_arguments("export", options)))
 			var deadline: int = Time.get_ticks_msec() + 30000
-			while not FileAccess.file_exists(job.directory.path_join("result.json")):
+			while OS.is_process_running(job.pid):
 				if Time.get_ticks_msec() >= deadline:
 					job.cancel()
-					fail_test("Missing worker result")
+					fail_test("Worker did not exit")
 					return
 				await get_tree().process_frame
 			if mode == "reject":

@@ -13102,11 +13102,7 @@ func _check_background_job_delivery_and_recovery(single: bool) -> void:
 	var job: Job = Job.new()
 	assert_true(job.start(arguments))
 	var deadline: int = Time.get_ticks_msec() + 30000
-	while (
-		not FileAccess.file_exists(job.directory.path_join("result.json"))
-		and OS.is_process_running(job.pid)
-		and Time.get_ticks_msec() < deadline
-	):
+	while OS.is_process_running(job.pid) and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
 	assert_eq(
 		FileAccess.get_sha256(target.output_path),
@@ -13322,11 +13318,7 @@ func test_rollback_blocks_overlapping_writers_until_original_host_recovers() -> 
 	var job: Job = Job.new()
 	assert_true(job.start(args))
 	var deadline: int = Time.get_ticks_msec() + 30000
-	while (
-		not FileAccess.file_exists(job.directory.path_join("result.json"))
-		and OS.is_process_running(job.pid)
-		and Time.get_ticks_msec() < deadline
-	):
+	while OS.is_process_running(job.pid) and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
 	Commit.obstruct_destination = target.output_path
 	var result: Dictionary = job.poll()
