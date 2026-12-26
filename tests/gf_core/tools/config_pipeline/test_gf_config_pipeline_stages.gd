@@ -1152,6 +1152,151 @@ func test_export_freezes_dynamic_target_and_next_export_rechecks_field_projectio
 				var _manifest: String = _track_path(target.output_path + ".manifest.json")
 
 
+func test_export_admission_protects_all_active_templates_for_an_injected_pipeline() -> void:
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	_setup_consumer_profile(
+		profile,
+		["client", "server"]
+	)
+	var data: String = profile.consumer_targets[0].output_path
+	var code: GFConfigPipelineConsumerTarget = profile.consumer_targets[1]
+	code.access_output_path = _track_path(code.output_path + ".gd")
+	code.access_class_name = "ServerAccess"
+	assert_eq(
+		DirAccess.make_dir_recursive_absolute(profile.generated_root),
+		OK
+	)
+	var _template: String = _write_text(data, "authored")
+	var before: String = FileAccess.get_sha256(data)
+	var custom: BatchProfile = BatchProfile.new()
+	custom.template_path = data
+	var pipeline: GFConfigPipeline = custom.create_pipeline()
+	for _order: int in 2:
+		for preview: bool in [true, false]:
+			for selection: Dictionary in [
+				{},
+				{ "target": "server" },
+			]:
+				var options: Dictionary = selection.merged({ "dry_run": preview, "scan_filesystem": false })
+				var result: Dictionary = pipeline.export_profile(profile, options)
+				assert_false(GFVariantData.get_option_bool(result, "success"))
+				assert_string_contains(
+					GFVariantData.get_option_string(result, "error"),
+					"compiler_dependency_in_generated_root"
+				)
+				assert_eq(
+					FileAccess.get_sha256(data),
+					before
+				)
+				assert_false(FileAccess.file_exists(code.output_path))
+				assert_false(FileAccess.file_exists(code.access_output_path))
+		profile.consumer_targets.reverse()
+	# 没有启用此生成器的任务不占用模板。启用时，模板可位于独立的只读目录。
+	var inactive: Dictionary = pipeline.export_profile(
+		profile,
+		{ "target": "client", "dry_run": true }
+	)
+	assert_true(GFVariantData.get_option_bool(inactive, "success"))
+	custom.template_path = _write_text(
+		profile.sources[0].source_path + ".template",
+		"authored"
+	)
+	var accepted: Dictionary = custom.create_pipeline().export_profile(
+		profile,
+		{ "scan_filesystem": false }
+	)
+	assert_true(GFVariantData.get_option_bool(accepted, "success"))
+	assert_eq(
+		FileAccess.get_sha256(custom.template_path),
+		before
+	)
+	assert_true(FileAccess.file_exists(code.access_output_path))
+
+
+func test_export_admission_checks_all_worker_dependencies_before_installing_any_target() -> void:
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	var profile: BatchProfile = BatchProfile.new()
+	_setup_consumer_profile(
+		profile,
+		["client", "server"]
+	)
+	var data: String = profile.consumer_targets[0].output_path
+	var code: GFConfigPipelineConsumerTarget = profile.consumer_targets[1]
+	code.access_class_name = "WorkerAccess"
+	code.access_output_path = _track_path(code.output_path + ".gd")
+	var path: String = _track_path("user://" + data.get_file() + ".profile.tres")
+	assert_eq(
+		DirAccess.make_dir_recursive_absolute(profile.generated_root),
+		OK
+	)
+	var _template: String = _write_text(data, "authored")
+	var before: String = FileAccess.get_sha256(data)
+	var safe: String = _write_text(
+		profile.sources[0].source_path + ".template",
+		"separate"
+	)
+	for conflict_in_worker: bool in [true, false]:
+		profile.template_path = data if conflict_in_worker else safe
+		assert_eq(
+			ResourceSaver.save(profile, path),
+			OK
+		)
+		var job: Job = Job.new()
+		assert_true(
+			job.start(
+				[
+					"--profile",
+					path,
+					"--operation",
+					"export",
+					"--targets",
+					"client,server",
+				]
+			)
+		)
+		var terminal: String = job.directory.path_join("result.json")
+		var deadline: int = Time.get_ticks_msec() + 60000
+		while (
+			not FileAccess.file_exists(terminal)
+			and OS.is_process_running(job.pid)
+			and Time.get_ticks_msec() < deadline
+		):
+			await get_tree().process_frame
+		assert_true(FileAccess.file_exists(terminal))
+		if not conflict_in_worker and FileAccess.file_exists(terminal):
+			# 模拟旧进程返回一份摘要正确但依赖位于生成目录的交付凭据。
+			var parsed: Dictionary = GFJsonDocumentReader.read_file(
+				terminal,
+				GFJsonDocumentReader.Root.OBJECT,
+				{ "exact_integers": true }
+			)
+			var receipt: Dictionary = GFVariantData.get_option_dictionary(parsed, "data")
+			var groups: Array = receipt.prepared_targets
+			assert_eq(
+				groups.size(),
+				2
+			)
+			if groups.size() == 2:
+				var last: Dictionary = groups.back()
+				var dependencies: Dictionary = last.compiler_files
+				dependencies[data] = before
+				var file: FileAccess = FileAccess.open(terminal, FileAccess.WRITE)
+				var _written: bool = file.store_string(JSON.stringify(receipt))
+				file.close()
+		var result: Dictionary = job.poll()
+		assert_false(GFVariantData.get_option_bool(result, "success"))
+		assert_string_contains(
+			GFVariantData.get_option_string(result, "error"),
+			"compiler_dependency_in_generated_root"
+		)
+		assert_eq(
+			FileAccess.get_sha256(data),
+			before
+		)
+		assert_false(FileAccess.file_exists(code.output_path))
+		assert_false(FileAccess.file_exists(code.access_output_path))
+
+
 func test_cross_profile_export_protects_all_active_compiler_dependencies_before_writing() -> void:
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	var producer: GFConfigPipelineProfile = GFConfigPipelineProfile.new()

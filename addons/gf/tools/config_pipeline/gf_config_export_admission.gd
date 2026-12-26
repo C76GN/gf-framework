@@ -1,5 +1,5 @@
 @tool
-# 每次批量导出独立创建。只保留实际启用的目标声明，不持有编译器或数据库。
+# 一次导出共用一份读写声明。单任务、跨任务与后台交付使用相同的目录及依赖边界。
 extends RefCounted
 
 
@@ -21,7 +21,7 @@ const _PATHS = preload("gf_config_export_paths.gd")
 ## 当前任务在批次内的序号。预检与交付均由同一调度器指定。
 ## [br]
 ## @api framework_internal
-var task_index: int = -1
+var task_index: int = 0
 
 
 # --- 私有变量 ---
@@ -30,6 +30,11 @@ var task_index: int = -1
 ## [br]
 ## @api private
 var _directories: _DIRECTORIES = _DIRECTORIES.new()
+
+## 各任务唯一获准的输出目录。不能借用批次中另一任务的权限。
+## [br]
+## @api private
+var _roots: Dictionary[int, String] = {}
 
 ## 批次内独占的文件路径。
 ## [br]
@@ -49,7 +54,7 @@ var _targets: Dictionary = {}
 
 # --- 框架内部方法 ---
 
-## 注册当前和磁盘声明，必须先收齐所有任务再预检目标。
+## 注册当前和磁盘声明。任意目录和文件的冲突都在本次导出首次写入前拒绝。
 ## [br]
 ## @api framework_internal
 ## [br]
@@ -57,23 +62,61 @@ var _targets: Dictionary = {}
 ## [br]
 ## @param capture: 已通过摘要预算检查的输入凭据。
 ## [br]
-## @schema capture: Dictionary，包含 success 和 files。
+## @schema capture: Dictionary，包含 success、files 和 directory_declaration。
 ## [br]
 ## @return: 冲突路径，成功时为空。
 func admit(profile: GFConfigPipelineProfile, capture: Dictionary) -> String:
-	return _directories.admit(profile, capture)
+	var conflict: String = _directories.admit(profile, capture)
+	if not conflict.is_empty():
+		return conflict
+	var root: String = _DIRECTORIES.captured_root(capture)
+	if root.is_empty():
+		return "generated_root"
+	if _roots.has(task_index) and not accepts_root(root):
+		return "generated_root"
+	_roots[task_index] = root
+	return ""
 
 
-## 预检登记每个目标的路径、类名及实现依赖。正式导出重新取证后只允许匹配已有声明。
+## 检查目标解析后的规范根是否由当前任务的声明授权。
+## [br]
+## @api framework_internal
+## [br]
+## @param root: 输出计划实际使用的生成目录。
+## [br]
+## @return: 只有已登记且一致的根返回 true。
+func accepts_root(root: String) -> bool:
+	return not root.is_empty() and _roots.get(task_index) == root
+
+
+## 将实际启用的编译器及其模板视为只读输入。后台宿主对工作进程返回的同一份凭据复核。
+## [br]
+## @api framework_internal
+## [br]
+## @param files: 本目标实际使用的编译依赖。
+## [br]
+## @schema files: Dictionary，路径映射到内容摘要或缺失标记。
+## [br]
+## @return: 错误说明，成功时为空。
+func admit_compiler(files: Dictionary) -> String:
+	var conflict: String = _directories.admit_dependencies(PackedStringArray(files.keys()))
+	if not conflict.is_empty():
+		return "compiler_dependency_in_generated_root: " + conflict
+	return ""
+
+
+## 写入前登记每个目标的路径、类名及实现依赖。跨任务预检后只允许交付匹配原凭据的目标。
 ## [br]
 ## @api framework_internal
 ## [br]
 ## @param plan: 已由任务实例解析并固定编译器的目标计划。
 ## [br]
-## @schema plan: Dictionary，包含 target、output_path、paths、global_classes、compiler。
+## @schema plan: Dictionary，包含 target、generated_root、output_path、paths、global_classes、compiler。
 ## [br]
 ## @return: 错误说明，成功时为空。
 func check_target(plan: Dictionary) -> String:
+	if not accepts_root(GFVariantData.get_option_string(plan, "generated_root")):
+		return "unapproved_generated_root"
 	var path: String = plan.output_path
 	var compiler: GFConfigPipelineArtifactManifest = plan.compiler
 	var paths: PackedStringArray = plan.paths
@@ -104,11 +147,8 @@ func check_target(plan: Dictionary) -> String:
 				]
 			)
 		_symbols[symbol] = path
-	var conflict: String = _directories.admit_dependencies(PackedStringArray(compiler._compiler_files().keys()))
-	if not conflict.is_empty():
-		return "compiler_dependency_in_generated_root: " + conflict
 	_targets[path] = contract.duplicate(true)
-	return ""
+	return admit_compiler(compiler._compiler_files())
 
 
 ## 所有预检通过后关闭登记，后续交付只能复核。

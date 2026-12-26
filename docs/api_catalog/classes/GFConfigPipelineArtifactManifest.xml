@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipelineArtifactManifest" path="addons/gf/tools/config_pipeline/gf_config_pipeline_artifact_manifest.gd" module="tools" extends="RefCounted" classDigest="c339402d93b1fcd82b20c0e8c726d9fdb2409ffd4e9a745b5fd3ff91361703be">
+<class name="GFConfigPipelineArtifactManifest" path="addons/gf/tools/config_pipeline/gf_config_pipeline_artifact_manifest.gd" module="tools" extends="RefCounted" classDigest="27590b5048a67a8e6ddf4113f9cad1bdd01486064c0b1c0014c0d4f26c081d86">
 	<description>GFConfigPipelineArtifactManifest: 配置导表产物 manifest 辅助。
 为 GFConfigPipelineProfile 生成输入摘要、输出摘要和 freshness 报告，支持 CI、
 编辑器和命令行可记录本次导出使用的来源及实际产物。
@@ -57,7 +57,7 @@
 				<tag name="param">options: 既有 freshness 文件、总字节和条目预算。</tag>
 				<tag name="return">用于预览后提交及事务内复核的输入凭据。</tag>
 				<tag name="schema">options: Dictionary，可含 max_freshness_file_bytes、max_freshness_total_bytes、max_freshness_entries。</tag>
-				<tag name="schema">return: 封闭 Dictionary，success:bool、digest:String、profile_digest:String、source_digest:String、files:Dictionary（路径到实际读取的 SHA-256）、scan_report:Dictionary、error:String；失败时 digest 为空。</tag>
+				<tag name="schema">return: 封闭 Dictionary，success:bool、digest:String、profile_digest:String、source_digest:String、files:Dictionary（路径到实际读取的 SHA-256）、directory_declaration:Dictionary（当前作者目录及表路径快照）、scan_report:Dictionary、error:String；失败时 digest 为空。</tag>
 				<tag name="since">12.0.0</tag>
 			</tags>
 		</member>

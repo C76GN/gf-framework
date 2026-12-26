@@ -54,7 +54,7 @@ var _fs: DirAccess = DirAccess.open("res://")
 ## [br]
 ## @param captured: 本次输入凭据。
 ## [br]
-## @schema captured: Dictionary，包含 success、files。
+## @schema captured: Dictionary，包含 success、files、directory_declaration。
 ## [br]
 ## @return: 冲突位置。空串表示可继续。
 func admit(profile: GFConfigPipelineProfile, captured: Dictionary) -> String:
@@ -65,37 +65,35 @@ func admit(profile: GFConfigPipelineProfile, captured: Dictionary) -> String:
 	):
 		return "profile"
 	_checked_paths.clear()
-	var files: Dictionary = GFVariantData.get_option_dictionary(captured, "files")
-	var stored_sources: Dictionary = {}
-	var invalid: String = _include_declaration(
-		profile,
-		files,
-		stored_sources,
-		false
-	)
+	var files: Dictionary = GFVariantData.as_dictionary(captured.get("files"))
+	var declaration: Dictionary = GFVariantData.as_dictionary(captured.get("directory_declaration"))
+	if (
+		declaration.is_empty()
+		or profile.generated_root != GFVariantData.get_option_string(declaration, "generated_root")
+		or profile.input_roots != GFVariantData.get_option_packed_string_array(declaration, "input_roots")
+		or profile.resource_path.get_slice("::", 0) != GFVariantData.get_option_string(declaration, "origin")
+	):
+		return "profile"
+	var invalid: String = _include_graph(declaration, files)
 	if not invalid.is_empty():
 		return invalid
-	var path: String = profile.resource_path
-	if not path.is_empty():
-		if not files.has(path):
-			return path
-		# 只绕过声明文件自身的缓存，避免递归重载改变正在使用的校验脚本。
-		var saved: GFConfigPipelineProfile = ResourceLoader.load(
-			path,
-			"",
-			ResourceLoader.CACHE_MODE_IGNORE
-		) as GFConfigPipelineProfile
-		if saved == null:
-			return path
-		invalid = _include_declaration(
-			saved,
-			files,
-			stored_sources,
-			true
-		)
-		if not invalid.is_empty():
-			return invalid
 	return admit_dependencies(PackedStringArray(files.keys()))
+
+
+## 返回本次捕获声明中的规范生成目录，供导出计划绑定权限。
+## [br]
+## @api framework_internal
+## [br]
+## @param captured: 本次输入凭据。
+## [br]
+## @schema captured: Dictionary with success and directory_declaration.
+## [br]
+## @return: 规范生成目录，凭据无效时为空。
+static func captured_root(captured: Dictionary) -> String:
+	if not GFVariantData.get_option_bool(captured, "success"):
+		return ""
+	var declaration: Dictionary = GFVariantData.as_dictionary(captured.get("directory_declaration"))
+	return _directory(GFVariantData.get_option_string(declaration, "generated_root"))
 
 
 ## 将本次实际使用的作者文件或编译器依赖纳入批次保护。依赖和任务可按任意顺序加入。
@@ -139,19 +137,78 @@ static func diagnostic(path: String) -> Dictionary:
 
 # --- 私有/辅助方法 ---
 
-## 每份声明只用自己的输入范围授权。不能从其他任务借用目录。
+## 当前和已存任务共用一套权限判断。只读已计入摘要的声明宿主，每个文件还原一次。
 ## [br]
 ## @api private
-func _include_declaration(
-	profile: GFConfigPipelineProfile,
-	files: Dictionary,
-	stored_sources: Dictionary,
-	from_disk: bool
-) -> String:
-	if profile.input_roots.is_empty():
+func _include_graph(declaration: Dictionary, files: Dictionary) -> String:
+	var scopes: Array[Dictionary] = [declaration]
+	var nested: Array[Dictionary] = declaration.nested
+	scopes.append_array(nested)
+	var live_count: int = scopes.size()
+	var stored: Dictionary = {}
+	var index: int = 0
+	while index < scopes.size():
+		var scope: Dictionary = scopes[index]
+		index += 1
+		var hosts: PackedStringArray = GFVariantData.get_option_packed_string_array(scope, "hosts")
+		var origin: String = GFVariantData.get_option_string(scope, "origin")
+		if not origin.is_empty():
+			var _added: bool = hosts.append(origin)
+		for path: String in hosts:
+			if stored.has(path):
+				continue
+			if not files.has(path):
+				return path
+			var saved: Dictionary = _read_host(path)
+			if saved.is_empty():
+				return path
+			stored[path] = saved
+			scopes.append(saved)
+			var children: Array[Dictionary] = saved.nested
+			scopes.append_array(children)
+	for position: int in scopes.size():
+		var entry: Dictionary = scopes[position]
+		var conflict: String = _include_declaration(
+			entry,
+			stored if position >= live_count else {}
+		)
+		if not conflict.is_empty():
+			return conflict
+	return ""
+
+
+## 读取自身时忽略缓存。外部声明沿文件边独立还原，避免重载使用中的校验脚本。
+## [br]
+## @api private
+static func _read_host(path: String) -> Dictionary:
+	var host: Resource = ResourceLoader.load(
+		path,
+		"",
+		ResourceLoader.CACHE_MODE_IGNORE
+	)
+	if host == null or host.resource_path != path:
+		return {}
+	var evidence: _EVIDENCE = _EVIDENCE.new(host, path)
+	# 已存声明也必须可完整表示，不能把无法编码的扩展字段当作空声明。
+	if evidence.hash_profile(
+		[],
+		{ "allow_floats": true }
+	).is_empty():
+		return {}
+	return evidence.get_directory_declaration()
+
+
+## 每份声明只用自己的输入范围授权。没有任务声明的独立宿主只保护旧表，不授予读取范围。
+## [br]
+## @api private
+func _include_declaration(scope: Dictionary, stored: Dictionary) -> String:
+	if not scope.has("input_roots"):
+		return admit_dependencies(GFVariantData.get_option_packed_string_array(scope, "sources"))
+	var inputs: PackedStringArray = GFVariantData.get_option_packed_string_array(scope, "input_roots")
+	if inputs.is_empty():
 		return "input_roots"
 	var roots: PackedStringArray = []
-	for value: String in profile.input_roots:
+	for value: String in inputs:
 		var root: String = _directory(value)
 		if root.is_empty():
 			return value if not value.is_empty() else "input_roots"
@@ -163,58 +220,48 @@ func _include_declaration(
 			if _contains(output, directory) or _contains(directory, output):
 				return root
 		_inputs[directory] = root
-	var output: String = _directory(profile.generated_root)
+	var output: String = _directory(GFVariantData.get_option_string(scope, "generated_root"))
 	if output.is_empty():
 		return "generated_root"
 	var conflict: String = _include_output(output)
 	if not conflict.is_empty():
 		return conflict
-	var evidence: _EVIDENCE = _EVIDENCE.new(profile)
-	for external: String in evidence.get_external_source_paths():
-		if stored_sources.has(external):
-			continue
-		if not files.has(external):
-			return external
-		var stored: GFConfigPipelineTableSource = ResourceLoader.load(
-			external,
-			"",
-			ResourceLoader.CACHE_MODE_IGNORE
-		) as GFConfigPipelineTableSource
-		if stored == null or stored.source_path.is_empty():
-			return external
-		# 外部来源自身就是磁盘声明。即使宿主是临时任务，旧表仍是受保护的输入。
-		conflict = admit_dependencies(PackedStringArray([stored.source_path]))
-		if not conflict.is_empty():
-			return conflict
-		stored_sources[external] = stored
-	var restored: bool = false
-	for index: int in profile.sources.size():
-		var source: GFConfigPipelineTableSource = profile.sources[index]
-		if source == null:
-			return "source_path"
-		if from_disk and stored_sources.has(source.resource_path):
-			# 仅在独立读取的磁盘任务中使用原始来源，当前任务仍按临时换源后的值执行。
-			source = stored_sources[source.resource_path]
-			profile.sources[index] = source
-			restored = true
-		if source.source_path.is_empty():
-			return "source_path"
-		if not _authorized(source.source_path, roots):
-			return source.source_path
-	if restored:
-		evidence = _EVIDENCE.new(profile)
-	for path: String in evidence.get_backing_paths():
-		if not files.has(path):
-			return path
-		if path == profile.resource_path or path.get_extension().to_lower() in [
-			"gd",
-			"gdc",
-			"cs",
-			"gdextension",
-		]:
-			continue
-		if not _authorized(path, roots):
-			return path
+	return _authorize_inputs(
+		scope,
+		roots,
+		stored
+	)
+
+
+## 原表和作者资源必须处在所属任务的输入范围内，已存任务只沿磁盘声明边取值。
+## [br]
+## @api private
+func _authorize_inputs(
+	scope: Dictionary,
+	roots: PackedStringArray,
+	stored: Dictionary
+) -> String:
+	var pending: Array[Dictionary] = [scope]
+	var visited: Dictionary = {}
+	var index: int = 0
+	while index < pending.size():
+		var entry: Dictionary = pending[index]
+		index += 1
+		for source: String in GFVariantData.get_option_packed_string_array(entry, "sources"):
+			if source.is_empty():
+				return "source_path"
+			if not _authorized(source, roots):
+				return source
+		for path: String in GFVariantData.get_option_packed_string_array(entry, "hosts"):
+			if visited.has(path):
+				continue
+			visited[path] = true
+			if not _authorized(path, roots):
+				return path
+			if stored.has(path):
+				var child: Dictionary = stored[path]
+				if not child.has("input_roots"):
+					pending.append(child)
 	return ""
 
 

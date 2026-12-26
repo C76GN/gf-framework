@@ -38,14 +38,20 @@ var _items: int = 0
 ## @api private
 var _declaration: Array[Dictionary] = []
 
+## 只读取磁盘宿主自身。外部节点由其文件单独作证，不沿缓存对象展开。
+## [br]
+## @api private
+var _host: String = ""
+
 
 # --- Godot 生命周期方法 ---
 
 ## 枚举传入的实际资源图，包含尚未写入 Profile 文件的引用。
 ## [br]
 ## @api private
-func _init(profile: GFConfigPipelineProfile) -> void:
-	_declaration = _capture(profile)
+func _init(root: Resource, host: String = "") -> void:
+	_host = host
+	_declaration = _capture(root)
 
 
 # --- 框架内部方法 ---
@@ -66,19 +72,56 @@ func get_backing_paths() -> PackedStringArray:
 	return result
 
 
-## 返回声明图可达的独立表来源路径，包含项目扩展的存储字段引用。
+## 收集扩展字段引用的原表。已存在编译收据的主表不再重复计费。
 ## [br]
 ## @api framework_internal
 ## [br]
-## @return: 按首次访问顺序排列的外部表来源文件。
-func get_external_source_paths() -> PackedStringArray:
-	var paths: PackedStringArray = []
+## @return: 当前声明中额外的原表路径。
+func get_extension_sources() -> PackedStringArray:
 	if _declaration.is_empty():
-		return paths
-	for node: Resource in _nodes:
-		if node is GFConfigPipelineTableSource and not node.is_built_in():
-			var _added: bool = paths.append(node.resource_path)
-	return paths
+		return []
+	var paths: Dictionary = {}
+	for index: int in _nodes.size():
+		if _nodes[index] is GFConfigPipelineTableSource:
+			var data: Dictionary = _declaration[index]["values"]
+			paths[GFVariantData.get_option_string(data, "source_path")] = true
+	var edges: Dictionary = _declaration[0].edges
+	var sources: Dictionary = GFVariantData.get_option_dictionary(edges, "sources")
+	for index: int in GFVariantData.get_option_array(sources, "items"):
+		if index >= 0:
+			var data: Dictionary = _declaration[index]["values"]
+			var _removed: bool = paths.erase(GFVariantData.get_option_string(data, "source_path"))
+	return PackedStringArray(paths.keys())
+
+
+## 将存储字段的资源边投影为只读目录凭据，不保留调用方的 Resource 引用。
+## [br]
+## @api framework_internal
+## [br]
+## @return: 每个任务的声明、表路径和外部作者文件。空字典表示无法完整取证。
+## [br]
+## @schema return: Dictionary with origin, hosts, sources, optional input_roots, generated_root and nested declarations.
+func get_directory_declaration() -> Dictionary:
+	if _declaration.is_empty():
+		return {}
+	# 目录投影单独限制引用边数，多个任务共享同一声明子图也不能无限展开。
+	_items = 0
+	var root: Dictionary = _scope(0)
+	var nested: Array[Dictionary] = []
+	for index: int in range(
+		1,
+		_nodes.size()
+	):
+		if _nodes[index] is GFConfigPipelineProfile and not _external(_nodes[index]):
+			var child: Dictionary = _scope(index)
+			child.make_read_only()
+			nested.append(child)
+	if _items > _MAX_ITEMS:
+		return {}
+	nested.make_read_only()
+	root["nested"] = nested
+	root.make_read_only()
+	return root
 
 
 ## 为已捕获声明和文件依赖生成完整的输入身份。
@@ -108,11 +151,80 @@ func hash_profile(dependencies: Array[Dictionary], limits: Dictionary) -> String
 
 # --- 私有/辅助方法 ---
 
+## 从任务或宿主沿已捕获的边收集作者输入。嵌套任务按自己的声明独立授权。
+## [br]
+## @api private
+func _scope(start: int) -> Dictionary:
+	var origin: String = GFVariantData.get_option_string(
+		_declaration[start],
+		"origin"
+	).get_slice("::", 0)
+	var result: Dictionary = { "origin": origin }
+	if _nodes[start] is GFConfigPipelineProfile:
+		var values: Dictionary = _declaration[start]["values"]
+		var roots: Array = Array(GFVariantData.get_option_packed_string_array(values, "input_roots"))
+		roots.make_read_only()
+		result["input_roots"] = roots
+		result["generated_root"] = GFVariantData.get_option_string(values, "generated_root")
+	var hosts: Dictionary = {}
+	var sources: Dictionary = {}
+	var indices: Array[int] = [start]
+	var seen: Dictionary = {}
+	var cursor: int = 0
+	while cursor < indices.size() and _items <= _MAX_ITEMS:
+		var index: int = indices[cursor]
+		cursor += 1
+		if index < 0 or seen.has(index):
+			continue
+		seen[index] = true
+		var node: Resource = _nodes[index]
+		if node is Script:
+			continue
+		var entry: Dictionary = _declaration[index]
+		var host: String = GFVariantData.get_option_string(entry, "origin").get_slice("::", 0)
+		if not host.is_empty() and host != origin:
+			hosts[host] = true
+		if _external(node):
+			continue
+		if node is GFConfigPipelineProfile and index != start:
+			continue
+		if node is GFConfigPipelineTableSource:
+			var data: Dictionary = entry["values"]
+			sources[GFVariantData.get_option_string(data, "source_path")] = true
+		var edges: Dictionary = entry.edges
+		for edge: Variant in edges.values():
+			if edge is Dictionary:
+				var links: Dictionary = edge
+				var children: Array[int] = links.items
+				_items += children.size()
+				indices.append_array(children)
+			else:
+				var child: int = edge
+				_items += 1
+				indices.append(child)
+	var files: Array = hosts.keys()
+	var paths: Array = sources.keys()
+	files.make_read_only()
+	paths.make_read_only()
+	result["hosts"] = files
+	result["sources"] = paths
+	return result
+
+
+## 已存宿主的外部依赖只能使用独立文件的证据。
+## [br]
+## @api private
+func _external(node: Resource) -> bool:
+	if _host.is_empty() or node.resource_path.is_empty():
+		return false
+	return node.resource_path.get_slice("::", 0) != _host
+
+
 ## 逐节点编码存储属性和引用边，遇到不可表示的数据或超限时丢弃整份声明。
 ## [br]
 ## @api private
-func _capture(profile: GFConfigPipelineProfile) -> Array[Dictionary]:
-	var _root: int = _id(profile)
+func _capture(root: Resource) -> Array[Dictionary]:
+	var _root: int = _id(root)
 	var nodes: Array[Dictionary] = []
 	while nodes.size() < _nodes.size() and _items <= _MAX_ITEMS:
 		var resource: Resource = _nodes[nodes.size()]
@@ -124,6 +236,10 @@ func _capture(profile: GFConfigPipelineProfile) -> Array[Dictionary]:
 			"values": data,
 			"edges": edges,
 		}
+		var skip_script: bool = not _host.is_empty() and resource is Script
+		if skip_script or _external(resource):
+			nodes.append(node)
+			continue
 		if resource is Script:
 			var script: Script = resource
 			if not script.has_source_code():

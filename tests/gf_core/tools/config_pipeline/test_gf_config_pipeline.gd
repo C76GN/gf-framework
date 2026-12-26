@@ -459,6 +459,217 @@ func test_declared_directories_protect_external_sources_outside_the_saved_task()
 		assert_true(_read_text(original).contains("Apple"))
 
 
+func test_declared_directories_restore_the_entire_borrowed_source_host() -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	assert_eq(
+		DirAccess.make_dir_recursive_absolute("user://gf-other"),
+		OK
+	)
+	for extension: String in ["tres", "res"]:
+		var tag: String = GFUuid.generate_v4()
+		var original: String = _write_text(
+			"user://gf-author/" + tag + ".json",
+			'[{"id":1,"name":"Pear"}]'
+		)
+		var prior: String = FileAccess.get_sha256(original)
+		var fresh: String = _write_text(
+			"user://gf-other/" + tag + ".json",
+			'[{"id":2,"name":"Apple"}]'
+		)
+		var host: String = _track_path("user://gf-other/" + tag + "." + extension)
+		var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+		source.table_name = &"items"
+		source.source_path = original
+		var saved_task: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+		saved_task.input_roots = ["user://gf-author", "user://gf-reserved"]
+		saved_task.generated_root = "user://gf-output"
+		saved_task.output_path = _track_path("user://gf-output/" + tag + ".json")
+		saved_task.sources = [source]
+		assert_eq(
+			ResourceSaver.save(saved_task, host),
+			OK
+		)
+		saved_task = ResourceLoader.load(host)
+		var borrowed: GFConfigPipelineTableSource = saved_task.sources[0]
+		borrowed.source_path = fresh
+		var task: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+		task.input_roots = ["user://gf-other"]
+		task.generated_root = "user://gf-output"
+		task.output_path = saved_task.output_path
+		task.sources = [borrowed]
+		var options: Dictionary = { "scan_filesystem": false }
+		assert_true(
+			GFVariantData.get_option_bool(
+				pipeline.export_profile(task, options),
+				"success"
+			)
+		)
+		assert_true(_read_text(task.output_path).contains("Apple"))
+		for root: String in ["user://gf-author", "user://gf-reserved"]:
+			task.generated_root = root
+			task.output_path = root.path_join(tag + ".json")
+			for preview: bool in [true, false]:
+				options["dry_run"] = preview
+				assert_false(
+					GFVariantData.get_option_bool(
+						pipeline.export_profile(task, options),
+						"success"
+					)
+				)
+				assert_eq(
+					FileAccess.get_sha256(original),
+					prior
+				)
+				assert_eq(borrowed.source_path, fresh)
+		var restored: GFConfigPipelineProfile = ResourceLoader.load(
+			host,
+			"",
+			ResourceLoader.CACHE_MODE_IGNORE
+		)
+		assert_eq(
+			restored.sources[0].source_path,
+			original
+		)
+		assert_true(
+			GFVariantData.get_option_bool(
+				pipeline.build_profile(restored),
+				"success"
+			)
+		)
+
+
+func test_declared_directories_authorize_extension_tables_and_pin_their_contents() -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+	assert_eq(
+		DirAccess.make_dir_recursive_absolute("user://gf-other"),
+		OK
+	)
+	for mode: String in [
+		"transient",
+		"embedded",
+		"external",
+	]:
+		var tag: String = GFUuid.generate_v4()
+		var original: String = _write_text(
+			"user://gf-author/" + tag + ".json",
+			'[{"id":1,"name":"Pear"}]'
+		)
+		var prior: String = FileAccess.get_sha256(original)
+		var primary: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+		primary.table_name = &"items"
+		primary.source_path = _write_text(
+			"user://gf-other/" + tag + ".json",
+			'[{"id":1,"name":"Pera"}]'
+		)
+		var reference: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+		reference.table_name = &"items"
+		if mode == "external":
+			reference.source_path = primary.source_path
+			var external: String = _track_path("user://gf-other/" + tag + "-source.tres")
+			assert_eq(
+				ResourceSaver.save(reference, external),
+				OK
+			)
+			reference = ResourceLoader.load(external)
+		reference.source_path = original
+		var adapter: Resource = Resource.new()
+		var links: Array[GFConfigPipelineTableSource] = [
+			null,
+			reference,
+			reference,
+		]
+		adapter.set_meta(&"references", links)
+		var task: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+		task.input_roots = ["user://gf-other"]
+		task.generated_root = "user://gf-author"
+		task.output_path = original
+		task.sources = [primary]
+		task.set_meta(&"extension", adapter)
+		if mode == "embedded":
+			var host: String = _track_path("user://gf-other/" + tag + ".tres")
+			assert_eq(
+				ResourceSaver.save(task, host),
+				OK
+			)
+			task = ResourceLoader.load(host)
+		var captured: Dictionary = helper.capture_inputs(task)
+		assert_true(GFVariantData.get_option_bool(captured, "success"))
+		var files: Dictionary = GFVariantData.get_option_dictionary(captured, "files")
+		assert_eq(
+			GFVariantData.get_option_string(files, original),
+			prior
+		)
+		var scan: Dictionary = GFVariantData.get_option_dictionary(captured, "scan_report")
+		var entries: int = GFVariantData.get_option_int(scan, "entry_count")
+		assert_eq(
+			entries,
+			files.size()
+		)
+		var limited: Dictionary = helper.capture_inputs(
+			task,
+			{ "max_freshness_entries": entries - 1 }
+		)
+		assert_false(GFVariantData.get_option_bool(limited, "success"))
+		var declaration: Dictionary = GFVariantData.as_dictionary(captured.get("directory_declaration"))
+		var paths: Array = declaration.sources
+		assert_true(declaration.is_read_only())
+		assert_true(paths.is_read_only())
+		assert_eq(
+			paths.size(),
+			2
+		)
+		var options: Dictionary = { "scan_filesystem": false }
+		for preview: bool in [true, false]:
+			options["dry_run"] = preview
+			assert_false(
+				GFVariantData.get_option_bool(
+					pipeline.export_profile(task, options),
+					"success"
+				)
+			)
+			assert_eq(
+				FileAccess.get_sha256(original),
+				prior
+			)
+		task.generated_root = "user://gf-output"
+		task.output_path = _track_path("user://gf-output/" + tag + ".json")
+		assert_false(
+			GFVariantData.get_option_bool(
+				pipeline.export_profile(task, options),
+				"success"
+			)
+		)
+		var _added: bool = task.input_roots.append("user://gf-author")
+		if mode == "embedded":
+			assert_eq(
+				ResourceSaver.save(task, task.resource_path),
+				OK
+			)
+		assert_true(
+			GFVariantData.get_option_bool(
+				pipeline.export_profile(task, options),
+				"success"
+			)
+		)
+		captured = helper.capture_inputs(task)
+		var _changed: String = _write_text(original, '[{"id":1,"name":"Fig"}]')
+		assert_ne(
+			GFVariantData.get_option_string(captured, "digest"),
+			GFVariantData.get_option_string(
+				helper.capture_inputs(task),
+				"digest"
+			)
+		)
+		options["expected_input_digest"] = GFVariantData.get_option_string(captured, "digest")
+		assert_false(
+			GFVariantData.get_option_bool(
+				pipeline.export_profile(task, options),
+				"success"
+			)
+		)
+
+
 func test_declared_directories_reject_aliases_unused_overlaps_and_undeclared_schema() -> void:
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()

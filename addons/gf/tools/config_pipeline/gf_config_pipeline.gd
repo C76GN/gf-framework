@@ -19,10 +19,10 @@ extends RefCounted
 ## @api private
 const _DIRECTORIES = preload("gf_config_export_directories.gd")
 
-## 本次批量导出的联合检查与预检凭据。
+## 所有自动导出的读写边界及跨任务预检凭据。
 ## [br]
 ## @api private
-const _BATCH = preload("gf_config_export_batch.gd")
+const _ADMISSION = preload("gf_config_export_admission.gd")
 
 ## 导出与后台交付共享的目标路径计划。
 ## [br]
@@ -555,7 +555,7 @@ func export_profiles(profiles: Array[GFConfigPipelineProfile], options: Dictiona
 	}
 	if profiles.is_empty():
 		return report
-	var batch: _BATCH = _BATCH.new()
+	var admission: _ADMISSION = _ADMISSION.new()
 	var pipelines: Array[GFConfigPipeline] = []
 	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
 	var jobs: Array[Dictionary] = []
@@ -575,7 +575,8 @@ func export_profiles(profiles: Array[GFConfigPipelineProfile], options: Dictiona
 		if digest.is_empty() or stale:
 			report.error = "stale_authoring_inputs"
 			return report
-		var conflict: String = batch.admit(profile, capture)
+		admission.task_index = index
+		var conflict: String = admission.admit(profile, capture)
 		if not conflict.is_empty():
 			GFDiagnosticMessage.set_field(
 				report,
@@ -596,26 +597,26 @@ func export_profiles(profiles: Array[GFConfigPipelineProfile], options: Dictiona
 		)
 	for index: int in profiles.size():
 		report.failed_index = index
-		batch.task_index = index
+		admission.task_index = index
 		var preview: Dictionary = pipelines[index]._run_profile_export(
 			profiles[index],
 			_make_dry_run_options(jobs[index]),
-			batch
+			admission
 		)
 		results.append(preview)
 		if not GFVariantData.get_option_bool(preview, "success"):
 			report.error = preview.get("error")
 			return report
-	batch.seal()
+	admission.seal()
 	if not GFVariantData.get_option_bool(options, "dry_run"):
 		results.clear()
 		for index: int in profiles.size():
 			report.failed_index = index
-			batch.task_index = index
+			admission.task_index = index
 			var exported: Dictionary = pipelines[index]._run_profile_export(
 				profiles[index],
 				jobs[index],
-				batch
+				admission
 			)
 			results.append(exported)
 			if not GFVariantData.get_option_bool(exported, "success"):
@@ -648,7 +649,7 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 	return _run_profile_export(
 		profile,
 		options,
-		null
+		_ADMISSION.new()
 	)
 
 
@@ -1189,16 +1190,16 @@ func generate_access(
 func _run_profile_export(
 	profile: GFConfigPipelineProfile,
 	options: Dictionary,
-	batch: _BATCH
+	admission: _ADMISSION
 ) -> Dictionary:
 	if profile != null:
-		var admission: GFConfigWorkBudget = _admit_profile_options(
+		var limits: GFConfigWorkBudget = _admit_profile_options(
 			profile,
 			options,
 			true
 		)
-		if not admission.is_ok():
-			var failure: Dictionary = _make_database_work_failure(admission)
+		if not limits.is_ok():
+			var failure: Dictionary = _make_database_work_failure(limits)
 			return _make_profile_export_result(
 				false,
 				failure,
@@ -1221,24 +1222,24 @@ func _run_profile_export(
 		return _export_targets(
 			profile,
 			options,
-			batch
+			admission
 		)
 	return _export_one(
 		profile,
 		options,
 		{},
 		{},
-		batch
+		admission
 	)
 
 
-## 固定实际采用的编译器。批次在预检时登记依赖，交付前复核同一目标。
+## 固定实际采用的编译器。所有入口在写入前登记活动依赖，跨任务交付还要复核预检凭据。
 ## [br]
 ## @api private
 func _prepare_export_plan(
 	profile: GFConfigPipelineProfile,
 	plan: Dictionary,
-	batch: _BATCH
+	admission: _ADMISSION
 ) -> Dictionary:
 	var compiler: GFConfigPipelineArtifactManifest = plan.compiler
 	var options: Dictionary = plan.options
@@ -1247,9 +1248,9 @@ func _prepare_export_plan(
 		profile,
 		options
 	)
-	if batch == null or not GFVariantData.get_option_bool(scan, "success"):
+	if not GFVariantData.get_option_bool(scan, "success"):
 		return scan
-	var conflict: String = batch.check_target(plan)
+	var conflict: String = admission.check_target(plan)
 	if not conflict.is_empty():
 		return { "success": false, "error": conflict }
 	return scan
@@ -3022,7 +3023,7 @@ func _export_one(
 	options: Dictionary,
 	prepared: Dictionary,
 	plan: Dictionary,
-	batch: _BATCH
+	admission: _ADMISSION
 ) -> Dictionary:
 	if profile == null:
 		return _make_profile_export_result(
@@ -3063,8 +3064,8 @@ func _export_one(
 		)
 	if plan.is_empty():
 		plan = resolve_export_consumer(profile, options)
-	if GFVariantData.get_option_bool(plan, "success"):
-		var conflict_path: String = _DIRECTORIES.new().admit(profile, input_capture)
+	if prepared.is_empty() and GFVariantData.get_option_bool(plan, "success"):
+		var conflict_path: String = admission.admit(profile, input_capture)
 		if not conflict_path.is_empty():
 			plan = { "success": false, "artifact": "destination" }
 			GFDiagnosticMessage.set_field(
@@ -3113,7 +3114,7 @@ func _export_one(
 		var compiler_scan: Dictionary = _prepare_export_plan(
 			profile,
 			plan,
-			batch
+			admission
 		)
 		if not GFVariantData.get_option_bool(compiler_scan, "success"):
 			return _make_profile_export_result(
@@ -3594,7 +3595,7 @@ func _export_one(
 func _export_targets(
 	profile: GFConfigPipelineProfile,
 	options: Dictionary,
-	batch: _BATCH
+	admission: _ADMISSION
 ) -> Dictionary:
 	var result: Dictionary = {
 		"success": false,
@@ -3667,9 +3668,15 @@ func _export_targets(
 		result.error = "stale_authoring_inputs"
 		return result
 	shared["expected_input_digest"] = digest
+	var conflict_path: String = admission.admit(profile, captured)
+	if not conflict_path.is_empty():
+		GFDiagnosticMessage.set_field(
+			result,
+			"error",
+			_DIRECTORIES.diagnostic(conflict_path)
+		)
+		return result
 	var plans: Dictionary = {}
-	var destinations: Array[String] = []
-	var global_classes: Dictionary = {}
 	for target_id: String in ids:
 		var selected: Dictionary = shared.merged(
 			{ "target": target_id },
@@ -3681,25 +3688,9 @@ func _export_targets(
 			result.error = consumer.get("error")
 			return result
 		var effective: Dictionary = consumer.options
-		var accessor_path: String = consumer.access_output_path
-		for code_name: String in consumer.global_classes:
-			if global_classes.has(code_name):
-				result.error = (
-					"duplicate_access_class_name: %s (%s, %s)"
-					% [
-						code_name,
-						global_classes[code_name],
-						target_id,
-					]
-				)
-				result.failed_target = target_id
-				return result
-			global_classes[code_name] = target_id
-		var paths: Array[String] = [consumer.output_path, accessor_path]
+		var paths: PackedStringArray = consumer.paths
 		var manifest_path: String = consumer.manifest_path
-		if _should_write_manifest(effective, manifest_path):
-			paths.append(manifest_path)
-		var conflict: Dictionary = _RECOVERY.conflict(PackedStringArray(paths))
+		var conflict: Dictionary = _RECOVERY.conflict(paths)
 		if not conflict.is_empty() and not is_export_preview(
 			effective,
 			GFVariantData.get_option_dictionary(consumer, "save_options"),
@@ -3709,18 +3700,11 @@ func _export_targets(
 			result.merge(conflict, true)
 			result.failed_target = target_id
 			return result
-		for path: String in paths:
-			if path.is_empty():
-				continue
-			if not _EXPORT_PATHS.reserve(destinations, path):
-				result.error = "duplicate_export_destination"
-				result.failed_target = target_id
-				return result
 		plans[target_id] = consumer
 		var scan: Dictionary = _prepare_export_plan(
 			profile,
 			consumer,
-			batch
+			admission
 		)
 		if not GFVariantData.get_option_bool(scan, "success"):
 			result.error = GFDiagnosticMessage.get_field(scan, "error")
@@ -3812,7 +3796,7 @@ func _export_targets(
 			effective,
 			built,
 			consumer,
-			batch
+			admission
 		)
 		var successful: bool = GFVariantData.get_option_bool(delivery, "success")
 		result.targets[target_id] = {

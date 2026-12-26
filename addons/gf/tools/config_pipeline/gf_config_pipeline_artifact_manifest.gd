@@ -125,6 +125,8 @@ const _COMPILER_STAGE_DEFINITIONS: Array[Dictionary] = [
 			"res://addons/gf/tools/config_pipeline/gf_config_resource_integrity.gd",
 			"res://addons/gf/tools/config_pipeline/gf_config_resource_uid.gd",
 			"res://addons/gf/tools/config_pipeline/gf_config_export_recovery.gd",
+			"res://addons/gf/tools/config_pipeline/gf_config_export_admission.gd",
+			"res://addons/gf/tools/config_pipeline/gf_config_export_directories.gd",
 			"res://addons/gf/tools/config_pipeline/gf_config_export_paths.gd",
 			"res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd",
 		],
@@ -413,7 +415,7 @@ func make_manifest(
 ## [br]
 ## @return 用于预览后提交及事务内复核的输入凭据。
 ## [br]
-## @schema return: 封闭 Dictionary，success:bool、digest:String、profile_digest:String、source_digest:String、files:Dictionary（路径到实际读取的 SHA-256）、scan_report:Dictionary、error:String；失败时 digest 为空。
+## @schema return: 封闭 Dictionary，success:bool、digest:String、profile_digest:String、source_digest:String、files:Dictionary（路径到实际读取的 SHA-256）、directory_declaration:Dictionary（当前作者目录及表路径快照）、scan_report:Dictionary、error:String；失败时 digest 为空。
 func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
 	var admission: GFConfigWorkBudget = GFConfigWorkBudget.new()
 	if profile == null or not admission.admit_value(
@@ -431,6 +433,7 @@ func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 			"digest": "",
 			"profile_digest": "",
 			"files": {},
+			"directory_declaration": {},
 			"source_digest": "",
 			"scan_report": {},
 			"error": "Profile 为空。",
@@ -475,6 +478,7 @@ func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 			files[entry.source_path] = entry.sha256
 	var message_report: Dictionary = {
 		"files": files,
+		"directory_declaration": evidence.get_directory_declaration() if success else {},
 		"success": success,
 		"digest": input_digest if success else "",
 		"profile_digest": profile_digest,
@@ -1083,8 +1087,12 @@ func _make_profile_resource_entries(
 ) -> Array[Dictionary]:
 	var entries: Array[Dictionary] = []
 	var pending_paths: PackedStringArray = evidence.get_backing_paths()
-	if not profile_path.strip_edges().is_empty() and FileAccess.file_exists(profile_path):
-		var _added: bool = pending_paths.append(profile_path)
+	# 项目扩展引用的原表也是作者输入，和声明宿主共用文件预算。主表保留独立编译收据。
+	for raw: String in evidence.get_extension_sources():
+		var _queued: bool = pending_paths.append(_normalize_output_path(raw))
+	var host: String = profile_path.get_slice("::", 0)
+	if not host.strip_edges().is_empty() and FileAccess.file_exists(host):
+		var _added: bool = pending_paths.append(host)
 	var visited_paths: Dictionary = {}
 	var pending_index: int = 0
 	while pending_index < pending_paths.size():
