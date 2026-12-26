@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFPointerGestureUtility" path="addons/gf/standard/input/runtime/gf_pointer_gesture_utility.gd" module="standard" extends="GFUtility" classDigest="0582a652489e92be7364fa97e836336cf5f222558da91cc8098a87ea93fe5ac6">
+<class name="GFPointerGestureUtility" path="addons/gf/standard/input/runtime/gf_pointer_gesture_utility.gd" module="standard" extends="GFUtility" classDigest="aefdb86f757294da165ef968c7721144a3df689eb8d9b7add9cbb9c8b929cb4d">
 	<description>GFPointerGestureUtility: 通用指针手势摘要工具。
 把鼠标、触摸和系统手势事件归一为平移、缩放和旋转摘要。
 工具只输出数据，不控制 Camera、Control、Node2D 或项目业务对象。</description>
@@ -94,7 +94,7 @@
 	<methods>
 		<member kind="method" name="handle_input_event">
 			<signature>func handle_input_event(event: InputEvent) -&gt; bool:</signature>
-			<description>处理一个输入事件。</description>
+			<description>处理一个输入事件。追踪开关决定新按下，已捕获的设备继续接收移动和结束事件。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">event: 输入事件。</tag>

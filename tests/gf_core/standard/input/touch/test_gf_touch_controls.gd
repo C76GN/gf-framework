@@ -281,6 +281,156 @@ func test_touch_controls_keep_the_owning_device_until_release_or_cancel() -> voi
 	stick.release()
 
 
+func test_touch_button_and_joystick_consume_emulated_pair_over_mouse_canvas() -> void:
+	var old_mouse: bool = Input.is_emulating_mouse_from_touch()
+	var old_touch: bool = Input.is_emulating_touch_from_mouse()
+	Input.emulate_mouse_from_touch = true
+	Input.emulate_touch_from_mouse = true
+	for front: String in [
+		"button",
+		"dual",
+		"stick",
+	]:
+		var canvas: GFSpatialCanvas2D = GFSpatialCanvas2D.new()
+		canvas.size = Vector2(300, 300)
+		var policy: GFSpatialCanvasInputPolicy = canvas.get_input_policy()
+		policy.touch_enabled = false
+		assert_true(canvas.set_input_policy(policy))
+		add_child(canvas)
+		assert_gt(
+			canvas.begin_placement(
+				&"tower",
+				Rect2(
+					0,
+					0,
+					2,
+					2
+				)
+			),
+			0
+		)
+		var operations: Array[String] = []
+		var _commit: int = canvas.placement_committed.connect(
+			func(_report: Dictionary) -> void:
+				operations.append("commit")
+		)
+		var _history: int = canvas.history_operation_requested.connect(
+			func(_operation: Dictionary) -> void:
+				operations.append("history")
+		)
+		var control: GFTouchControl2D
+		if front == "stick":
+			control = GFTouchJoystick.new()
+		else:
+			var button: GFTouchButton = GFTouchButton.new()
+			button.accept_mouse_input = front == "dual"
+			control = button
+		control.position = Vector2(100, 100)
+		add_child(control)
+		var pressed_signal: StringName = &"joystick_pressed" if front == "stick" else &"button_pressed"
+		var _press: int = control.connect(
+			pressed_signal,
+			func() -> void:
+				operations.append("press")
+		)
+		for pressed: bool in [true, false]:
+			await _dispatch_pointer(
+				_make_touch_event(
+					0,
+					pressed,
+					control.position
+				)
+			)
+		for pressed: bool in [true, false]:
+			await _dispatch_pointer(_make_mouse_button_event(pressed, control.position))
+		assert_eq(
+			operations,
+			["press", "press"]
+		)
+		for pressed: bool in [true, false]:
+			await _dispatch_pointer(
+				_make_mouse_button_event(
+					pressed,
+					Vector2(275, 275)
+				)
+			)
+		assert_eq(
+			operations,
+			[
+				"press",
+				"press",
+				"history",
+				"commit",
+			]
+		)
+		control.free()
+		canvas.free()
+	Input.emulate_touch_from_mouse = old_touch
+	Input.emulate_mouse_from_touch = old_mouse
+
+
+func test_unpaired_touch_emulation_releases_the_candidate_mouse_source() -> void:
+	var button: GFTouchButton = GFTouchButton.new()
+	add_child_autofree(button)
+	for canceled: bool in [true, false]:
+		button.accept_mouse_input = false
+		var touch: InputEventScreenTouch = _press_event(0, InputEvent.DEVICE_ID_EMULATION)
+		button._input(touch)
+		assert_true(button.is_pressed())
+		touch.pressed = false
+		touch.canceled = canceled
+		button._input(touch)
+		button.accept_mouse_input = true
+		button._input(_make_mouse_button_event(true, Vector2.ZERO))
+		assert_true(button.is_pressed())
+		button._input(_make_mouse_button_event(false, Vector2.ZERO))
+		assert_false(button.is_pressed())
+
+
+func test_mode_change_keeps_emulated_touch_until_matching_release() -> void:
+	InputMap.add_action(_TOUCH_BUTTON_ACTION)
+	var button: GFTouchButton = GFTouchButton.new()
+	button.action_name = _TOUCH_BUTTON_ACTION
+	button.position = Vector2(100, 100)
+	add_child_autofree(button)
+	watch_signals(button)
+	var old_touch: bool = Input.is_emulating_touch_from_mouse()
+	Input.emulate_touch_from_mouse = true
+	for next_mode: bool in [true, false]:
+		await _dispatch_pointer(_make_mouse_button_event(true, button.position))
+		assert_true(button.is_touch_active() == next_mode)
+		assert_true(Input.is_action_pressed(_TOUCH_BUTTON_ACTION))
+		button.accept_mouse_input = next_mode
+		assert_true(button.is_pressed())
+		await _dispatch_pointer(_make_mouse_button_event(false, button.position))
+		assert_false(button.is_pressed())
+		assert_false(Input.is_action_pressed(_TOUCH_BUTTON_ACTION))
+	assert_signal_emit_count(
+		button,
+		"button_released",
+		2
+	)
+	Input.emulate_touch_from_mouse = old_touch
+	button._input(_press_event(2))
+	assert_false(button.is_pressed())
+	button._input(
+		_make_touch_event(
+			2,
+			true,
+			button.position
+		)
+	)
+	assert_true(Input.is_action_pressed(_TOUCH_BUTTON_ACTION))
+	button.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	assert_false(Input.is_action_pressed(_TOUCH_BUTTON_ACTION))
+
+
+func _dispatch_pointer(event: InputEvent) -> void:
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+	await get_tree().process_frame
+
+
 func test_dual_input_button_keeps_real_touch_device_and_real_mouse() -> void:
 	var button: GFTouchButton = GFTouchButton.new()
 	button.accept_mouse_input = true
@@ -847,7 +997,7 @@ func test_touch_control_rejects_inactive_sentinel_capture() -> void:
 	)
 
 
-func test_touch_button_disabling_mouse_input_releases_active_mouse_press() -> void:
+func test_touch_button_disabling_mouse_input_keeps_current_press_until_matching_release() -> void:
 	var button: GFTouchButton = GFTouchButton.new()
 	button.accept_mouse_input = true
 	add_child_autofree(button)
@@ -862,11 +1012,15 @@ func test_touch_button_disabling_mouse_input_releases_active_mouse_press() -> vo
 	)
 
 	button.accept_mouse_input = false
+	release_event.device = press.device + 1
+	button._input(release_event)
+	assert_true(button.is_pressed())
+	release_event.device = press.device
 	button._input(release_event)
 
 	assert_false(
 		button.is_pressed(),
-		"停止接收 mouse 之前必须终结已取得的 mouse press。"
+		"原设备的真实抬起应终结鼠标交互。"
 	)
 	assert_signal_emit_count(
 		button,

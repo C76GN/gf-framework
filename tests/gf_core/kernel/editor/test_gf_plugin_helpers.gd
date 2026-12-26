@@ -2978,6 +2978,86 @@ func test_resource_path_editor_rejects_incompatible_cached_types_for_path_and_ui
 		)
 
 
+func test_resource_path_refresh_uses_current_native_type_even_with_a_stale_cache() -> void:
+	for valid: bool in [false, true]:
+		var path: String = "res://ai_analysis/path-native-%d.tres" % Time.get_ticks_usec()
+		var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+		var curve: Resource = Curve.new()
+		var texture: Resource = GradientTexture2D.new()
+		var previous: Resource = curve if valid else texture
+		var current: Resource = texture if valid else curve
+		assert_eq(
+			ResourceSaver.save(previous, path),
+			OK
+		)
+		var held: Resource = ResourceLoader.load(path)
+		assert_eq(
+			ResourceSaver.save(current, path),
+			OK
+		)
+		var id: int = ResourceUID.create_id()
+		assert_eq(
+			ResourceSaver.set_uid(path, id),
+			OK
+		)
+		if not ResourceUID.has_id(id):
+			ResourceUID.add_id(id, path)
+		var addresses: PackedStringArray = [path, ResourceUID.id_to_text(id)]
+		for address: String in addresses:
+			var entry: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+				address,
+				"Texture2D",
+				true
+			)
+			assert_eq(
+				GFVariantData.get_option_bool(entry, "valid"),
+				valid
+			)
+			assert_false(entry.has("source_sha256"))
+			await get_tree().process_frame
+			var status: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(
+				str(entry.path),
+				"Texture2D",
+				entry
+			)
+			assert_eq(
+				str(status.state),
+				str(entry.state)
+			)
+		assert_eq(
+			GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY.summarize_resource_paths(addresses, "Texture2D"),
+			{ "invalid_count": 0 if valid else 2, "unverified_count": 0 }
+		)
+		assert_same(
+			ResourceLoader.get_cached_ref(path),
+			held
+		)
+		ResourceUID.remove_id(id)
+		_remove_path_if_exists(path)
+
+
+func test_resource_path_generic_hint_allows_specialized_loaders_with_or_without_cache() -> void:
+	var kind: String = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_base_type_for_hint(GF_RESOURCE_PATH_HINT.RESOURCE_PATH, "")
+	assert_eq(kind, "Resource")
+	assert_eq(
+		GF_RESOURCE_PATH_EDITOR_PROPERTY.get_base_type_for_hint(PROPERTY_HINT_FILE, "*.gd,*.tres"),
+		kind
+	)
+	var filters: PackedStringArray = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_file_filters(kind)
+	for extension: String in ["gd", "gdshader"]:
+		assert_true(filters[0].split(" ; ")[0].split(", ").has("*." + extension))
+		_check_generic_resource_path(
+			kind,
+			extension,
+			false
+		)
+		_check_generic_resource_path(
+			kind,
+			extension,
+			true
+		)
+
+
 func test_resource_path_checks_are_scoped_to_address_type_and_exact_file_content() -> void:
 	var path: String = "res://ai_analysis/path-confirm-%d.tres" % Time.get_ticks_usec()
 	var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
@@ -3035,6 +3115,8 @@ func test_resource_path_checks_are_scoped_to_address_type_and_exact_file_content
 		"unverified_type"
 	)
 	ResourceUID.set_id(id, path)
+	var held: Resource = ResourceLoader.load(path)
+	assert_true(held is GFInputDeadzoneModifier)
 	assert_eq(
 		ResourceSaver.save(
 			GFNetworkContract.new(),
@@ -3057,13 +3139,25 @@ func test_resource_path_checks_are_scoped_to_address_type_and_exact_file_content
 		false
 	)
 	assert_true(GFVariantData.get_option_bool(entry, "valid"))
-	assert_false(ResourceLoader.has_cached(path))
+	status = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(
+		str(entry.path),
+		"GFNetworkContract",
+		entry
+	)
+	assert_eq(
+		str(status.state),
+		"ok"
+	)
+	assert_same(
+		ResourceLoader.get_cached_ref(path),
+		held
+	)
 	ResourceUID.remove_id(id)
 	_remove_path_if_exists(path)
 	_remove_path_if_exists(other)
 
 
-func test_resource_paths_defer_script_type_checks_and_verify_cached_and_loaded_instances() -> void:
+func test_resource_paths_defer_script_type_checks_until_explicit_verification() -> void:
 	var path: String = "res://ai_analysis/path-type-%d.tres" % Time.get_ticks_usec()
 	var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 	assert_eq(
@@ -3125,15 +3219,19 @@ func test_resource_paths_defer_script_type_checks_and_verify_cached_and_loaded_i
 	assert_true(cached is GFInputDeadzoneModifier)
 	assert_eq(
 		GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY.summarize_resource_paths(addresses, "GFInputModifier"),
-		{ "invalid_count": 1, "unverified_count": 0 }
+		{ "invalid_count": 1, "unverified_count": 2 }
 	)
 	assert_eq(
 		GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY.summarize_resource_paths(addresses, "GFNetworkContract"),
-		{ "invalid_count": 3, "unverified_count": 0 }
+		{ "invalid_count": 1, "unverified_count": 2 }
 	)
 	for address: String in [path, uid]:
 		for kind: String in ["Script", "GFNetworkContract"]:
-			var status: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(address, kind)
+			var status: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+				address,
+				kind,
+				true
+			)
 			assert_eq(
 				GFVariantData.get_option_string(status, "state"),
 				"missing_or_type_mismatch"
@@ -4828,6 +4926,70 @@ func _clear_test_project_settings() -> void:
 		var setting_name: String = GF_VARIANT_ACCESS.get_option_string(property_info, "name")
 		if setting_name.begins_with(_TEST_PROJECT_SETTING_PREFIX):
 			ProjectSettings.clear(setting_name)
+
+
+func _check_generic_resource_path(
+	kind: String,
+	extension: String,
+	use_uid: bool
+) -> void:
+	# 首次加载脚本后引擎可能自行保留缓存，路径和 UID 各用一份独立的冷启动文件。
+	var path: String = (
+		"res://ai_analysis/path-generic-%d.%s"
+		% [Time.get_ticks_usec(), extension]
+	)
+	var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var id: int = ResourceUID.create_id()
+	var uid: String = ResourceUID.id_to_text(id)
+	_write_text_file(
+		path,
+		"extends Resource\n" if extension == "gd" else "shader_type canvas_item;\n"
+	)
+	_write_text_file(
+		path + ".uid",
+		uid + "\n"
+	)
+	ResourceUID.add_id(id, path)
+	var address: String = uid if use_uid else path
+	var held: Resource
+	for warm: bool in [false, true]:
+		if warm:
+			held = GF_RESOURCE_PATH_EDITOR_PROPERTY.load_resource_from_path(path, kind)
+			assert_true(held is Script if extension == "gd" else held is Shader)
+		assert_eq(
+			ResourceLoader.has_cached(path),
+			warm
+		)
+		var entry: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+			address,
+			kind,
+			true
+		)
+		assert_eq(
+			str(entry.state),
+			"ok"
+		)
+		assert_eq(
+			str(entry.path),
+			uid
+		)
+		var status: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(
+			uid,
+			kind,
+			entry
+		)
+		assert_eq(
+			str(status.state),
+			"ok"
+		)
+		if warm:
+			assert_same(
+				GF_RESOURCE_PATH_EDITOR_PROPERTY.load_resource_from_path(address, kind),
+				held
+			)
+	ResourceUID.remove_id(id)
+	_remove_path_if_exists(path)
+	_remove_path_if_exists(path + ".uid")
 
 
 func _write_text_file(path: String, text: String) -> void:

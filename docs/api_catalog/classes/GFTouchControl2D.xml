@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFTouchControl2D" path="addons/gf/standard/input/touch/gf_touch_control_2d.gd" module="standard" extends="Node2D" classDigest="f8a9e087f7e0cd36d99da40a066afb77678a83fdbe1e156a3d6b241cfdedf5c7">
+<class name="GFTouchControl2D" path="addons/gf/standard/input/touch/gf_touch_control_2d.gd" module="standard" extends="Node2D" classDigest="ab17804a59c13129ed18d21636761a42b0a62b8a753575f8491050f01a5b66c3">
 	<description>GFTouchControl2D: 触屏 Node2D 控件共享底座。
 提供触点捕获、隐藏/离树/process mode 禁用释放、屏幕坐标到画布坐标转换和输入 handled 标记。
 具体按钮、摇杆、滑条或项目自定义触屏控件仍负责自己的形状、输出和业务无关配置。
@@ -47,6 +47,18 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">已捕获的设备编号，空闲时返回 -1。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="_route_pointer_echo">
+			<signature>func _route_pointer_echo( event: InputEvent, accepts_mouse: bool, hit: Callable ) -&gt; bool:</signature>
+			<description>在业务处理前拦截本控件已接纳来源的模拟副本。命中后按当前捕获继续消费副本。</description>
+			<tags>
+				<tag name="api">protected</tag>
+				<tag name="param">event: 视口输入事件。</tag>
+				<tag name="param">accepts_mouse: 本次交互是否直接接受鼠标。</tag>
+				<tag name="param">hit: 接收屏幕坐标并判断当前能否开始交互的回调。</tag>
+				<tag name="return">是模拟副本时返回 true，调用方不应再派发业务操作。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

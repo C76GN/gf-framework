@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "42dd92c258bc06fb0b595c58fa69e1574a98cabdebc558031cb9b511c1ba35bd",
+  "source_digest": "2cab5e518ef54efb98735cca4c3db713160aed8982cb63e2e111feffa64a48a8",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -63192,7 +63192,7 @@
           "kind": "func",
           "name": "handle_input_event",
           "signature": "func handle_input_event(event: InputEvent) -> bool",
-          "summary": "处理一个输入事件。",
+          "summary": "处理一个输入事件。追踪开关决定新按下，已捕获的设备继续接收移动和结束事件。",
           "visibility": "public"
         },
         {
@@ -63365,7 +63365,7 @@
           "kind": "func",
           "name": "handle_input_event",
           "signature": "func handle_input_event(event: InputEvent) -> bool",
-          "summary": "处理一个输入事件。",
+          "summary": "处理一个输入事件。追踪开关决定新按下，已捕获的设备继续接收移动和结束事件。",
           "visibility": "public"
         },
         {
@@ -88062,7 +88062,7 @@
           "kind": "func",
           "name": "get_input_policy",
           "signature": "func get_input_policy() -> GFSpatialCanvasInputPolicy",
-          "summary": "获取当前输入策略的隔离副本。",
+          "summary": "获取为下一次交互配置的输入策略副本。",
           "visibility": "public"
         },
         {
@@ -88077,6 +88077,13 @@
           "name": "handle_screen_input_event",
           "signature": "func handle_screen_input_event(event: InputEvent) -> InputDisposition",
           "summary": "处理一个使用 Viewport 屏幕坐标的输入事件。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "cancel_input_capture",
+          "signature": "func cancel_input_capture() -> void",
+          "summary": "显式取消当前指针交互，保留选择结果与放置预览。后续旧释放不会提交。",
           "visibility": "public"
         },
         {
@@ -98414,6 +98421,13 @@
           "signature": "func get_active_touch_device() -> int",
           "summary": "获取捕获的输入设备。模拟触摸可使用负编号，是否捕获请查询 is_touch_active()。",
           "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "_route_pointer_echo",
+          "signature": "func _route_pointer_echo( event: InputEvent, accepts_mouse: bool, hit: Callable ) -> bool",
+          "summary": "在业务处理前拦截本控件已接纳来源的模拟副本。命中后按当前捕获继续消费副本。",
+          "visibility": "protected"
         },
         {
           "kind": "func",

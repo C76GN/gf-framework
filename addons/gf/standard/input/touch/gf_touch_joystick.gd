@@ -332,6 +332,12 @@ func _input(event: InputEvent) -> void:
 		release()
 		return
 
+	if _route_pointer_echo(
+		event,
+		false,
+		_can_begin_at_screen_position
+	):
+		return
 	var screen_touch: InputEventScreenTouch = _INPUT_EVENT_TOOLS.get_screen_touch_event(event)
 	if screen_touch != null:
 		_handle_touch(screen_touch)
@@ -432,6 +438,8 @@ func _handle_touch(event: InputEventScreenTouch) -> void:
 			_mark_input_as_handled()
 		return
 	if event.pressed and event.long_press:
+		if _touch_matches(event):
+			_mark_input_as_handled()
 		return
 	var global_pos: Vector2 = _screen_to_global_position(event.position)
 	var local_pos: Vector2 = to_local(global_pos)
@@ -496,6 +504,18 @@ func _begin_touch(
 ## [br]
 ## @api private
 ## [br]
+func _can_begin_at_screen_position(screen_position: Vector2) -> bool:
+	if is_touch_active():
+		return false
+	return _can_begin_at(
+		to_local(_screen_to_global_position(screen_position)),
+		screen_position
+	)
+
+
+## 检查当前活动范围与摇杆起点。
+## [br]
+## @api private
 func _can_begin_at(local_pos: Vector2, screen_position: Vector2 = Vector2.ZERO) -> bool:
 	if use_active_region and not _is_screen_position_in_active_region(screen_position):
 		return false

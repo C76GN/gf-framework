@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFPointerActivityUtility" path="addons/gf/standard/input/runtime/gf_pointer_activity_utility.gd" module="standard" extends="GFUtility" classDigest="741a0e4e743786a05dcca2e217a9f39154aa6a26a109d4bf3813f12d6ab4ce81">
+<class name="GFPointerActivityUtility" path="addons/gf/standard/input/runtime/gf_pointer_activity_utility.gd" module="standard" extends="GFUtility" classDigest="cbb86bb5bac46f6f3bab675bdd189f3f07633c0eed2204d4e92f156fcf1a74b5">
 	<description>GFPointerActivityUtility: 通用指针活动状态工具。
 由项目在 _input(event) 中显式转发事件，工具只维护按下、移动、拖拽和空闲状态，
 不消费输入，也不绑定任何具体交互或业务对象。</description>
@@ -195,7 +195,7 @@
 	<methods>
 		<member kind="method" name="handle_input_event">
 			<signature>func handle_input_event(event: InputEvent) -&gt; bool:</signature>
-			<description>处理一个输入事件。</description>
+			<description>处理一个输入事件。追踪开关决定新按下，已捕获的设备继续接收移动和结束事件。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">event: 输入事件。</tag>

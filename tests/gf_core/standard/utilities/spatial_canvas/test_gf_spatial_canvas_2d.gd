@@ -2994,6 +2994,355 @@ func test_touch_placement_only_corrects_a_replayed_long_press_endpoint() -> void
 		)
 
 
+class BusinessCanvas extends GFSpatialCanvas2D:
+	var keys: Array[int] = []
+	var remaining: Array[int] = []
+
+
+	func _input(event: InputEvent) -> void:
+		if event is InputEventKey and event.is_pressed():
+			var key: InputEventKey = event
+			keys.append(key.keycode)
+
+
+	func _unhandled_input(event: InputEvent) -> void:
+		if event is InputEventKey and event.is_pressed():
+			var key: InputEventKey = event
+			remaining.append(key.keycode)
+
+
+class ParentPanel extends Control:
+	var replays: int = 0
+
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventScreenTouch:
+			var touch: InputEventScreenTouch = event
+			if touch.long_press and touch.pressed:
+				replays += 1
+
+
+func test_canvas_gui_watcher_preserves_subclass_callbacks_and_long_press_disposition() -> void:
+	var panel: ParentPanel = ParentPanel.new()
+	panel.size = Vector2(200, 200)
+	add_child_autofree(panel)
+	var canvas: BusinessCanvas = BusinessCanvas.new()
+	canvas.size = panel.size
+	panel.add_child(canvas)
+	var point: Vector2 = Vector2(100, 100)
+	var policy: GFSpatialCanvasInputPolicy = canvas.get_input_policy()
+	policy.touch_primary_behavior = GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.SELECT
+	var viewport: Viewport = canvas.get_viewport()
+	var expected: Array[int] = []
+	for consume: bool in [true, false]:
+		policy.consume_handled_events = consume
+		assert_true(canvas.set_input_policy(policy))
+		viewport.push_input(
+			_key_event(KEY_A),
+			true
+		)
+		var touch: InputEventScreenTouch = _touch_event(
+			0,
+			true,
+			point
+		)
+		viewport.push_input(touch, true)
+		viewport.push_input(
+			_key_event(KEY_B),
+			true
+		)
+		touch.long_press = true
+		viewport.push_input(touch, true)
+		assert_eq(
+			panel.replays,
+			0 if consume else 1
+		)
+		touch.pressed = false
+		viewport.push_input(touch, true)
+		viewport.push_input(
+			_key_event(KEY_C),
+			true
+		)
+		expected.append_array(
+			[
+				KEY_A,
+				KEY_B,
+				KEY_C,
+			]
+		)
+		assert_eq(canvas.keys, expected)
+		assert_eq(canvas.remaining, expected)
+	canvas.set_process_input(false)
+	canvas.set_process_unhandled_input(false)
+	viewport.push_input(
+		_touch_event(
+			0,
+			true,
+			point
+		),
+		true
+	)
+	assert_false(canvas.is_processing_input())
+	assert_false(canvas.is_processing_unhandled_input())
+	viewport.push_input(
+		_touch_event(
+			0,
+			false,
+			point
+		),
+		true
+	)
+
+
+func test_nested_canvas_consumes_pointer_pair_before_parent_can_commit() -> void:
+	var old_mouse: bool = Input.is_emulating_mouse_from_touch()
+	var old_touch: bool = Input.is_emulating_touch_from_mouse()
+	Input.emulate_mouse_from_touch = true
+	Input.emulate_touch_from_mouse = true
+	for source: String in ["touch", "mouse"]:
+		for mode: String in [
+			"dual",
+			"mouse_only",
+			"touch_only",
+			"miss",
+		]:
+			await _exercise_nested_pointer(source, mode)
+	Input.emulate_touch_from_mouse = old_touch
+	Input.emulate_mouse_from_touch = old_mouse
+
+
+func _exercise_nested_pointer(source: String, mode: String) -> void:
+	var parent: GFSpatialCanvas2D = GFSpatialCanvas2D.new()
+	parent.size = Vector2(300, 300)
+	var policy: GFSpatialCanvasInputPolicy = parent.get_input_policy()
+	policy.touch_primary_behavior = GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.SELECT
+	policy.touch_enabled = mode != "dual"
+	assert_true(parent.set_input_policy(policy))
+	add_child(parent)
+	var child: GFSpatialCanvas2D = GFSpatialCanvas2D.new()
+	child.size = Vector2(200, 200)
+	policy.touch_enabled = mode != "mouse_only"
+	if mode == "touch_only":
+		policy.pan_mouse_button = MOUSE_BUTTON_NONE
+		policy.selection_mouse_button = MOUSE_BUTTON_NONE
+	assert_true(child.set_input_policy(policy))
+	parent.add_child(child)
+	var shape: Rect2 = Rect2(
+		0,
+		0,
+		2,
+		2
+	)
+	assert_gt(
+		parent.begin_placement(&"parent", shape),
+		0
+	)
+	assert_gt(
+		child.begin_placement(&"child", shape),
+		0
+	)
+	var operations: Array[StringName] = []
+	for sender: GFSpatialCanvas2D in [parent, child]:
+		var name_id: StringName = &"parent" if sender == parent else &"child"
+		var _commit: int = sender.placement_committed.connect(
+			func(_report: Dictionary) -> void:
+				operations.append(name_id)
+		)
+		var _history: int = sender.history_operation_requested.connect(
+			func(_operation: Dictionary) -> void:
+				operations.append(name_id)
+		)
+	var point: Vector2 = Vector2(250, 100) if mode == "miss" else Vector2(100, 100)
+	for pressed: bool in [true, false]:
+		if source == "mouse":
+			await _dispatch_pointer(
+				_mouse_button_for_device(
+					MOUSE_BUTTON_LEFT,
+					point,
+					pressed,
+					4
+				)
+			)
+		else:
+			await _dispatch_pointer(
+				_touch_event_for_device(
+					0,
+					pressed,
+					point,
+					1
+				)
+			)
+	var expected: StringName = &"parent" if mode == "miss" else &"child"
+	assert_eq(
+		operations,
+		[expected, expected]
+	)
+	parent.free()
+
+
+func test_pending_policy_does_not_split_a_capture_or_change_its_disposition() -> void:
+	var canvas: GFSpatialCanvas2D = _make_canvas(Vector2(200, 200))
+	var policy: GFSpatialCanvasInputPolicy = canvas.get_input_policy()
+	policy.touch_primary_behavior = GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.SELECT
+	var point: Vector2 = Vector2(100, 100)
+	for consume: bool in [true, false]:
+		policy.touch_enabled = true
+		policy.consume_handled_events = consume
+		assert_true(canvas.set_input_policy(policy))
+		assert_gt(
+			canvas.begin_placement(
+				&"tower",
+				Rect2(
+					0,
+					0,
+					2,
+					2
+				)
+			),
+			0
+		)
+		var expected: int = GFSpatialCanvas2D.InputDisposition.CONSUMED if consume else GFSpatialCanvas2D.InputDisposition.HANDLED
+		var contact: InputEventScreenTouch = _touch_event(
+			0,
+			true,
+			point
+		)
+		assert_eq(
+			canvas.handle_input_event(contact),
+			expected
+		)
+		policy.touch_enabled = false
+		policy.consume_handled_events = not consume
+		assert_true(canvas.set_input_policy(policy))
+		assert_false(canvas.get_input_policy().touch_enabled)
+		assert_eq(
+			canvas.handle_input_event(
+				_touch_drag_event(
+					0,
+					Vector2(116, 100)
+				)
+			),
+			expected
+		)
+		contact.long_press = true
+		assert_eq(
+			canvas.handle_input_event(contact),
+			expected
+		)
+		contact.pressed = false
+		assert_eq(
+			canvas.handle_input_event(contact),
+			expected
+		)
+		assert_false(canvas.has_active_placement())
+		assert_eq(
+			canvas.handle_input_event(
+				_touch_event(
+					0,
+					true,
+					point
+				)
+			),
+			GFSpatialCanvas2D.InputDisposition.IGNORED
+		)
+
+
+func test_unpaired_emulation_does_not_swallow_the_next_independent_press() -> void:
+	var canvas: GFSpatialCanvas2D = _make_canvas(Vector2(200, 200))
+	var policy: GFSpatialCanvasInputPolicy = canvas.get_input_policy()
+	policy.touch_enabled = false
+	assert_true(canvas.set_input_policy(policy))
+	var point: Vector2 = Vector2(100, 100)
+	for abort: bool in [true, false]:
+		var emulated: InputEventMouseButton = _mouse_button_for_device(
+			MOUSE_BUTTON_LEFT,
+			point,
+			true,
+			InputEvent.DEVICE_ID_EMULATION
+		)
+		assert_eq(
+			canvas.handle_input_event(emulated),
+			GFSpatialCanvas2D.InputDisposition.CONSUMED
+		)
+		if abort:
+			canvas.cancel_input_capture()
+		else:
+			emulated.pressed = false
+			assert_eq(
+				canvas.handle_input_event(emulated),
+				GFSpatialCanvas2D.InputDisposition.CONSUMED
+			)
+		assert_eq(
+			canvas.handle_input_event(
+				_touch_event(
+					0,
+					true,
+					point
+				)
+			),
+			GFSpatialCanvas2D.InputDisposition.IGNORED
+		)
+	policy.touch_enabled = true
+	policy.consume_handled_events = false
+	assert_true(canvas.set_input_policy(policy))
+	for pressed: bool in [true, false]:
+		var echo: InputEventMouseButton = _mouse_button_for_device(
+			MOUSE_BUTTON_LEFT,
+			point,
+			pressed,
+			InputEvent.DEVICE_ID_EMULATION
+		)
+		assert_eq(
+			canvas.handle_input_event(echo),
+			GFSpatialCanvas2D.InputDisposition.HANDLED
+		)
+		assert_eq(
+			canvas.handle_input_event(
+				_touch_event(
+					0,
+					pressed,
+					point
+				)
+			),
+			GFSpatialCanvas2D.InputDisposition.HANDLED
+		)
+
+
+func test_emulated_press_only_reserves_a_hit_and_follows_it_outside_bounds() -> void:
+	var canvas: GFSpatialCanvas2D = _make_canvas(Vector2(200, 200))
+	var echo: InputEventMouseButton = _mouse_button_for_device(
+		MOUSE_BUTTON_LEFT,
+		Vector2(300, 100),
+		true,
+		InputEvent.DEVICE_ID_EMULATION
+	)
+	assert_eq(
+		canvas.handle_screen_input_event(echo),
+		GFSpatialCanvas2D.InputDisposition.IGNORED
+	)
+	echo.position = Vector2(100, 100)
+	assert_eq(
+		canvas.handle_screen_input_event(echo),
+		GFSpatialCanvas2D.InputDisposition.CONSUMED
+	)
+	assert_false(
+		GFVariantData.get_option_bool(
+			canvas.get_debug_snapshot(),
+			"input_active"
+		)
+	)
+	echo.pressed = false
+	echo.position.x = 300
+	assert_eq(
+		canvas.handle_screen_input_event(echo),
+		GFSpatialCanvas2D.InputDisposition.CONSUMED
+	)
+	assert_eq(
+		canvas.handle_screen_input_event(echo),
+		GFSpatialCanvas2D.InputDisposition.IGNORED
+	)
+
+
 class ScreenRoute extends Node:
 	var target: GFSpatialCanvas2D
 	var manual: bool
@@ -4348,7 +4697,7 @@ func test_active_physical_capture_excludes_system_gestures_until_release() -> vo
 	)
 
 
-func test_cancel_and_policy_replacement_release_entire_physical_capture() -> void:
+func test_cancel_releases_entire_physical_capture_after_policy_replacement() -> void:
 	var canvas: GFSpatialCanvas2D = _make_canvas()
 	_add_key_action(_CANCEL_ACTION, KEY_Q)
 	var policy: GFSpatialCanvasInputPolicy = GFSpatialCanvasInputPolicy.new()
@@ -4440,6 +4789,13 @@ func test_cancel_and_policy_replacement_release_entire_physical_capture() -> voi
 		GFSpatialCanvas2D.InputDisposition.CONSUMED
 	)
 	assert_true(canvas.set_input_policy(GFSpatialCanvasInputPolicy.new()))
+	assert_true(
+		GFVariantData.get_option_bool(
+			canvas.get_debug_snapshot(),
+			"input_active"
+		)
+	)
+	canvas.cancel_input_capture()
 	assert_false(
 		GFVariantData.get_option_bool(
 			canvas.get_debug_snapshot(),
@@ -4455,7 +4811,7 @@ func test_cancel_and_policy_replacement_release_entire_physical_capture() -> voi
 			)
 		),
 		GFSpatialCanvas2D.InputDisposition.IGNORED,
-		"成功替换策略必须原子释放旧 raw-touch 捕获。"
+		"显式取消必须释放旧 raw-touch 捕获。"
 	)
 
 

@@ -22,8 +22,18 @@ extends Node2D
 ## @api private
 const _TOUCH_CAPTURE = preload("res://addons/gf/standard/input/common/gf_touch_capture.gd")
 
+## 判别并跟踪同一操作的模拟事件。
+## [br]
+## @api private
+const _POINTER_EVENTS = preload("res://addons/gf/standard/input/common/gf_input_event_tools.gd")
+
 
 # --- 私有变量 ---
+
+## 记录已命中控件的模拟副本，避免在底层重新触发业务操作。
+## [br]
+## @api private
+var _echo: _POINTER_EVENTS.EchoCapture = _POINTER_EVENTS.EchoCapture.new()
 
 ## 从按下到释放期间由当前触点独占，释放后可重新捕获。
 ## [br]
@@ -39,17 +49,21 @@ func _notification(what: int) -> void:
 		return
 	if (
 		what == Node.NOTIFICATION_DISABLED
+		or what == NOTIFICATION_APPLICATION_FOCUS_OUT
+		or what == NOTIFICATION_APPLICATION_PAUSED
 		or (
 			what == CanvasItem.NOTIFICATION_VISIBILITY_CHANGED
 			and not is_visible_in_tree()
 		)
 	):
+		_echo.reset()
 		release()
 
 
 func _exit_tree() -> void:
 	if Engine.is_editor_hint():
 		return
+	_echo.reset()
 	release()
 
 
@@ -101,6 +115,41 @@ func get_active_touch_device() -> int:
 
 # --- 可重写钩子 / 虚方法 ---
 
+## 在业务处理前拦截本控件已接纳来源的模拟副本。命中后按当前捕获继续消费副本。
+## [br]
+## @api protected
+## [br]
+## @since unreleased
+## [br]
+## @param event: 视口输入事件。
+## [br]
+## @param accepts_mouse: 本次交互是否直接接受鼠标。
+## [br]
+## @param hit: 接收屏幕坐标并判断当前能否开始交互的回调。
+## [br]
+## @return 是模拟副本时返回 true，调用方不应再派发业务操作。
+func _route_pointer_echo(
+	event: InputEvent,
+	accepts_mouse: bool,
+	hit: Callable
+) -> bool:
+	if _touch_matches(event):
+		_echo.clear_pending()
+		return false
+	var echo: bool = _POINTER_EVENTS.is_pointer_echo(
+		event,
+		accepts_mouse,
+		true
+	)
+	if _echo.claims(
+		event,
+		hit if echo else Callable()
+	):
+		_mark_input_as_handled()
+		return true
+	return echo
+
+
 ## 只接受新的触摸按下。长按通知、取消和已持有捕获时的按下都不会重新捕获。
 ## [br]
 ## @api protected
@@ -120,6 +169,7 @@ func _try_capture_touch(event: InputEventScreenTouch) -> bool:
 		or event.is_canceled()
 	):
 		return false
+	_echo.capture_source(event)
 	_touch_capture = _TOUCH_CAPTURE.new(event)
 	return true
 
@@ -138,6 +188,7 @@ func _release_touch_capture(event: InputEvent = null) -> bool:
 		return false
 	if event != null and not _touch_matches(event):
 		return false
+	_echo.clear_pending()
 	_touch_capture = null
 	return true
 

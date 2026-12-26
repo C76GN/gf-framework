@@ -244,10 +244,15 @@ var _pointer_generation: int = 0
 ## @api private
 var _touch: _TOUCH_CAPTURE
 
+## 按下时锁定的鼠标来源，释放和重置时清空。
+## [br]
+## @api private
+var _mouse: _INPUT_EVENT_TOOLS.MouseCapture
+
 
 # --- 公共方法 ---
 
-## 处理一个输入事件。
+## 处理一个输入事件。追踪开关决定新按下，已捕获的设备继续接收移动和结束事件。
 ## [br]
 ## @api public
 ## [br]
@@ -257,31 +262,29 @@ var _touch: _TOUCH_CAPTURE
 func handle_input_event(event: InputEvent) -> bool:
 	if event == null:
 		return false
-	if _INPUT_EVENT_TOOLS.is_pointer_echo(
-		event,
-		track_mouse,
-		track_touch
-	):
-		return false
-	var mouse_button: InputEventMouseButton = _INPUT_EVENT_TOOLS.get_mouse_button_event(event)
-	if (
-		track_mouse
-		and mouse_button != null
-		and _touch == null
-	):
-		return _handle_mouse_button(mouse_button)
-	var mouse_motion: InputEventMouseMotion = _INPUT_EVENT_TOOLS.get_mouse_motion_event(event)
-	if (
-		track_mouse
-		and mouse_motion != null
-		and _touch == null
-	):
-		return _handle_mouse_motion(mouse_motion)
+	var owns_mouse: bool = _mouse != null and _mouse.owns(event)
+	var owns_contact: bool = _touch != null and _touch.owns(event)
+	if not owns_mouse and not owns_contact:
+		if _INPUT_EVENT_TOOLS.is_pointer_echo(
+			event,
+			track_mouse,
+			track_touch
+		):
+			return false
+	var accepts_touch: bool = track_touch or owns_contact
+	var accepts_mouse: bool = track_mouse if _mouse == null else owns_mouse
+	if _touch == null and accepts_mouse:
+		var mouse_button: InputEventMouseButton = _INPUT_EVENT_TOOLS.get_mouse_button_event(event)
+		if mouse_button != null:
+			return _handle_mouse_button(mouse_button)
+		var mouse_motion: InputEventMouseMotion = _INPUT_EVENT_TOOLS.get_mouse_motion_event(event)
+		if mouse_motion != null:
+			return _handle_mouse_motion(mouse_motion)
 	var screen_touch: InputEventScreenTouch = _INPUT_EVENT_TOOLS.get_screen_touch_event(event)
-	if track_touch and screen_touch != null:
+	if screen_touch != null and accepts_touch:
 		return _handle_screen_touch(screen_touch)
 	var screen_drag: InputEventScreenDrag = _INPUT_EVENT_TOOLS.get_screen_drag_event(event)
-	if track_touch and screen_drag != null:
+	if screen_drag != null and accepts_touch:
 		return _handle_screen_drag(screen_drag)
 	return false
 
@@ -308,6 +311,7 @@ func tick(delta: float) -> void:
 ## [br]
 ## @api public
 func reset_activity() -> void:
+	_mouse = null
 	_touch = null
 	_pointer_generation += 1
 	is_pointer_pressed = false
@@ -351,15 +355,19 @@ func get_debug_snapshot() -> Dictionary:
 ## @api private
 ## [br]
 func _handle_mouse_button(event: InputEventMouseButton) -> bool:
-	if event.button_index != mouse_button_index:
-		return false
 	if event.pressed:
+		if _mouse != null or event.button_index != mouse_button_index:
+			return false
+		_mouse = _INPUT_EVENT_TOOLS.MouseCapture.new(event)
 		_press_pointer(
 			0,
 			event.position,
 			event
 		)
 	else:
+		if _mouse == null or not _mouse.owns(event):
+			return false
+		_mouse = null
 		_release_pointer(
 			0,
 			event.position,

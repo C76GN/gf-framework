@@ -4,6 +4,8 @@
 
 Godot 可能先送达模拟事件，再送达原始事件。`GFPointerActivityUtility` 和 `GFPointerGestureUtility` 同时追踪触摸和鼠标时，按 `InputEvent.DEVICE_ID_EMULATION` 跳过模拟副本，保留真实设备编号。只追踪一种来源时，可继续通过另一种设备模拟该来源。例如 `track_touch = false` 的鼠标工具仍可使用触摸模拟鼠标。项目全局开关保持原值。
 
+`track_mouse`、`track_touch` 和 `mouse_button_index` 用于接纳新的按下。按住期间改变这些设置后，原设备和按键或触点编号仍能完成移动和释放，包括已接纳的模拟输入。要立即取消追踪，可调用 `reset_activity()` 或 `reset_gesture()`。
+
 手动转发给同时支持两种来源的组件时，要让原始事件也能到达组件。只转发模拟鼠标的项目应明确选择鼠标模式。
 
 ## 长按与首次按下

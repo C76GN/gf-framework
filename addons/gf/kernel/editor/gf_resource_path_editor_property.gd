@@ -313,8 +313,7 @@ static func get_base_type_for_hint(hint_type: int, hint_string: String) -> Strin
 ## @return 可直接赋给 FileDialog.filters 的过滤器列表。
 static func get_resource_file_filters(base_type: String) -> PackedStringArray:
 	var normalized_base_type: String = _normalize_base_type(base_type)
-	var native_base_type: String = _get_native_resource_base_type(normalized_base_type)
-	var extensions: PackedStringArray = ResourceLoader.get_recognized_extensions_for_type(native_base_type)
+	var extensions: PackedStringArray = ResourceLoader.get_recognized_extensions_for_type(_get_loader_hint(normalized_base_type))
 	var normalized_extensions: PackedStringArray = PackedStringArray()
 	for extension: String in extensions:
 		var normalized_extension: String = extension.strip_edges().trim_prefix(".").to_lower()
@@ -400,25 +399,14 @@ static func get_resource_path_status(
 	submitted: Dictionary = {}
 ) -> Dictionary:
 	var expected: String = _normalize_base_type(base_type)
+	var current: Dictionary = _inspect_path(path, expected)
 	var digest: String = _get_string_option(submitted, "source_sha256")
-	if (
-		digest.is_empty()
-		or path.strip_edges() != _get_string_option(submitted, "path")
-		or expected != _get_string_option(submitted, "base_type")
-	):
-		return _inspect_path(
-			path,
-			expected,
-			true
-		)
-	var current: Dictionary = _inspect_path(
-		path,
-		expected,
-		false
-	)
 	var resolved: String = _get_string_option(current, "resolved_path")
 	if (
-		_get_string_option(current, "state") == STATUS_UNVERIFIED
+		not digest.is_empty()
+		and _get_string_option(current, "state") in [STATUS_UNVERIFIED, _STATUS_OK]
+		and _get_string_option(current, "path") == _get_string_option(submitted, "path")
+		and expected == _get_string_option(submitted, "base_type")
 		and resolved == _get_string_option(submitted, "resolved_path")
 		and FileAccess.get_sha256(resolved.get_slice("::", 0)) == digest
 	):
@@ -445,11 +433,7 @@ static func validate_submission(
 	prefer_uid: bool
 ) -> Dictionary:
 	var expected: String = _normalize_base_type(base_type)
-	var status: Dictionary = _inspect_path(
-		path,
-		expected,
-		false
-	)
+	var status: Dictionary = _inspect_path(path, expected)
 	var state: String = _get_string_option(status, "state")
 	if state != _STATUS_OK and state != STATUS_UNVERIFIED:
 		return status
@@ -465,8 +449,8 @@ static func validate_submission(
 		resolved,
 		_STATUS_MISSING_OR_TYPE_MISMATCH if resource == null else _STATUS_OK
 	)
-	# 仅文件头无法判断的显式选择需要跨帧凭据，同名同大小的文件也可能被替换。
-	if state == STATUS_UNVERIFIED:
+	# 仅在静态检查不能重现加载结论时复核文件摘要，避免每次刷新都读取整份原生资源。
+	if state != _get_string_option(result, "state"):
 		result["base_type"] = expected
 		result["source_sha256"] = FileAccess.get_sha256(resolved.get_slice("::", 0))
 	return result
@@ -495,14 +479,10 @@ static func load_resource_from_path(path: String, base_type: String = DEFAULT_BA
 	)
 
 
-## 静态刷新可使用已有缓存。提交及已核验路径的复查以磁盘来源为准。
+## 静态刷新和显式提交都基于当前磁盘来源。旧缓存可能属于同一路径下已被替换的文件。
 ## [br]
 ## @api private
-static func _inspect_path(
-	path: String,
-	normalized_base_type: String,
-	use_cache: bool
-) -> Dictionary:
+static func _inspect_path(path: String, normalized_base_type: String) -> Dictionary:
 	var normalized_path: String = path.strip_edges()
 	if normalized_path.is_empty():
 		return _make_resource_path_status(
@@ -541,11 +521,7 @@ static func _inspect_path(
 				[normalized_path]
 			)
 		)
-	var state: String = _resource_type_state(
-		resolved_path,
-		normalized_base_type,
-		use_cache
-	)
+	var state: String = _resource_type_state(resolved_path, normalized_base_type)
 	return _type_status(
 		normalized_path,
 		resolved_path,
@@ -598,6 +574,14 @@ static func _type_status(
 	)
 
 
+## 文件筛选与加载使用相同提示。通用 Resource 必须允许 Script、Shader 等专用加载器参与。
+## [br]
+## @api private
+static func _get_loader_hint(base_type: String) -> String:
+	var native_type: String = _get_native_resource_base_type(base_type)
+	return "" if native_type == DEFAULT_BASE_TYPE else native_type
+
+
 ## 显式加载时按真实脚本继承关系核验。
 ## [br]
 ## @api private
@@ -608,7 +592,7 @@ static func _load_matching_resource(
 ) -> Resource:
 	var resource: Resource = ResourceLoader.load(
 		resolved_path,
-		_get_native_resource_base_type(normalized_base_type),
+		_get_loader_hint(normalized_base_type),
 		cache_mode
 	)
 	return resource if _matches_resource(resource, normalized_base_type) else null
@@ -616,23 +600,16 @@ static func _load_matching_resource(
 
 # --- 私有/辅助方法 ---
 
-## 仅读取已有缓存或原生文件头。文件头的父类关系无法证明实际对象具有更具体的类型。
+## 文件头的父类关系无法证明实际对象具有更具体的类型。
 ## [br]
 ## @api private
-static func _resource_type_state(
-	path: String,
-	base_type: String,
-	use_cache: bool
-) -> String:
+static func _resource_type_state(path: String, base_type: String) -> String:
 	if (
 		path.is_empty()
 		or not FileAccess.file_exists(path.get_slice("::", 0))
 		or not ResourceLoader.exists(path)
 	):
 		return _STATUS_MISSING_OR_TYPE_MISMATCH
-	var cached: Resource = ResourceLoader.get_cached_ref(path) if use_cache else null
-	if cached != null:
-		return _STATUS_OK if _matches_resource(cached, base_type) else _STATUS_MISSING_OR_TYPE_MISMATCH
 	if base_type == DEFAULT_BASE_TYPE:
 		return _STATUS_OK
 	if not _is_resource_class(base_type):

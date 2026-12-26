@@ -460,3 +460,111 @@ static func _can_store_event_property(value: Variant) -> bool:
 		or value_type == TYPE_VECTOR2
 		or value_type == TYPE_VECTOR2I
 	)
+
+
+# --- 内部类型 ---
+
+## 鼠标按下时记住实际设备和按键。配置变更只参与下一次按下。
+## [br]
+## @api framework_internal
+class MouseCapture extends RefCounted:
+	var _device: int
+	var _button: MouseButton
+
+
+	func _init(event: InputEventMouseButton) -> void:
+		_device = event.device
+		_button = event.button_index
+
+
+	func owns(event: InputEvent) -> bool:
+		if event.device != _device:
+			return false
+		if event is InputEventMouseButton:
+			var button: InputEventMouseButton = event
+			return button.button_index == _button
+		return event is InputEventMouseMotion
+
+
+## 同一次输入沿用首次命中的传播决定。双输入控件消费先到的副本，单输入控件
+## 若用副本完成捕获，则为紧随其后的同位置原始按下保留归属。后续按设备与按键或触点匹配。
+## [br]
+## @api framework_internal
+class EchoCapture extends RefCounted:
+	const _TOUCH = preload("res://addons/gf/standard/input/common/gf_touch_capture.gd")
+	var _mouse: MouseCapture
+	var _touch: _TOUCH
+	var _expect_mouse: bool = false
+	var _expect_touch: bool = false
+	var _position: Vector2
+
+
+	func reset() -> void:
+		_mouse = null
+		_touch = null
+		clear_pending()
+
+
+	func clear_pending() -> void:
+		_expect_mouse = false
+		_expect_touch = false
+
+
+	func capture_source(event: InputEvent) -> void:
+		if event.device != InputEvent.DEVICE_ID_EMULATION:
+			return
+		if event is InputEventMouseButton:
+			var button: InputEventMouseButton = event
+			_expect_touch = true
+			_position = button.position
+		elif event is InputEventScreenTouch:
+			var touch: InputEventScreenTouch = event
+			_expect_mouse = true
+			_position = touch.position
+
+
+	func claims(event: InputEvent, hit: Callable = Callable()) -> bool:
+		# 只与紧邻的原始事件配对，流中断、抬起或其他输入均使本次候选失效。
+		var expect_mouse: bool = _expect_mouse and event.device != InputEvent.DEVICE_ID_EMULATION
+		var expect_touch: bool = _expect_touch and event.device != InputEvent.DEVICE_ID_EMULATION
+		clear_pending()
+		if event is InputEventMouseButton:
+			var button: InputEventMouseButton = event
+			if button.pressed:
+				var paired: bool = (
+					expect_mouse
+					and button.button_index == MOUSE_BUTTON_LEFT
+					and button.position == _position
+				)
+				if _mouse != null and _mouse.owns(event):
+					_mouse = null
+				if paired or _hits(hit, button.position):
+					_mouse = MouseCapture.new(button)
+					return true
+				return false
+			if _mouse != null and _mouse.owns(button):
+				_mouse = null
+				return true
+		elif event is InputEventMouseMotion:
+			return _mouse != null and _mouse.owns(event)
+		elif event is InputEventScreenTouch:
+			var touch: InputEventScreenTouch = event
+			if touch.pressed and not touch.long_press:
+				var paired: bool = expect_touch and touch.position == _position
+				if _touch != null and _touch.owns(event):
+					_touch = null
+				if paired or _hits(hit, touch.position):
+					_touch = _TOUCH.new(touch)
+					return true
+				return false
+			if _touch != null and _touch.owns(touch):
+				if not touch.pressed:
+					_touch = null
+				return true
+		elif event is InputEventScreenDrag:
+			return _touch != null and _touch.owns(event)
+		return false
+
+
+	func _hits(hit: Callable, point: Vector2) -> bool:
+		return hit.is_valid() and hit.call(point) == true

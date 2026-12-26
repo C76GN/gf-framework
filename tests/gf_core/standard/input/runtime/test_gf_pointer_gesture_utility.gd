@@ -39,6 +39,52 @@ func test_pointer_gestures_choose_a_single_route_for_emulated_input() -> void:
 	)
 
 
+func test_gesture_uses_captured_sources_until_their_own_release() -> void:
+	var gestures: GFPointerGestureUtility = GFPointerGestureUtility.new()
+	watch_signals(gestures)
+	gestures.track_mouse = false
+	var touch: InputEventScreenTouch = InputEventScreenTouch.new()
+	touch.device = InputEvent.DEVICE_ID_EMULATION
+	touch.pressed = true
+	assert_true(gestures.handle_input_event(touch))
+	gestures.track_mouse = true
+	gestures.track_touch = false
+	var drag: InputEventScreenDrag = InputEventScreenDrag.new()
+	drag.device = touch.device
+	drag.position.x = 8
+	assert_true(gestures.handle_input_event(drag))
+	touch.pressed = false
+	assert_true(gestures.handle_input_event(touch))
+	assert_eq(
+		gestures.get_active_pointer_count(),
+		0
+	)
+	var mouse: InputEventMouseButton = _make_mouse_button_event(true, Vector2.ZERO)
+	mouse.device = InputEvent.DEVICE_ID_EMULATION
+	assert_true(gestures.handle_input_event(mouse))
+	gestures.track_mouse = false
+	gestures.track_touch = true
+	mouse.pressed = false
+	mouse.device = 7
+	assert_false(gestures.handle_input_event(mouse))
+	assert_eq(
+		gestures.get_active_pointer_count(),
+		1
+	)
+	mouse.device = InputEvent.DEVICE_ID_EMULATION
+	assert_true(gestures.handle_input_event(mouse))
+	assert_false(gestures.handle_input_event(mouse))
+	assert_eq(
+		gestures.get_active_pointer_count(),
+		0
+	)
+	assert_signal_emit_count(
+		gestures,
+		"gesture_ended",
+		2
+	)
+
+
 func test_foreign_touch_cannot_borrow_or_replace_an_active_capture() -> void:
 	var utility: Object = _make_utility()
 	var primary: InputEventScreenTouch = InputEventScreenTouch.new()
