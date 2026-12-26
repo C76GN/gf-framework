@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "d01d4c7fd4b23119898804971cb429b46af1a51f2600c9b79e385f3d9c248777",
+  "source_digest": "73ed184ff21041117f9b662ac3688fb270fa20504982bd7118a75c6af4605d55",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -20078,6 +20078,13 @@
         },
         {
           "kind": "func",
+          "name": "export_profiles",
+          "signature": "func export_profiles(profiles: Array[GFConfigPipelineProfile], options: Dictionary = {}) -> Dictionary",
+          "summary": "批量导出任务。在首次写入前统一核验各任务的当前与已保存目录、输入凭据及产物路径。各任务仍按原有文件事务依次交付。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "export_profile",
           "signature": "func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary",
           "summary": "只在 Profile 的专属生成目录中写入所选产物。dry_run 只预检本次文件写入，多目标导出使用同一份作者输入。",
@@ -20543,6 +20550,13 @@
           "name": "version",
           "signature": "var version: String = \"\"",
           "summary": "写入数据库资源的版本字符串。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "input_roots",
+          "signature": "var input_roots: PackedStringArray = []",
+          "summary": "自动导表可读取的作者数据目录。声明所有原表、外置 Schema 和其他数据资源所在的 res:// 或 user:// 子目录。各项均须与生成目录互斥。",
           "visibility": "public"
         },
         {

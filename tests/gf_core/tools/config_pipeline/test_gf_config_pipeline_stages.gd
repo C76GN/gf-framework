@@ -23,6 +23,7 @@ var _temporary_paths: Array[String] = []
 # --- Godot 生命周期方法 ---
 
 func before_each() -> void:
+	var _author_dir: Error = DirAccess.make_dir_recursive_absolute("user://gf-author")
 	_temporary_paths.clear()
 
 
@@ -164,6 +165,7 @@ func test_pipeline_descriptors_and_freshness_fingerprint_share_stage_contracts()
 	)
 
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.input_roots = ["user://gf-author"]
 	profile.generated_root = "user://gf-output"
 	var manifest: Dictionary = GFConfigPipelineArtifactManifest.new().make_manifest("", profile)
 	var fingerprint: Dictionary = GFVariantData.get_option_dictionary(manifest, "compiler_fingerprint")
@@ -191,10 +193,11 @@ func test_pipeline_descriptors_and_freshness_fingerprint_share_stage_contracts()
 
 func test_custom_stage_implementation_is_recorded_in_export_fingerprint() -> void:
 	var source_path: String = _write_text(
-		"user://gf_config_pipeline_custom_stage_%d.csv" % Time.get_ticks_usec(),
+		"user://gf-author/gf_config_pipeline_custom_stage_%d.csv" % Time.get_ticks_usec(),
 		"id,name,power\n1,Potion,2.5\n"
 	)
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.input_roots = ["user://gf-author"]
 	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"custom_stage"
 	profile.database_id = &"main"
@@ -250,6 +253,7 @@ func test_compiler_fingerprint_tracks_declared_stage_dependencies() -> void:
 	var manifest_helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
 	manifest_helper.configure_compiler_stages(pipeline.get_stage_descriptors())
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.input_roots = ["user://gf-author"]
 	profile.generated_root = "user://gf-output"
 	var first_manifest: Dictionary = manifest_helper.make_manifest("", profile)
 	var _rewritten_dependency: String = _write_text(dependency_path, "extends RefCounted\nconst SEMANTIC_VALUE := 2\n")
@@ -287,7 +291,7 @@ func test_compiler_fingerprint_tracks_declared_stage_dependencies() -> void:
 
 func test_reader_stage_enforces_source_budget_before_returning_payload() -> void:
 	var source_path: String = _write_text(
-		"user://gf_config_pipeline_reader_stage_%d.csv" % Time.get_ticks_usec(),
+		"user://gf-author/gf_config_pipeline_reader_stage_%d.csv" % Time.get_ticks_usec(),
 		"id,name\n1,Potion\n"
 	)
 	var source: GFConfigPipelineTableSource = _make_source(source_path)
@@ -342,7 +346,7 @@ func test_reader_stage_enforces_source_budget_before_returning_payload() -> void
 
 func test_layout_stage_decodes_reader_payload_and_preserves_source_locations() -> void:
 	var source_path: String = _write_text(
-		"user://gf_config_pipeline_layout_stage_%d.csv" % Time.get_ticks_usec(),
+		"user://gf-author/gf_config_pipeline_layout_stage_%d.csv" % Time.get_ticks_usec(),
 		"id,name\n1,Potion\n"
 	)
 	var source: GFConfigPipelineTableSource = _make_source(source_path)
@@ -386,7 +390,7 @@ func test_layout_stage_decodes_reader_payload_and_preserves_source_locations() -
 ## 直接调用 Layout 时，循环或超额解析覆盖必须在深复制前由原共享预算拒绝。
 func test_layout_stage_admits_parse_overrides_before_copying() -> void:
 	var source_path: String = _write_text(
-		"user://gf_config_pipeline_layout_options_%d.csv" % Time.get_ticks_usec(),
+		"user://gf-author/gf_config_pipeline_layout_options_%d.csv" % Time.get_ticks_usec(),
 		"id,name\n1,Potion\n"
 	)
 	var source: GFConfigPipelineTableSource = _make_source(source_path)
@@ -448,7 +452,7 @@ func test_strict_xlsx_checks_value_elements_instead_of_text_segments() -> void:
 		sheet += '<row r="2"><c r="A2">%s</c></row><row r="3"><c r="A3"><v>7</v></c></row></sheetData></worksheet>' % content
 		var source: GFConfigPipelineTableSource = _make_source(
 			_write_xlsx_budget_fixture(
-				"user://gf_config_pipeline_value_%d.xlsx" % Time.get_ticks_usec(),
+				"user://gf-author/gf_config_pipeline_value_%d.xlsx" % Time.get_ticks_usec(),
 				sheet
 			)
 		)
@@ -495,7 +499,7 @@ func test_strict_xlsx_checks_value_elements_instead_of_text_segments() -> void:
 
 func test_xlsx_layout_xml_depth_counts_document_root_as_zero() -> void:
 	var source_path: String = _write_xlsx_budget_fixture(
-		"user://gf_config_pipeline_xlsx_depth_%d.xlsx" % Time.get_ticks_usec(),
+		"user://gf-author/gf_config_pipeline_xlsx_depth_%d.xlsx" % Time.get_ticks_usec(),
 		"<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData><row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>name</t></is></c></row><row r=\"2\"><c r=\"A2\" t=\"inlineStr\"><is><t>Cat</t></is></c></row></sheetData></worksheet>"
 	)
 	var source: GFConfigPipelineTableSource = _make_source(source_path)
@@ -538,7 +542,7 @@ func test_xlsx_layout_input_budget_counts_resolved_cells_before_trim_or_overwrit
 	worksheet += "<c r=\"A2\" t=\"s\"><v>2</v></c></row><row r=\"3\"><c r=\"A3\" t=\"s\"><v>1</v></c></row></sheetData></worksheet>"
 	var shared_strings: String = "<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><si><t>name</t></si><si><t>%s</t></si><si><t>Cat</t></si></sst>" % repeated_text
 	var source_path: String = _write_xlsx_budget_fixture(
-		"user://gf_config_pipeline_xlsx_input_%d.xlsx" % Time.get_ticks_usec(),
+		"user://gf-author/gf_config_pipeline_xlsx_input_%d.xlsx" % Time.get_ticks_usec(),
 		worksheet,
 		shared_strings
 	)
@@ -598,7 +602,7 @@ func test_xlsx_layout_input_budget_counts_resolved_cells_before_trim_or_overwrit
 
 func test_validation_stage_compiles_layout_result_into_typed_table_ir() -> void:
 	var source_path: String = _write_text(
-		"user://gf_config_pipeline_validation_stage_%d.csv" % Time.get_ticks_usec(),
+		"user://gf-author/gf_config_pipeline_validation_stage_%d.csv" % Time.get_ticks_usec(),
 		"id,name,power\n1,Potion,2.5\n"
 	)
 	var source: GFConfigPipelineTableSource = _make_source(
@@ -656,7 +660,7 @@ func test_validation_stage_compiles_layout_result_into_typed_table_ir() -> void:
 ## 直接调用 Validation 时先准入解析覆盖，循环或超额失败不产生 IR，也不改原布局。
 func test_validation_stage_admits_parse_overrides_before_copying() -> void:
 	var source_path: String = _write_text(
-		"user://gf_config_pipeline_validation_options_%d.csv" % Time.get_ticks_usec(),
+		"user://gf-author/gf_config_pipeline_validation_options_%d.csv" % Time.get_ticks_usec(),
 		"id,name,power\n1,Potion,2.5\n"
 	)
 	var source: GFConfigPipelineTableSource = _make_source(
@@ -834,12 +838,13 @@ func test_commit_stage_rejects_canonical_duplicate_targets() -> void:
 
 func test_export_rolls_back_when_source_changes_after_compilation() -> void:
 	var source_path: String = _write_text(
-		"user://gf_config_pipeline_receipt_source_%d.csv" % Time.get_ticks_usec(),
+		"user://gf-author/gf_config_pipeline_receipt_source_%d.csv" % Time.get_ticks_usec(),
 		"id,name,power\n1,Potion,2.5\n"
 	)
 	var output_path: String = _track_path("user://gf-output/gf_config_pipeline_receipt_database_%d.json" % Time.get_ticks_usec())
 	var manifest_path: String = _track_path("user://gf-output/gf_config_pipeline_receipt_manifest_%d.json" % Time.get_ticks_usec())
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.input_roots = ["user://gf-author"]
 	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"source_receipt"
 	profile.database_id = &"main"
@@ -972,7 +977,7 @@ func test_target_json_export_enforces_cycle_depth_node_and_byte_budgets() -> voi
 
 func test_pipeline_build_result_exposes_the_ir_used_by_target_stage() -> void:
 	var source_path: String = _write_text(
-		"user://gf_config_pipeline_ir_result_%d.csv" % Time.get_ticks_usec(),
+		"user://gf-author/gf_config_pipeline_ir_result_%d.csv" % Time.get_ticks_usec(),
 		"id,name,power\n1,Potion,2.5\n"
 	)
 	var source: GFConfigPipelineTableSource = _make_source(
@@ -1860,8 +1865,9 @@ func test_in_memory_profile_retains_null_declarations_and_rejects_current_schema
 
 
 func _setup_consumer_profile(profile: GFConfigPipelineProfile, ids: Array) -> void:
+	profile.input_roots = ["user://gf-author"]
 	profile.generated_root = "user://gf-output"
-	var prefix: String = "user://consumer-stage-" + GFUuid.generate_v4()
+	var prefix: String = "user://gf-author/consumer-stage-" + GFUuid.generate_v4()
 	profile.sources = [
 		_make_source(
 			_write_text(

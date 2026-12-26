@@ -248,7 +248,8 @@ func _run_recovery_refresh(
 	var context: GFEditorToolContext = GFEditorToolContext.from_plugin(self)
 	var dock: _CONFIG_DOCK_SCRIPT = _find_config_dock(workspace)
 	var session: Session = dock.get("_session")
-	var source_path: String = "user://refresh.csv"
+	var _author_dir: Error = DirAccess.make_dir_recursive_absolute("user://author")
+	var source_path: String = "user://author/refresh.csv"
 	var csv: FileAccess = FileAccess.open(source_path, FileAccess.WRITE)
 	var _saved: bool = csv.store_string("id:int!,name:string\n1,Sword\n")
 	csv.close()
@@ -259,6 +260,7 @@ func _run_recovery_refresh(
 	)
 	var profile: GFConfigPipelineProfile = preload("res://tests/gf_core/tools/config_pipeline/fixtures/project_export_profile.gd").new()
 	profile.sources = preset.sources
+	profile.input_roots = preset.input_roots.duplicate()
 	profile.generated_root = preset.generated_root
 	profile.output_path = "user://refresh-out/items.json"
 	var path: String = "user://refresh-profile.tres"
@@ -484,10 +486,10 @@ func _check_property_labels(dock: _CONFIG_DOCK_SCRIPT) -> bool:
 				count += 1
 	var path: GFEditorValueField = dock._source_form.get_node_or_null("SourcePath")
 	return _check(
-		count == 19
+		count == 20
 		and path != null
 		and path.label_text == GFEditorText.text("config_pipeline.profile.source_path"),
-		"The 12 profile and 7 source fields must display catalog labels."
+		"The 13 profile and 7 source fields must display catalog labels."
 	)
 
 
@@ -925,8 +927,8 @@ func _check(condition: bool, message: String) -> bool:
 
 func _check_cleared_targets(dock: _CONFIG_DOCK_SCRIPT, with_baseline: bool) -> bool:
 	var folder: String = "user://selection-" + str(with_baseline)
-	var _made: Error = DirAccess.make_dir_recursive_absolute(folder)
-	var path: String = folder.path_join("items.csv")
+	var _made: Error = DirAccess.make_dir_recursive_absolute(folder.path_join("source"))
+	var path: String = folder.path_join("source/items.csv")
 	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
 	var _stored: bool = file.store_string("id:int!,name:string\n1,Potion\n")
 	file.close()
@@ -1055,6 +1057,7 @@ func _check_resource_uid(profile: GFConfigPipelineProfile, extension: String) ->
 	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
 	var isolated: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
 	isolated.generated_root = "res://generated/uid-regression"
+	isolated.input_roots = profile.input_roots.duplicate()
 	isolated.sources = profile.sources
 	var target: GFConfigPipelineConsumerTarget = profile.consumer_targets[0].duplicate_target()
 	target.output_path = "res://generated/uid-regression/database." + extension
@@ -1173,7 +1176,7 @@ func _check_resource_uid(profile: GFConfigPipelineProfile, extension: String) ->
 
 func _check_discovered_export(dock: _CONFIG_DOCK_SCRIPT) -> bool:
 	var session: RefCounted = dock.get("_session")
-	var source: String = "user://selection-false/items.csv"
+	var source: String = "user://selection-false/source/items.csv"
 	session.call(
 		"create_profile",
 		source,

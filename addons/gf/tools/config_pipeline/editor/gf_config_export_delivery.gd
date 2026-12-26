@@ -130,6 +130,8 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 		owner = _profile.create_pipeline()._commit_stage
 	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
 	var captured: Dictionary = helper.capture_inputs(_profile, _options)
+	if not preload("../gf_config_export_directories.gd").new().admit(_profile, captured).is_empty():
+		return
 	_digest = GFVariantData.get_option_string(captured, "digest")
 	var limits: Dictionary = {}
 	for key: String in [
@@ -175,11 +177,6 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 		if not GFVariantData.get_option_bool(plan, "success"):
 			return
 		_generated_root = plan.generated_root
-		if not _EXPORT_PATHS.conflicting_input(
-			_generated_root,
-			GFVariantData.get_option_dictionary(captured, "files")
-		).is_empty():
-			return
 		var database_path: String = plan.output_path
 		var database_options: Dictionary = plan.save_options
 		var access_path: String = plan.access_output_path

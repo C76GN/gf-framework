@@ -141,23 +141,16 @@ static func resolve(
 				output_path,
 				access_output_path
 			)
-		var key: String = ProjectSettings.globalize_path(path).replace("\\", "/").simplify_path().to_lower()
-		for other: String in used:
-			if (
-				key == other
-				or key.begins_with(other + "/")
-				or other.begins_with(key + "/")
-			):
-				return _make_output_path_plan_failure(
-					"destination",
-					path,
-					manifest_path,
-					"duplicate_export_destination",
-					effective_options,
-					output_path,
-					access_output_path
-				)
-		used.append(key)
+		if not reserve(used, path):
+			return _make_output_path_plan_failure(
+				"destination",
+				path,
+				manifest_path,
+				"duplicate_export_destination",
+				effective_options,
+				output_path,
+				access_output_path
+			)
 	return {
 		"generated_root": root,
 		"paths": paths,
@@ -202,26 +195,26 @@ static func accepts_destination(root: String, path: String) -> bool:
 	)
 
 
-## 作者输入与生成目录隔离，包含已捕获的外部依赖。
+## 在单目标、多目标和跨任务规划中统一拒绝重复产物及文件与父目录冲突。
 ## [br]
 ## @api framework_internal
 ## [br]
-## @param root: 规范生成目录。
+## @param used: 已占用的规范路径，成功时加入本路径。
 ## [br]
-## @param inputs: 已固定的输入文件与摘要。
+## @param path: 当前产物路径。
 ## [br]
-## @schema inputs: Dictionary mapping authoring paths to digests.
-## [br]
-## @return: 首个冲突的输入路径，没有冲突时为空。
-static func conflicting_input(root: String, inputs: Dictionary) -> String:
-	var directory: String = ProjectSettings.globalize_path(root).replace("\\", "/").simplify_path().to_lower()
-	for path: String in inputs:
-		if path.is_empty():
-			continue
-		var source: String = ProjectSettings.globalize_path(path).replace("\\", "/").simplify_path().to_lower()
-		if source == directory or source.begins_with(directory + "/"):
-			return path
-	return ""
+## @return: 该路径是否独占。
+static func reserve(used: Array[String], path: String) -> bool:
+	var key: String = ProjectSettings.globalize_path(path).replace("\\", "/").simplify_path().to_lower()
+	for other: String in used:
+		if (
+			key == other
+			or key.begins_with(other + "/")
+			or other.begins_with(key + "/")
+		):
+			return false
+	used.append(key)
+	return true
 
 
 ## 拒绝可形成路径别名的无效分段。

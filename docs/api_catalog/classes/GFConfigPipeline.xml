@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipeline" path="addons/gf/tools/config_pipeline/gf_config_pipeline.gd" module="tools" extends="RefCounted" classDigest="55d39eca9a660b00809936fa7f30904d48f234df5e379306f4d8a0b0dd4d983e">
+<class name="GFConfigPipeline" path="addons/gf/tools/config_pipeline/gf_config_pipeline.gd" module="tools" extends="RefCounted" classDigest="f63b27e2159905bde2a10d7f92125bd2a2a951b98afc865eee8f2b4a501a71ac">
 	<description>GFConfigPipeline: 配置导表工具的资源构建入口。
 负责把 CSV / JSON / ConfigFile / XLSX 文件来源构建为 GFConfigTableResource 与 GFConfigDatabaseResource。
 该工具只处理通用导入、校验、索引重建和 Resource 保存，不绑定任何项目业务表或发布流程。</description>
@@ -102,6 +102,19 @@
 				<tag name="schema">options: Dictionary，可包含 build_options、database_id、version、metadata、validate_database、validate_schema、parse_options、rebuild_indexes、work_limits、max_validation_cells、max_source_file_bytes 和 max_xlsx_file_bytes；每次 Profile 构建只有一个整批共享的新预算会话，不接受 work_budget。局部无限值不取消总预算。独立构建不准入或复制 save_options、access_options；这些选项由 export_profile 在同一构建预算中准入。可另含 target:String/StringName，按Profile消费目标及默认目标解析，目标声明在构建开始时隔离捕获。</tag>
 				<tag name="schema">return: Dictionary，包含 success、database、ir、report、table_results、profile_id、output_path、error 和 budget_report；失败不交付部分数据库或 IR，table_results 仅保留诊断与来源收据。另含 consumer_target:String、author_ir:GFConfigPipelineIR。</tag>
 				<tag name="since">12.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="export_profiles">
+			<signature>func export_profiles(profiles: Array[GFConfigPipelineProfile], options: Dictionary = {}) -&gt; Dictionary:</signature>
+			<description>批量导出任务。在首次写入前统一核验各任务的当前与已保存目录、输入凭据及产物路径。各任务仍按原有文件事务依次交付。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">profiles: 待导出的非空任务列表。相同批次内任一输入目录都不能用作生成目录。</tag>
+				<tag name="param">options: 传给每个任务的公共导出参数。</tag>
+				<tag name="return">按调用顺序返回任务报告。预检失败不写入，交付中断时保留先前已完成的任务。</tag>
+				<tag name="schema">options: Dictionary，支持 export_profile 的路径、选定目标、工作预算及 dry_run 等选项。</tag>
+				<tag name="schema">return: Dictionary，包含 success、error、failed_index 和 results（Array[Dictionary]），成功时 failed_index 为 -1。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="export_profile">

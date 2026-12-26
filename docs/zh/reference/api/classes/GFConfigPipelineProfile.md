@@ -18,6 +18,7 @@
 | 属性 | [`profile_id`](#member-gfconfigpipelineprofile-properties-profile_id) | `var profile_id: StringName = &""` |
 | 属性 | [`database_id`](#member-gfconfigpipelineprofile-properties-database_id) | `var database_id: StringName = &""` |
 | 属性 | [`version`](#member-gfconfigpipelineprofile-properties-version) | `var version: String = ""` |
+| 属性 | [`input_roots`](#member-gfconfigpipelineprofile-properties-input_roots) | `var input_roots: PackedStringArray = []` |
 | 属性 | [`generated_root`](#member-gfconfigpipelineprofile-properties-generated_root) | `var generated_root: String = ""` |
 | 属性 | [`output_path`](#member-gfconfigpipelineprofile-properties-output_path) | `var output_path: String = ""` |
 | 属性 | [`access_output_path`](#member-gfconfigpipelineprofile-properties-access_output_path) | `var access_output_path: String = ""` |
@@ -85,6 +86,20 @@ var version: String = ""
 ```
 
 写入数据库资源的版本字符串。
+
+<a id="member-gfconfigpipelineprofile-properties-input_roots"></a>
+
+### `input_roots`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+@export
+var input_roots: PackedStringArray = []
+```
+
+自动导表可读取的作者数据目录。声明所有原表、外置 Schema 和其他数据资源所在的 res:// 或 user:// 子目录。各项均须与生成目录互斥。
 
 <a id="member-gfconfigpipelineprofile-properties-generated_root"></a>
 
@@ -531,4 +546,4 @@ func describe() -> Dictionary:
 
 结构：
 
-- `return`: Dictionary，包含 profile_id、database_id、version、generated_root、output_path、access_output_path、access_class_name、access_provider_accessor、source_count、sources、build_options、save_options、access_options 和 metadata。另含consumer_targets:Array[Dictionary]（各目标capture结果）、default_consumer_target:String。
+- `return`: Dictionary，包含 profile_id、database_id、version、input_roots、generated_root、output_path、access_output_path、access_class_name、access_provider_accessor、source_count、sources、build_options、save_options、access_options 和 metadata。另含consumer_targets:Array[Dictionary]（各目标capture结果）、default_consumer_target:String。

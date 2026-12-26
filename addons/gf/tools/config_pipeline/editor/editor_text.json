@@ -415,10 +415,10 @@
     "zh_CN": "产物 %s 必须位于专属生成目录 %s 内，请检查路径别名和链接。",
     "source": "产物 %s 必须位于专属生成目录 %s 内，请检查路径别名和链接。"
   },
-  "config_pipeline.authoring_input_in_generated_root": {
-    "en": "Move authoring input %s outside the dedicated output directory.",
-    "zh_CN": "请将作者输入 %s 移到专属生成目录之外。",
-    "source": "请将作者输入 %s 移到专属生成目录之外。"
+  "config_pipeline.invalid_directory_declaration": {
+    "en": "Check the declared authoring directories and their separation from generated directories. Conflicting or undeclared path: %s.",
+    "zh_CN": "请检查输入目录声明和生成目录的隔离，冲突或未声明的路径为 %s。",
+    "source": "请检查输入目录声明和生成目录的隔离，冲突或未声明的路径为 %s。"
   },
   "config_pipeline.resource_uid_unknown": {
     "en": "Cannot verify the UID of the existing configuration resource %s. Check its identity in the editor before publishing.",
@@ -1122,6 +1122,10 @@
   "config_pipeline.profile.default_consumer_target": {
     "en": "Default consumer target",
     "zh_CN": "默认使用方"
+  },
+  "config_pipeline.profile.input_roots": {
+    "en": "Authoring directories (JSON array)",
+    "zh_CN": "作者输入目录（JSON 数组）"
   },
   "config_pipeline.profile.generated_root": {
     "en": "Dedicated output directory",

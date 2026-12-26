@@ -22,6 +22,7 @@
 | 方法 | [`build_table_from_text`](#member-gfconfigpipeline-methods-build_table_from_text) | `func build_table_from_text( source: GFConfigPipelineTableSource, text: String, options: Dictionary = {} ) -> Dictionary:` |
 | 方法 | [`build_database`](#member-gfconfigpipeline-methods-build_database) | `func build_database(sources: Array, options: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`build_profile`](#member-gfconfigpipeline-methods-build_profile) | `func build_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:` |
+| 方法 | [`export_profiles`](#member-gfconfigpipeline-methods-export_profiles) | `func export_profiles(profiles: Array[GFConfigPipelineProfile], options: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`export_profile`](#member-gfconfigpipeline-methods-export_profile) | `func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`recover_export`](#member-gfconfigpipeline-methods-recover_export) | `static func recover_export(handle: Dictionary) -> Dictionary:` |
 | 方法 | [`make_database_export`](#member-gfconfigpipeline-methods-make_database_export) | `func make_database_export(database: GFConfigDatabaseResource, options: Dictionary = {}) -> Dictionary:` |
@@ -206,6 +207,33 @@ func build_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -
 - `profile`: GFConfigPipelineProfile resource。
 - `options`: Dictionary，可包含 build_options、database_id、version、metadata、validate_database、validate_schema、parse_options、rebuild_indexes、work_limits、max_validation_cells、max_source_file_bytes 和 max_xlsx_file_bytes；每次 Profile 构建只有一个整批共享的新预算会话，不接受 work_budget。局部无限值不取消总预算。独立构建不准入或复制 save_options、access_options；这些选项由 export_profile 在同一构建预算中准入。可另含 target:String/StringName，按Profile消费目标及默认目标解析，目标声明在构建开始时隔离捕获。
 - `return`: Dictionary，包含 success、database、ir、report、table_results、profile_id、output_path、error 和 budget_report；失败不交付部分数据库或 IR，table_results 仅保留诊断与来源收据。另含 consumer_target:String、author_ir:GFConfigPipelineIR。
+
+<a id="member-gfconfigpipeline-methods-export_profiles"></a>
+
+### `export_profiles`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func export_profiles(profiles: Array[GFConfigPipelineProfile], options: Dictionary = {}) -> Dictionary:
+```
+
+批量导出任务。在首次写入前统一核验各任务的当前与已保存目录、输入凭据及产物路径。各任务仍按原有文件事务依次交付。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `profiles` | 待导出的非空任务列表。相同批次内任一输入目录都不能用作生成目录。 |
+| `options` | 传给每个任务的公共导出参数。 |
+
+返回：按调用顺序返回任务报告。预检失败不写入，交付中断时保留先前已完成的任务。
+
+结构：
+
+- `options`: Dictionary，支持 export_profile 的路径、选定目标、工作预算及 dry_run 等选项。
+- `return`: Dictionary，包含 success、error、failed_index 和 results（Array[Dictionary]），成功时 failed_index 为 -1。
 
 <a id="member-gfconfigpipeline-methods-export_profile"></a>
 

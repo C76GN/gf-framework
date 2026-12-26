@@ -117,7 +117,7 @@ var _blocking_profiles: Array[CleanupBlockingProfile] = []
 
 func before_each() -> void:
 	_root_path = "user://config_workbench_%d" % Time.get_ticks_usec()
-	var _mkdir: Error = DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(_root_path))
+	var _mkdir: Error = DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(_root_path.path_join("source")))
 
 
 func after_each() -> void:
@@ -2293,7 +2293,8 @@ func _first_issue(result: Dictionary) -> Dictionary:
 
 
 func _write(file_name: String, text: String) -> String:
-	var path: String = _root_path.path_join(file_name)
+	var folder: String = _root_path.path_join("source") if file_name.get_extension() in ["csv", "json"] else _root_path
+	var path: String = folder.path_join(file_name)
 	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
 	var _stored: bool = file.store_string(text)
 	file.close()
@@ -2302,7 +2303,7 @@ func _write(file_name: String, text: String) -> String:
 
 
 func _write_xlsx(power_header: String) -> String:
-	var path: String = _root_path.path_join("items.xlsx")
+	var path: String = _root_path.path_join("source/items.xlsx")
 	var packer: ZIPPacker = ZIPPacker.new()
 	assert_eq(
 		packer.open(path),

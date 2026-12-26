@@ -15,6 +15,10 @@ var _paths: Array[String] = []
 
 # --- Godot 生命周期方法 ---
 
+func before_each() -> void:
+	var _author_dir: Error = DirAccess.make_dir_recursive_absolute("user://gf-author")
+
+
 func after_each() -> void:
 	for path: String in _paths:
 		if FileAccess.file_exists(path):
@@ -248,6 +252,7 @@ func test_export_reload_freshness_and_failed_rebuild_preserve_last_valid_artifac
 	var output_path: String = _path("database.tres", "user://gf-output/")
 	var manifest_path: String = _path("manifest.json", "user://gf-output/")
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.input_roots = ["user://gf-author"]
 	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"structured"
 	profile.database_id = &"structured"
@@ -464,7 +469,7 @@ func _issue_for_path(report: Dictionary, path: String) -> Dictionary:
 	return {}
 
 
-func _path(suffix: String, root: String = "user://") -> String:
+func _path(suffix: String, root: String = "user://gf-author/") -> String:
 	var path: String = (
 		"%sgf_structured_pipeline_%d_%d_%s"
 		% [

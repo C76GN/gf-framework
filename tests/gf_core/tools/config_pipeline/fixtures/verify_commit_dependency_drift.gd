@@ -38,13 +38,15 @@ func _initialize() -> void:
 		return
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 	source.table_name = &"items"
-	source.source_path = "user://drift.csv"
+	var _author_dir: Error = DirAccess.make_dir_recursive_absolute("user://author")
+	source.source_path = "user://author/drift.csv"
 	var csv: FileAccess = FileAccess.open(source.source_path, FileAccess.WRITE)
 	if csv == null or not csv.store_string("id,name\n1,Potion\n"):
 		quit(1)
 		return
 	csv.close()
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.input_roots = ["user://author"]
 	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"commit_drift"
 	profile.database_id = &"main"

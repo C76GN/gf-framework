@@ -6,7 +6,7 @@
 
 ### 🚀 新增特性 (Added)
 
-- [配置管线](editor/tools/config-pipeline-targets.md#生成目录与手工保存)自动导表要求显式指定 `GFConfigPipelineProfile.generated_root`。请将手写输入移至目录外，并把各目标的数据库、访问器和清单放在目录内。工作台默认目录为 `res://generated/config/`，请迁移旧配置访问器并更新脚本引用。重导时可替换同名旧产物，保留资源 UID 和新产物深度回读校验。内存声明和磁盘依赖共同界定作者输入，项目写入器也受 `allowed_roots` 约束。手动保存仍按单文件核验归属。
+- [配置管线](editor/tools/config-pipeline-targets.md#生成目录与手工保存)自动导表要求显式指定 `GFConfigPipelineProfile.input_roots` 和 `generated_root`。请补齐并保存旧任务。`export_profiles()` 在写入前统一检查批次中当前和已保存的目录声明。请将手写输入移至目录外，并把各目标的数据库、访问器和清单放在目录内。工作台默认目录为 `res://generated/config/`，请迁移旧配置访问器并更新脚本引用。重导时可替换同名旧产物，保留资源 UID 和新产物深度回读校验。内存声明和磁盘依赖共同界定作者输入，项目写入器也受 `allowed_roots` 约束。手动保存仍按单文件核验归属。
 
 - [GF Starter 与模块创建器](editor/tools/project-bootstrap.md)提供可独立导入的空白工程压缩包。默认空场景启动，计数器可单独试运行。首次编辑器导入为每个副本设置独立存档目录。已有项目可查看接入示例，为选定的模块目录添加 `entry.gd` 或 Model、System、Command 脚本。角色子目录按需创建。工具不再从宿主生成整份工程。发行制品清单升级到 v7，加入 `starter` 角色。
 - [命令序列回滚](standard/input-flow/command-sequence/failure-cancel.md)在 `run()` 开始时读取失败策略，运行中的修改下次生效。须在启动前开启回滚以保留每次执行的撤销依据。可撤销步骤在公开完成通知前固定结果和撤销依据，监听器可以复用原结果字典。补偿次数只统计实际调用的 `undo()`，未就绪时另报错误。完成凭证确认的步骤保留终态，同帧取消只会阻止后续启动或取消仍在执行的步骤。

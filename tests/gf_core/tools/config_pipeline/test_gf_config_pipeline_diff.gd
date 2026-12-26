@@ -17,6 +17,10 @@ const _TEST_GF_CONFIG_PIPELINE_DIFF_UNIT: Array[StringName] = [&"StampedPipeline
 
 # --- Godot 生命周期方法 ---
 
+func before_each() -> void:
+	var _author_dir: Error = DirAccess.make_dir_recursive_absolute("user://gf-author")
+
+
 func after_each() -> void:
 	for path: String in _paths:
 		if FileAccess.file_exists(path):
@@ -969,11 +973,12 @@ func test_native_resource_with_unencodable_stored_state_cannot_issue_input_crede
 
 func _input_profile() -> GFConfigPipelineProfile:
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.input_roots = ["user://gf-author"]
 	profile.generated_root = "user://gf-output"
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 	source.table_name = &"items"
 	source.source_path = (
-		"user://gf_input_capture_%d_%d.csv"
+		"user://gf-author/gf_input_capture_%d_%d.csv"
 		% [Time.get_ticks_usec(), _paths.size()]
 	)
 	source.schema = _schema(&"items")
@@ -1047,11 +1052,12 @@ func _profile_path(
 	profile: GFConfigPipelineProfile = null
 ) -> String:
 	var path: String = (
-		"user://gf_diff_%d_%d.tres"
+		"user://gf-author/gf_diff_%d_%d.tres"
 		% [Time.get_ticks_usec(), _paths.size()]
 	)
 	if profile == null:
 		profile = GFConfigPipelineProfile.new()
+	profile.input_roots = ["user://gf-author"]
 	profile.generated_root = "user://gf-output"
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 	source.table_name = &"items"
