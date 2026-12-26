@@ -42,6 +42,8 @@ var icon_path: String = ""
 var preload_scene_paths: PackedStringArray = []
 ```
 
+文件头无法确定脚本类型时，Inspector 先显示待核实。提交路径或选择文件后，单项和数组字段都会保留已经确认的类型结果。编辑或移动其他行不会清除它。结果只在当前编辑器中有效，不保留资源引用。再次刷新时，如果目标类型、UID 指向或资源文件内容已变化，旧结论失效。文件修正后，在相同地址按 Enter 即可复核，不需要先清空字段。
+
 数组字段必须显式使用 GF hint，避免普通字符串数组被 Inspector 误判为资源路径列表。`hint_string` 可以写 Godot 资源类名，例如 `PackedScene`、`Texture2D`、`AudioStream`，为空时按通用 `Resource` 处理。
 
 ## 扩展贡献

@@ -70,6 +70,10 @@ if not canvas.set_input_policy(policy):
 
 `handle_input_event()` 接受本 `Control` 的局部画布坐标，`handle_screen_input_event()` 则复制 Viewport 屏幕坐标事件并局部化。二者返回 `GFSpatialCanvas2D.InputDisposition`：`IGNORED` 表示未修改状态，`HANDLED` 表示已处理但允许继续传播，`CONSUMED` 表示 GUI 边界应停止传播。手工转发方法不会调用 Viewport handled API，调用方必须显式解释返回值。
 
+默认 GUI 和手动转发入口共用输入来源判断。只要启用了原始触摸行为，画布就跳过由触摸生成的模拟鼠标。启用鼠标平移或选择时，也会跳过由鼠标生成的模拟触摸。物理鼠标照常工作。需要只用鼠标的交互时，可以关闭 `touch_enabled` 并保留项目的触摸模拟鼠标设置。
+
+首次触摸通过 GUI 命中画布后，后续事件仍按设备和触点编号核对。如果另一台设备释放同编号触点导致 GUI 焦点丢失，画布可从 `_unhandled_input()` 接续未被其他控件消费的原触点事件。此路径不能开始新捕获。手动转发的捕获始终由调用方继续转发。
+
 画布自身使用 `MOUSE_FILTER_PASS`。`_gui_input()` 只对 `CONSUMED` 调用 `accept_event()`；`consume_handled_events` 控制一般输入，`consume_wheel_events` 单独控制滚轮。`PARENT_ONLY` 的滚轮、`MODIFIER_GATED` 下未精确匹配 modifier 的滚轮都返回 `IGNORED`，因此能自然冒泡给父 `ScrollContainer`；被画布消费的滚轮不会被强制穿透。垂直与水平轴可独立选择，平滑滚轮的有限正 `event.factor` 作为有硬上限的指数参与缩放，非法或过大 factor 被忽略。
 
 一次被接受的鼠标平移/选择 press 或可能形成已启用行为的第一个原始触摸 press 会建立唯一的物理输入捕获所有权。raw touch 持有期间，全部 `InputEventMouse`（包括 wheel）都返回 `IGNORED`；鼠标持有期间，raw touch press/drag/release 都返回 `IGNORED`；两者都会排除系统 `PanGesture` / `MagnifyGesture`。冲突事件不更新视图、选择几何或手势追踪，只有匹配的鼠标 release、最后一个已接管触点的 release 或显式 cancel 才释放所有权。Godot 标记为 `canceled` 的当前鼠标按钮或已跟踪 touch 只释放整份瞬态捕获，绝不把取消位置解释成正常 release，也不会提交 selection 或 placement；不属于当前 owner 的取消事件仍保持 `IGNORED`。系统手势在没有物理捕获时仍可正常工作；placement 会话本身不构成物理输入捕获。

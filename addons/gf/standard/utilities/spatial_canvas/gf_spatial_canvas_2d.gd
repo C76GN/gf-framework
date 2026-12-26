@@ -283,6 +283,11 @@ const _PLACEMENT_UPDATE_OPTION_KEYS: Array[String] = ["rotation_radians",]
 ## [br]
 const _OVERLAY_SCRIPT = preload("res://addons/gf/standard/utilities/spatial_canvas/gf_spatial_canvas_overlay.gd")
 
+## 在所有输入入口选择原始指针事件。
+## [br]
+## @api private
+const _INPUT_EVENT_TOOLS = preload("res://addons/gf/standard/input/common/gf_input_event_tools.gd")
+
 
 # --- 私有变量 ---
 
@@ -560,10 +565,16 @@ var _input_capture_owner: _InputCaptureOwner = _InputCaptureOwner.NONE
 ## [br]
 var _input_capture_device: int = 0
 
+## 已捕获触点进入 Viewport，尚未到达本画布的 GUI 回调。
+## [br]
+## @api private
+var _pending_gui_touch: int = 0
+
 
 # --- Godot 生命周期方法 ---
 
 func _ready() -> void:
+	_set_gui_touch_watch(false)
 	focus_mode = Control.FOCUS_ALL
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	mouse_force_pass_scroll_events = false
@@ -592,8 +603,29 @@ func _notification(what: int) -> void:
 				_reset_transient_input()
 
 
+func _input(event: InputEvent) -> void:
+	if _input_capture_owner != _InputCaptureOwner.RAW_TOUCH:
+		return
+	_pending_gui_touch = event.get_instance_id() if _gesture_utility.owns_touch(event) else 0
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	# GUI 焦点只按 index 维护。其他设备释放同编号触点后，原设备的后续事件可能不再送到 GUI。
+	if _pending_gui_touch != event.get_instance_id():
+		return
+	_pending_gui_touch = 0
+	var disposition: InputDisposition = handle_input_event(make_input_local(event))
+	if disposition == InputDisposition.CONSUMED:
+		get_viewport().set_input_as_handled()
+
+
 func _gui_input(event: InputEvent) -> void:
+	_pending_gui_touch = 0
 	var disposition: InputDisposition = handle_input_event(event)
+	if disposition == InputDisposition.IGNORED:
+		return
+	if event is InputEventScreenTouch and _input_capture_owner == _InputCaptureOwner.RAW_TOUCH:
+		_set_gui_touch_watch(true)
 	if disposition == InputDisposition.CONSUMED:
 		accept_event()
 
@@ -3122,6 +3154,12 @@ func _wheel_zoom_multiplier(event: InputEventMouseButton) -> float:
 func _dispatch_input(event: InputEvent, screen: InputEvent) -> InputDisposition:
 	if not _input_enabled or event == null:
 		return InputDisposition.IGNORED
+	if _INPUT_EVENT_TOOLS.is_pointer_echo(
+		event,
+		_accepts_mouse_pointer(),
+		_accepts_raw_touch()
+	):
+		return InputDisposition.IGNORED
 	_ensure_gesture_utility()
 
 	if event.is_canceled():
@@ -3180,11 +3218,9 @@ func _dispatch_input(event: InputEvent, screen: InputEvent) -> InputDisposition:
 ## @api private
 ## [br]
 func _handle_screen_touch_input(event: InputEventScreenTouch, screen: InputEventScreenTouch) -> InputDisposition:
-	if not _input_policy.touch_enabled:
+	if not _accepts_raw_touch():
 		return InputDisposition.IGNORED
-	if (_input_policy.touch_primary_behavior == GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.NONE and not _has_raw_touch_multi_behavior()):
-		return InputDisposition.IGNORED
-	var tracked: bool = _gesture_tracks_pointer(event.index)
+	var tracked: bool = _gesture_utility.owns_touch(event)
 	if not _is_finite_vector2(event.position):
 		if not event.pressed and tracked:
 			_reset_transient_input()
@@ -3248,7 +3284,7 @@ func _handle_screen_drag_input(event: InputEventScreenDrag, screen: InputEventSc
 	if (
 		not _input_policy.touch_enabled
 		or _input_capture_owner != _InputCaptureOwner.RAW_TOUCH
-		or not _gesture_tracks_pointer(event.index)
+		or not _gesture_utility.owns_touch(event)
 	):
 		return InputDisposition.IGNORED
 	if not _is_finite_vector2(event.position):
@@ -3357,7 +3393,7 @@ func _handle_canceled_input_event(event: InputEvent) -> InputDisposition:
 		screen_touch == null
 		or _input_capture_owner != _InputCaptureOwner.RAW_TOUCH
 		or screen_touch.device != _input_capture_device
-		or not _gesture_tracks_pointer(screen_touch.index)
+		or not _gesture_utility.owns_touch(screen_touch)
 	):
 		return InputDisposition.IGNORED
 	_reset_transient_input()
@@ -3528,19 +3564,38 @@ func _wheel_button_matches_axis(button: MouseButton) -> bool:
 	return button == MOUSE_BUTTON_WHEEL_LEFT or button == MOUSE_BUTTON_WHEEL_RIGHT
 
 
-## 从手势快照的 pointer_ids 中查找指定触摸指针。
+## 仅 GUI 命中后监听已捕获触点，手动入口继续由调用方驱动。
 ## [br]
 ## @api private
+func _set_gui_touch_watch(enabled: bool) -> void:
+	_pending_gui_touch = 0
+	set_process_input(enabled)
+	set_process_unhandled_input(enabled)
+
+
+## 选择与平移按钮和动作都禁用时仍允许模拟触摸。
 ## [br]
-func _gesture_tracks_pointer(pointer_index: int) -> bool:
-	var snapshot: Dictionary = _gesture_utility.get_gesture_snapshot()
-	for pointer_value: Variant in GFVariantData.get_option_array(snapshot, "pointer_ids"):
-		if not pointer_value is int:
-			continue
-		var pointer_id: int = pointer_value
-		if pointer_id == pointer_index:
-			return true
-	return false
+## @api private
+func _accepts_mouse_pointer() -> bool:
+	return (
+		_input_policy.pan_mouse_button != MOUSE_BUTTON_NONE
+		or _input_policy.pan_action != &""
+		or _input_policy.selection_mouse_button != MOUSE_BUTTON_NONE
+		or _input_policy.selection_action != &""
+	)
+
+
+## 判断当前策略是否允许使用原始触点。
+## [br]
+## @api private
+func _accepts_raw_touch() -> bool:
+	return (
+		_input_policy.touch_enabled
+		and (
+			_input_policy.touch_primary_behavior != GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.NONE
+			or _has_raw_touch_multi_behavior()
+		)
+	)
 
 
 ## 检查策略是否启用多点触摸平移或缩放。
@@ -3570,6 +3625,7 @@ func _acquire_input_capture(capture_owner: _InputCaptureOwner, device: int) -> b
 ## [br]
 func _release_input_capture(capture_owner: _InputCaptureOwner) -> void:
 	if _input_capture_owner == capture_owner:
+		_set_gui_touch_watch(false)
 		_input_capture_owner = _InputCaptureOwner.NONE
 		_input_capture_device = 0
 
@@ -3646,6 +3702,7 @@ func _wheel_disposition() -> InputDisposition:
 ## @api private
 ## [br]
 func _reset_transient_input() -> void:
+	_set_gui_touch_watch(false)
 	_input_capture_owner = _InputCaptureOwner.NONE
 	_input_capture_device = 0
 	_reset_mouse_pan_capture()

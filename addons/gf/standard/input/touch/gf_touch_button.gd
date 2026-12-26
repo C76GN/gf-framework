@@ -177,6 +177,12 @@ func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree():
 		release()
 		return
+	if _INPUT_EVENT_TOOLS.is_pointer_echo(
+		event,
+		accept_mouse_input,
+		true
+	):
+		return
 
 	var screen_touch: InputEventScreenTouch = _INPUT_EVENT_TOOLS.get_screen_touch_event(event)
 	if screen_touch != null:

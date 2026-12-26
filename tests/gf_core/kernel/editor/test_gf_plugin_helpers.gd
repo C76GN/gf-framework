@@ -2978,6 +2978,91 @@ func test_resource_path_editor_rejects_incompatible_cached_types_for_path_and_ui
 		)
 
 
+func test_resource_path_checks_are_scoped_to_address_type_and_exact_file_content() -> void:
+	var path: String = "res://ai_analysis/path-confirm-%d.tres" % Time.get_ticks_usec()
+	var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	assert_eq(
+		ResourceSaver.save(
+			GFInputDeadzoneModifier.new(),
+			path
+		),
+		OK
+	)
+	var id: int = ResourceUID.create_id()
+	ResourceUID.add_id(id, path)
+	var uid: String = ResourceUID.id_to_text(id)
+	var entry: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+		uid,
+		"GFNetworkContract",
+		false
+	)
+	assert_eq(
+		str(entry.state),
+		"missing_or_type_mismatch"
+	)
+	await get_tree().process_frame
+	var status: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(
+		uid,
+		"GFNetworkContract",
+		entry
+	)
+	assert_eq(
+		str(status.state),
+		"missing_or_type_mismatch"
+	)
+	status = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(
+		uid,
+		"GFInputModifier",
+		entry
+	)
+	assert_eq(
+		str(status.state),
+		"unverified_type"
+	)
+	var other: String = path + ".tres"
+	assert_eq(
+		DirAccess.copy_absolute(path, other),
+		OK
+	)
+	ResourceUID.set_id(id, other)
+	status = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(
+		uid,
+		"GFNetworkContract",
+		entry
+	)
+	assert_eq(
+		str(status.state),
+		"unverified_type"
+	)
+	ResourceUID.set_id(id, path)
+	assert_eq(
+		ResourceSaver.save(
+			GFNetworkContract.new(),
+			path
+		),
+		OK
+	)
+	status = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(
+		uid,
+		"GFNetworkContract",
+		entry
+	)
+	assert_eq(
+		str(status.state),
+		"unverified_type"
+	)
+	entry = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+		uid,
+		"GFNetworkContract",
+		false
+	)
+	assert_true(GFVariantData.get_option_bool(entry, "valid"))
+	assert_false(ResourceLoader.has_cached(path))
+	ResourceUID.remove_id(id)
+	_remove_path_if_exists(path)
+	_remove_path_if_exists(other)
+
+
 func test_resource_paths_defer_script_type_checks_and_verify_cached_and_loaded_instances() -> void:
 	var path: String = "res://ai_analysis/path-type-%d.tres" % Time.get_ticks_usec()
 	var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
@@ -3029,7 +3114,7 @@ func test_resource_paths_defer_script_type_checks_and_verify_cached_and_loaded_i
 		var rows: Array[Dictionary] = GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY._collect_statuses(
 			addresses,
 			"GFNetworkContract",
-			submission
+			{ address: submission }
 		)
 		assert_eq(
 			GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY._summarize(rows),

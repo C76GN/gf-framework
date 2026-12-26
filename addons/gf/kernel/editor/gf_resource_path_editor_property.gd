@@ -155,6 +155,11 @@ var _base_type: String = DEFAULT_BASE_TYPE
 ## @api private
 var _prefer_uid: bool = true
 
+## 当前属性的显式检查结论。只保留值与来源凭据，不持有资源。
+## [br]
+## @api private
+var _submitted: Dictionary = {}
+
 ## 属性值更新期间的信号抑制标记。
 ## [br]
 ## @api private
@@ -177,7 +182,7 @@ func _init() -> void:
 		return
 	_picker = picker_value
 	_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var _path_changed_connected: Error = _picker.connect(&"path_changed", _on_path_changed)
+	var _path_submitted_connected: Error = _picker.connect(&"path_submitted", _on_path_submitted)
 	_root.add_child(_picker)
 
 	_status_label = Label.new()
@@ -202,7 +207,12 @@ func _update_property() -> void:
 	var current_path: String = _to_path_string(edited_object.get(property_name))
 	_is_updating = true
 	_picker.call(&"set_path", current_path)
-	_apply_status(get_resource_path_status(current_path, _base_type))
+	_submitted = get_resource_path_status(
+		current_path,
+		_base_type,
+		_submitted
+	)
+	_apply_status(_submitted)
 	_is_updating = false
 
 
@@ -377,12 +387,123 @@ static func get_resolved_resource_path(path: String, base_type: String = DEFAULT
 ## [br]
 ## @param base_type: 类型提示。
 ## [br]
+## @param submitted: 此属性先前对该地址的显式检查结论。
+## [br]
+## @schema submitted: validate_submission 返回的状态字典，首次刷新为空。
+## [br]
 ## @return 路径状态字典。
 ## [br]
 ## @schema return: Dictionary with `path: String`, `resolved_path: String`, `valid: bool`, `state: String`, and `message: String`. `state` is one of `empty`, `ok`, `unverified_type`, `invalid_uid`, `missing_or_type_mismatch`, or `unsupported_scheme`.
-static func get_resource_path_status(path: String, base_type: String = DEFAULT_BASE_TYPE) -> Dictionary:
-	var normalized_path: String = path.strip_edges()
+static func get_resource_path_status(
+	path: String,
+	base_type: String = DEFAULT_BASE_TYPE,
+	submitted: Dictionary = {}
+) -> Dictionary:
+	var expected: String = _normalize_base_type(base_type)
+	var digest: String = _get_string_option(submitted, "source_sha256")
+	if (
+		digest.is_empty()
+		or path.strip_edges() != _get_string_option(submitted, "path")
+		or expected != _get_string_option(submitted, "base_type")
+	):
+		return _inspect_path(
+			path,
+			expected,
+			true
+		)
+	var current: Dictionary = _inspect_path(
+		path,
+		expected,
+		false
+	)
+	var resolved: String = _get_string_option(current, "resolved_path")
+	if (
+		_get_string_option(current, "state") == STATUS_UNVERIFIED
+		and resolved == _get_string_option(submitted, "resolved_path")
+		and FileAccess.get_sha256(resolved.get_slice("::", 0)) == digest
+	):
+		return submitted
+	return current
+
+
+## 提交时只加载本次选择的资源。将加载结论与最终路径一起返回，供控件直接显示。
+## [br]
+## @api framework_internal
+## [br]
+## @param path: 用户提交的资源路径或 UID。
+## [br]
+## @param base_type: 要求的资源类型。
+## [br]
+## @param prefer_uid: 有效资源优先保存为 UID。
+## [br]
+## @return 显式检查后的路径与诊断，不保留资源强引用。
+## [br]
+## @schema return: 路径状态字典，需跨帧复核时另含 base_type 和 source_sha256。
+static func validate_submission(
+	path: String,
+	base_type: String,
+	prefer_uid: bool
+) -> Dictionary:
+	var expected: String = _normalize_base_type(base_type)
+	var status: Dictionary = _inspect_path(
+		path,
+		expected,
+		false
+	)
+	var state: String = _get_string_option(status, "state")
+	if state != _STATUS_OK and state != STATUS_UNVERIFIED:
+		return status
+	var resolved: String = _get_string_option(status, "resolved_path")
+	var resource: Resource = _load_matching_resource(
+		resolved,
+		expected,
+		ResourceLoader.CACHE_MODE_IGNORE
+	)
+	var address: String = _get_string_option(status, "path") if resource == null else get_stable_resource_path(resource, prefer_uid)
+	var result: Dictionary = _type_status(
+		address,
+		resolved,
+		_STATUS_MISSING_OR_TYPE_MISMATCH if resource == null else _STATUS_OK
+	)
+	# 仅文件头无法判断的显式选择需要跨帧凭据，同名同大小的文件也可能被替换。
+	if state == STATUS_UNVERIFIED:
+		result["base_type"] = expected
+		result["source_sha256"] = FileAccess.get_sha256(resolved.get_slice("::", 0))
+	return result
+
+
+## 按路径加载 ResourcePicker 当前值。
+## [br]
+## @api framework_internal
+## [br]
+## @layer kernel/editor
+## [br]
+## @param path: `res://` 或 `uid://` 资源路径。
+## [br]
+## @param base_type: 类型提示。
+## [br]
+## @return 加载出的资源；失败时返回 null。
+static func load_resource_from_path(path: String, base_type: String = DEFAULT_BASE_TYPE) -> Resource:
 	var normalized_base_type: String = _normalize_base_type(base_type)
+	var status: Dictionary = get_resource_path_status(path, normalized_base_type)
+	var state: String = _get_string_option(status, "state")
+	if state != _STATUS_OK and state != STATUS_UNVERIFIED:
+		return null
+	return _load_matching_resource(
+		_get_string_option(status, "resolved_path"),
+		normalized_base_type
+	)
+
+
+## 静态刷新可使用已有缓存。提交及已核验路径的复查以磁盘来源为准。
+## [br]
+## @api private
+static func _inspect_path(
+	path: String,
+	normalized_base_type: String,
+	use_cache: bool
+) -> Dictionary:
+	var normalized_path: String = path.strip_edges()
 	if normalized_path.is_empty():
 		return _make_resource_path_status(
 			normalized_path,
@@ -420,72 +541,15 @@ static func get_resource_path_status(path: String, base_type: String = DEFAULT_B
 				[normalized_path]
 			)
 		)
-	var state: String = _resource_type_state(resolved_path, normalized_base_type)
+	var state: String = _resource_type_state(
+		resolved_path,
+		normalized_base_type,
+		use_cache
+	)
 	return _type_status(
 		normalized_path,
 		resolved_path,
 		state
-	)
-
-
-## 提交时只加载本次选择的资源。将加载结论与最终路径一起返回，供控件直接显示。
-## [br]
-## @api framework_internal
-## [br]
-## @param path: 用户提交的资源路径或 UID。
-## [br]
-## @param base_type: 要求的资源类型。
-## [br]
-## @param prefer_uid: 有效资源优先保存为 UID。
-## [br]
-## @return 显式检查后的路径与诊断，不保留资源强引用。
-## [br]
-## @schema return: Same status fields as get_resource_path_status.
-static func validate_submission(
-	path: String,
-	base_type: String,
-	prefer_uid: bool
-) -> Dictionary:
-	var expected: String = _normalize_base_type(base_type)
-	var status: Dictionary = get_resource_path_status(path, expected)
-	var state: String = _get_string_option(status, "state")
-	if state != _STATUS_OK and state != STATUS_UNVERIFIED:
-		return status
-	var resolved: String = _get_string_option(status, "resolved_path")
-	var resource: Resource = _load_matching_resource(resolved, expected)
-	if resource == null:
-		return _type_status(
-			_get_string_option(status, "path"),
-			resolved,
-			_STATUS_MISSING_OR_TYPE_MISMATCH
-		)
-	return _type_status(
-		get_stable_resource_path(resource, prefer_uid),
-		resolved,
-		_STATUS_OK
-	)
-
-
-## 按路径加载 ResourcePicker 当前值。
-## [br]
-## @api framework_internal
-## [br]
-## @layer kernel/editor
-## [br]
-## @param path: `res://` 或 `uid://` 资源路径。
-## [br]
-## @param base_type: 类型提示。
-## [br]
-## @return 加载出的资源；失败时返回 null。
-static func load_resource_from_path(path: String, base_type: String = DEFAULT_BASE_TYPE) -> Resource:
-	var normalized_base_type: String = _normalize_base_type(base_type)
-	var status: Dictionary = get_resource_path_status(path, normalized_base_type)
-	var state: String = _get_string_option(status, "state")
-	if state != _STATUS_OK and state != STATUS_UNVERIFIED:
-		return null
-	return _load_matching_resource(
-		_get_string_option(status, "resolved_path"),
-		normalized_base_type
 	)
 
 
@@ -537,11 +601,15 @@ static func _type_status(
 ## 显式加载时按真实脚本继承关系核验。
 ## [br]
 ## @api private
-static func _load_matching_resource(resolved_path: String, normalized_base_type: String) -> Resource:
+static func _load_matching_resource(
+	resolved_path: String,
+	normalized_base_type: String,
+	cache_mode: ResourceLoader.CacheMode = ResourceLoader.CACHE_MODE_REUSE
+) -> Resource:
 	var resource: Resource = ResourceLoader.load(
 		resolved_path,
 		_get_native_resource_base_type(normalized_base_type),
-		ResourceLoader.CACHE_MODE_REUSE
+		cache_mode
 	)
 	return resource if _matches_resource(resource, normalized_base_type) else null
 
@@ -551,14 +619,18 @@ static func _load_matching_resource(resolved_path: String, normalized_base_type:
 ## 仅读取已有缓存或原生文件头。文件头的父类关系无法证明实际对象具有更具体的类型。
 ## [br]
 ## @api private
-static func _resource_type_state(path: String, base_type: String) -> String:
+static func _resource_type_state(
+	path: String,
+	base_type: String,
+	use_cache: bool
+) -> String:
 	if (
 		path.is_empty()
 		or not FileAccess.file_exists(path.get_slice("::", 0))
 		or not ResourceLoader.exists(path)
 	):
 		return _STATUS_MISSING_OR_TYPE_MISMATCH
-	var cached: Resource = ResourceLoader.get_cached_ref(path)
+	var cached: Resource = ResourceLoader.get_cached_ref(path) if use_cache else null
 	if cached != null:
 		return _STATUS_OK if _matches_resource(cached, base_type) else _STATUS_MISSING_OR_TYPE_MISMATCH
 	if base_type == DEFAULT_BASE_TYPE:
@@ -773,17 +845,19 @@ func _apply_status(status: Dictionary) -> void:
 ## 忽略程序性更新；否则修剪新路径，资源可加载时改用稳定路径，再更新控件并发出属性变更。
 ## [br]
 ## @api private
-func _on_path_changed(path: String) -> void:
+func _on_path_submitted(path: String) -> void:
 	if _is_updating:
 		return
 
 	var property_name: String = get_edited_property()
-	var submitted: Dictionary = validate_submission(
+	_submitted = validate_submission(
 		path,
 		_base_type,
 		_prefer_uid
 	)
-	var next_path: String = _get_string_option(submitted, "path")
+	var next_path: String = _get_string_option(_submitted, "path")
 	_picker.call(&"set_path", next_path)
-	_apply_status(submitted)
-	emit_changed(property_name, next_path)
+	_apply_status(_submitted)
+	var edited: Object = get_edited_object()
+	if edited == null or next_path != _to_path_string(edited.get(property_name)):
+		emit_changed(property_name, next_path)

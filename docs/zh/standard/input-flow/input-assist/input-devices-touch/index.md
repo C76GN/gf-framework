@@ -14,6 +14,8 @@
 
 ## 触屏控件
 
+`GFTouchButton` 开启 `accept_mouse_input` 后，仍接受物理鼠标。触摸和鼠标互相模拟时，按钮只处理原始事件，避免模拟副本先取得捕获。关闭鼠标处理的按钮和只处理触摸的摇杆仍可通过鼠标模拟触摸进行测试。
+
 项目自定义触屏控件可继承 `GFTouchControl2D`。首次按下将完整事件传给 `_try_capture_touch(event)`。移动、释放和取消都先用 `_touch_matches(event)` 校验设备与触点，再更新输出。`_release_touch_capture(event)` 只释放匹配的捕获。控件失焦、隐藏或禁用时，子类在 `release()` 中清理输出并调用无参的 `_release_touch_capture()`。用 `get_active_touch_device()` 和 `get_active_touch_index()` 一起查询来源，先用 `is_touch_active()` 确认捕获有效。
 
 从旧版迁移时，将按编号调用的 `_try_capture_touch_index(index)` 改为传入按下事件，匹配和释放也传入完整触摸或拖动事件。不同设备可以复用相同触点编号。坐标转换继续使用 `_screen_to_global_position()`，消费事件后调用 `_mark_input_as_handled()`。

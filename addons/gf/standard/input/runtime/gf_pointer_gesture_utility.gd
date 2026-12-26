@@ -152,6 +152,12 @@ var _last_snapshot: Dictionary = _make_empty_snapshot(&"none")
 func handle_input_event(event: InputEvent) -> bool:
 	if event == null:
 		return false
+	if _INPUT_EVENT_TOOLS.is_pointer_echo(
+		event,
+		track_mouse,
+		track_touch
+	):
+		return false
 
 	var magnify_gesture: InputEventMagnifyGesture = _INPUT_EVENT_TOOLS.get_magnify_gesture_event(event)
 	if track_gesture_events and magnify_gesture != null:
@@ -297,6 +303,24 @@ static func calculate_gesture(
 
 
 # --- 框架内部方法 ---
+
+## 按设备和触点判断事件是否延续当前手势，不构建手势快照。
+## [br]
+## @api framework_internal
+## [br]
+## @param event: 触摸按下、移动或释放事件。
+## [br]
+## @return 事件来自已捕获的触点时返回 true。
+func owns_touch(event: InputEvent) -> bool:
+	var capture: _TOUCH_CAPTURE
+	if event is InputEventScreenTouch:
+		var touch: InputEventScreenTouch = event
+		capture = _touches.get(touch.index)
+	elif event is InputEventScreenDrag:
+		var drag: InputEventScreenDrag = event
+		capture = _touches.get(drag.index)
+	return capture != null and capture.owns(event)
+
 
 ## 查询本次释放是否只重发旧起点，不消耗捕获。需在处理释放之前调用。
 ## [br]

@@ -56,6 +56,33 @@ const _SKIPPED_EVENT_PROPERTIES: Dictionary = {
 
 # --- 公共方法 ---
 
+## 当组件能直接处理原始事件时，跳过由另一种指针派生的副本。
+## [br]
+## @api framework_internal
+## [br]
+## @layer standard/input
+## [br]
+## @param event: 当前指针事件。
+## [br]
+## @param accepts_mouse: 组件可直接处理鼠标。
+## [br]
+## @param accepts_touch: 组件可直接处理触摸。
+## [br]
+## @return 是否应跳过这份模拟事件。
+static func is_pointer_echo(
+	event: InputEvent,
+	accepts_mouse: bool,
+	accepts_touch: bool
+) -> bool:
+	if event.device != InputEvent.DEVICE_ID_EMULATION:
+		return false
+	if event is InputEventMouse:
+		return accepts_touch
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		return accepts_mouse
+	return false
+
+
 ## 复制输入事件，并在复制失败或类型不匹配时返回 null。
 ## [br]
 ## @api framework_internal

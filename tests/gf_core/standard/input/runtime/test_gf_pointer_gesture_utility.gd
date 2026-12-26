@@ -9,6 +9,36 @@ const _GF_POINTER_GESTURE_UTILITY_SCRIPT = preload("res://addons/gf/standard/inp
 
 # --- 测试方法 ---
 
+func test_pointer_gestures_choose_a_single_route_for_emulated_input() -> void:
+	var gestures: GFPointerGestureUtility = GFPointerGestureUtility.new()
+	var mouse: InputEventMouseButton = InputEventMouseButton.new()
+	mouse.button_index = MOUSE_BUTTON_LEFT
+	mouse.device = InputEvent.DEVICE_ID_EMULATION
+	mouse.pressed = true
+	var touch: InputEventScreenTouch = InputEventScreenTouch.new()
+	touch.device = InputEvent.DEVICE_ID_EMULATION
+	touch.pressed = true
+	assert_false(gestures.handle_input_event(mouse))
+	assert_false(gestures.handle_input_event(touch))
+	gestures.track_touch = false
+	assert_true(gestures.handle_input_event(mouse))
+	mouse.pressed = false
+	assert_true(gestures.handle_input_event(mouse))
+	gestures.track_touch = true
+	gestures.track_mouse = false
+	assert_true(gestures.handle_input_event(touch))
+	assert_eq(
+		gestures.get_active_pointer_count(),
+		1
+	)
+	touch.pressed = false
+	assert_true(gestures.handle_input_event(touch))
+	assert_eq(
+		gestures.get_active_pointer_count(),
+		0
+	)
+
+
 func test_foreign_touch_cannot_borrow_or_replace_an_active_capture() -> void:
 	var utility: Object = _make_utility()
 	var primary: InputEventScreenTouch = InputEventScreenTouch.new()

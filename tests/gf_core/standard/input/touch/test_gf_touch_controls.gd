@@ -281,6 +281,40 @@ func test_touch_controls_keep_the_owning_device_until_release_or_cancel() -> voi
 	stick.release()
 
 
+func test_dual_input_button_keeps_real_touch_device_and_real_mouse() -> void:
+	var button: GFTouchButton = GFTouchButton.new()
+	button.accept_mouse_input = true
+	add_child_autofree(button)
+	var original: bool = Input.is_emulating_mouse_from_touch()
+	Input.emulate_mouse_from_touch = true
+	var down: InputEventScreenTouch = _press_event(0, 1)
+	Input.parse_input_event(down)
+	Input.flush_buffered_events()
+	await get_tree().process_frame
+	assert_eq(
+		button.get_active_touch_device(),
+		1
+	)
+	assert_true(button.is_pressed())
+	var other: InputEventScreenTouch = _press_event(0, 2)
+	other.pressed = false
+	Input.parse_input_event(other)
+	Input.flush_buffered_events()
+	await get_tree().process_frame
+	assert_true(button.is_pressed())
+	down.pressed = false
+	Input.parse_input_event(down)
+	Input.flush_buffered_events()
+	await get_tree().process_frame
+	assert_false(button.is_pressed())
+	Input.emulate_mouse_from_touch = original
+	button._input(_make_mouse_button_event(true, Vector2.ZERO))
+	assert_true(button.is_pressed())
+	assert_false(button.is_touch_active())
+	button._input(_make_mouse_button_event(false, Vector2.ZERO))
+	assert_false(button.is_pressed())
+
+
 func test_overlapping_touch_buttons_real_input_path_has_single_owner() -> void:
 	var first_button: GFTouchButton = GFTouchButton.new()
 	var second_button: GFTouchButton = GFTouchButton.new()

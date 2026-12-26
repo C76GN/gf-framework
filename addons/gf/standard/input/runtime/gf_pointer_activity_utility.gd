@@ -257,6 +257,12 @@ var _touch: _TOUCH_CAPTURE
 func handle_input_event(event: InputEvent) -> bool:
 	if event == null:
 		return false
+	if _INPUT_EVENT_TOOLS.is_pointer_echo(
+		event,
+		track_mouse,
+		track_touch
+	):
+		return false
 	var mouse_button: InputEventMouseButton = _INPUT_EVENT_TOOLS.get_mouse_button_event(event)
 	if (
 		track_mouse
@@ -449,7 +455,7 @@ func _press_pointer(
 	)
 
 
-## 忽略与当前活动指针不一致的释放；匹配时先记录活动，必要时发出拖拽结束，再清状态并发出释放信号。
+## 结束匹配的捕获后通知拖动完成。回调已开启新手势时，不再发送旧释放通知。
 ## [br]
 ## @api private
 ## [br]
@@ -463,11 +469,16 @@ func _release_pointer(
 
 	_pointer_generation += 1
 	var generation: int = _pointer_generation
+	# 先结束旧捕获，再通知业务。回调中新建的按压拥有独立的代际。
+	var was_dragging: bool = is_pointer_dragging
+	is_pointer_pressed = false
+	is_pointer_dragging = false
+	active_pointer_id = -1
+	last_position = position
 	_mark_pointer_activity(pointer_id, position)
 	if generation != _pointer_generation:
 		return
-	last_position = position
-	if is_pointer_dragging:
+	if was_dragging:
 		pointer_drag_ended.emit(
 			pointer_id,
 			position,
@@ -475,9 +486,6 @@ func _release_pointer(
 		)
 		if generation != _pointer_generation:
 			return
-	is_pointer_pressed = false
-	is_pointer_dragging = false
-	active_pointer_id = -1
 	pointer_released.emit(
 		pointer_id,
 		position,

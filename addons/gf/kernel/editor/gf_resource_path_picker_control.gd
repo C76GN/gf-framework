@@ -8,14 +8,14 @@ extends HBoxContainer
 
 # --- 信号 ---
 
-## 用户提交新的资源路径后发出。
+## 用户修改了地址或主动确认当前地址，接收方决定是否需要写回属性。
 ## [br]
 ## @api framework_internal
 ## [br]
 ## @layer kernel/editor
 ## [br]
 ## @param path: 规范化后的 res://、uid:// 或空路径。
-signal path_changed(path: String)
+signal path_submitted(path: String)
 
 
 # --- 常量 ---
@@ -170,20 +170,20 @@ func set_path(path: String) -> void:
 
 # --- 私有/辅助方法 ---
 
-## 忽略内部同步；否则修剪路径并同步 LineEdit，值发生变化时发出 path_changed。
+## 允许按 Enter 或重新选择同一文件触发复核，单纯失焦不重复提交。
 ## [br]
 ## @api private
-func _commit_path(path: String) -> void:
+func _commit_path(path: String, explicit: bool = false) -> void:
 	if _is_updating:
 		return
 	var normalized_path: String = path.strip_edges()
 	_path_edit.text = normalized_path
-	if normalized_path == _committed_path:
-		_update_clear_button()
-		return
+	var changed: bool = normalized_path != _committed_path
 	_committed_path = normalized_path
 	_update_clear_button()
-	path_changed.emit(normalized_path)
+	var reconfirmed: bool = explicit and not normalized_path.is_empty()
+	if changed or reconfirmed:
+		path_submitted.emit(normalized_path)
 
 
 ## 优先使用编辑器主题中的 Load/Clear 图标；图标不可用时保留按钮文字。
@@ -247,7 +247,7 @@ func _update_clear_button() -> void:
 ## [br]
 ## @api private
 func _on_text_submitted(text: String) -> void:
-	_commit_path(text)
+	_commit_path(text, true)
 
 
 ## 输入框失去焦点时提交其中的当前文本。
@@ -276,4 +276,4 @@ func _on_clear_pressed() -> void:
 ## [br]
 ## @api private
 func _on_file_selected(path: String) -> void:
-	_commit_path(path)
+	_commit_path(path, true)
