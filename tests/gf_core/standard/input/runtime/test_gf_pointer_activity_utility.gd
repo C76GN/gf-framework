@@ -43,6 +43,166 @@ func test_drag_end_callback_new_press_survives_old_release() -> void:
 	)
 
 
+class SurfaceTouchObserver extends Node:
+	var activity: GFPointerActivityUtility = GFPointerActivityUtility.new()
+
+	func _input(event: InputEvent) -> void:
+		var _accepted: bool = activity.handle_input_event(event)
+
+
+func test_surface_touch_reentry_starts_a_new_capture_before_old_release_returns() -> void:
+	var target: SubViewport = SubViewport.new()
+	target.size = Vector2i(201, 201)
+	add_child_autofree(target)
+	var observer: SurfaceTouchObserver = SurfaceTouchObserver.new()
+	target.add_child(observer)
+	await get_tree().process_frame
+	var bridge: GFViewportSurfaceInputBridge = GFViewportSurfaceInputBridge.new()
+	var activity: GFPointerActivityUtility = observer.activity
+	var next: Array[GFViewportSurfaceInputCapture] = []
+	var on_end: Callable = func(
+		_id: int,
+		_position: Vector2,
+		_event: InputEvent
+	) -> void:
+		assert_false(activity.is_pointer_pressed)
+		assert_false(activity.is_pointer_dragging)
+		next.append(
+			bridge.capture_pointer(
+				&"map",
+				1,
+				3,
+				GFViewportSurfaceInputBridge.PointerType.TOUCH,
+				target,
+				1,
+				Vector2(0.85, 0.5),
+				40
+			)
+		)
+	var _connected: int = activity.pointer_drag_ended.connect(on_end, CONNECT_ONE_SHOT)
+	watch_signals(activity)
+	var first: GFViewportSurfaceInputCapture = bridge.capture_pointer(
+		&"map",
+		1,
+		3,
+		GFViewportSurfaceInputBridge.PointerType.TOUCH,
+		target,
+		1,
+		Vector2(0.5, 0.5),
+		10
+	)
+	assert_true(
+		bridge.move_pointer(
+			first,
+			target,
+			1,
+			Vector2(0.58, 0.5),
+			20
+		)
+	)
+	assert_false(
+		bridge.release_pointer(first, 30),
+		"回调内重新捕获后，旧回执已失效。"
+	)
+	assert_eq(
+		next.size(),
+		1
+	)
+	if not next.is_empty():
+		assert_true(bridge.has_capture(next[0]))
+		assert_true(
+			bridge.move_pointer(
+				next[0],
+				target,
+				1,
+				Vector2(0.95, 0.5),
+				50
+			)
+		)
+		assert_true(activity.is_pointer_pressed)
+		assert_true(activity.is_pointer_dragging)
+		assert_eq(activity.active_pointer_id, 3)
+		assert_eq(
+			activity.last_position,
+			Vector2(190, 100)
+		)
+		assert_signal_not_emitted(activity, "pointer_released")
+		assert_true(
+			bridge.release_pointer(
+				next[0],
+				60
+			)
+		)
+		assert_signal_emit_count(
+			activity,
+			"pointer_released",
+			1
+		)
+	bridge.dispose()
+
+
+func test_captured_pointer_finishes_after_both_tracking_flags_change() -> void:
+	var activity: GFPointerActivityUtility = GFPointerActivityUtility.new()
+	watch_signals(activity)
+	var touch: InputEventScreenTouch = InputEventScreenTouch.new()
+	touch.pressed = true
+	touch.device = InputEvent.DEVICE_ID_EMULATION
+	activity.track_mouse = false
+	assert_true(activity.handle_input_event(touch))
+	activity.track_touch = false
+	activity.track_mouse = true
+	var drag: InputEventScreenDrag = InputEventScreenDrag.new()
+	drag.device = touch.device
+	drag.position = Vector2(50, 10)
+	assert_true(activity.handle_input_event(drag))
+	touch.pressed = false
+	assert_true(activity.handle_input_event(touch))
+	assert_false(activity.is_pointer_pressed)
+	var mouse: InputEventMouseButton = InputEventMouseButton.new()
+	mouse.button_index = MOUSE_BUTTON_LEFT
+	mouse.pressed = true
+	mouse.device = InputEvent.DEVICE_ID_EMULATION
+	assert_true(activity.handle_input_event(mouse))
+	activity.track_touch = true
+	activity.track_mouse = false
+	activity.mouse_button_index = MOUSE_BUTTON_RIGHT
+	mouse.pressed = false
+	mouse.device = 7
+	assert_false(activity.handle_input_event(mouse))
+	assert_true(activity.is_pointer_pressed)
+	mouse.device = InputEvent.DEVICE_ID_EMULATION
+	assert_true(activity.handle_input_event(mouse))
+	assert_false(activity.handle_input_event(mouse))
+	assert_false(activity.is_pointer_pressed)
+	assert_signal_emit_count(
+		activity,
+		"pointer_released",
+		2
+	)
+
+
+func test_pointer_activity_keeps_emulation_when_only_one_source_is_enabled() -> void:
+	var activity: GFPointerActivityUtility = GFPointerActivityUtility.new()
+	var mouse: InputEventMouseButton = InputEventMouseButton.new()
+	mouse.button_index = MOUSE_BUTTON_LEFT
+	mouse.device = InputEvent.DEVICE_ID_EMULATION
+	mouse.pressed = true
+	var touch: InputEventScreenTouch = InputEventScreenTouch.new()
+	touch.device = InputEvent.DEVICE_ID_EMULATION
+	touch.pressed = true
+	assert_false(activity.handle_input_event(mouse))
+	assert_false(activity.handle_input_event(touch))
+	activity.track_touch = false
+	assert_true(activity.handle_input_event(mouse))
+	assert_true(activity.is_pointer_pressed)
+	activity.reset_activity()
+	activity.track_touch = true
+	activity.track_mouse = false
+	assert_true(activity.handle_input_event(touch))
+	assert_true(activity.is_pointer_pressed)
+	activity.reset_activity()
+
+
 func test_idle_end_callback_reset_cancels_old_pointer_press_notification() -> void:
 	var utility: GFPointerActivityUtility = GFPointerActivityUtility.new()
 	var idle_callback: Callable = func(_pointer_id: int, _position: Vector2) -> void:
@@ -129,6 +289,102 @@ func test_pointer_activity_ignores_non_primary_mouse_button() -> void:
 		"非主按钮不应被默认追踪。"
 	)
 	assert_false(utility.is_pointer_pressed, "忽略事件不应改变按压状态。")
+
+
+func test_foreign_touch_cannot_borrow_or_replace_an_active_capture() -> void:
+	var utility: GFPointerActivityUtility = GFPointerActivityUtility.new()
+	var primary: InputEventScreenTouch = InputEventScreenTouch.new()
+	primary.pressed = true
+	primary.position = Vector2(100, 100)
+	assert_true(utility.handle_input_event(primary))
+	var drag: InputEventScreenDrag = InputEventScreenDrag.new()
+	drag.position = Vector2(116, 100)
+	assert_true(utility.handle_input_event(drag))
+	var other: InputEventScreenTouch = InputEventScreenTouch.new()
+	other.device = 2
+	other.position = primary.position
+	other.pressed = true
+	assert_false(utility.handle_input_event(other))
+	other.long_press = true
+	assert_false(utility.handle_input_event(other))
+	drag.device = other.device
+	drag.position = Vector2(151, 100)
+	assert_false(utility.handle_input_event(drag))
+	other.pressed = false
+	assert_false(utility.handle_input_event(other))
+	assert_eq(
+		utility.last_position,
+		Vector2(116, 100)
+	)
+	primary.pressed = false
+	primary.long_press = true
+	assert_true(utility.handle_input_event(primary))
+	assert_eq(utility.last_position, primary.position)
+	other.long_press = false
+	other.pressed = true
+	assert_true(utility.handle_input_event(other))
+	utility.reset_activity()
+	assert_false(utility.handle_input_event(drag))
+	primary.long_press = false
+	primary.pressed = true
+	assert_true(utility.handle_input_event(primary))
+
+
+func test_long_press_preserves_drag_and_only_one_press_is_dispatched() -> void:
+	var utility: GFPointerActivityUtility = GFPointerActivityUtility.new()
+	watch_signals(utility)
+	var touch: InputEventScreenTouch = InputEventScreenTouch.new()
+	touch.index = 4
+	touch.pressed = true
+	touch.long_press = true
+	assert_false(utility.handle_input_event(touch))
+	touch.long_press = false
+	assert_true(utility.handle_input_event(touch))
+	var drag: InputEventScreenDrag = InputEventScreenDrag.new()
+	drag.index = 4
+	drag.position = Vector2(64, 32)
+	assert_true(utility.handle_input_event(drag))
+	touch.position = Vector2(1, 1)
+	touch.long_press = true
+	assert_true(utility.handle_input_event(touch))
+	assert_eq(utility.press_position, Vector2.ZERO)
+	assert_eq(utility.last_position, drag.position)
+	assert_true(utility.is_pointer_dragging)
+	assert_signal_emit_count(
+		utility,
+		"pointer_pressed",
+		1
+	)
+	touch.pressed = false
+	touch.canceled = true
+	assert_true(utility.handle_input_event(touch))
+	assert_false(utility.is_pointer_dragging)
+	assert_false(utility.is_pointer_pressed)
+
+
+func test_repeated_long_press_release_preserves_the_drag_end_and_raw_event() -> void:
+	var utility: GFPointerActivityUtility = GFPointerActivityUtility.new()
+	var touch: InputEventScreenTouch = InputEventScreenTouch.new()
+	touch.pressed = true
+	assert_true(utility.handle_input_event(touch))
+	var drag: InputEventScreenDrag = InputEventScreenDrag.new()
+	drag.position = Vector2(32, 10)
+	assert_true(utility.handle_input_event(drag))
+	touch.long_press = true
+	assert_true(utility.handle_input_event(touch))
+	watch_signals(utility)
+	touch.pressed = false
+	assert_true(utility.handle_input_event(touch))
+	assert_signal_emitted_with_parameters(
+		utility,
+		"pointer_drag_ended",
+		[
+			touch.index,
+			drag.position,
+			touch,
+		]
+	)
+	assert_eq(touch.position, Vector2.ZERO)
 
 
 func test_pointer_activity_tracks_single_touch_pointer() -> void:

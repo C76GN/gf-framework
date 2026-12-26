@@ -85,22 +85,12 @@ const _VIRTUAL_INPUT_BRIDGE = preload("res://addons/gf/standard/input/common/gf_
 
 @export_group("Input")
 ## 是否允许鼠标左键模拟触屏。默认关闭，避免触屏控件在桌面端隐式接管鼠标输入。
-## 活动 mouse press 期间关闭该选项会先完成当前 press 的 release。
+## 修改只影响下一次按下。若要立即停止当前交互，调用 release()。
 ## [br]
 ## @api public
 ## [br]
 ## @since 11.0.0
-@export var accept_mouse_input: bool = false:
-	set(value):
-		if accept_mouse_input == value:
-			return
-		if (
-			accept_mouse_input
-			and not value
-			and _mouse_pressed_inside
-		):
-			release()
-		accept_mouse_input = value
+@export var accept_mouse_input: bool = false
 
 ## 映射到 Godot InputMap 的动作名。为空则不映射。
 ## [br]
@@ -130,7 +120,7 @@ const _VIRTUAL_INPUT_BRIDGE = preload("res://addons/gf/standard/input/common/gf_
 ## [br]
 ## @api private
 ## [br]
-var _mouse_pressed_inside: bool = false
+var _mouse: _INPUT_EVENT_TOOLS.MouseCapture
 
 ## 当前按钮是否处于按下状态。
 ## [br]
@@ -174,8 +164,12 @@ var _active_joy_button: JoyButton = JOY_BUTTON_A
 func _input(event: InputEvent) -> void:
 	if Engine.is_editor_hint():
 		return
-	if not is_visible_in_tree():
-		release()
+	var accepts_mouse: bool = accept_mouse_input or _mouse != null
+	if _route_pointer_echo(
+		event,
+		accepts_mouse,
+		_can_begin_at
+	):
 		return
 
 	var screen_touch: InputEventScreenTouch = _INPUT_EVENT_TOOLS.get_screen_touch_event(event)
@@ -189,12 +183,12 @@ func _input(event: InputEvent) -> void:
 		return
 
 	var mouse_button: InputEventMouseButton = _INPUT_EVENT_TOOLS.get_mouse_button_event(event)
-	if accept_mouse_input and mouse_button != null:
+	if mouse_button != null and accepts_mouse:
 		_handle_mouse_button(mouse_button)
 		return
 
 	var mouse_motion: InputEventMouseMotion = _INPUT_EVENT_TOOLS.get_mouse_motion_event(event)
-	if accept_mouse_input and mouse_motion != null:
+	if mouse_motion != null and _mouse != null:
 		_handle_mouse_motion(mouse_motion)
 
 
@@ -239,24 +233,38 @@ func is_pressed() -> bool:
 ## @api public
 func release() -> void:
 	var _released_touch: bool = _release_touch_capture()
-	_mouse_pressed_inside = false
+	_mouse = null
 	_set_pressed(false)
 
 
 # --- 私有/辅助方法 ---
+
+## 真实按下与模拟副本共用命中条件。
+## [br]
+## @api private
+func _can_begin_at(screen_position: Vector2) -> bool:
+	return not _pressed and to_local(_screen_to_global_position(screen_position)).length() <= radius
+
 
 ## 在触点按下命中圆形区域时获取该触点并按下；匹配触点抬起时释放并标记输入已处理。
 ## [br]
 ## @api private
 ## [br]
 func _handle_touch(event: InputEventScreenTouch) -> void:
-	var local_pos: Vector2 = to_local(_screen_to_global_position(event.position))
+	if event.is_canceled():
+		if _touch_matches(event):
+			release()
+			_mark_input_as_handled()
+		return
+	if event.pressed and event.long_press:
+		if _touch_matches(event):
+			_mark_input_as_handled()
+		return
 	if event.pressed:
-		if not is_touch_active() and local_pos.length() <= radius:
-			if _try_capture_touch_index(event.index):
-				_set_pressed(true)
-				_mark_input_as_handled()
-	elif _touch_matches(event.index):
+		if _can_begin_at(event.position) and _try_capture_touch(event):
+			_set_pressed(true)
+			_mark_input_as_handled()
+	elif _touch_matches(event):
 		release()
 		_mark_input_as_handled()
 
@@ -266,7 +274,7 @@ func _handle_touch(event: InputEventScreenTouch) -> void:
 ## @api private
 ## [br]
 func _handle_drag(event: InputEventScreenDrag) -> void:
-	if not _touch_matches(event.index):
+	if not _touch_matches(event):
 		return
 
 	var local_pos: Vector2 = to_local(_screen_to_global_position(event.position))
@@ -280,19 +288,17 @@ func _handle_drag(event: InputEventScreenDrag) -> void:
 ## @api private
 ## [br]
 func _handle_mouse_button(event: InputEventMouseButton) -> void:
-	if event.button_index != MOUSE_BUTTON_LEFT:
+	if is_touch_active() or event.button_index != MOUSE_BUTTON_LEFT:
 		return
 
-	var local_pos: Vector2 = to_local(_screen_to_global_position(event.position))
 	if event.pressed:
-		_mouse_pressed_inside = local_pos.length() <= radius
-		if _mouse_pressed_inside:
+		if accept_mouse_input and _can_begin_at(event.position):
+			_mouse = _INPUT_EVENT_TOOLS.MouseCapture.new(event)
 			_set_pressed(true)
 			_mark_input_as_handled()
-	else:
-		if _mouse_pressed_inside:
-			release()
-			_mark_input_as_handled()
+	elif _mouse != null and _mouse.owns(event):
+		release()
+		_mark_input_as_handled()
 
 
 ## 只跟踪本按钮内开始的鼠标按压；指针移出半径后释放并标记输入已处理。
@@ -300,7 +306,7 @@ func _handle_mouse_button(event: InputEventMouseButton) -> void:
 ## @api private
 ## [br]
 func _handle_mouse_motion(event: InputEventMouseMotion) -> void:
-	if not _mouse_pressed_inside:
+	if _mouse == null or not _mouse.owns(event):
 		return
 
 	var local_pos: Vector2 = to_local(_screen_to_global_position(event.position))

@@ -1139,6 +1139,14 @@
     "en": "Resource paths: %d. Invalid: %d.",
     "zh_CN": "%d 个资源路径，%d 个无效"
   },
+  "editor.resource_path_array_editor_property.resource_paths_mixed": {
+    "en": "Resource paths: %d. Invalid: %d. Unverified: %d.",
+    "zh_CN": "%d 个资源路径，%d 个无效，%d 个待核实"
+  },
+  "editor.resource_path_array_editor_property.resource_paths_unverified": {
+    "en": "Resource paths: %d. Unverified: %d.",
+    "zh_CN": "%d 个资源路径，%d 个待核实"
+  },
   "editor.resource_path_editor_property.could_not_resolve_the_uid_resource_path": {
     "en": "Could not resolve the UID resource path: %s",
     "zh_CN": "无法解析 UID 资源路径: %s",
@@ -1148,6 +1156,11 @@
     "en": "Only res:// or uid:// resource paths are supported: %s",
     "zh_CN": "只支持 res:// 或 uid:// 资源路径: %s",
     "source": "只支持 res:// 或 uid:// 资源路径: %s"
+  },
+  "editor.resource_path_editor_property.type_unverified": {
+    "en": "Resource type unverified: %s",
+    "zh_CN": "资源类型待核实: %s",
+    "source": "资源类型待核实: %s"
   },
   "editor.resource_path_editor_property.resource_missing_or_type_mismatch": {
     "en": "Resource missing or type mismatch: %s",

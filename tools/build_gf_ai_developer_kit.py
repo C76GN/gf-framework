@@ -1943,7 +1943,7 @@ def _write_storage_acceptance_project_file(project_root: Path) -> None:
 			"",
 			"[application]",
 			'config/name="GF Storage Adapter Acceptance"',
-			'config/features=PackedStringArray("4.7", "GL Compatibility")',
+			'config/features=PackedStringArray("4.8", "GL Compatibility")',
 			"",
 			"[debug]",
 			"gdscript/warnings/directory_rules={",

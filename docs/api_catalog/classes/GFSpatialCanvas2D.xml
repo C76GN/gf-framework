@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFSpatialCanvas2D" path="addons/gf/standard/utilities/spatial_canvas/gf_spatial_canvas_2d.gd" module="standard" extends="Control" classDigest="d36476e2f78e5a800c1976483cb4c314997db3eabd763d47a5bd62e66ae4e7cc">
+<class name="GFSpatialCanvas2D" path="addons/gf/standard/utilities/spatial_canvas/gf_spatial_canvas_2d.gd" module="standard" extends="Control" classDigest="83388ef482d5d4e605c4510b2c4b19b73357304380e1ce58e78ce39cdf279d60">
 	<description>GFSpatialCanvas2D: 有界运行时 2D 空间交互画布。
 统一管理画布视图、世界/画布/格子坐标转换、显式条目查询、稳定选择和项目校验的
 放置会话。项目仍拥有内容节点、占位与权限规则、业务命令、存档和网络同步。</description>
@@ -669,7 +669,7 @@ GF 只更新该节点的位置与缩放，不扫描、重挂或主动释放项�
 			<signature>func set_input_policy(policy: GFSpatialCanvasInputPolicy) -&gt; bool:</signature>
 			<description>原子替换输入解释策略。
 方法先完整校验并深拷贝候选策略；失败时保留当前策略和所有瞬态状态。
-成功切换会释放当前指针捕获，但不会清除选择集合或活动放置会话。</description>
+已捕获的交互按原策略结束。若需立即停止，调用 cancel_input_capture()。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">policy: 候选输入策略。</tag>
@@ -679,7 +679,7 @@ GF 只更新该节点的位置与缩放，不扫描、重挂或主动释放项�
 		</member>
 		<member kind="method" name="get_input_policy">
 			<signature>func get_input_policy() -&gt; GFSpatialCanvasInputPolicy:</signature>
-			<description>获取当前输入策略的隔离副本。</description>
+			<description>获取为下一次交互配置的输入策略副本。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">当前策略的深拷贝。</tag>
@@ -704,6 +704,7 @@ GF 只更新该节点的位置与缩放，不扫描、重挂或主动释放项�
 		<member kind="method" name="handle_screen_input_event">
 			<signature>func handle_screen_input_event(event: InputEvent) -&gt; InputDisposition:</signature>
 			<description>处理一个使用 Viewport 屏幕坐标的输入事件。
+拖动中画布可能移动时，整段交互应使用此入口，以便在变换前识别长按起点重发。
 适合从 `_input()` 或自定义全局路由转发事件；事件会先复制并转换到本 Control
 的局部画布坐标。`_gui_input()` 已提供局部事件，应直接使用 handle_input_event()。</description>
 			<tags>
@@ -711,6 +712,14 @@ GF 只更新该节点的位置与缩放，不扫描、重挂或主动释放项�
 				<tag name="param">event: 使用 Viewport 屏幕坐标的 Godot 输入事件。</tag>
 				<tag name="return">[enum InputDisposition] 值；变换不可逆时返回 [constant InputDisposition.IGNORED]。</tag>
 				<tag name="since">10.0.0</tag>
+			</tags>
+		</member>
+		<member kind="method" name="cancel_input_capture">
+			<signature>func cancel_input_capture() -&gt; void:</signature>
+			<description>显式取消当前指针交互，保留选择结果与放置预览。后续旧释放不会提交。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="set_input_enabled">

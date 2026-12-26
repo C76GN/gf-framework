@@ -731,7 +731,7 @@ func _is_bool_event(event: InputEvent) -> bool:
 
 	var screen_touch: InputEventScreenTouch = _INPUT_EVENT_TOOLS.get_screen_touch_event(event)
 	if screen_touch != null:
-		return screen_touch.pressed
+		return screen_touch.pressed and not screen_touch.long_press
 	return false
 
 

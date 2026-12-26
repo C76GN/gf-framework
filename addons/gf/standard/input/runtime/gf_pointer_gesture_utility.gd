@@ -47,6 +47,11 @@ signal gesture_ended(snapshot: Dictionary)
 ## [br]
 const _INPUT_EVENT_TOOLS = preload("res://addons/gf/standard/input/common/gf_input_event_tools.gd")
 
+## 单个设备触点的来源与长按重发状态。
+## [br]
+## @api private
+const _TOUCH_CAPTURE = preload("res://addons/gf/standard/input/common/gf_touch_capture.gd")
+
 # 鼠标使用独立于非负触点 index 和 -1 inactive sentinel 的内部身份。
 ## 鼠标拖拽在活动指针字典中使用的内部 ID。
 ## [br]
@@ -121,16 +126,26 @@ var minimum_pinch_distance: float = _DEFAULT_MINIMUM_PINCH_DISTANCE
 ## [br]
 var _active_pointers: Dictionary = {}
 
+## 每个编号只能由先按下的设备持有，直到释放或重置。
+## [br]
+## @api private
+var _touches: Dictionary[int, _TOUCH_CAPTURE] = {}
+
 ## 最近一次发送或初始化的手势摘要。
 ## [br]
 ## @api private
 ## [br]
 var _last_snapshot: Dictionary = _make_empty_snapshot(&"none")
 
+## 按下时锁定的鼠标来源，释放和重置时清空。
+## [br]
+## @api private
+var _mouse: _INPUT_EVENT_TOOLS.MouseCapture
+
 
 # --- 公共方法 ---
 
-## 处理一个输入事件。
+## 处理一个输入事件。追踪开关决定新按下，已捕获的设备继续接收移动和结束事件。
 ## [br]
 ## @api public
 ## [br]
@@ -142,6 +157,16 @@ var _last_snapshot: Dictionary = _make_empty_snapshot(&"none")
 func handle_input_event(event: InputEvent) -> bool:
 	if event == null:
 		return false
+	var owns_mouse: bool = _mouse != null and _mouse.owns(event)
+	var owns_contact: bool = owns_touch(event)
+	if not owns_mouse and not owns_contact:
+		if _INPUT_EVENT_TOOLS.is_pointer_echo(
+			event,
+			track_mouse,
+			track_touch
+		):
+			return false
+	var accepts_touch: bool = track_touch or owns_contact
 
 	var magnify_gesture: InputEventMagnifyGesture = _INPUT_EVENT_TOOLS.get_magnify_gesture_event(event)
 	if track_gesture_events and magnify_gesture != null:
@@ -152,20 +177,21 @@ func handle_input_event(event: InputEvent) -> bool:
 		return _handle_pan_gesture(pan_gesture)
 
 	var mouse_button: InputEventMouseButton = _INPUT_EVENT_TOOLS.get_mouse_button_event(event)
-	if track_mouse and mouse_button != null:
+	var accepts_mouse: bool = track_mouse or owns_mouse
+	if mouse_button != null and accepts_mouse:
 		return _handle_mouse_button(mouse_button)
 
 	var mouse_motion: InputEventMouseMotion = _INPUT_EVENT_TOOLS.get_mouse_motion_event(event)
-	if track_mouse and mouse_motion != null:
+	if mouse_motion != null and owns_mouse:
 		return _handle_mouse_motion(mouse_motion)
 
 	var screen_touch: InputEventScreenTouch = _INPUT_EVENT_TOOLS.get_screen_touch_event(event)
-	if track_touch and screen_touch != null:
-		return _handle_screen_touch(screen_touch)
+	if screen_touch != null and accepts_touch:
+		return handle_touch_contact(screen_touch)
 
 	var screen_drag: InputEventScreenDrag = _INPUT_EVENT_TOOLS.get_screen_drag_event(event)
-	if track_touch and screen_drag != null:
-		return _handle_screen_drag(screen_drag)
+	if screen_drag != null and accepts_touch:
+		return handle_touch_drag(screen_drag)
 
 	return false
 
@@ -178,6 +204,8 @@ func handle_input_event(event: InputEvent) -> bool:
 func reset_gesture() -> void:
 	var had_active_gesture: bool = not _active_pointers.is_empty()
 	_active_pointers.clear()
+	_mouse = null
+	_touches.clear()
 	_last_snapshot = _make_empty_snapshot(&"reset")
 	if had_active_gesture:
 		gesture_ended.emit(_last_snapshot.duplicate(true))
@@ -285,6 +313,135 @@ static func calculate_gesture(
 	}
 
 
+# --- 框架内部方法 ---
+
+## 按设备和触点判断事件是否延续当前手势，不构建手势快照。
+## [br]
+## @api framework_internal
+## [br]
+## @param event: 触摸按下、移动或释放事件。
+## [br]
+## @return 事件来自已捕获的触点时返回 true。
+func owns_touch(event: InputEvent) -> bool:
+	var capture: _TOUCH_CAPTURE
+	if event is InputEventScreenTouch:
+		var touch: InputEventScreenTouch = event
+		capture = _touches.get(touch.index)
+	elif event is InputEventScreenDrag:
+		var drag: InputEventScreenDrag = event
+		capture = _touches.get(drag.index)
+	return capture != null and capture.owns(event)
+
+
+## 查询本次释放是否只重发旧起点，不消耗捕获。需在处理释放之前调用。
+## [br]
+## @api framework_internal
+## [br]
+## @param event: 局部触摸事件。
+## [br]
+## @param screen: 可选的变换前事件。
+## [br]
+## @return 可以直接使用最后有效预览时返回 true。
+func is_touch_release_replay(event: InputEventScreenTouch, screen: InputEventScreenTouch = null) -> bool:
+	var capture: _TOUCH_CAPTURE = _touches.get(event.index)
+	return capture != null and capture.is_replayed_release(event, screen)
+
+
+## 画布与手势摘要共用触摸终点。只在同一触点重复旧起点时使用最后轨迹。
+## [br]
+## @api framework_internal
+## [br]
+## @param event: 交互坐标系内的触摸事件。
+## [br]
+## @param screen: 可选的变换前事件，须在整段捕获中使用同一坐标系。
+## [br]
+## @return 本次触摸的有效释放位置。
+func resolve_touch_release_position(event: InputEventScreenTouch, screen: InputEventScreenTouch = null) -> Vector2:
+	var capture: _TOUCH_CAPTURE = _touches.get(event.index)
+	if capture == null or not capture.owns(event):
+		return event.position
+	var last: Vector2 = _read_point(
+		_active_pointers,
+		event.index,
+		event.position
+	)
+	return capture.release_position(
+		event,
+		last,
+		screen
+	)
+
+
+## 按下建立捕获。只有原设备的同一触点可更新长按状态或结束捕获。
+## [br]
+## @api framework_internal
+## [br]
+## @param event: 交互坐标系内的触摸事件。
+## [br]
+## @param screen: 可选的变换前事件，用于识别起点重发。
+## [br]
+## @return 是否接受该触摸事件。
+func handle_touch_contact(event: InputEventScreenTouch, screen: InputEventScreenTouch = null) -> bool:
+	if event == null:
+		return false
+	var capture: _TOUCH_CAPTURE = _touches.get(event.index)
+	if event.pressed and not event.long_press:
+		if not track_touch or capture != null:
+			return false
+		_touches[event.index] = _TOUCH_CAPTURE.new(event, screen)
+		_start_pointer(
+			event.index,
+			event.position,
+			event,
+			&"touch_press"
+		)
+		return true
+	if capture == null or not capture.owns(event):
+		return false
+	if event.pressed:
+		capture.long_press(event, screen)
+		_update_pointer_snapshot(
+			_active_pointers,
+			event,
+			&"touch_long_press"
+		)
+	else:
+		var end: Vector2 = resolve_touch_release_position(event, screen)
+		var _cleared: bool = _touches.erase(event.index)
+		_release_pointer(
+			event.index,
+			end,
+			event,
+			&"touch_release"
+		)
+	return true
+
+
+## 只更新已捕获的同一设备和触点，真实移动使上次长按重发失效。
+## [br]
+## @api framework_internal
+## [br]
+## @param event: 交互坐标系内的拖动事件。
+## [br]
+## @param screen: 可选的变换前事件，用于判断是否离开起点。
+## [br]
+## @return 是否接受该拖动事件。
+func handle_touch_drag(event: InputEventScreenDrag, screen: InputEventScreenDrag = null) -> bool:
+	if event == null:
+		return false
+	var capture: _TOUCH_CAPTURE = _touches.get(event.index)
+	if capture == null or not capture.owns(event):
+		return false
+	capture.drag(event, screen)
+	_move_pointer(
+		event.index,
+		event.position,
+		event,
+		&"touch_drag"
+	)
+	return true
+
+
 # --- 私有/辅助方法 ---
 
 ## 将鼠标滚轮按钮交给缩放处理；否则只处理配置的鼠标按钮并开始或释放鼠标指针。
@@ -294,9 +451,10 @@ static func calculate_gesture(
 func _handle_mouse_button(event: InputEventMouseButton) -> bool:
 	if track_mouse_wheel and _is_mouse_wheel_button(event.button_index):
 		return _handle_mouse_wheel(event)
-	if event.button_index != mouse_button_index:
-		return false
 	if event.pressed:
+		if _mouse != null or event.button_index != mouse_button_index:
+			return false
+		_mouse = _INPUT_EVENT_TOOLS.MouseCapture.new(event)
 		_start_pointer(
 			_MOUSE_POINTER_ID,
 			event.position,
@@ -304,6 +462,9 @@ func _handle_mouse_button(event: InputEventMouseButton) -> bool:
 			&"mouse_press"
 		)
 	else:
+		if _mouse == null or not _mouse.owns(event):
+			return false
+		_mouse = null
 		_release_pointer(
 			_MOUSE_POINTER_ID,
 			event.position,
@@ -325,44 +486,6 @@ func _handle_mouse_motion(event: InputEventMouseMotion) -> bool:
 		event.position,
 		event,
 		&"mouse_motion"
-	)
-	return true
-
-
-## 按触摸事件状态开始或释放对应触点，并生成新的手势摘要。
-## [br]
-## @api private
-## [br]
-func _handle_screen_touch(event: InputEventScreenTouch) -> bool:
-	if event.pressed:
-		_start_pointer(
-			event.index,
-			event.position,
-			event,
-			&"touch_press"
-		)
-	else:
-		_release_pointer(
-			event.index,
-			event.position,
-			event,
-			&"touch_release"
-		)
-	return true
-
-
-## 仅更新已登记的触点位置；未知触点的拖动返回 false。
-## [br]
-## @api private
-## [br]
-func _handle_screen_drag(event: InputEventScreenDrag) -> bool:
-	if not _active_pointers.has(event.index):
-		return false
-	_move_pointer(
-		event.index,
-		event.position,
-		event,
-		&"touch_drag"
 	)
 	return true
 

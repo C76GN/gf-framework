@@ -152,6 +152,11 @@ signal pointer_idle_ended(pointer_id: int, position: Vector2)
 ## [br]
 const _INPUT_EVENT_TOOLS = preload("res://addons/gf/standard/input/common/gf_input_event_tools.gd")
 
+## 单个设备触点的来源与长按重发状态。
+## [br]
+## @api private
+const _TOUCH_CAPTURE = preload("res://addons/gf/standard/input/common/gf_touch_capture.gd")
+
 
 # --- 公共变量 ---
 
@@ -234,10 +239,20 @@ var _idle_elapsed_seconds: float = 0.0
 ## @api private
 var _pointer_generation: int = 0
 
+## 按下至释放期间持有的触点。鼠标和触点 0 不共用捕获。
+## [br]
+## @api private
+var _touch: _TOUCH_CAPTURE
+
+## 按下时锁定的鼠标来源，释放和重置时清空。
+## [br]
+## @api private
+var _mouse: _INPUT_EVENT_TOOLS.MouseCapture
+
 
 # --- 公共方法 ---
 
-## 处理一个输入事件。
+## 处理一个输入事件。追踪开关决定新按下，已捕获的设备继续接收移动和结束事件。
 ## [br]
 ## @api public
 ## [br]
@@ -247,17 +262,29 @@ var _pointer_generation: int = 0
 func handle_input_event(event: InputEvent) -> bool:
 	if event == null:
 		return false
-	var mouse_button: InputEventMouseButton = _INPUT_EVENT_TOOLS.get_mouse_button_event(event)
-	if track_mouse and mouse_button != null:
-		return _handle_mouse_button(mouse_button)
-	var mouse_motion: InputEventMouseMotion = _INPUT_EVENT_TOOLS.get_mouse_motion_event(event)
-	if track_mouse and mouse_motion != null:
-		return _handle_mouse_motion(mouse_motion)
+	var owns_mouse: bool = _mouse != null and _mouse.owns(event)
+	var owns_contact: bool = _touch != null and _touch.owns(event)
+	if not owns_mouse and not owns_contact:
+		if _INPUT_EVENT_TOOLS.is_pointer_echo(
+			event,
+			track_mouse,
+			track_touch
+		):
+			return false
+	var accepts_touch: bool = track_touch or owns_contact
+	var accepts_mouse: bool = track_mouse if _mouse == null else owns_mouse
+	if _touch == null and accepts_mouse:
+		var mouse_button: InputEventMouseButton = _INPUT_EVENT_TOOLS.get_mouse_button_event(event)
+		if mouse_button != null:
+			return _handle_mouse_button(mouse_button)
+		var mouse_motion: InputEventMouseMotion = _INPUT_EVENT_TOOLS.get_mouse_motion_event(event)
+		if mouse_motion != null:
+			return _handle_mouse_motion(mouse_motion)
 	var screen_touch: InputEventScreenTouch = _INPUT_EVENT_TOOLS.get_screen_touch_event(event)
-	if track_touch and screen_touch != null:
+	if screen_touch != null and accepts_touch:
 		return _handle_screen_touch(screen_touch)
 	var screen_drag: InputEventScreenDrag = _INPUT_EVENT_TOOLS.get_screen_drag_event(event)
-	if track_touch and screen_drag != null:
+	if screen_drag != null and accepts_touch:
 		return _handle_screen_drag(screen_drag)
 	return false
 
@@ -284,6 +311,8 @@ func tick(delta: float) -> void:
 ## [br]
 ## @api public
 func reset_activity() -> void:
+	_mouse = null
+	_touch = null
 	_pointer_generation += 1
 	is_pointer_pressed = false
 	is_pointer_dragging = false
@@ -326,15 +355,19 @@ func get_debug_snapshot() -> Dictionary:
 ## @api private
 ## [br]
 func _handle_mouse_button(event: InputEventMouseButton) -> bool:
-	if event.button_index != mouse_button_index:
-		return false
 	if event.pressed:
+		if _mouse != null or event.button_index != mouse_button_index:
+			return false
+		_mouse = _INPUT_EVENT_TOOLS.MouseCapture.new(event)
 		_press_pointer(
 			0,
 			event.position,
 			event
 		)
 	else:
+		if _mouse == null or not _mouse.owns(event):
+			return false
+		_mouse = null
 		_release_pointer(
 			0,
 			event.position,
@@ -361,32 +394,41 @@ func _handle_mouse_motion(event: InputEventMouseMotion) -> bool:
 ## @api private
 ## [br]
 func _handle_screen_touch(event: InputEventScreenTouch) -> bool:
-	if event.pressed:
-		if active_pointer_id != -1 and active_pointer_id != event.index:
+	if _touch != null and not _touch.owns(event):
+		return false
+	if event.pressed and not event.long_press:
+		if is_pointer_pressed:
 			return false
+		_touch = _TOUCH_CAPTURE.new(event)
 		_press_pointer(
 			event.index,
 			event.position,
 			event
 		)
-	else:
-		if active_pointer_id != event.index:
-			return false
-		_release_pointer(
-			event.index,
-			event.position,
-			event
-		)
+		return true
+	if _touch == null:
+		return false
+	if event.pressed:
+		_touch.long_press(event)
+		return true
+	var end: Vector2 = _touch.release_position(event, last_position)
+	_touch = null
+	_release_pointer(
+		event.index,
+		end,
+		event
+	)
 	return true
 
 
-## 活动指针未锁定或索引与当前活动触点一致时，将拖动事件转发为移动。
+## 只接受当前捕获设备上的同一触点的拖动。
 ## [br]
 ## @api private
 ## [br]
 func _handle_screen_drag(event: InputEventScreenDrag) -> bool:
-	if active_pointer_id != -1 and active_pointer_id != event.index:
+	if _touch == null or not _touch.owns(event):
 		return false
+	_touch.drag(event)
 	_move_pointer(
 		event.index,
 		event.position,
@@ -421,7 +463,7 @@ func _press_pointer(
 	)
 
 
-## 忽略与当前活动指针不一致的释放；匹配时先记录活动，必要时发出拖拽结束，再清状态并发出释放信号。
+## 结束匹配的捕获后通知拖动完成。回调已开启新手势时，不再发送旧释放通知。
 ## [br]
 ## @api private
 ## [br]
@@ -435,11 +477,16 @@ func _release_pointer(
 
 	_pointer_generation += 1
 	var generation: int = _pointer_generation
+	# 先结束旧捕获，再通知业务。回调中新建的按压拥有独立的代际。
+	var was_dragging: bool = is_pointer_dragging
+	is_pointer_pressed = false
+	is_pointer_dragging = false
+	active_pointer_id = -1
+	last_position = position
 	_mark_pointer_activity(pointer_id, position)
 	if generation != _pointer_generation:
 		return
-	last_position = position
-	if is_pointer_dragging:
+	if was_dragging:
 		pointer_drag_ended.emit(
 			pointer_id,
 			position,
@@ -447,9 +494,6 @@ func _release_pointer(
 		)
 		if generation != _pointer_generation:
 			return
-	is_pointer_pressed = false
-	is_pointer_dragging = false
-	active_pointer_id = -1
 	pointer_released.emit(
 		pointer_id,
 		position,

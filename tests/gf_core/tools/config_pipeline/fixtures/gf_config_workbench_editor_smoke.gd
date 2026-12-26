@@ -11,6 +11,7 @@ const _REGISTRY_SCRIPT = preload("res://addons/gf/kernel/editor/gf_editor_contri
 const _WORKSPACE_SCRIPT = preload("res://addons/gf/kernel/editor/gf_editor_workspace_dock.gd")
 const _MANIFEST: String = "res://addons/gf/tools/config_pipeline/editor/gf_editor_contributions.json"
 const _CONFIG_DOCK_SCRIPT = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_workbench_dock.gd")
+const _CONFIG_SESSION_SCRIPT = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_workbench_session.gd")
 const _PRESET_SCRIPT = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_workbench_preset.gd")
 
 
@@ -36,6 +37,9 @@ func _exit_tree() -> void:
 # --- 私有/辅助方法 ---
 
 func _run() -> void:
+	if DisplayServer.get_name() == "headless":
+		# 给工作台和确认对话框提供足够的编辑器画布。
+		get_tree().root.size = Vector2i(1280, 800)
 	for _frame: int in range(10):
 		await get_tree().process_frame
 	var records: Dictionary = _REGISTRY_SCRIPT.load_manifest_records(_MANIFEST)
@@ -243,11 +247,10 @@ func _run_recovery_refresh(
 	docks: Array[Dictionary],
 	page_id: String
 ) -> bool:
-	const Session = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_workbench_session.gd")
 	const Commit = preload("res://tests/gf_core/tools/config_pipeline/fixtures/project_export_commit.gd")
 	var context: GFEditorToolContext = GFEditorToolContext.from_plugin(self)
 	var dock: _CONFIG_DOCK_SCRIPT = _find_config_dock(workspace)
-	var session: Session = dock.get("_session")
+	var session: _CONFIG_SESSION_SCRIPT = dock.get("_session")
 	var source_path: String = "user://refresh.csv"
 	var csv: FileAccess = FileAccess.open(source_path, FileAccess.WRITE)
 	var _saved: bool = csv.store_string("id:int!,name:string\n1,Sword\n")
@@ -1002,7 +1005,7 @@ func _check_cleared_targets(dock: _CONFIG_DOCK_SCRIPT, with_baseline: bool) -> b
 	var subset: Dictionary = await _selection_result(dock, session)
 	if not _check(
 		GFVariantData.get_option_bool(subset, "success"),
-		"Export a selected consumer"
+		"Export a selected consumer " + GFVariantData.get_option_string(subset, "error")
 	):
 		return false
 	targets.clear()
@@ -1010,7 +1013,7 @@ func _check_cleared_targets(dock: _CONFIG_DOCK_SCRIPT, with_baseline: bool) -> b
 	var full: Dictionary = await _selection_result(dock, session)
 	if not _check(
 		GFVariantData.get_option_bool(full, "success"),
-		"Export all consumers after clearing the selection"
+		"Export all consumers after clearing the selection " + GFVariantData.get_option_string(full, "error")
 	):
 		return false
 	var artifacts: ItemList = dock.find_child(

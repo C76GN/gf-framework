@@ -99,6 +99,11 @@ var _prefer_uid: bool = true
 ## @api private
 var _paths: PackedStringArray = PackedStringArray()
 
+## 按当前属性中的地址保存显式选择结论。重排行时与地址一起移动，移除时丢弃。
+## [br]
+## @api private
+var _submissions: Dictionary[String, Dictionary] = {}
+
 ## 属性更新或重建行期间的抑制标记，信号处理器据此跳过重入写回。
 ## [br]
 ## @api private
@@ -136,7 +141,7 @@ func _init() -> void:
 	_rows_root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_root.add_child(_rows_root)
 
-	_apply_summary()
+	_apply_summary([])
 
 
 # --- Godot 回调方法 ---
@@ -277,7 +282,57 @@ static func make_property_value(paths: PackedStringArray, property_type: Variant
 	return result
 
 
+## 汇总路径状态。文件头无法确认的类型保持待核实，不主动加载资源。
+## [br]
+## @api framework_internal
+## [br]
+## @param paths: 资源路径或 UID。
+## [br]
+## @param base_type: 期望的资源类型。
+## [br]
+## @return 分别统计已确认无效和待核实的路径数。
+## [br]
+## @schema return: Dictionary with invalid_count: int and unverified_count: int.
+static func summarize_resource_paths(paths: PackedStringArray, base_type: String) -> Dictionary:
+	return _summarize(_collect_statuses(paths, base_type))
+
+
 # --- 私有/辅助方法 ---
+
+## 同一地址复用上次显式结论，行提示和摘要读取同一份复核状态。
+## [br]
+## @api private
+static func _collect_statuses(
+	paths: PackedStringArray,
+	base_type: String,
+	submissions: Dictionary[String, Dictionary] = {}
+) -> Array[Dictionary]:
+	var statuses: Array[Dictionary] = []
+	for path: String in paths:
+		var submitted: Dictionary = submissions.get(path, {})
+		statuses.append(
+			_GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(
+				path,
+				base_type,
+				submitted
+			)
+		)
+	return statuses
+
+
+## 分开计数已确认错误和待核实路径。
+## [br]
+## @api private
+static func _summarize(statuses: Array[Dictionary]) -> Dictionary:
+	var invalid: int = 0
+	var unverified: int = 0
+	for status: Dictionary in statuses:
+		if _get_string_option(status, "state") == _GF_RESOURCE_PATH_EDITOR_PROPERTY.STATUS_UNVERIFIED:
+			unverified += 1
+		elif not _get_bool_option(status, "valid"):
+			invalid += 1
+	return { "invalid_count": invalid, "unverified_count": unverified }
+
 
 ## 将 String 或 StringName 转为修剪空白后的路径；其他 Variant 转为空字符串。
 ## [br]
@@ -325,15 +380,28 @@ func _rebuild_rows() -> void:
 		_rows_root.remove_child(child)
 		child.queue_free()
 
+	var statuses: Array[Dictionary] = _collect_statuses(
+		_paths,
+		_base_type,
+		_submissions
+	)
+	_submissions.clear()
 	for index: int in range(_paths.size()):
-		_rows_root.add_child(_create_row(index))
-	_apply_summary()
+		if statuses[index].has("source_sha256"):
+			_submissions[_paths[index]] = statuses[index]
+		_rows_root.add_child(
+			_create_row(
+				index,
+				statuses[index]
+			)
+		)
+	_apply_summary(statuses)
 
 
 ## 创建含序号、资源路径选择器、移动/移除按钮及可选状态提示的路径行。
 ## [br]
 ## @api private
-func _create_row(index: int) -> Control:
+func _create_row(index: int, status: Dictionary) -> Control:
 	var wrapper: VBoxContainer = VBoxContainer.new()
 	wrapper.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
@@ -360,19 +428,15 @@ func _create_row(index: int) -> Control:
 		_paths[index]
 	)
 	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var status: Dictionary = _GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(
-		_paths[index],
-		_base_type
-	)
 	var message: String = GFEditorText.report_field(
 		"editor",
 		status,
 		"message"
 	)
 	picker.tooltip_text = message if not message.is_empty() else _paths[index]
-	var _path_changed_connected: Error = picker.connect(
-		&"path_changed",
-		_on_row_path_changed.bind(index)
+	var _path_submitted_connected: Error = picker.connect(
+		&"path_submitted",
+		_on_row_path_submitted.bind(index)
 	)
 	row.add_child(picker)
 
@@ -402,48 +466,55 @@ func _create_row(index: int) -> Control:
 		status_label.tooltip_text = message
 		status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		status_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-		status_label.modulate = _INFO_TEXT_COLOR if _get_bool_option(status, "valid") else _WARNING_TEXT_COLOR
+		var pending: bool = _get_string_option(status, "state") == _GF_RESOURCE_PATH_EDITOR_PROPERTY.STATUS_UNVERIFIED
+		status_label.modulate = _INFO_TEXT_COLOR if pending or _get_bool_option(status, "valid") else _WARNING_TEXT_COLOR
 		wrapper.add_child(status_label)
 
 	return wrapper
 
 
-## 统计无效路径并更新摘要文本及对应颜色。
+## 已确认无效的路径使用警告色，待核实项单独显示数量。
 ## [br]
 ## @api private
-func _apply_summary() -> void:
-	var invalid_count: int = _count_invalid_paths()
-	if invalid_count > 0:
+func _apply_summary(statuses: Array[Dictionary]) -> void:
+	var summary: Dictionary = _summarize(statuses)
+	var invalid: int = summary["invalid_count"]
+	var unverified: int = summary["unverified_count"]
+	var total: int = _paths.size()
+	if invalid > 0 and unverified > 0:
+		_summary_label.text = (
+			GFEditorText.text("editor.resource_path_array_editor_property.resource_paths_mixed")
+			% [
+				total,
+				invalid,
+				unverified,
+			]
+		)
+	elif invalid > 0:
 		_summary_label.text = (
 			GFEditorText.text("editor.resource_path_array_editor_property.resource_paths_invalid")
-			% [_paths.size(), invalid_count]
+			% [total, invalid]
 		)
-		_summary_label.modulate = _WARNING_TEXT_COLOR
+	elif unverified > 0:
+		_summary_label.text = (
+			GFEditorText.text("editor.resource_path_array_editor_property.resource_paths_unverified")
+			% [total, unverified]
+		)
 	else:
-		_summary_label.text = GFEditorText.text("editor.resource_path_array_editor_property.resource_paths") % _paths.size()
-		_summary_label.modulate = _INFO_TEXT_COLOR
+		_summary_label.text = GFEditorText.text("editor.resource_path_array_editor_property.resource_paths") % total
+	_summary_label.modulate = _WARNING_TEXT_COLOR if invalid > 0 else _INFO_TEXT_COLOR
 
 
-## 查询 _paths 中每个路径的资源状态并返回无效项数量。
+## 重建行，重新确认同一地址时只刷新诊断。
 ## [br]
 ## @api private
-func _count_invalid_paths() -> int:
-	var count: int = 0
-	for path: String in _paths:
-		var status: Dictionary = _GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(path, _base_type)
-		if not _get_bool_option(status, "valid"):
-			count += 1
-	return count
-
-
-## 暂停属性更新反馈，重建行后恢复标记，并按配置类型发出属性变更。
-## [br]
-## @api private
-func _emit_paths_changed() -> void:
+func _refresh_paths(changed: bool = true) -> void:
 	var property_name: String = get_edited_property()
 	_is_updating = true
 	_rebuild_rows()
 	_is_updating = false
+	if not changed:
+		return
 	emit_changed(
 		property_name,
 		make_property_value(_paths, _property_type)
@@ -459,13 +530,13 @@ func _on_add_pressed() -> void:
 	if _is_updating:
 		return
 	var _append_result: bool = _paths.append("")
-	_emit_paths_changed()
+	_refresh_paths()
 
 
 ## 校验索引后修剪新路径；资源可加载时改用稳定资源路径，再提交变更。
 ## [br]
 ## @api private
-func _on_row_path_changed(path: String, index: int) -> void:
+func _on_row_path_submitted(path: String, index: int) -> void:
 	if (
 		_is_updating
 		or index < 0
@@ -473,12 +544,16 @@ func _on_row_path_changed(path: String, index: int) -> void:
 	):
 		return
 
-	var next_path: String = path.strip_edges()
-	var resource: Resource = _GF_RESOURCE_PATH_EDITOR_PROPERTY.load_resource_from_path(next_path, _base_type)
-	if resource != null:
-		next_path = _GF_RESOURCE_PATH_EDITOR_PROPERTY.get_stable_resource_path(resource, _prefer_uid)
+	var submitted: Dictionary = _GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+		path,
+		_base_type,
+		_prefer_uid
+	)
+	var next_path: String = _get_string_option(submitted, "path")
+	var changed: bool = next_path != _paths[index]
 	_paths[index] = next_path
-	_emit_paths_changed()
+	_submissions[next_path] = submitted
+	_refresh_paths(changed)
 
 
 ## 若不在更新过程中且索引有效，则移除对应路径并提交变更。
@@ -493,7 +568,7 @@ func _on_remove_pressed(index: int) -> void:
 		return
 
 	_paths.remove_at(index)
-	_emit_paths_changed()
+	_refresh_paths()
 
 
 ## 校验当前位置与目标位置后交换两项，并提交变更。
@@ -515,4 +590,4 @@ func _on_move_pressed(index: int, delta: int) -> void:
 	var path: String = _paths[index]
 	_paths[index] = _paths[next_index]
 	_paths[next_index] = path
-	_emit_paths_changed()
+	_refresh_paths()

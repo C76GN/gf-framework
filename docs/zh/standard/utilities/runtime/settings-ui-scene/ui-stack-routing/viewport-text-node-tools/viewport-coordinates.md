@@ -50,7 +50,7 @@ viewport_util.set_viewport_camera(0, $Camera2D)
 
 调用 `get_window_safe_areas(get_window())` 获取当前原生窗口的逻辑矩形。检查 `ok` 后，读数使用 `visible`，拖动控件在 `gesture_known` 为真时使用 `gesture`。已知的空矩形表示没有可用空间。未知时由项目决定是否追加设计留白。铺满窗口的容器可用 `apply_display_safe_area_margins(container, {"bottom": 16.0})` 应用可见区及项目逻辑边距。
 
-默认采样使用目标窗口的客户区、屏幕可用区域和窗口内容变换。Android 与 iOS 读取引擎显示安全区；默认手势信息为未知。项目可传入同步的 `sampler(window)`，返回同一时刻、同一显示物理像素坐标系的 `surface` 与 `visible`，可选 `gesture`。三个字段均为 Rect2i。平台 Surface 与 Godot 客户区的尺寸或内容映射不同时，另传局部像素矩形 `content: Rect2`。Android 项目插件可将 WindowInsets 和渲染 Surface 边界归一到这一坐标系。选取系统手势类型、读取插件数据及订阅设备变化由项目负责。
+默认采样使用目标窗口的客户区、屏幕可用区域和窗口内容变换。在 Android 和 iOS 上，GF 会先取得目标窗口当前所在的屏幕编号，再读取该屏幕的显示安全区。默认手势信息为未知。项目可传入同步的 `sampler(window)`，返回同一时刻、同一显示物理像素坐标系的 `surface` 与 `visible`，可选 `gesture`。三个字段均为 Rect2i。平台 Surface 与 Godot 客户区的尺寸或内容映射不同时，另传局部像素矩形 `content: Rect2`。Android 项目插件可将 WindowInsets 和渲染 Surface 边界归一到这一坐标系。选取系统手势类型、读取插件数据及订阅设备变化由项目负责。
 
 纯换算入口 `calculate_window_safe_areas(sample, content, logical)` 的第二个参数是内容在 Surface **局部像素**中的矩形，第三个是对应的逻辑矩形。等比缩放产生黑边时传入黑边内的内容。示例中的窗口未缩放。
 

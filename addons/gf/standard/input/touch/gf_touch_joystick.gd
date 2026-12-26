@@ -328,10 +328,13 @@ func _ready() -> void:
 func _input(event: InputEvent) -> void:
 	if Engine.is_editor_hint():
 		return
-	if not is_visible_in_tree():
-		release()
-		return
 
+	if _route_pointer_echo(
+		event,
+		false,
+		_can_begin_at_screen_position
+	):
+		return
 	var screen_touch: InputEventScreenTouch = _INPUT_EVENT_TOOLS.get_screen_touch_event(event)
 	if screen_touch != null:
 		_handle_touch(screen_touch)
@@ -426,17 +429,26 @@ func release() -> void:
 ## @api private
 ## [br]
 func _handle_touch(event: InputEventScreenTouch) -> void:
+	if event.is_canceled():
+		if _touch_matches(event):
+			release()
+			_mark_input_as_handled()
+		return
+	if event.pressed and event.long_press:
+		if _touch_matches(event):
+			_mark_input_as_handled()
+		return
 	var global_pos: Vector2 = _screen_to_global_position(event.position)
 	var local_pos: Vector2 = to_local(global_pos)
 	if event.pressed:
 		if not is_touch_active() and _can_begin_at(local_pos, event.position):
 			_begin_touch(
-				event.index,
+				event,
 				global_pos,
 				local_pos
 			)
 			_mark_input_as_handled()
-	elif _touch_matches(event.index):
+	elif _touch_matches(event):
 		release()
 		_mark_input_as_handled()
 
@@ -446,7 +458,7 @@ func _handle_touch(event: InputEventScreenTouch) -> void:
 ## @api private
 ## [br]
 func _handle_drag(event: InputEventScreenDrag) -> void:
-	if not _touch_matches(event.index):
+	if not _touch_matches(event):
 		return
 	if (
 		release_outside_active_region
@@ -465,11 +477,11 @@ func _handle_drag(event: InputEventScreenDrag) -> void:
 ## @api private
 ## [br]
 func _begin_touch(
-	touch_index: int,
+	event: InputEventScreenTouch,
 	global_pos: Vector2,
 	local_pos: Vector2
 ) -> void:
-	if _release_in_progress or not _try_capture_touch_index(touch_index):
+	if _release_in_progress or not _try_capture_touch(event):
 		return
 	_gesture_generation += 1
 	var generation: int = _gesture_generation
@@ -480,7 +492,7 @@ func _begin_touch(
 		local_pos = Vector2.ZERO
 	_knob_position = Vector2.ZERO
 	joystick_pressed.emit()
-	if generation != _gesture_generation or not _touch_matches(touch_index):
+	if generation != _gesture_generation or not _touch_matches(event):
 		return
 	_update_from_local_position(local_pos)
 
@@ -489,6 +501,18 @@ func _begin_touch(
 ## [br]
 ## @api private
 ## [br]
+func _can_begin_at_screen_position(screen_position: Vector2) -> bool:
+	if is_touch_active():
+		return false
+	return _can_begin_at(
+		to_local(_screen_to_global_position(screen_position)),
+		screen_position
+	)
+
+
+## 检查当前活动范围与摇杆起点。
+## [br]
+## @api private
 func _can_begin_at(local_pos: Vector2, screen_position: Vector2 = Vector2.ZERO) -> bool:
 	if use_active_region and not _is_screen_position_in_active_region(screen_position):
 		return false

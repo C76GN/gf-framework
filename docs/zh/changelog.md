@@ -2,7 +2,7 @@
 
 ## [未发布]
 
-**版本概述**：GF Framework 13.0.0 正在开发。新增可选并发通知，并降低了稳定画布和战术地图反复进行空间查询的固定开销。
+**版本概述**：GF Framework 13.0.0 的最低引擎版本为 Godot 4.8。新增可选并发通知，并降低了稳定画布和战术地图反复进行空间查询的固定开销。
 
 ### 🚀 新增特性 (Added)
 
@@ -85,6 +85,12 @@
 
 ### 🐛 Bug 修复 (Fixed)
 
+- 编辑器在资源文件头不能确认具体类型时，单项和数组均标为待核实，数组单独统计无效项。显式校验结果跨 Inspector 刷新和数组其他行编辑保留，地址、目标类型、UID 解析路径或文件内容变化时重新判断。路径与 UID 都检查磁盘来源，缓存引用无法掩盖文件缺失。外部脚本或其父脚本与磁盘不一致时，原核验结论失效并显示待核实。检查不会主动重载脚本。
+- 按钮、摇杆、指针和画布按设备与触点共同捕获。自定义触控控件的捕获、匹配与释放接口改传事件。控件按命中和消费设置接纳模拟副本，保留单输入模式所需的事件。按钮在按下回调中隐藏或主动释放后，同次操作的副本仍遵循原消费设置。仅鼠标模式接纳模拟按下并配对原触点后，由该触点决定移动、取消和结束。画布在首次预览前绑定放置会话，旧手势无法提交回调中新建的会话。切换输入源时已有捕获由原设备结束。画布可调用 `cancel_input_capture()` 主动取消，内部监听不再改动子类输入开关。已接纳的长按重发沿用当前消费策略。长按重发后的陈旧松手沿用最后一次世界坐标预览，包含吸附结果。拖动结束回调可立即开始下一次按压。
+- Inspector 资源路径按磁盘类型和显式提交结果显示。文件头无法确认脚本类型时先显示待核实。通用 `Resource` 字段可提交脚本、着色器等资源，加载后再校验类型。
+- [全屏切换](standard/utilities/runtime/settings-ui-scene/settings-display/display-application.md)按主窗口实际模式判断方向。移动端[长按](standard/input-flow/input-assist/input-buffer-pointer-drag/pointer-activity.md)保留触摸起点和拖动状态，不再重复触发按下。
+- 资源路径编辑器在加载前过滤明确不兼容的原生类型，包括 UID 引用。[场景放置](editor/tools/scene-placement.md)的连续表面拾取复用物理查询对象，未命中时清除预览。
+
 - [严格 XLSX 导入](editor/tools/config-pipeline-layout.md#xlsx-sheet-identity)在预检和导出时拒绝根元素外的字符引用和多余的 U+FEFF，报告具体部件并保留已有产物。仅在部件开头识别 UTF-8 BOM。
 - [严格 XLSX 导入](editor/tools/config-pipeline-layout.md)在原格拒绝错误值标签、无可读缓存的公式和错误缓存，保留真空白与样式空格的默认值语义。
 
@@ -153,6 +159,9 @@
 
 ### 🔧 API 变动说明 (API Changes)
 
+- `GFInputBinding.match_device` 启用时严格比较设备 ID。键盘和鼠标的 0 只匹配 0。
+- 新增 `GFDisplaySettingsUtility.capture_window_mode()`，供项目显式记住系统切换后的窗口模式。[控制台](standard/utilities/runtime/debug-observability/developer-console/command-registration.md)可以通过 `fuzzy_completion_enabled` 开启 Tab 模糊提示，默认关闭。
+
 - `GFConfigPipeline.save_database()` 的 `options` 契约补充了独立保存资源时可选的 `work_limits`。Profile 导出沿用构建会话预算。
 
 - [Project Layout](editor/tools/project-layout-dependencies.md) 分析报告与内嵌图升级为 v3。移除 `dependency_policy.owners`、重复归属、跨归属引用和分组体积诊断。旧配置请移除该字段后重新生成报告。启动预算和移动、删除影响预览保留。
@@ -186,6 +195,9 @@
 - `GFSpatialCanvas2D` 新增 `resolve_wheel_zoom_target()`，返回输入路由结果和受画布约束的缩放目标。
 
 ### 📘 升级指南 (Migration Guide)
+
+- 检查旧键鼠绑定。跨设备使用的操作关闭 `match_device`，限定设备的操作重新采集并保存实际 ID。详见[玩家设备](standard/input-flow/input-assist/input-devices-touch/player-devices.md)。
+- GF 13 要求 Godot 4.8。请备份工程，在副本中用 4.8 重新导入资源并安装同版本导出模板。Apple Silicon 上的 iOS 模拟器仍需[补齐 arm64 库](overview/quickstart/install-autoload.md)。自定义 Android Gradle 工程请重新生成模板，将应用类和资源迁入 `android/build/dataLib/src/main`。
 
 - 发布原生配置资源前，请复查以 U+FEFF 开头的键和值。确需保留时改用 JSON，否则修正源表并重新导出。请为暂存回读预留内存和工作量，临近上限时用完整数据复验正式导出。
 

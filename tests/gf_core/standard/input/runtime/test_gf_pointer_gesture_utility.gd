@@ -9,6 +9,193 @@ const _GF_POINTER_GESTURE_UTILITY_SCRIPT = preload("res://addons/gf/standard/inp
 
 # --- 测试方法 ---
 
+func test_pointer_gestures_choose_a_single_route_for_emulated_input() -> void:
+	var gestures: GFPointerGestureUtility = GFPointerGestureUtility.new()
+	var mouse: InputEventMouseButton = InputEventMouseButton.new()
+	mouse.button_index = MOUSE_BUTTON_LEFT
+	mouse.device = InputEvent.DEVICE_ID_EMULATION
+	mouse.pressed = true
+	var touch: InputEventScreenTouch = InputEventScreenTouch.new()
+	touch.device = InputEvent.DEVICE_ID_EMULATION
+	touch.pressed = true
+	assert_false(gestures.handle_input_event(mouse))
+	assert_false(gestures.handle_input_event(touch))
+	gestures.track_touch = false
+	assert_true(gestures.handle_input_event(mouse))
+	mouse.pressed = false
+	assert_true(gestures.handle_input_event(mouse))
+	gestures.track_touch = true
+	gestures.track_mouse = false
+	assert_true(gestures.handle_input_event(touch))
+	assert_eq(
+		gestures.get_active_pointer_count(),
+		1
+	)
+	touch.pressed = false
+	assert_true(gestures.handle_input_event(touch))
+	assert_eq(
+		gestures.get_active_pointer_count(),
+		0
+	)
+
+
+func test_gesture_uses_captured_sources_until_their_own_release() -> void:
+	var gestures: GFPointerGestureUtility = GFPointerGestureUtility.new()
+	watch_signals(gestures)
+	gestures.track_mouse = false
+	var touch: InputEventScreenTouch = InputEventScreenTouch.new()
+	touch.device = InputEvent.DEVICE_ID_EMULATION
+	touch.pressed = true
+	assert_true(gestures.handle_input_event(touch))
+	gestures.track_mouse = true
+	gestures.track_touch = false
+	var drag: InputEventScreenDrag = InputEventScreenDrag.new()
+	drag.device = touch.device
+	drag.position.x = 8
+	assert_true(gestures.handle_input_event(drag))
+	touch.pressed = false
+	assert_true(gestures.handle_input_event(touch))
+	assert_eq(
+		gestures.get_active_pointer_count(),
+		0
+	)
+	var mouse: InputEventMouseButton = _make_mouse_button_event(true, Vector2.ZERO)
+	mouse.device = InputEvent.DEVICE_ID_EMULATION
+	assert_true(gestures.handle_input_event(mouse))
+	gestures.track_mouse = false
+	gestures.track_touch = true
+	mouse.pressed = false
+	mouse.device = 7
+	assert_false(gestures.handle_input_event(mouse))
+	assert_eq(
+		gestures.get_active_pointer_count(),
+		1
+	)
+	mouse.device = InputEvent.DEVICE_ID_EMULATION
+	assert_true(gestures.handle_input_event(mouse))
+	assert_false(gestures.handle_input_event(mouse))
+	assert_eq(
+		gestures.get_active_pointer_count(),
+		0
+	)
+	assert_signal_emit_count(
+		gestures,
+		"gesture_ended",
+		2
+	)
+
+
+func test_foreign_touch_cannot_borrow_or_replace_an_active_capture() -> void:
+	var utility: Object = _make_utility()
+	var primary: InputEventScreenTouch = InputEventScreenTouch.new()
+	primary.pressed = true
+	primary.position = Vector2(100, 100)
+	assert_true(_handle_input_event(utility, primary))
+	var drag: InputEventScreenDrag = InputEventScreenDrag.new()
+	drag.position = Vector2(116, 100)
+	assert_true(_handle_input_event(utility, drag))
+	var other: InputEventScreenTouch = InputEventScreenTouch.new()
+	other.device = 2
+	other.position = primary.position
+	other.pressed = true
+	assert_false(_handle_input_event(utility, other))
+	other.long_press = true
+	assert_false(_handle_input_event(utility, other))
+	drag.device = other.device
+	drag.position = Vector2(151, 100)
+	assert_false(_handle_input_event(utility, drag))
+	other.pressed = false
+	assert_false(_handle_input_event(utility, other))
+	assert_eq(
+		GFVariantData.get_option_vector2(
+			_get_gesture_snapshot(utility),
+			"center"
+		),
+		Vector2(116, 100)
+	)
+	primary.pressed = false
+	primary.long_press = true
+	assert_true(_handle_input_event(utility, primary))
+	assert_eq(
+		GFVariantData.get_option_vector2(
+			_get_gesture_snapshot(utility),
+			"center"
+		),
+		primary.position
+	)
+	other.long_press = false
+	other.pressed = true
+	assert_true(_handle_input_event(utility, other))
+	utility.call(&"reset_gesture")
+	assert_false(_handle_input_event(utility, drag))
+	primary.long_press = false
+	primary.pressed = true
+	assert_true(_handle_input_event(utility, primary))
+
+
+func test_long_press_keeps_the_tracked_position_and_does_not_invent_a_pointer() -> void:
+	var utility: Object = _make_utility()
+	watch_signals(utility)
+	var touch: InputEventScreenTouch = _make_touch_event(
+		3,
+		true,
+		Vector2(10, 10)
+	)
+	touch.long_press = true
+	assert_false(_handle_input_event(utility, touch))
+	assert_eq(
+		_get_active_pointer_count(utility),
+		0
+	)
+	touch.long_press = false
+	assert_true(_handle_input_event(utility, touch))
+	var drag: InputEventScreenDrag = InputEventScreenDrag.new()
+	drag.index = 3
+	drag.position = Vector2(40, 30)
+	assert_true(_handle_input_event(utility, drag))
+	touch.long_press = true
+	assert_true(_handle_input_event(utility, touch))
+	var snapshot: Dictionary = _get_gesture_snapshot(utility)
+	assert_eq(
+		GFVariantData.get_option_string_name(snapshot, "source"),
+		&"touch_long_press"
+	)
+	assert_eq(
+		GFVariantData.get_option_vector2(snapshot, "center"),
+		drag.position
+	)
+	assert_eq(
+		GFVariantData.get_option_vector2(snapshot, "pan_delta"),
+		Vector2.ZERO
+	)
+	assert_eq(
+		_get_active_pointer_count(utility),
+		1
+	)
+	touch.pressed = false
+	assert_true(_handle_input_event(utility, touch))
+	assert_eq(
+		GFVariantData.get_option_vector2(
+			_get_gesture_snapshot(utility),
+			"center"
+		),
+		drag.position
+	)
+	assert_eq(
+		touch.position,
+		Vector2(10, 10)
+	)
+	assert_eq(
+		_get_active_pointer_count(utility),
+		0
+	)
+	assert_signal_emit_count(
+		utility,
+		"gesture_ended",
+		1
+	)
+
+
 func test_pointer_gesture_tracks_single_pointer_pan() -> void:
 	var utility: Object = _make_utility()
 	watch_signals(utility)

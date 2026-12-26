@@ -2,6 +2,20 @@
 extends GutTest
 
 
+func test_long_press_is_not_a_second_action_but_release_still_matches() -> void:
+	var binding: GFInputBinding = GFInputBinding.new()
+	binding.input_event = InputEventScreenTouch.new()
+	var touch: InputEventScreenTouch = InputEventScreenTouch.new()
+	touch.pressed = true
+	touch.double_tap = true
+	assert_true(binding.matches_event(touch))
+	touch.double_tap = false
+	touch.long_press = true
+	assert_false(binding.matches_event(touch))
+	touch.pressed = false
+	assert_true(binding.matches_event(touch))
+
+
 func test_duplicate_binding_copies_fields_without_aliasing() -> void:
 	var orig: GFInputBinding = GFInputBinding.new()
 	var key: InputEventKey = InputEventKey.new()
@@ -75,7 +89,7 @@ func test_match_device_requires_same_device_id() -> void:
 	)
 
 
-func test_match_device_accepts_legacy_keyboard_device_zero() -> void:
+func test_match_device_rejects_keyboard_device_zero_as_wildcard() -> void:
 	var template: InputEventKey = InputEventKey.new()
 	template.device = 0
 	template.keycode = KEY_A
@@ -86,18 +100,16 @@ func test_match_device_accepts_legacy_keyboard_device_zero() -> void:
 	binding.match_device = true
 
 	var runtime_key: InputEventKey = InputEventKey.new()
-	runtime_key.device = -1
 	runtime_key.keycode = KEY_A
 	runtime_key.physical_keycode = KEY_A
 	runtime_key.pressed = true
+	assert_ne(runtime_key.device, 0)
+	assert_false(binding.matches_event(runtime_key))
+	binding.match_device = false
+	assert_true(binding.matches_event(runtime_key))
 
-	assert_true(
-		binding.matches_event(runtime_key),
-		"旧键盘模板 device 0 应匹配 Godot 4.7 的键盘设备 ID。"
-	)
 
-
-func test_match_device_accepts_legacy_mouse_device_zero() -> void:
+func test_match_device_rejects_mouse_device_zero_as_wildcard() -> void:
 	var template: InputEventMouseButton = InputEventMouseButton.new()
 	template.device = 0
 	template.button_index = MOUSE_BUTTON_LEFT
@@ -107,14 +119,12 @@ func test_match_device_accepts_legacy_mouse_device_zero() -> void:
 	binding.match_device = true
 
 	var runtime_mouse: InputEventMouseButton = InputEventMouseButton.new()
-	runtime_mouse.device = -2
 	runtime_mouse.button_index = MOUSE_BUTTON_LEFT
 	runtime_mouse.pressed = true
-
-	assert_true(
-		binding.matches_event(runtime_mouse),
-		"旧鼠标模板 device 0 应匹配 Godot 4.7 的鼠标设备 ID。"
-	)
+	assert_ne(runtime_mouse.device, 0)
+	assert_false(binding.matches_event(runtime_mouse))
+	binding.match_device = false
+	assert_true(binding.matches_event(runtime_mouse))
 
 
 func test_match_device_keeps_explicit_keyboard_devices_exact() -> void:

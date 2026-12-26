@@ -185,7 +185,7 @@ var minimum_pinch_distance: float = _DEFAULT_MINIMUM_PINCH_DISTANCE
 func handle_input_event(event: InputEvent) -> bool:
 ```
 
-处理一个输入事件。
+处理一个输入事件。追踪开关决定新按下，已捕获的设备继续接收移动和结束事件。
 
 参数：
 

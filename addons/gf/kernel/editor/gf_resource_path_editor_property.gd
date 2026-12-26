@@ -42,6 +42,11 @@ const _STATUS_EMPTY: String = "empty"
 ## @api private
 const _STATUS_OK: String = "ok"
 
+## 文件头不能确认脚本类或更具体原生类型，需显式加载后再确认。
+## [br]
+## @api framework_internal
+const STATUS_UNVERIFIED: String = "unverified_type"
+
 ## UID 文本无法解析或 UID 未登记时使用的状态值。
 ## [br]
 ## @api private
@@ -150,6 +155,11 @@ var _base_type: String = DEFAULT_BASE_TYPE
 ## @api private
 var _prefer_uid: bool = true
 
+## 当前属性的显式检查结论。只保留值与来源凭据，不持有资源。
+## [br]
+## @api private
+var _submitted: Dictionary = {}
+
 ## 属性值更新期间的信号抑制标记。
 ## [br]
 ## @api private
@@ -172,7 +182,7 @@ func _init() -> void:
 		return
 	_picker = picker_value
 	_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var _path_changed_connected: Error = _picker.connect(&"path_changed", _on_path_changed)
+	var _path_submitted_connected: Error = _picker.connect(&"path_submitted", _on_path_submitted)
 	_root.add_child(_picker)
 
 	_status_label = Label.new()
@@ -197,7 +207,12 @@ func _update_property() -> void:
 	var current_path: String = _to_path_string(edited_object.get(property_name))
 	_is_updating = true
 	_picker.call(&"set_path", current_path)
-	_apply_status(get_resource_path_status(current_path, _base_type))
+	_submitted = get_resource_path_status(
+		current_path,
+		_base_type,
+		_submitted
+	)
+	_apply_status(_submitted)
 	_is_updating = false
 
 
@@ -298,8 +313,7 @@ static func get_base_type_for_hint(hint_type: int, hint_string: String) -> Strin
 ## @return 可直接赋给 FileDialog.filters 的过滤器列表。
 static func get_resource_file_filters(base_type: String) -> PackedStringArray:
 	var normalized_base_type: String = _normalize_base_type(base_type)
-	var native_base_type: String = _get_native_resource_base_type(normalized_base_type)
-	var extensions: PackedStringArray = ResourceLoader.get_recognized_extensions_for_type(native_base_type)
+	var extensions: PackedStringArray = ResourceLoader.get_recognized_extensions_for_type(_get_loader_hint(normalized_base_type))
 	var normalized_extensions: PackedStringArray = PackedStringArray()
 	for extension: String in extensions:
 		var normalized_extension: String = extension.strip_edges().trim_prefix(".").to_lower()
@@ -359,7 +373,7 @@ static func get_stable_resource_path(resource: Resource, prefer_uid: bool = true
 ## @return 可加载资源的 `res://` 路径；无法解析或类型不匹配时返回空字符串。
 static func get_resolved_resource_path(path: String, base_type: String = DEFAULT_BASE_TYPE) -> String:
 	var status: Dictionary = get_resource_path_status(path, base_type)
-	return _get_string_option(status, "resolved_path")
+	return _get_string_option(status, "resolved_path") if _get_bool_option(status, "valid") else ""
 
 
 ## 描述资源路径的编辑器状态。
@@ -372,90 +386,83 @@ static func get_resolved_resource_path(path: String, base_type: String = DEFAULT
 ## [br]
 ## @param base_type: 类型提示。
 ## [br]
+## @param submitted: 此属性先前对该地址的显式检查结论。
+## [br]
+## @schema submitted: validate_submission 返回的状态字典，首次刷新为空。
+## [br]
 ## @return 路径状态字典。
 ## [br]
-## @schema return: Dictionary with `path: String`, `resolved_path: String`, `valid: bool`, `state: String`, and `message: String`. `state` is one of `empty`, `ok`, `invalid_uid`, `missing_or_type_mismatch`, or `unsupported_scheme`.
-static func get_resource_path_status(path: String, base_type: String = DEFAULT_BASE_TYPE) -> Dictionary:
-	var normalized_path: String = path.strip_edges()
-	var normalized_base_type: String = _normalize_base_type(base_type)
-	if normalized_path.is_empty():
-		return _make_resource_path_status(
-			normalized_path,
-			"",
-			true,
-			_STATUS_EMPTY,
-			""
-		)
+## @schema return: Dictionary with `path: String`, `resolved_path: String`, `valid: bool`, `state: String`, and `message: String`. `state` is one of `empty`, `ok`, `unverified_type`, `invalid_uid`, `missing_or_type_mismatch`, or `unsupported_scheme`.
+static func get_resource_path_status(
+	path: String,
+	base_type: String = DEFAULT_BASE_TYPE,
+	submitted: Dictionary = {}
+) -> Dictionary:
+	var expected: String = _normalize_base_type(base_type)
+	var current: Dictionary = _inspect_path(path, expected)
+	var digest: String = _get_string_option(submitted, "source_sha256")
+	var resolved: String = _get_string_option(current, "resolved_path")
+	if (
+		not digest.is_empty()
+		and _get_string_option(current, "state") in [STATUS_UNVERIFIED, _STATUS_OK]
+		and _get_string_option(current, "path") == _get_string_option(submitted, "path")
+		and expected == _get_string_option(submitted, "base_type")
+		and resolved == _get_string_option(submitted, "resolved_path")
+		and FileAccess.get_sha256(resolved.get_slice("::", 0)) == digest
+		and _script_sources_match(submitted.get("script_sha256"))
+	):
+		return submitted
+	return current
 
-	if normalized_path.begins_with(RESOURCE_PREFIX):
-		if not ResourceLoader.exists(normalized_path, normalized_base_type):
-			return _make_resource_path_status(
-				normalized_path,
-				"",
-				false,
-				_STATUS_MISSING_OR_TYPE_MISMATCH,
-				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
-					"editor.resource_path_editor_property.resource_missing_or_type_mismatch",
-					"资源不存在或类型不匹配: %s",
-					[normalized_path]
-				)
-			)
-		return _make_resource_path_status(
-			normalized_path,
-			normalized_path,
-			true,
-			_STATUS_OK,
-			""
-		)
 
-	if normalized_path.begins_with(UID_PREFIX):
-		var uid: int = ResourceUID.text_to_id(normalized_path)
-		if uid == ResourceUID.INVALID_ID or not ResourceUID.has_id(uid):
-			return _make_resource_path_status(
-				normalized_path,
-				"",
-				false,
-				_STATUS_INVALID_UID,
-				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
-					"editor.resource_path_editor_property.could_not_resolve_the_uid_resource_path",
-					"无法解析 UID 资源路径: %s",
-					[normalized_path]
-				)
-			)
-
-		var resolved_path: String = ResourceUID.get_id_path(uid)
-		if resolved_path.is_empty() or not ResourceLoader.exists(normalized_path, normalized_base_type):
-			return _make_resource_path_status(
-				normalized_path,
-				resolved_path,
-				false,
-				_STATUS_MISSING_OR_TYPE_MISMATCH,
-				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
-					"editor.resource_path_editor_property.resource_missing_or_type_mismatch",
-					"资源不存在或类型不匹配: %s",
-					[normalized_path]
-				)
-			)
-		return _make_resource_path_status(
-			normalized_path,
-			resolved_path,
-			true,
-			_STATUS_OK,
-			"%s -> %s"
-			% [normalized_path, resolved_path]
-		)
-
-	return _make_resource_path_status(
-		normalized_path,
-		"",
-		false,
-		_STATUS_UNSUPPORTED_SCHEME,
-		_DIAGNOSTIC_MESSAGE_SCRIPT.create(
-			"editor.resource_path_editor_property.only_res_or_uid_resource_paths_are_supported",
-			"只支持 res:// 或 uid:// 资源路径: %s",
-			[normalized_path]
-		)
+## 提交时只加载本次选择的资源。将加载结论与最终路径一起返回，供控件直接显示。
+## [br]
+## @api framework_internal
+## [br]
+## @param path: 用户提交的资源路径或 UID。
+## [br]
+## @param base_type: 要求的资源类型。
+## [br]
+## @param prefer_uid: 有效资源优先保存为 UID。
+## [br]
+## @return 显式检查后的路径与诊断，不保留资源强引用。
+## [br]
+## @schema return: 路径状态字典，需跨帧复核时另含 base_type、source_sha256 和 script_sha256（继承链的外部脚本路径到源码摘要）。
+static func validate_submission(
+	path: String,
+	base_type: String,
+	prefer_uid: bool
+) -> Dictionary:
+	var expected: String = _normalize_base_type(base_type)
+	var status: Dictionary = _inspect_path(path, expected)
+	var state: String = _get_string_option(status, "state")
+	if state != _STATUS_OK and state != STATUS_UNVERIFIED:
+		return status
+	var resolved: String = _get_string_option(status, "resolved_path")
+	# 只绕开主资源缓存。递归加载可能替换其他编辑对象持有的脚本。
+	var resource: Resource = ResourceLoader.load(
+		resolved,
+		_get_loader_hint(expected),
+		ResourceLoader.CACHE_MODE_IGNORE
 	)
+	var scripts: Dictionary[String, String] = {}
+	var loaded_state: String = _loaded_type_state(
+		resource,
+		expected,
+		scripts
+	)
+	var address: String = get_stable_resource_path(resource, prefer_uid) if loaded_state == _STATUS_OK else _get_string_option(status, "path")
+	var result: Dictionary = _type_status(
+		address,
+		resolved,
+		loaded_state
+	)
+	# 仅在静态检查不能重现加载结论时复核文件摘要，避免每次刷新都读取整份原生资源。
+	if state != loaded_state and loaded_state != STATUS_UNVERIFIED:
+		result["base_type"] = expected
+		result["source_sha256"] = FileAccess.get_sha256(resolved.get_slice("::", 0))
+		result["script_sha256"] = scripts
+	return result
 
 
 ## 按路径加载 ResourcePicker 当前值。
@@ -470,24 +477,195 @@ static func get_resource_path_status(path: String, base_type: String = DEFAULT_B
 ## [br]
 ## @return 加载出的资源；失败时返回 null。
 static func load_resource_from_path(path: String, base_type: String = DEFAULT_BASE_TYPE) -> Resource:
-	var normalized_path: String = path.strip_edges()
 	var normalized_base_type: String = _normalize_base_type(base_type)
-	if normalized_path.is_empty():
+	var status: Dictionary = get_resource_path_status(path, normalized_base_type)
+	var state: String = _get_string_option(status, "state")
+	if state != _STATUS_OK and state != STATUS_UNVERIFIED:
 		return null
-	if not normalized_path.begins_with(RESOURCE_PREFIX) and not normalized_path.begins_with(UID_PREFIX):
-		return null
-	if not ResourceLoader.exists(normalized_path, normalized_base_type):
-		return null
-
 	var resource: Resource = ResourceLoader.load(
-		normalized_path,
-		normalized_base_type,
-		ResourceLoader.CACHE_MODE_REUSE
+		_get_string_option(status, "resolved_path"),
+		_get_loader_hint(normalized_base_type)
 	)
-	return resource
+	var scripts: Dictionary[String, String] = {}
+	return resource if _loaded_type_state(
+		resource,
+		normalized_base_type,
+		scripts
+	) == _STATUS_OK else null
+
+
+## 静态刷新和显式提交都基于当前磁盘来源。旧缓存可能属于同一路径下已被替换的文件。
+## [br]
+## @api private
+static func _inspect_path(path: String, normalized_base_type: String) -> Dictionary:
+	var normalized_path: String = path.strip_edges()
+	if normalized_path.is_empty():
+		return _make_resource_path_status(
+			normalized_path,
+			"",
+			true,
+			_STATUS_EMPTY,
+			""
+		)
+
+	var resolved_path: String = normalized_path
+	if normalized_path.begins_with(UID_PREFIX):
+		var uid: int = ResourceUID.text_to_id(normalized_path)
+		if uid == ResourceUID.INVALID_ID or not ResourceUID.has_id(uid):
+			return _make_resource_path_status(
+				normalized_path,
+				"",
+				false,
+				_STATUS_INVALID_UID,
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+					"editor.resource_path_editor_property.could_not_resolve_the_uid_resource_path",
+					"无法解析 UID 资源路径: %s",
+					[normalized_path]
+				)
+			)
+		resolved_path = ResourceUID.get_id_path(uid)
+	elif not normalized_path.begins_with(RESOURCE_PREFIX):
+		return _make_resource_path_status(
+			normalized_path,
+			"",
+			false,
+			_STATUS_UNSUPPORTED_SCHEME,
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+				"editor.resource_path_editor_property.only_res_or_uid_resource_paths_are_supported",
+				"只支持 res:// 或 uid:// 资源路径: %s",
+				[normalized_path]
+			)
+		)
+	var state: String = _resource_type_state(resolved_path, normalized_base_type)
+	return _type_status(
+		normalized_path,
+		resolved_path,
+		state
+	)
+
+
+## 将确定的类型结论格式化为控件状态，不重新查询缓存。
+## [br]
+## @api private
+static func _type_status(
+	normalized_path: String,
+	resolved_path: String,
+	state: String
+) -> Dictionary:
+	if state == STATUS_UNVERIFIED:
+		return _make_resource_path_status(
+			normalized_path,
+			resolved_path,
+			false,
+			state,
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+				"editor.resource_path_editor_property.type_unverified",
+				"资源类型待核实: %s",
+				[normalized_path]
+			)
+		)
+	if state != _STATUS_OK:
+		return _make_resource_path_status(
+			normalized_path,
+			resolved_path,
+			false,
+			state,
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+				"editor.resource_path_editor_property.resource_missing_or_type_mismatch",
+				"资源不存在或类型不匹配: %s",
+				[normalized_path]
+			)
+		)
+	var message: String = (
+		"%s -> %s"
+		% [normalized_path, resolved_path]
+	) if resolved_path != normalized_path else ""
+	return _make_resource_path_status(
+		normalized_path,
+		resolved_path,
+		true,
+		state,
+		message
+	)
+
+
+## 文件筛选与加载使用相同提示。通用 Resource 必须允许 Script、Shader 等专用加载器参与。
+## [br]
+## @api private
+static func _get_loader_hint(base_type: String) -> String:
+	var native_type: String = _get_native_resource_base_type(base_type)
+	return "" if native_type == DEFAULT_BASE_TYPE else native_type
 
 
 # --- 私有/辅助方法 ---
+
+## 文件头的父类关系无法证明实际对象具有更具体的类型。
+## [br]
+## @api private
+static func _resource_type_state(path: String, base_type: String) -> String:
+	if (
+		path.is_empty()
+		or not FileAccess.file_exists(path.get_slice("::", 0))
+		or not ResourceLoader.exists(path)
+	):
+		return _STATUS_MISSING_OR_TYPE_MISMATCH
+	if base_type == DEFAULT_BASE_TYPE:
+		return _STATUS_OK
+	if not _is_resource_class(base_type):
+		return _STATUS_MISSING_OR_TYPE_MISMATCH
+	var actual: String = ResourceLoader.get_resource_type(path)
+	if actual.is_empty() or not ClassDB.class_exists(actual):
+		return STATUS_UNVERIFIED
+	var expected: String = _get_native_resource_base_type(base_type)
+	if ClassDB.is_parent_class(actual, expected):
+		return _STATUS_OK if expected == base_type else STATUS_UNVERIFIED
+	return STATUS_UNVERIFIED if ClassDB.is_parent_class(expected, actual) else _STATUS_MISSING_OR_TYPE_MISMATCH
+
+
+## 仅记录决定类型的脚本链。没有 class_name 的中间脚本也能改变继承关系。
+## [br]
+## @api private
+static func _loaded_type_state(
+	resource: Resource,
+	base_type: String,
+	scripts: Dictionary[String, String]
+) -> String:
+	if resource == null:
+		return _STATUS_MISSING_OR_TYPE_MISMATCH
+	if ClassDB.class_exists(base_type):
+		return _STATUS_OK if resource.is_class(base_type) else _STATUS_MISSING_OR_TYPE_MISMATCH
+	var attached: Variant = resource.get_script()
+	if not attached is Script:
+		return _STATUS_MISSING_OR_TYPE_MISMATCH
+	var state: String = _STATUS_MISSING_OR_TYPE_MISMATCH
+	var script: Script = attached
+	for current: Script in GFScriptTypeInspector.get_inheritance_chain(script):
+		if current.is_built_in():
+			# 只有主资源中的内嵌脚本才能由主文件摘要覆盖。
+			if current.resource_path.get_slice("::", 0) != resource.resource_path.get_slice("::", 0):
+				return STATUS_UNVERIFIED
+		elif current.has_source_code():
+			scripts[current.resource_path] = current.source_code.sha256_text()
+		else:
+			return STATUS_UNVERIFIED
+		if current.get_global_name() == StringName(base_type):
+			state = _STATUS_OK
+	return state if _script_sources_match(scripts) else STATUS_UNVERIFIED
+
+
+## 脚本源码与磁盘内容都按文本核验，允许加载器去除文件开头的 UTF-8 BOM。
+## [br]
+## @api private
+static func _script_sources_match(value: Variant) -> bool:
+	if not value is Dictionary[String, String]:
+		return false
+	var scripts: Dictionary[String, String] = value
+	for path: String in scripts:
+		var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+		if file == null or file.get_as_text().sha256_text() != scripts[path]:
+			return false
+	return true
+
 
 ## 修剪基础类型首尾空白；结果为空时回退到默认 Resource 类型。
 ## [br]
@@ -660,7 +838,8 @@ func _apply_status(status: Dictionary) -> void:
 	_status_label.text = message
 	_status_label.tooltip_text = message
 	_status_label.visible = not message.is_empty()
-	_status_label.modulate = _INFO_TEXT_COLOR if valid else _WARNING_TEXT_COLOR
+	var pending: bool = _get_string_option(status, "state") == STATUS_UNVERIFIED
+	_status_label.modulate = _INFO_TEXT_COLOR if valid or pending else _WARNING_TEXT_COLOR
 
 
 # --- 信号处理函数 ---
@@ -668,15 +847,19 @@ func _apply_status(status: Dictionary) -> void:
 ## 忽略程序性更新；否则修剪新路径，资源可加载时改用稳定路径，再更新控件并发出属性变更。
 ## [br]
 ## @api private
-func _on_path_changed(path: String) -> void:
+func _on_path_submitted(path: String) -> void:
 	if _is_updating:
 		return
 
 	var property_name: String = get_edited_property()
-	var next_path: String = path.strip_edges()
-	var resource: Resource = load_resource_from_path(next_path, _base_type)
-	if resource != null:
-		next_path = get_stable_resource_path(resource, _prefer_uid)
+	_submitted = validate_submission(
+		path,
+		_base_type,
+		_prefer_uid
+	)
+	var next_path: String = _get_string_option(_submitted, "path")
 	_picker.call(&"set_path", next_path)
-	_apply_status(get_resource_path_status(next_path, _base_type))
-	emit_changed(property_name, next_path)
+	_apply_status(_submitted)
+	var edited: Object = get_edited_object()
+	if edited == null or next_path != _to_path_string(edited.get(property_name)):
+		emit_changed(property_name, next_path)

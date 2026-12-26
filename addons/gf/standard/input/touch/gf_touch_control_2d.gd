@@ -17,20 +17,29 @@ extends Node2D
 
 # --- 常量 ---
 
-## 表示当前没有被捕获的指针索引。
+## 指针工具与触控控件共用的设备触点身份。
 ## [br]
 ## @api private
+const _TOUCH_CAPTURE = preload("res://addons/gf/standard/input/common/gf_touch_capture.gd")
+
+## 判别并跟踪同一操作的模拟事件。
 ## [br]
-const _NO_POINTER_ID: int = -1
+## @api private
+const _POINTER_EVENTS = preload("res://addons/gf/standard/input/common/gf_input_event_tools.gd")
 
 
 # --- 私有变量 ---
 
-## 当前捕获的触点索引；未捕获时为 _NO_POINTER_ID。
+## 记录已命中控件的模拟副本，避免在底层重新触发业务操作。
+## [br]
+## @api private
+var _echo: _POINTER_EVENTS.EchoCapture = _POINTER_EVENTS.EchoCapture.new()
+
+## 从按下到释放期间由当前触点独占，释放后可重新捕获。
 ## [br]
 ## @api private
 ## [br]
-var _active_touch_index: int = _NO_POINTER_ID
+var _touch_capture: _TOUCH_CAPTURE
 
 
 # --- Godot 生命周期方法 ---
@@ -40,17 +49,20 @@ func _notification(what: int) -> void:
 		return
 	if (
 		what == Node.NOTIFICATION_DISABLED
-		or (
-			what == CanvasItem.NOTIFICATION_VISIBILITY_CHANGED
-			and not is_visible_in_tree()
-		)
+		or what == NOTIFICATION_APPLICATION_FOCUS_OUT
+		or what == NOTIFICATION_APPLICATION_PAUSED
 	):
+		_echo.reset()
+		release()
+	elif what == CanvasItem.NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree():
+		# 隐藏可结束业务动作，不能撤销本次输入先前作出的消费决定。
 		release()
 
 
 func _exit_tree() -> void:
 	if Engine.is_editor_hint():
 		return
+	_echo.reset()
 	release()
 
 
@@ -75,7 +87,7 @@ func release() -> void:
 ## [br]
 ## @return 有活动触点捕获时返回 true。
 func is_touch_active() -> bool:
-	return _active_touch_index != _NO_POINTER_ID
+	return _touch_capture != null
 
 
 ## 获取当前活动触点 index。
@@ -86,61 +98,115 @@ func is_touch_active() -> bool:
 ## [br]
 ## @return 当前活动触点 index；没有捕获时返回 -1。
 func get_active_touch_index() -> int:
-	return _active_touch_index
+	return _touch_capture.get_index() if _touch_capture != null else -1
+
+
+## 获取捕获的输入设备。模拟触摸可使用负编号，是否捕获请查询 is_touch_active()。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @return 已捕获的设备编号，空闲时返回 -1。
+func get_active_touch_device() -> int:
+	return _touch_capture.get_device() if _touch_capture != null else -1
 
 
 # --- 可重写钩子 / 虚方法 ---
 
-## 捕获指定触点；拒绝哨兵索引，已有捕获时仅允许同一触点继续匹配。
+## 在业务处理前拦截本控件已接纳来源的模拟副本。命中后按当前捕获继续消费副本。
 ## [br]
 ## @api protected
 ## [br]
-## @since 12.0.0
+## @since unreleased
 ## [br]
-## @param touch_index: 输入事件的触点索引；-1 为未捕获哨兵，不可接纳。
+## @param event: 视口输入事件。
 ## [br]
-## @return 成功捕获或已由同一触点持有时返回 true。
+## @param accepts_mouse: 本次交互是否直接接受鼠标。
 ## [br]
-func _try_capture_touch_index(touch_index: int) -> bool:
-	if touch_index == _NO_POINTER_ID:
-		return false
-	if _active_touch_index == _NO_POINTER_ID:
-		_active_touch_index = touch_index
+## @param hit: 接收屏幕坐标并判断当前能否开始交互的回调。
+## [br]
+## @return 当前事件属于已处理的副本或控件已隐藏时返回 true，调用方应结束处理。
+func _route_pointer_echo(
+	event: InputEvent,
+	accepts_mouse: bool,
+	hit: Callable
+) -> bool:
+	if not is_visible_in_tree():
+		# 已消费的副本继续接收与之配对的原始事件，隐藏期间不做新的命中。
+		if _echo.claims(event):
+			_mark_input_as_handled()
 		return true
-	return _active_touch_index == touch_index
+	if _touch_matches(event):
+		_echo.clear_pending()
+		return false
+	var echo: bool = _POINTER_EVENTS.is_pointer_echo(
+		event,
+		accepts_mouse,
+		true
+	)
+	if _echo.claims(
+		event,
+		hit if echo else Callable()
+	):
+		_mark_input_as_handled()
+		return true
+	return echo
 
 
-## 释放触点捕获；可选索引必须匹配当前捕获，省略或传哨兵值时释放任意当前捕获。
+## 只接受新的触摸按下。长按通知、取消和已持有捕获时的按下都不会重新捕获。
 ## [br]
 ## @api protected
 ## [br]
-## @since 12.0.0
+## @since unreleased
 ## [br]
-## @param touch_index: 要释放的触点索引；-1 表示释放当前任意触点。
+## @param event: 触摸按下事件，设备编号和触点编号共同标识本次捕获。
 ## [br]
-## @return 实际解除捕获时返回 true；未捕获或索引不匹配返回 false。
-## [br]
-func _release_touch_capture(touch_index: int = _NO_POINTER_ID) -> bool:
-	if _active_touch_index == _NO_POINTER_ID:
+## @return 新建捕获时返回 true。
+func _try_capture_touch(event: InputEventScreenTouch) -> bool:
+	if (
+		event == null
+		or _touch_capture != null
+		or event.index < 0
+		or not event.pressed
+		or event.long_press
+		or event.is_canceled()
+	):
 		return false
-	if touch_index != _NO_POINTER_ID and touch_index != _active_touch_index:
-		return false
-	_active_touch_index = _NO_POINTER_ID
+	_echo.capture_source(event)
+	_touch_capture = _TOUCH_CAPTURE.new(event)
 	return true
 
 
-## 检查给定触点索引是否等于当前捕获索引。
+## 释放匹配的设备触点。仅主动结束交互或生命周期清理时省略事件。
 ## [br]
 ## @api protected
 ## [br]
-## @since 12.0.0
+## @since unreleased
 ## [br]
-## @param touch_index: 要与当前捕获状态比较的索引。
+## @param event: 当前触摸或拖动事件。
 ## [br]
-## @return 索引与当前保存值相同时返回 true，包含未捕获时的 -1。
+## @return 实际解除捕获时返回 true。
+func _release_touch_capture(event: InputEvent = null) -> bool:
+	if _touch_capture == null:
+		return false
+	if event != null and not _touch_matches(event):
+		return false
+	_touch_capture = null
+	return true
+
+
+## 触摸事件和拖动事件必须来自捕获的设备和触点。
 ## [br]
-func _touch_matches(touch_index: int) -> bool:
-	return _active_touch_index == touch_index
+## @api protected
+## [br]
+## @since unreleased
+## [br]
+## @param event: 当前触摸或拖动事件。
+## [br]
+## @return 同一设备的同一触点持有捕获时返回 true。
+func _touch_matches(event: InputEvent) -> bool:
+	return _touch_capture != null and _touch_capture.owns(event)
 
 
 ## 将屏幕位置经当前 Viewport 的 canvas 逆变换换算到画布坐标；无 Viewport 时原样返回。

@@ -228,9 +228,11 @@ func set_window_mode(mode: DisplayServer.WindowMode) -> void:
 		_apply_window_size(true)
 
 
-## 获取窗口模式设置。
+## 获取已保存的窗口模式偏好。系统快捷键可以临时改变实际模式。
 ## [br]
 ## @api public
+## [br]
+## @since 1.18.0
 ## [br]
 ## @return 窗口模式。
 func get_window_mode() -> DisplayServer.WindowMode:
@@ -253,12 +255,34 @@ func set_fullscreen(enabled: bool) -> void:
 	set_window_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if enabled else DisplayServer.WINDOW_MODE_WINDOWED)
 
 
-## 切换全屏状态。
+## 将当前窗口的实际模式记为偏好，供项目在系统切换完成后显式调用。
+## 最小化属于临时状态。窗口化时一并记录有效的窗口尺寸，且不重新应用窗口设置。
 ## [br]
 ## @api public
+## [br]
+## @since unreleased
+func capture_window_mode() -> void:
+	var mode: DisplayServer.WindowMode = _window_get_mode()
+	if mode == DisplayServer.WINDOW_MODE_MINIMIZED:
+		return
+	if mode == DisplayServer.WINDOW_MODE_WINDOWED:
+		var size: Vector2i = _window_get_size()
+		if size.x > 0 and size.y > 0:
+			_set_setting_value(WINDOW_SIZE_KEY, size)
+	_set_setting_value(
+		WINDOW_MODE_KEY,
+		int(mode)
+	)
+
+
+## 从主窗口实际模式切换全屏。普通全屏和独占全屏均切回窗口模式。
+## [br]
+## @api public
+## [br]
+## @since 1.18.0
 func toggle_fullscreen() -> void:
-	var current_mode: DisplayServer.WindowMode = get_window_mode()
-	set_fullscreen(current_mode != DisplayServer.WINDOW_MODE_FULLSCREEN)
+	var mode: DisplayServer.WindowMode = _window_get_mode()
+	set_fullscreen(mode != DisplayServer.WINDOW_MODE_FULLSCREEN and mode != DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
 
 
 ## 应用窗口模式设置。

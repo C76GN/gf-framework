@@ -14,7 +14,15 @@
 
 ## 触屏控件
 
-项目自定义触屏控件可继承 `GFTouchControl2D`，调用受保护的 `_try_capture_touch_index()`、`_release_touch_capture()`、`_touch_matches()` 管理捕获，通过 `_screen_to_global_position()` 转换位置，并用 `_mark_input_as_handled()` 阻止事件继续传播。子类负责重写 `release()` 清理自己的输出；底座内部捕获字段继续属于私有状态。
+`GFTouchButton` 开启 `accept_mouse_input` 后，仍接受物理鼠标。触摸和鼠标互相模拟时，按钮只处理原始事件，避免模拟副本先取得捕获。关闭鼠标处理的按钮和只处理触摸的摇杆仍可通过鼠标模拟触摸进行测试。
+
+按钮和摇杆会在命中区域内消费同一操作的模拟副本，防止底层画布再次处理按下。若控件只接收触摸，鼠标模拟的触摸已被接纳后，紧随其后、位置相同的原始鼠标按下也归本次操作。独立鼠标输入及未命中的操作仍可传给其他组件。控件不修改项目的全局模拟设置。
+
+按下信号的回调中可以立即调用 `release()` 或 `hide()`。控件立即归还业务动作，同时继续消费本次按下已对应的事件副本。隐藏时不会对新按下做命中判断。下一次独立点击可以到达底层控件。
+
+项目自定义触屏控件可继承 `GFTouchControl2D`。在可见性判断和具体事件分派前调用 `_route_pointer_echo(event, accepts_mouse, hit)`，返回 `true` 时结束当前处理。`hit` 接收视口坐标，应复用控件的按下命中条件，包括是否处于可用状态。首次按下将完整事件传给 `_try_capture_touch(event)`。移动、释放和取消都先用 `_touch_matches(event)` 校验设备与触点，再更新输出。`_release_touch_capture(event)` 只释放匹配的捕获。控件失焦、隐藏或禁用时，子类在 `release()` 中清理输出并调用无参的 `_release_touch_capture()`。用 `get_active_touch_device()` 和 `get_active_touch_index()` 一起查询来源，先用 `is_touch_active()` 确认捕获有效。
+
+从旧版迁移时，将按编号调用的 `_try_capture_touch_index(index)` 改为传入按下事件，匹配和释放也传入完整触摸或拖动事件。不同设备可以复用相同触点编号。坐标转换继续使用 `_screen_to_global_position()`，消费事件后调用 `_mark_input_as_handled()`。
 
 `GFInputBinding` 的触屏事件默认表示“任意触摸”，适合简单确认或由 `GFTouchButton` / `GFTouchJoystick` 承担区域判断的场景。需要区分多指触点时可启用 `match_touch_index`，让 `InputEventScreenTouch.index` 参与匹配。
 
@@ -22,9 +30,9 @@
 
 触屏控件默认只处理触摸事件，不会替项目创建 InputMap 动作，也不会发送虚拟手柄事件。`GFTouchButton.accept_mouse_input` 默认关闭；需要在桌面端用鼠标模拟触屏时，项目应按调试构建、平台或自己的输入设置显式开启。
 
-`GFTouchButton` 与 `GFTouchJoystick` 共享 `GFTouchControl2D` 的触点捕获和生命周期释放逻辑：控件隐藏、离开场景树、`process_mode = PROCESS_MODE_DISABLED` 或手动 `release()` 时都会清空捕获并释放已桥接的 action。`-1` 是 inactive sentinel，不能成为有效触点。项目自定义触屏控件也可以继承 `GFTouchControl2D`，复用 `is_touch_active()`、`get_active_touch_index()`、屏幕坐标转换和 handled 标记，再自行定义形状与输出。
+`GFTouchButton` 与 `GFTouchJoystick` 共享 `GFTouchControl2D` 的触点捕获和生命周期释放逻辑：应用失焦或暂停、控件隐藏、离开场景树、`process_mode = PROCESS_MODE_DISABLED` 或手动 `release()` 时都会清空捕获并释放已桥接的 action。`-1` 是 inactive sentinel，不能成为有效触点。项目自定义触屏控件也可以继承 `GFTouchControl2D`，复用 `is_touch_active()`、`get_active_touch_index()`、屏幕坐标转换和 handled 标记，再自行定义形状与输出。
 
-一次 press/gesture 会冻结开始时的 action、虚拟 joypad device/button/axis 以及摇杆定位模式；活动期间修改 export 只影响下一次手势，当前 release 始终归还原来的输出 lane。关闭 `GFTouchButton.accept_mouse_input` 会先释放已有 mouse press。Godot 原生 `set_process_input(false)` 不等同于禁用 Node 的 process mode，调用它之前必须先显式 `release()`，否则节点收不到后续 release event。
+一次 press/gesture 会冻结开始时的 action、虚拟 joypad device/button/axis 以及摇杆定位模式；活动期间修改 export 只影响下一次手势，当前 release 始终归还原来的输出 lane。切换 `GFTouchButton.accept_mouse_input` 不会打断已接纳的按压，原设备的匹配释放仍然有效。需要立即停止时调用 `release()`。Godot 原生 `set_process_input(false)` 不等同于禁用 Node 的 process mode，调用它之前必须先显式 `release()`，否则节点收不到后续 release event。
 
 需要在自定义触屏控件、虚拟光标或拖放控制器中单独记录 pointer/touch owner 时，可使用 `GFPointerCapture`。它只保存单个活动 pointer id，并提供 `try_capture()`、`matches()`、`release()` 和调试快照，不读取输入事件；`try_capture(NO_POINTER_ID)` 会失败，inactive 状态也不会匹配 sentinel。
 

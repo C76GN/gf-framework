@@ -79,6 +79,7 @@
 | 方法 | [`get_input_policy`](#member-gfspatialcanvas2d-methods-get_input_policy) | `func get_input_policy() -> GFSpatialCanvasInputPolicy:` |
 | 方法 | [`handle_input_event`](#member-gfspatialcanvas2d-methods-handle_input_event) | `func handle_input_event(event: InputEvent) -> InputDisposition:` |
 | 方法 | [`handle_screen_input_event`](#member-gfspatialcanvas2d-methods-handle_screen_input_event) | `func handle_screen_input_event(event: InputEvent) -> InputDisposition:` |
+| 方法 | [`cancel_input_capture`](#member-gfspatialcanvas2d-methods-cancel_input_capture) | `func cancel_input_capture() -> void:` |
 | 方法 | [`set_input_enabled`](#member-gfspatialcanvas2d-methods-set_input_enabled) | `func set_input_enabled(enabled: bool) -> void:` |
 | 方法 | [`get_debug_snapshot`](#member-gfspatialcanvas2d-methods-get_debug_snapshot) | `func get_debug_snapshot() -> Dictionary:` |
 
@@ -1330,7 +1331,7 @@ func get_placement_snapshot() -> Dictionary:
 func set_input_policy(policy: GFSpatialCanvasInputPolicy) -> bool:
 ```
 
-原子替换输入解释策略。 方法先完整校验并深拷贝候选策略；失败时保留当前策略和所有瞬态状态。 成功切换会释放当前指针捕获，但不会清除选择集合或活动放置会话。
+原子替换输入解释策略。 方法先完整校验并深拷贝候选策略；失败时保留当前策略和所有瞬态状态。 已捕获的交互按原策略结束。若需立即停止，调用 cancel_input_capture()。
 
 参数：
 
@@ -1351,7 +1352,7 @@ func set_input_policy(policy: GFSpatialCanvasInputPolicy) -> bool:
 func get_input_policy() -> GFSpatialCanvasInputPolicy:
 ```
 
-获取当前输入策略的隔离副本。
+获取为下一次交互配置的输入策略副本。
 
 返回：当前策略的深拷贝。
 
@@ -1387,7 +1388,7 @@ func handle_input_event(event: InputEvent) -> InputDisposition:
 func handle_screen_input_event(event: InputEvent) -> InputDisposition:
 ```
 
-处理一个使用 Viewport 屏幕坐标的输入事件。 适合从 `_input()` 或自定义全局路由转发事件；事件会先复制并转换到本 Control 的局部画布坐标。`_gui_input()` 已提供局部事件，应直接使用 handle_input_event()。
+处理一个使用 Viewport 屏幕坐标的输入事件。 拖动中画布可能移动时，整段交互应使用此入口，以便在变换前识别长按起点重发。 适合从 `_input()` 或自定义全局路由转发事件；事件会先复制并转换到本 Control 的局部画布坐标。`_gui_input()` 已提供局部事件，应直接使用 handle_input_event()。
 
 参数：
 
@@ -1396,6 +1397,19 @@ func handle_screen_input_event(event: InputEvent) -> InputDisposition:
 | `event` | 使用 Viewport 屏幕坐标的 Godot 输入事件。 |
 
 返回：[enum InputDisposition] 值；变换不可逆时返回 [constant InputDisposition.IGNORED]。
+
+<a id="member-gfspatialcanvas2d-methods-cancel_input_capture"></a>
+
+### `cancel_input_capture`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func cancel_input_capture() -> void:
+```
+
+显式取消当前指针交互，保留选择结果与放置预览。后续旧释放不会提交。
 
 <a id="member-gfspatialcanvas2d-methods-set_input_enabled"></a>
 
