@@ -17,6 +17,7 @@ Config Pipeline 的文件提交事务阶段。 将 Config Pipeline 的 ResourceS
 |---|---|---|
 | 常量 | [`STAGE_ID`](#member-gfconfigpipelinecommitstage-constants-stage_id) | `const STAGE_ID: String = "gf.config.commit.filesystem"` |
 | 常量 | [`IMPLEMENTATION_VERSION`](#member-gfconfigpipelinecommitstage-constants-implementation_version) | `const IMPLEMENTATION_VERSION: int = 4` |
+| 方法 | [`get_path_error`](#member-gfconfigpipelinecommitstage-methods-get_path_error) | `func get_path_error(paths: PackedStringArray, options: Dictionary) -> String:` |
 | 方法 | [`begin`](#member-gfconfigpipelinecommitstage-methods-begin) | `func begin(paths: PackedStringArray, options: Dictionary = {}) -> Dictionary:` |
 | 方法 | [`rollback`](#member-gfconfigpipelinecommitstage-methods-rollback) | `func rollback(transaction: Dictionary) -> Dictionary:` |
 | 方法 | [`complete`](#member-gfconfigpipelinecommitstage-methods-complete) | `func complete(transaction: Dictionary) -> Dictionary:` |
@@ -51,6 +52,32 @@ const IMPLEMENTATION_VERSION: int = 4
 Commit 阶段的实现版本；改变事务或回滚语义时递增。
 
 ## 方法
+
+<a id="member-gfconfigpipelinecommitstage-methods-get_path_error"></a>
+
+### `get_path_error`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func get_path_error(paths: PackedStringArray, options: Dictionary) -> String:
+```
+
+检查最终产物路径，全程不创建文件。使用不同路径规则的提交阶段需同步覆盖此方法。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `paths` | 本次事务的规范化路径集合。 |
+| `options` | 即将传给 begin 的事务选项。 |
+
+返回：首个不符合事务路径规则的原因，通过时为空。
+
+结构：
+
+- `options`: Dictionary，包含 allowed_roots 和可选 metadata。
 
 <a id="member-gfconfigpipelinecommitstage-methods-begin"></a>
 

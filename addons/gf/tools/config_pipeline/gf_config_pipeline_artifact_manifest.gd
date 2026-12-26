@@ -82,7 +82,7 @@ const _DIGEST_CHUNK_BYTES: int = 64 * 1024
 ## [br]
 ## @api private
 ## [br]
-const _COMPILER_CONTRACT_VERSION: int = 4
+const _COMPILER_CONTRACT_VERSION: int = 5
 
 ## source receipt 格式标识。
 ## [br]
@@ -301,6 +301,11 @@ var _compiler_stage_descriptors: Array[Dictionary] = []
 ## [br]
 ## @api private
 var _compiled_fingerprint: Dictionary = {}
+
+## 准入和交付核验共用的文件凭据，独立于实现是否可被识别。
+## [br]
+## @api private
+var _compiled_files: Dictionary = {}
 
 ## 固定编译证据已消耗的扫描预算，随同清单其他字段计量。
 ## [br]
@@ -849,7 +854,7 @@ func get_default_manifest_path(output_path: String) -> String:
 ## [br]
 ## @param stage_descriptors: 按 Reader、Layout、Validation、Target、Commit 排列的阶段描述。
 ## [br]
-## @schema stage_descriptors: Array[Dictionary]，每项包含 stage_id、implementation_version、implementation_path、implementation_dependencies 和 source_declared。有来源的描述还包含标识具体实现的 implementation_variant 和表示产物相关设置的 configuration_key。
+## @schema stage_descriptors: Array[Dictionary]，每项包含 stage_id、implementation_version、implementation_path、implementation_dependencies、required_implementation_dependencies 和 source_declared。有来源的描述还包含标识具体实现的 implementation_variant 和表示产物相关设置的 configuration_key。
 func configure_compiler_stages(stage_descriptors: Array[Dictionary]) -> void:
 	_compiler_stage_descriptors.clear()
 	for descriptor: Dictionary in stage_descriptors:
@@ -946,10 +951,12 @@ func _pin_compiler(
 ) -> Dictionary:
 	configure_compiler_stages(pipeline.get_stage_descriptors())
 	_compiled_budget = _make_digest_budget_state(options)
+	_compiled_files = {}
 	_compiled_fingerprint = _make_compiler_fingerprint(
 		profile,
 		options,
-		_compiled_budget
+		_compiled_budget,
+		_compiled_files
 	)
 	return _make_digest_scan_report(_compiled_budget)
 
@@ -964,29 +971,16 @@ func _compiler_matches(
 ) -> bool:
 	configure_compiler_stages(pipeline.get_stage_descriptors())
 	var budget: Dictionary = _make_digest_budget_state(options)
+	var files: Dictionary = {}
 	var current: Dictionary = _make_compiler_fingerprint(
 		profile,
 		options,
-		budget
+		budget,
+		files
 	)
 	if not GFVariantData.get_option_bool(budget, "success"):
 		return false
-	return current == _compiled_fingerprint
-
-
-## 将工作进程读到的编译文件标识交给宿主，不在编辑器中执行项目编译脚本。
-## [br]
-## @api private
-func _compiler_files(fingerprint: Dictionary = _compiled_fingerprint) -> Dictionary:
-	var files: Dictionary = {}
-	for stage: Dictionary in GFVariantData.get_option_array(fingerprint, "stage_entries"):
-		var entries: Array = GFVariantData.get_option_array(stage, "implementation_dependencies").duplicate()
-		entries.append(stage)
-		for entry: Dictionary in entries:
-			var path: String = GFVariantData.get_option_string(entry, "path")
-			if not path.is_empty():
-				files[path] = GFVariantData.get_option_string(entry, "sha256") if GFVariantData.get_option_bool(entry, "exists") else "missing"
-	return files
+	return files == _compiled_files and current == _compiled_fingerprint
 
 
 ## 宿主按同一份读取预算复核暂存产物依赖的实际文件。
@@ -1148,25 +1142,29 @@ func _make_profile_resource_entries(
 	return entries
 
 
-## 将运行实例的可验证身份并入阶段指纹。未声明的来源不列入交付文件核验。
+## 合并框架必需文件和项目声明。无法证明具体实现身份时同样保留两者的路径。
 ## [br]
 ## @api private
 func _configured_implementation(definition: Dictionary, identity: Dictionary) -> Dictionary:
 	var stage: Dictionary = definition.duplicate(true)
-	if identity.is_empty():
-		stage["source_declared"] = false
-		return stage
-	stage["path"] = identity.implementation_path
-	stage["source_declared"] = true
-	for field: String in [
-		"implementation_version",
-		"implementation_variant",
-		"configuration_key",
-	]:
-		stage[field] = identity[field]
-	var dependencies: PackedStringArray = GFVariantData.get_option_packed_string_array(definition, "implementation_dependencies").duplicate()
+	stage["source_declared"] = GFVariantData.get_option_bool(identity, "source_declared")
+	var source: String = GFVariantData.get_option_string(identity, "implementation_path")
+	if not source.is_empty():
+		stage["path"] = source
+	if GFVariantData.get_option_bool(stage, "source_declared"):
+		for field: String in [
+			"implementation_version",
+			"implementation_variant",
+			"configuration_key",
+		]:
+			stage[field] = identity[field]
+	var required: PackedStringArray = GFVariantData.get_option_packed_string_array(definition, "implementation_dependencies").duplicate()
+	var dependencies: PackedStringArray = required.duplicate()
 	dependencies.append_array(GFVariantData.get_option_packed_string_array(identity, "implementation_dependencies"))
+	required.append_array(GFVariantData.get_option_packed_string_array(identity, "required_implementation_dependencies"))
 	stage["implementation_dependencies"] = dependencies
+	stage["required_implementation_dependencies"] = required
+	stage["invalid_inputs"] = GFVariantData.get_option_bool(identity, "invalid_inputs")
 	return stage
 
 
@@ -1177,7 +1175,7 @@ func _make_compiler_fingerprint(
 	profile: GFConfigPipelineProfile,
 	options: Dictionary,
 	budget_state: Dictionary,
-	include_access: bool = false
+	files: Dictionary = {}
 ) -> Dictionary:
 	var stage_definitions: Array[Dictionary] = []
 	var stage_descriptors: Array[Dictionary] = _compiler_stage_descriptors
@@ -1210,6 +1208,8 @@ func _make_compiler_fingerprint(
 				"implementation_dependencies": GFVariantData.get_option_packed_string_array(descriptor, "implementation_dependencies"),
 			}
 			stage["source_declared"] = GFVariantData.get_option_bool(descriptor, "source_declared")
+			stage["invalid_inputs"] = GFVariantData.get_option_bool(descriptor, "invalid_inputs")
+			stage["required_implementation_dependencies"] = GFVariantData.get_option_packed_string_array(descriptor, "required_implementation_dependencies")
 			for field: String in ["implementation_variant", "configuration_key"]:
 				if descriptor.get(field) is String:
 					stage[field] = descriptor[field]
@@ -1223,13 +1223,7 @@ func _make_compiler_fingerprint(
 			)
 		else:
 			stage_definitions.append(definition)
-	if (
-		include_access
-		or (
-			profile != null
-			and not (profile.resolve_access_output_path(options) if _plan.is_empty() else GFVariantData.get_option_string(_plan, "access_output_path")).is_empty()
-		)
-	):
+	if (profile != null and not (profile.resolve_access_output_path(options) if _plan.is_empty() else GFVariantData.get_option_string(_plan, "access_output_path")).is_empty()):
 		for definition: Dictionary in _ACCESS_COMPILER_STAGE_DEFINITIONS:
 			if definition.id == "config_access_generator" and valid_stage_descriptors:
 				stage_definitions.append(
@@ -1250,7 +1244,19 @@ func _make_compiler_fingerprint(
 		) or not _reserve_digest_entry(budget_state):
 			break
 		var stage_path: String = GFVariantData.get_option_string(definition, "path")
+		if (GFVariantData.get_option_bool(definition, "invalid_inputs") or not _valid_compiler_path(stage_path)):
+			_set_digest_budget_failure(
+				budget_state,
+				"freshness_compiler_dependency_invalid",
+				GFDiagnosticMessage.create(
+					"config_pipeline.compiler_implementation_dependencies_must_use_res_or_user",
+					"编译器实现依赖必须使用 res:// 或 user://：%s。",
+					[stage_path]
+				)
+			)
+			break
 		var file_report: Dictionary = _make_file_digest_report(stage_path, budget_state)
+		files[stage_path] = GFVariantData.get_option_string(file_report, "sha256")
 		var stage_entry: Dictionary = {
 			"id": GFVariantData.get_option_string(definition, "id"),
 			"implementation_version": GFVariantData.get_option_int(definition, "implementation_version"),
@@ -1268,17 +1274,7 @@ func _make_compiler_fingerprint(
 		):
 			stage_entries.append(stage_entry)
 			break
-		if (
-			GFVariantData.get_option_bool(
-				definition,
-				"source_declared",
-				true
-			)
-			and (
-				not GFVariantData.get_option_bool(file_report, "exists")
-				or not GFVariantData.get_option_string(file_report, "error").is_empty()
-			)
-		):
+		if not GFVariantData.get_option_string(file_report, "error").is_empty():
 			_set_digest_budget_failure(
 				budget_state,
 				"freshness_compiler_stage_unavailable",
@@ -1311,8 +1307,13 @@ func _make_compiler_fingerprint(
 		stage_entry["implementation_dependencies"] = _make_compiler_dependency_entries(
 			definition,
 			stage_path,
-			budget_state
+			budget_state,
+			files
 		)
+		for dependency: Dictionary in stage_entry.implementation_dependencies:
+			if not GFVariantData.get_option_bool(dependency, "exists"):
+				stage_entry["source_declared"] = false
+				break
 		stage_entries.append(stage_entry)
 		if not GFVariantData.get_option_bool(
 			budget_state,
@@ -1335,32 +1336,32 @@ func _make_compiler_fingerprint(
 	}
 
 
-## 只准入规范化后的 res:// 或 user:// 实现依赖，排除阶段自身并排序去重；在共享预算内读取摘要，首个无效或不可用依赖终止收集。
+## 只接受可交给宿主原样复核的规范文件名。未经核实的父目录不得通过简化路径消失。
+## [br]
+## @api private
+static func _valid_compiler_path(path: String) -> bool:
+	var local: bool = path.begins_with("res://") or path.begins_with("user://")
+	return (
+		local
+		and path == path.simplify_path()
+		and not path.get_file().is_empty()
+	)
+
+
+## 在共享预算内为所有依赖记录摘要或缺失状态。必需文件缺失或文件不可读时拒绝交付。
 ## [br]
 ## @api private
 func _make_compiler_dependency_entries(
 	definition: Dictionary,
 	stage_path: String,
-	budget_state: Dictionary
+	budget_state: Dictionary,
+	files: Dictionary
 ) -> Array[Dictionary]:
 	var dependency_paths: PackedStringArray = GFVariantData.get_option_packed_string_array(definition, "implementation_dependencies")
-	var normalized_paths: PackedStringArray = PackedStringArray()
-	var primary_path: String = _normalize_output_path(stage_path)
+	var required: PackedStringArray = GFVariantData.get_option_packed_string_array(definition, "required_implementation_dependencies") if definition.has("required_implementation_dependencies") else dependency_paths
+	var normalized_paths: PackedStringArray = []
 	for raw_path: String in dependency_paths:
-		var dependency_path: String = _normalize_output_path(raw_path)
-		if (
-			dependency_path.is_empty()
-			or not (
-				dependency_path.begins_with("res://")
-				or dependency_path.begins_with("user://")
-			)
-		):
-			if not GFVariantData.get_option_bool(
-				definition,
-				"source_declared",
-				true
-			):
-				continue
+		if not _valid_compiler_path(raw_path):
 			_set_digest_budget_failure(
 				budget_state,
 				"freshness_compiler_dependency_invalid",
@@ -1371,9 +1372,8 @@ func _make_compiler_dependency_entries(
 				)
 			)
 			return []
-		if (dependency_path == primary_path or normalized_paths.has(dependency_path)):
-			continue
-		var _path_appended: bool = normalized_paths.append(dependency_path)
+		if raw_path != stage_path and not normalized_paths.has(raw_path):
+			var _path_appended: bool = normalized_paths.append(raw_path)
 	normalized_paths.sort()
 
 	var entries: Array[Dictionary] = []
@@ -1387,6 +1387,8 @@ func _make_compiler_dependency_entries(
 		if not _reserve_digest_entry(budget_state):
 			break
 		var file_report: Dictionary = _make_file_digest_report(dependency_path, budget_state)
+		var missing: bool = GFVariantData.get_option_string(file_report, "error") == "file_not_found"
+		files[dependency_path] = "missing" if missing else GFVariantData.get_option_string(file_report, "sha256")
 		entries.append(
 			{
 				"path": dependency_path,
@@ -1402,17 +1404,8 @@ func _make_compiler_dependency_entries(
 			true
 		):
 			break
-		if (
-			GFVariantData.get_option_bool(
-				definition,
-				"source_declared",
-				true
-			)
-			and (
-				not GFVariantData.get_option_bool(file_report, "exists")
-				or not GFVariantData.get_option_string(file_report, "error").is_empty()
-			)
-		):
+		var optional_absence: bool = missing and not required.has(dependency_path)
+		if not optional_absence and not GFVariantData.get_option_string(file_report, "error").is_empty():
 			_set_digest_budget_failure(
 				budget_state,
 				"freshness_compiler_dependency_unavailable",

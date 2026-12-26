@@ -347,6 +347,12 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 		seen[id] = true
 		var prior: Dictionary = _targets[id]
 		var files: Dictionary = GFVariantData.get_option_dictionary(group, "files")
+		var destination_issue: String = admission.admit_destinations(
+			_generated_root,
+			PackedStringArray(prior.keys())
+		)
+		if not destination_issue.is_empty():
+			return _fail(terminal, destination_issue)
 		if files.size() != prior.size():
 			return _fail(terminal, "invalid_staged_outputs")
 		for path: String in prior:
@@ -382,7 +388,8 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 			report,
 			id,
 			GFVariantData.get_option_dictionary(group, "files"),
-			GFVariantData.get_option_dictionary(group, "compiler_files")
+			GFVariantData.get_option_dictionary(group, "compiler_files"),
+			admission
 		)
 		if not GFVariantData.get_option_bool(receipt, "ok"):
 			var destinations: Dictionary = _targets[id]
@@ -471,7 +478,8 @@ func _install(
 	report: Dictionary,
 	id: String,
 	files: Dictionary,
-	compiler_files: Dictionary
+	compiler_files: Dictionary,
+	admission: _ADMISSION
 ) -> Dictionary:
 	_scan_after_recovery = false
 	var written: PackedStringArray = []
@@ -481,6 +489,11 @@ func _install(
 	for path: String in paths:
 		if not _accepts_destination(path) or _identity(path) != prior[path]:
 			return { "ok": false, "status": "export_destination_changed" }
+	var path_issue: String = admission.recheck(paths)
+	if not path_issue.is_empty():
+		return { "ok": false, "status": path_issue }
+	if not GFConfigPipelineArtifactManifest.new()._files_match(compiler_files, _options):
+		return { "ok": false, "status": "compiler_changed_during_export" }
 	var transaction: Dictionary = owner.begin(
 		paths,
 		{
@@ -490,7 +503,13 @@ func _install(
 	if not GFVariantData.get_option_bool(transaction, "ok"):
 		return transaction
 	var error: String = ""
+	if owner.get_script() != GFConfigPipelineCommitStage:
+		error = admission.recheck(paths)
+		if error.is_empty() and not GFConfigPipelineArtifactManifest.new()._files_match(compiler_files, _options):
+			error = "compiler_changed_during_export"
 	for path: String in paths:
+		if not error.is_empty():
+			break
 		if not _accepts_destination(path) or _identity(path) != prior[path]:
 			error = "export_destination_changed"
 			break
@@ -512,6 +531,8 @@ func _install(
 			changed_resource = true
 	if error.is_empty() and not GFConfigPipelineArtifactManifest.new()._files_match(compiler_files, _options):
 		error = "compiler_changed_during_export"
+	if error.is_empty():
+		error = admission.recheck(paths)
 	if error.is_empty() and _inputs_match():
 		var completed: Dictionary = owner.complete(transaction)
 		if changed_resource and GFVariantData.get_option_bool(

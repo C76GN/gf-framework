@@ -1237,6 +1237,7 @@ func test_export_admission_checks_all_worker_dependencies_before_installing_any_
 	)
 	for conflict_in_worker: bool in [true, false]:
 		profile.template_path = data if conflict_in_worker else safe
+		profile.extra_path = safe + ".optional"
 		assert_eq(
 			ResourceSaver.save(profile, path),
 			OK
@@ -1297,6 +1298,127 @@ func test_export_admission_checks_all_worker_dependencies_before_installing_any_
 		assert_false(FileAccess.file_exists(code.access_output_path))
 
 
+func test_export_admission_protects_missing_inputs_without_claiming_a_complete_identity() -> void:
+	var profile: BatchProfile = BatchProfile.new()
+	_setup_consumer_profile(
+		profile,
+		["client"]
+	)
+	var target: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
+	target.access_output_path = _track_path(target.output_path + ".gd")
+	target.access_class_name = "OptionalInputAccess"
+	var base: String = profile.sources[0].source_path
+	profile.template_path = _write_text(
+		base + ".template",
+		"original"
+	)
+	var missing: String = _track_path(base + ".optional")
+	profile.extra_path = missing
+	var pipeline: GFConfigPipeline = profile.create_pipeline()
+	var options: Dictionary = { "target": "client", "scan_filesystem": false }
+	var plan: Dictionary = pipeline.resolve_export_consumer(profile, options)
+	var helper: GFConfigPipelineArtifactManifest = plan.compiler
+	var scan: Dictionary = helper._pin_compiler(
+		pipeline,
+		profile,
+		options
+	)
+	assert_true(GFVariantData.get_option_bool(scan, "success"))
+	assert_eq(
+		GFVariantData.get_option_string(helper._compiled_files, missing),
+		"missing"
+	)
+	assert_eq(
+		GFVariantData.get_option_string(helper._compiled_files, profile.template_path),
+		FileAccess.get_sha256(profile.template_path)
+	)
+	var witnessed: bool = false
+	for stage: Dictionary in helper._compiled_fingerprint.stage_entries:
+		if stage.id == "config_access_generator":
+			witnessed = true
+			assert_false(
+				GFVariantData.get_option_bool(
+					stage,
+					"source_declared",
+					true
+				)
+			)
+	assert_true(witnessed)
+	assert_true(helper._files_match(helper._compiled_files, options))
+	var _now_present: String = _write_text(missing, "appeared")
+	assert_false(helper._files_match(helper._compiled_files, options))
+	assert_false(
+		helper._compiler_matches(
+			pipeline,
+			profile,
+			options
+		)
+	)
+	for preview: bool in [true, false]:
+		options["dry_run"] = preview
+		for required: bool in [false, true]:
+			profile.template_path = _write_text(
+				base + ".template",
+				"original"
+			) if not required else base + ".required"
+			profile.extra_path = target.output_path if not required else missing
+			var rejected: Dictionary = profile.create_pipeline().export_profile(profile, options)
+			assert_false(GFVariantData.get_option_bool(rejected, "success"))
+			assert_false(FileAccess.file_exists(target.output_path))
+			assert_false(FileAccess.file_exists(target.access_output_path))
+	profile.template_path = base + ".template"
+	profile.extra_path = base + ".absent"
+	var delivered: Dictionary = profile.create_pipeline().export_profile(profile, options)
+	assert_true(
+		GFVariantData.get_option_bool(delivered, "success"),
+		str(delivered.get("error"))
+	)
+	assert_string_contains(
+		_read_text(target.access_output_path),
+		"original"
+	)
+
+
+func test_export_admission_preflights_default_transaction_names_before_the_batch() -> void:
+	var tasks: Array[GFConfigPipelineProfile] = []
+	for suffix: String in ["client", "服务端"]:
+		var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+		_setup_consumer_profile(
+			profile,
+			["client"]
+		)
+		profile.consumer_targets[0].output_path = _track_path(profile.consumer_targets[0].output_path + suffix + ".json")
+		tasks.append(profile)
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	for preview: bool in [true, false]:
+		var result: Dictionary = pipeline.export_profiles(
+			tasks,
+			{ "dry_run": preview, "scan_filesystem": false }
+		)
+		assert_false(GFVariantData.get_option_bool(result, "success"))
+		assert_string_contains(
+			GFVariantData.get_option_string(result, "error"),
+			"non-portable"
+		)
+		for task: GFConfigPipelineProfile in tasks:
+			assert_false(FileAccess.file_exists(task.consumer_targets[0].output_path))
+	var custom: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
+		null,
+		null,
+		null,
+		null,
+		ProjectPathCommit.new()
+	)
+	var accepted: Dictionary = custom.export_profile(
+		tasks[1],
+		{ "dry_run": true }
+	)
+	assert_true(
+		GFVariantData.get_option_bool(accepted, "success"),
+		str(accepted.get("error"))
+	)
+
+
 func test_cross_profile_export_protects_all_active_compiler_dependencies_before_writing() -> void:
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	var producer: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
@@ -1316,6 +1438,7 @@ func test_cross_profile_export_protects_all_active_compiler_dependencies_before_
 	)
 	var _authored: String = _write_text(template, "authored")
 	other.template_path = template
+	other.extra_path = other.sources[0].source_path + ".optional"
 	other.generated_root = "user://gf-batch-code"
 	var target: GFConfigPipelineConsumerTarget = other.consumer_targets[0]
 	target.output_path = _track_path(other.generated_root.path_join(template.get_file()))
@@ -2360,6 +2483,11 @@ class DependencyReaderStage extends GFConfigPipelineReaderStage:
 		descriptor["implementation_path"] = ("res://tests/gf_core/tools/config_pipeline/test_gf_config_pipeline_stages.gd")
 		descriptor["implementation_dependencies"] = PackedStringArray([dependency_path])
 		return descriptor
+
+
+class ProjectPathCommit extends GFConfigPipelineCommitStage:
+	func get_path_error(_paths: PackedStringArray, _options: Dictionary) -> String:
+		return ""
 
 
 class MutatingSourceCommitStage extends GFConfigPipelineCommitStage:

@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "a8b3d856a31d869aab1312beee0f5a7a3b5e2e43c45912abb6aa31da0eccb0ea",
+  "source_digest": "42d8ee93a677f67eb50f5db6e05ec944fda8a16bcf563c79c5ef67364fc6abba",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -20260,6 +20260,13 @@
           "name": "IMPLEMENTATION_VERSION",
           "signature": "const IMPLEMENTATION_VERSION: int = 4",
           "summary": "Commit 阶段的实现版本；改变事务或回滚语义时递增。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_path_error",
+          "signature": "func get_path_error(paths: PackedStringArray, options: Dictionary) -> String",
+          "summary": "检查最终产物路径，全程不创建文件。使用不同路径规则的提交阶段需同步覆盖此方法。",
           "visibility": "public"
         },
         {

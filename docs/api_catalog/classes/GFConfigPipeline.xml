@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipeline" path="addons/gf/tools/config_pipeline/gf_config_pipeline.gd" module="tools" extends="RefCounted" classDigest="ac17ccba8f5042e52665a6a53a5d2530c86ad77728c3b4d3025914a26e59c0fe">
+<class name="GFConfigPipeline" path="addons/gf/tools/config_pipeline/gf_config_pipeline.gd" module="tools" extends="RefCounted" classDigest="e1e711623d2390410281bc1e5bbab67c16e4fdcaea37c2c9f8fc4bd3cce54ef5">
 	<description>GFConfigPipeline: 配置导表工具的资源构建入口。
 负责把 CSV / JSON / ConfigFile / XLSX 文件来源构建为 GFConfigTableResource 与 GFConfigDatabaseResource。
 该工具只处理通用导入、校验、索引重建和 Resource 保存，不绑定任何项目业务表或发布流程。</description>
@@ -35,7 +35,7 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">按 Reader、Layout、Validation、Target、Commit 排列的阶段描述。</tag>
-				<tag name="schema">return: Array[Dictionary]，每项包含 stage_id、implementation_version、implementation_path、implementation_dependencies 和阶段契约字段。</tag>
+				<tag name="schema">return: Array[Dictionary]，每项包含 stage_id、implementation_version、implementation_path、implementation_dependencies、required_implementation_dependencies 和阶段契约字段。</tag>
 				<tag name="since">9.0.0</tag>
 			</tags>
 		</member>
@@ -45,7 +45,7 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">可追踪的实现身份。项目子类未声明时，每次重新导出。</tag>
-				<tag name="schema">return: Dictionary。implementation_path 为实现所在的源码文件，implementation_variant 区分同文件实现，implementation_version 为正整数，configuration_key 稳定表示全部影响产物的设置。implementation_dependencies 可列出额外文件。</tag>
+				<tag name="schema">return: Dictionary。implementation_path 为实现所在的源码文件，implementation_variant 区分同文件实现，implementation_version 为正整数，configuration_key 稳定表示全部影响产物的设置。implementation_dependencies 列出受保护的额外文件，生成时必须存在的文件列入 required_implementation_dependencies。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

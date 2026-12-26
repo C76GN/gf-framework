@@ -3,6 +3,7 @@ extends GFConfigAccessGenerator
 
 
 var template_path: String = ""
+var extra_path: String = ""
 
 
 func get_stage_descriptor() -> Dictionary:
@@ -11,7 +12,8 @@ func get_stage_descriptor() -> Dictionary:
 		"implementation_variant": "template",
 		"implementation_version": 1,
 		"configuration_key": template_path,
-		"implementation_dependencies": [template_path],
+		"implementation_dependencies": [template_path, extra_path] if not extra_path.is_empty() else [template_path],
+		"required_implementation_dependencies": [template_path],
 	}
 
 

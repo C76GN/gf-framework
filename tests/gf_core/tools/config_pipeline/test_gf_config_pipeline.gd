@@ -20,6 +20,8 @@ const GF_TRANSIENT_GDSCRIPT_TEST_SUPPORT = preload("res://tests/gf_core/support/
 const GF_BOUNDED_ZIP_SUPPORT_SCRIPT = preload("res://addons/gf/extensions/archive/runtime/gf_bounded_zip_support.gd")
 const GF_CONFIG_PIPELINE_COMMAND_SCRIPT = preload("res://addons/gf/tools/config_pipeline/gf_config_pipeline_command.gd")
 const GF_CONFIG_OUTPUT_PATH_POLICY_SCRIPT = preload("res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd")
+const GF_CONFIG_EXPORT_DIRECTORIES = preload("res://addons/gf/tools/config_pipeline/gf_config_export_directories.gd")
+const GF_DIRECTORY_LINK_FIXTURE = preload("res://tests/gf_core/support/gf_test_directory_link_fixture.gd")
 
 
 # --- 私有变量 ---
@@ -667,6 +669,167 @@ func test_declared_directories_authorize_extension_tables_and_pin_their_contents
 				pipeline.export_profile(task, options),
 				"success"
 			)
+		)
+
+
+func test_declared_directories_protect_the_saved_table_behind_a_directory_link() -> void:
+	var tag: String = GFUuid.generate_v4()
+	var folder: String = "user://gf-output/" + tag
+	var alias: String = "user://gf-author/" + tag
+	var target: String = ProjectSettings.globalize_path(folder)
+	var link: String = ProjectSettings.globalize_path(alias)
+	assert_eq(
+		DirAccess.make_dir_recursive_absolute(target),
+		OK
+	)
+	var original: String = _write_text(
+		folder.path_join("items.json"),
+		'[{"id":1,"name":"Pear"}]'
+	)
+	var prior: String = FileAccess.get_sha256(original)
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"items"
+	source.source_path = alias.path_join("items.json")
+	var path: String = _track_path("user://gf-author/" + tag + ".tres")
+	assert_eq(
+		ResourceSaver.save(source, path),
+		OK
+	)
+	source = ResourceLoader.load(path)
+	var link_error: Error = GF_DIRECTORY_LINK_FIXTURE.create(target, link)
+	assert_eq(link_error, OK)
+	if link_error != OK:
+		return
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	assert_true(
+		GFVariantData.get_option_bool(
+			pipeline.build_table(source),
+			"success"
+		)
+	)
+	source.source_path = _write_text(
+		"user://gf-author/" + tag + ".json",
+		'[{"id":2,"name":"Apple"}]'
+	)
+	var task: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	task.input_roots = ["user://gf-author"]
+	task.generated_root = "user://gf-output"
+	task.output_path = original
+	task.sources = [source]
+	for preview: bool in [true, false]:
+		var result: Dictionary = pipeline.export_profile(
+			task,
+			{ "dry_run": preview, "scan_filesystem": false }
+		)
+		assert_false(GFVariantData.get_option_bool(result, "success"))
+		assert_eq(
+			FileAccess.get_sha256(original),
+			prior
+		)
+	var restored: GFConfigPipelineTableSource = ResourceLoader.load(
+		path,
+		"",
+		ResourceLoader.CACHE_MODE_IGNORE
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			pipeline.build_table(restored),
+			"success"
+		)
+	)
+	assert_eq(
+		DirAccess.remove_absolute(link),
+		OK
+	)
+	assert_eq(
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(original)),
+		OK
+	)
+	assert_eq(
+		DirAccess.remove_absolute(target),
+		OK
+	)
+
+
+func test_declared_directories_recheck_missing_dependency_and_destination_parents() -> void:
+	var tag: String = GFUuid.generate_v4()
+	var task: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	task.input_roots = ["user://gf-author"]
+	task.generated_root = "user://gf-output"
+	var capture: Dictionary = GFConfigPipelineArtifactManifest.new().capture_inputs(task)
+	for dependency: bool in [true, false]:
+		var policy: GF_CONFIG_EXPORT_DIRECTORIES = GF_CONFIG_EXPORT_DIRECTORIES.new()
+		assert_eq(
+			policy.admit(task, capture),
+			""
+		)
+		var parent: String = "user://gf-author" if dependency else "user://gf-output"
+		var other: String = "user://gf-output" if dependency else "user://gf-author"
+		var link: String = ProjectSettings.globalize_path(parent.path_join(tag))
+		var target: String = ProjectSettings.globalize_path(other)
+		var path: String = parent.path_join(tag + "/sub/items.json")
+		var destination: String = task.generated_root.path_join(tag + ".json") if dependency else path
+		if dependency:
+			assert_eq(
+				policy.admit_dependencies([path]),
+				""
+			)
+		assert_eq(
+			policy.admit_destinations(
+				task.generated_root,
+				[destination]
+			),
+			""
+		)
+		assert_eq(
+			policy.recheck(),
+			""
+		)
+		assert_eq(
+			policy.recheck([destination]),
+			""
+		)
+		var link_error: Error = GF_DIRECTORY_LINK_FIXTURE.create(target, link)
+		assert_eq(link_error, OK)
+		if link_error != OK:
+			return
+		assert_eq(
+			policy.recheck(),
+			path
+		)
+		assert_eq(
+			policy.recheck([destination]),
+			path
+		)
+		var fresh: GF_CONFIG_EXPORT_DIRECTORIES = GF_CONFIG_EXPORT_DIRECTORIES.new()
+		if dependency:
+			assert_eq(
+				fresh.admit_dependencies([path]),
+				path
+			)
+			assert_eq(
+				fresh.admit_dependencies([ProjectSettings.globalize_path(path)]),
+				ProjectSettings.globalize_path(path)
+			)
+		else:
+			assert_eq(
+				fresh.admit(task, capture),
+				""
+			)
+			assert_eq(
+				fresh.admit_destinations(
+					task.generated_root,
+					[path]
+				),
+				path
+			)
+		assert_eq(
+			DirAccess.remove_absolute(link),
+			OK
+		)
+		assert_eq(
+			policy.recheck(),
+			""
 		)
 
 
@@ -8973,7 +9136,7 @@ func test_pipeline_runner_replaces_invalid_manifest_inside_generated_root() -> v
 	assert_true(JSON.parse_string(_read_text(manifest_path)) is Dictionary)
 
 
-func test_pipeline_runner_rolls_back_all_outputs_when_manifest_commit_fails() -> void:
+func test_pipeline_runner_preflights_the_manifest_parent_and_rolls_back_late_obstruction() -> void:
 	var csv_path: String = _write_text(
 		"user://gf-author/gf_config_pipeline_manifest_tx_items_%d.csv" % Time.get_ticks_usec(),
 		"id,name,power\n1,Potion,2.5\n"
@@ -9006,13 +9169,41 @@ func test_pipeline_runner_rolls_back_all_outputs_when_manifest_commit_fails() ->
 		"测试 Profile 应能保存为 .tres。"
 	)
 
-	var run_result: Dictionary = _call_runner(
-		&"export_profile_path",
-		[
-			profile_path,
-			{ "write_manifest": true, "manifest_path": manifest_path, },
-		]
+	# 已存在的非目录父级在准入时就能识别，预检和正式导出都不能进入写入阶段。
+	for preview: bool in [true, false]:
+		var blocked: Dictionary = _call_runner(
+			&"export_profile_path",
+			[
+				profile_path,
+				{
+					"write_manifest": true,
+					"manifest_path": manifest_path,
+					"dry_run": preview,
+				},
+			]
+		)
+		assert_false(GFVariantData.get_option_bool(blocked, "success"))
+		assert_string_contains(
+			GFDiagnosticMessage.raw_text(GFDiagnosticMessage.get_field(blocked, "error")),
+			"export_destination_conflict"
+		)
+		assert_false(FileAccess.file_exists(output_path))
+		assert_false(FileAccess.file_exists(access_path))
+		assert_eq(
+			_read_text(blocking_parent),
+			"not a directory"
+		)
+
+	# 模拟事务期间才发生的路径变化，确认已落地的两个文件均会回滚。
+	var pipeline: _ObstructManifestPipeline = _ObstructManifestPipeline.new()
+	pipeline.database_file = output_path
+	pipeline.parent_file = _track_path(blocking_parent + "_late")
+	manifest_path = pipeline.parent_file.path_join("artifact.manifest.json")
+	var run_result: Dictionary = pipeline.export_profile(
+		profile,
+		{ "write_manifest": true, "manifest_path": manifest_path }
 	)
+	assert_true(pipeline.saw_both_outputs)
 	var manifest_result: Dictionary = GFVariantData.get_option_dictionary(run_result, "manifest_result")
 
 	assert_push_error("[GFGeneratedArtifactReport][generated_artifact_report.temporary_file_open_failed] Artifact operation for GFConfigPipelineArtifactManifest reported the following.\nCould not write the text artifact temporary file")
@@ -12158,6 +12349,33 @@ class _ArrayCellLayoutStage extends GFConfigPipelineLayoutStage:
 			if parsed is Array:
 				record["item_ids"] = parsed
 		result["data"] = records
+		return result
+
+
+class _ObstructManifestPipeline extends GFConfigPipeline:
+	var parent_file: String = ""
+	var database_file: String = ""
+	var saw_both_outputs: bool = false
+
+	func generate_access(
+		database: GFConfigDatabaseResource,
+		output_path: String,
+		access_class_name: String = "GFConfigAccess",
+		provider_accessor: String = "null",
+		options: Dictionary = {}
+	) -> Dictionary:
+		var result: Dictionary = super.generate_access(
+			database,
+			output_path,
+			access_class_name,
+			provider_accessor,
+			options
+		)
+		if GFVariantData.get_option_bool(result, "success") and not GFVariantData.get_option_bool(options, "dry_run"):
+			saw_both_outputs = FileAccess.file_exists(database_file) and FileAccess.file_exists(output_path)
+			var blocker: FileAccess = FileAccess.open(parent_file, FileAccess.WRITE)
+			if blocker != null:
+				blocker.close()
 		return result
 
 

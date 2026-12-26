@@ -3,6 +3,7 @@ extends "project_export_profile.gd"
 
 
 @export var template_path: String = ""
+@export var extra_path: String = ""
 var factory_calls: int = 0
 var redirect_on_write: String = ""
 
@@ -19,6 +20,7 @@ func create_pipeline() -> GFConfigPipeline:
 		return super.create_pipeline()
 	var generator: GFConfigAccessGenerator = preload("compiler_template_generator.gd").new()
 	generator.set("template_path", template_path)
+	generator.set("extra_path", extra_path)
 	return GFConfigPipeline.new().configure_stages(
 		null,
 		null,

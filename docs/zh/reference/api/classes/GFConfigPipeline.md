@@ -76,7 +76,7 @@ func get_stage_descriptors() -> Array[Dictionary]:
 
 结构：
 
-- `return`: Array[Dictionary]，每项包含 stage_id、implementation_version、implementation_path、implementation_dependencies 和阶段契约字段。
+- `return`: Array[Dictionary]，每项包含 stage_id、implementation_version、implementation_path、implementation_dependencies、required_implementation_dependencies 和阶段契约字段。
 
 <a id="member-gfconfigpipeline-methods-get_implementation_descriptor"></a>
 
@@ -95,7 +95,7 @@ func get_implementation_descriptor() -> Dictionary:
 
 结构：
 
-- `return`: Dictionary。implementation_path 为实现所在的源码文件，implementation_variant 区分同文件实现，implementation_version 为正整数，configuration_key 稳定表示全部影响产物的设置。implementation_dependencies 可列出额外文件。
+- `return`: Dictionary。implementation_path 为实现所在的源码文件，implementation_variant 区分同文件实现，implementation_version 为正整数，configuration_key 稳定表示全部影响产物的设置。implementation_dependencies 列出受保护的额外文件，生成时必须存在的文件列入 required_implementation_dependencies。
 
 <a id="member-gfconfigpipeline-methods-build_table"></a>
 

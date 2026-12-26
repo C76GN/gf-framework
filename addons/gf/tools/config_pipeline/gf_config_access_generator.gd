@@ -177,7 +177,7 @@ static func is_valid_global_class_name(value: String) -> bool:
 ## [br]
 ## @return 完整描述允许比较两次生成；返回空字典会重新生成。
 ## [br]
-## @schema return: Dictionary。implementation_path:String 为独立源码或内部类的外层源码 URI；implementation_variant:String 区分同文件实现；implementation_version:int 为正整数；configuration_key:String 稳定表示影响输出的全部实例设置，无配置时为空；implementation_dependencies:Array[String] 或 PackedStringArray 列出额外输入文件。
+## @schema return: Dictionary。implementation_path:String 为独立源码或内部类的外层源码 URI；implementation_variant:String 区分同文件实现；implementation_version:int 为正整数；configuration_key:String 稳定表示影响输出的全部实例设置，无配置时为空；implementation_dependencies:Array[String] 或 PackedStringArray 列出额外输入文件，required_implementation_dependencies 同类型，列出缺失时禁止生成的文件。
 func get_stage_descriptor() -> Dictionary:
 	if get_script() != GFConfigAccessGenerator:
 		return {}

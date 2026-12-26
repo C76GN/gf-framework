@@ -212,7 +212,7 @@ func configure_stages(
 ## [br]
 ## @return: 按 Reader、Layout、Validation、Target、Commit 排列的阶段描述。
 ## [br]
-## @schema return: Array[Dictionary]，每项包含 stage_id、implementation_version、implementation_path、implementation_dependencies 和阶段契约字段。
+## @schema return: Array[Dictionary]，每项包含 stage_id、implementation_version、implementation_path、implementation_dependencies、required_implementation_dependencies 和阶段契约字段。
 func get_stage_descriptors() -> Array[Dictionary]:
 	var descriptors: Array[Dictionary] = [
 		_describe_stage(
@@ -262,7 +262,7 @@ func get_stage_descriptors() -> Array[Dictionary]:
 ## [br]
 ## @return 可追踪的实现身份。项目子类未声明时，每次重新导出。
 ## [br]
-## @schema return: Dictionary。implementation_path 为实现所在的源码文件，implementation_variant 区分同文件实现，implementation_version 为正整数，configuration_key 稳定表示全部影响产物的设置。implementation_dependencies 可列出额外文件。
+## @schema return: Dictionary。implementation_path 为实现所在的源码文件，implementation_variant 区分同文件实现，implementation_version 为正整数，configuration_key 稳定表示全部影响产物的设置。implementation_dependencies 列出受保护的额外文件，生成时必须存在的文件列入 required_implementation_dependencies。
 func get_implementation_descriptor() -> Dictionary:
 	if get_script() != GFConfigPipeline:
 		return {}
@@ -607,6 +607,10 @@ func export_profiles(profiles: Array[GFConfigPipelineProfile], options: Dictiona
 		if not GFVariantData.get_option_bool(preview, "success"):
 			report.error = preview.get("error")
 			return report
+	var path_issue: String = admission.recheck()
+	if not path_issue.is_empty():
+		report.error = path_issue
+		return report
 	admission.seal()
 	if not GFVariantData.get_option_bool(options, "dry_run"):
 		results.clear()
@@ -1251,6 +1255,11 @@ func _prepare_export_plan(
 	if not GFVariantData.get_option_bool(scan, "success"):
 		return scan
 	var conflict: String = admission.check_target(plan)
+	if conflict.is_empty():
+		conflict = _commit_stage.get_path_error(
+			GFVariantData.get_option_packed_string_array(plan, "paths").duplicate(),
+			_commit_options(GFVariantData.get_option_string(plan, "generated_root"))
+		)
 	if not conflict.is_empty():
 		return { "success": false, "error": conflict }
 	return scan
@@ -2073,14 +2082,15 @@ func _describe_stage(
 		if not result.has("implementation_variant"):
 			result["implementation_variant"] = "builtin"
 		result["configuration_key"] = ""
-	var identity: Dictionary = _describe_implementation(stage, result)
-	result["source_declared"] = not identity.is_empty()
-	if not identity.is_empty():
-		result.merge(identity, true)
+		result["required_implementation_dependencies"] = result.get("implementation_dependencies", [])
+	result.merge(
+		_describe_implementation(stage, result),
+		true
+	)
 	return result
 
 
-## 仅接纳可追踪的具体实现和实例配置。
+## 文件保护来自声明和实际脚本链。实现身份不完整时保留文件清单，只撤销来源证明。
 ## [br]
 ## @api private
 func _describe_implementation(
@@ -2089,70 +2099,69 @@ func _describe_implementation(
 	identity_method: StringName = &"get_stage_descriptor"
 ) -> Dictionary:
 	var concrete: Script = component.get_script()
-	# 子类可能继承父类的固定变体与设置，即使两者实际生成不同的内容。
-	if concrete == null or not concrete.has_script_method(identity_method):
-		return {}
-	var source: Variant = descriptor.get("implementation_path")
+	var invalid: Dictionary = { "source_declared": false, "invalid_inputs": true }
+	var dependencies: PackedStringArray = []
+	var required: PackedStringArray = []
+	for field: String in ["implementation_dependencies", "required_implementation_dependencies"]:
+		var values: Variant = descriptor.get(field, [])
+		if not values is Array and not values is PackedStringArray:
+			return invalid
+		if len(values) > 256:
+			return invalid
+		for value: Variant in values:
+			if not value is String or str(value).is_empty():
+				return invalid
+			var path: String = value
+			if not dependencies.has(path):
+				var _added_dependency: bool = dependencies.append(path)
+			if field == "required_implementation_dependencies" and not required.has(path):
+				var _added_required: bool = required.append(path)
+
+	var source: Variant = descriptor.get("implementation_path", "")
+	if not source is String:
+		return invalid
+	var primary: String = source
+	var script: Script = concrete
+	while script != null:
+		var path: String = script.resource_path.get_slice("::", 0)
+		if not path.is_empty():
+			if primary.is_empty():
+				primary = path
+			elif primary != path:
+				if not dependencies.has(path):
+					var _added_dependency: bool = dependencies.append(path)
+				if not required.has(path):
+					var _added_required: bool = required.append(path)
+		script = script.get_base_script()
+
+	var result: Dictionary = {
+		"implementation_path": primary,
+		"implementation_dependencies": dependencies,
+		"required_implementation_dependencies": required,
+		"source_declared": false,
+	}
 	var variant_id: Variant = descriptor.get("implementation_variant")
 	var version: Variant = descriptor.get("implementation_version")
 	var config: Variant = descriptor.get("configuration_key")
-	var extra: Variant = descriptor.get("implementation_dependencies", [])
 	if (
-		not source is String
+		concrete == null
+		or not concrete.has_script_method(identity_method)
+		or not descriptor.has("implementation_path")
+		or str(source).is_empty()
 		or not variant_id is String
 		or not config is String
 		or not version is int
-	):
-		return {}
-	var implementation_version: int = version
-	if (
-		str(variant_id).strip_edges().is_empty()
+		or str(variant_id).strip_edges().is_empty()
 		or str(variant_id).length() > 4096
 		or str(config).length() > 65536
-		or implementation_version < 1
+		or GFVariantData.get_option_int(descriptor, "implementation_version") < 1
 	):
-		return {}
-	if not extra is Array and not extra is PackedStringArray:
-		return {}
-	var paths: Array = []
-	if extra is PackedStringArray:
-		var packed: PackedStringArray = extra
-		if packed.size() > 256:
-			return {}
-		paths.assign(packed)
-	else:
-		var declared: Array = extra
-		if declared.size() > 256:
-			return {}
-		paths = declared.duplicate()
-	paths.append(source)
-	var script: Script = concrete
-	while script != null:
-		if not script.resource_path.is_empty():
-			paths.append(script.resource_path.get_slice("::", 0))
-		script = script.get_base_script()
-	var dependencies: PackedStringArray = []
-	for value: Variant in paths:
-		if not value is String:
-			return {}
-		var path: String = value
-		if (
-			not (
-				path.begins_with("res://")
-				or path.begins_with("user://")
-			)
-			or not FileAccess.file_exists(path)
-		):
-			return {}
-		if path != source and not dependencies.has(path):
-			var _added: bool = dependencies.append(path)
-	return {
-		"implementation_path": source,
-		"implementation_version": implementation_version,
-		"implementation_variant": variant_id,
-		"configuration_key": config,
-		"implementation_dependencies": dependencies,
-	}
+		return result
+	result["source_declared"] = true
+	result["implementation_version"] = version
+	result["implementation_variant"] = variant_id
+	result["configuration_key"] = config
+	return result
 
 
 ## 依次执行布局解码和表校验，由各阶段解释前一阶段失败；来源收据由读取调用方统一附加。
@@ -2315,6 +2324,16 @@ func _get_table_ir_from_result(result: Dictionary) -> GFConfigPipelineTableIR:
 		var table_ir: GFConfigPipelineTableIR = ir_value
 		return table_ir
 	return null
+
+
+## 预检和提交使用相同的根与元数据，避免阶段判断依赖入口。
+## [br]
+## @api private
+func _commit_options(root: String) -> Dictionary:
+	return {
+		"allowed_roots": PackedStringArray([root]),
+		"metadata": { "artifact_owner": _ARTIFACT_OWNER },
+	}
 
 
 ## 优先使用 error，缺失时用 status；存在 issues 时追加分号分隔的诊断。
@@ -3347,6 +3366,17 @@ func _export_one(
 				output_path,
 				GFDiagnosticMessage.create("config_pipeline.authoring_input_changed_during_preview_preview_again", "作者输入在预览期间变化；请重新预览。")
 			)
+		var preview_issue: String = admission.recheck(commit_paths)
+		if not preview_issue.is_empty():
+			return _make_profile_export_result(
+				false,
+				build_result,
+				{},
+				{},
+				profile_id,
+				output_path,
+				preview_issue
+			)
 		var preview: Dictionary = _make_profile_export_result(
 			true,
 			build_result,
@@ -3373,12 +3403,20 @@ func _export_one(
 			output_path,
 			GFDiagnosticMessage.create("config_pipeline.authoring_input_changed_during_the_build_no_output", "作者输入在构建期间变化；未写入产物。")
 		)
+	var path_issue: String = admission.recheck(commit_paths)
+	if not path_issue.is_empty():
+		return _make_profile_export_result(
+			false,
+			build_result,
+			{},
+			{},
+			profile_id,
+			output_path,
+			path_issue
+		)
 	var transaction_snapshot: Dictionary = {} if _staging != null else _commit_stage.begin(
 		commit_paths,
-		{
-			"allowed_roots": PackedStringArray([generated_root]),
-			"metadata": { "artifact_owner": _ARTIFACT_OWNER },
-		}
+		_commit_options(generated_root)
 	)
 	if _staging == null and not GFVariantData.get_option_bool(transaction_snapshot, "ok"):
 		_RECOVERY.retain(
@@ -3422,11 +3460,25 @@ func _export_one(
 					"staging_directory_unavailable"
 				)
 
-	var save_result: Dictionary = save_database(
-		database,
-		database_file,
-		save_options
-	)
+	# 项目的 begin 可以同步触发其他制作工作。在调用写入器前复核原有准入，失败仍走统一回滚。
+	var save_result: Dictionary = {}
+	if _staging == null and _commit_stage.get_script() != GFConfigPipelineCommitStage:
+		if not manifest_helper._compiler_matches(
+			self,
+			profile,
+			effective_options
+		):
+			path_issue = "compiler_changed_during_export"
+		else:
+			path_issue = admission.recheck(commit_paths)
+	if path_issue.is_empty():
+		save_result = save_database(
+			database,
+			database_file,
+			save_options
+		)
+	else:
+		save_result = { "success": false, "error": path_issue }
 	if publication_budget != null:
 		build_result["budget_report"] = publication_budget.get_report()
 	if (
@@ -3540,6 +3592,9 @@ func _export_one(
 	):
 		export_success = false
 		export_error = "compiler_changed_during_export"
+	if export_success:
+		export_error = admission.recheck(commit_paths)
+		export_success = GFDiagnosticMessage.raw_text(export_error).is_empty()
 	if _staging != null:
 		if export_success:
 			export_success = _staging.record_target(
@@ -3547,7 +3602,7 @@ func _export_one(
 				commit_paths,
 				GFVariantData.get_option_string(input_capture, "digest"),
 				_commit_stage,
-				manifest_helper._compiler_files()
+				manifest_helper._compiled_files
 			)
 			if not export_success:
 				export_error = "invalid_staged_output"

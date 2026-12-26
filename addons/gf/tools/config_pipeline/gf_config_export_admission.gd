@@ -128,6 +128,7 @@ func check_target(plan: Dictionary) -> String:
 		paths,
 		names,
 		compiler._compiled_fingerprint,
+		compiler._compiled_files,
 	]
 	if _targets.is_read_only():
 		if not _targets.has(path) or _targets[path] != contract:
@@ -148,7 +149,41 @@ func check_target(plan: Dictionary) -> String:
 			)
 		_symbols[symbol] = path
 	_targets[path] = contract.duplicate(true)
-	return admit_compiler(compiler._compiler_files())
+	var conflict: String = admit_destinations(
+		GFVariantData.get_option_string(plan, "generated_root"),
+		paths
+	)
+	if not conflict.is_empty():
+		return conflict
+	return admit_compiler(compiler._compiled_files)
+
+
+## 记录当前任务授权范围内要替换的具体文件。
+## [br]
+## @api framework_internal
+## [br]
+## @param root: 已批准的生成根。
+## [br]
+## @param paths: 本目标的全部交付路径。
+## [br]
+## @return: 冲突说明，成功时为空。
+func admit_destinations(root: String, paths: PackedStringArray) -> String:
+	if not accepts_root(root):
+		return "unapproved_generated_root"
+	var conflict: String = _directories.admit_destinations(root, paths)
+	return "" if conflict.is_empty() else "export_destination_conflict: " + conflict
+
+
+## 发布前从磁盘重新验证目录和交付文件的物理隔离。
+## [br]
+## @api framework_internal
+## [br]
+## @param paths: 当前交付的全部文件，省略时复核整批声明。
+## [br]
+## @return: 冲突说明，成功时为空。
+func recheck(paths: PackedStringArray = []) -> String:
+	var conflict: String = _directories.recheck(paths)
+	return "" if conflict.is_empty() else "export_path_identity_changed: " + conflict
 
 
 ## 所有预检通过后关闭登记，后续交付只能复核。

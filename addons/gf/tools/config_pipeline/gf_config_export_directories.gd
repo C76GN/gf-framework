@@ -15,6 +15,11 @@ const _EVIDENCE = preload("gf_config_declaration_evidence.gd")
 ## @api private
 const _ARTIFACT = preload("res://addons/gf/kernel/editor/gf_generated_artifact_report.gd")
 
+## 与提交事务共用合法路径分段规则。
+## [br]
+## @api private
+const _FILES = preload("res://addons/gf/kernel/core/gf_file_operations.gd")
+
 
 # --- 私有变量 ---
 
@@ -33,7 +38,17 @@ var _outputs: Dictionary = {}
 ## @api private
 var _files: Dictionary = {}
 
-## 每个根只记一个已确认无交集的路径，兄弟路径可以在公共父目录停止磁盘判等。
+## 计划中的具体文件位置，保留原始寻址方式以便交付前再次核验。
+## [br]
+## @api private
+var _destinations: Dictionary = {}
+
+## 已登记产物到所属生成目录的映射，发布时只复核本目标相对全部输入的隔离。
+## [br]
+## @api private
+var _destination_roots: Dictionary = {}
+
+## 每轮物理判等时兄弟路径可以在已检查的公共父目录停止上溯。
 ## [br]
 ## @api private
 var _checked_paths: Dictionary = {}
@@ -74,10 +89,10 @@ func admit(profile: GFConfigPipelineProfile, captured: Dictionary) -> String:
 		or profile.resource_path.get_slice("::", 0) != GFVariantData.get_option_string(declaration, "origin")
 	):
 		return "profile"
-	var invalid: String = _include_graph(declaration, files)
+	var invalid: String = admit_dependencies(PackedStringArray(files.keys()))
 	if not invalid.is_empty():
 		return invalid
-	return admit_dependencies(PackedStringArray(files.keys()))
+	return _include_graph(declaration, files)
 
 
 ## 返回本次捕获声明中的规范生成目录，供导出计划绑定权限。
@@ -105,16 +120,91 @@ static func captured_root(captured: Dictionary) -> String:
 ## @return: 首个冲突的依赖路径。空串表示可继续。
 func admit_dependencies(paths: PackedStringArray) -> String:
 	_checked_paths.clear()
+	var parents: Dictionary = {}
 	for path: String in paths:
 		if path.is_empty():
 			return "dependency"
-		var file: String = _absolute(path)
+		var file: String = _dependency_path(path)
+		if file.is_empty() or _fs == null:
+			return path
 		if _files.has(file):
 			continue
+		if not _plain_file(file, parents) or _aliases(file, _destinations):
+			return path
 		for output: String in _outputs:
 			if _contains(output, file):
 				return path
 		_files[file] = path
+	return ""
+
+
+## 登记实际交付的文件，检查目录以下的链接及已有文件的物理别名。
+## [br]
+## @api framework_internal
+## [br]
+## @param root: 已准入的规范生成目录。
+## [br]
+## @param paths: 该任务已解析的产物路径。
+## [br]
+## @return: 首个无法证明隔离的位置，成功时为空。
+func admit_destinations(root: String, paths: PackedStringArray) -> String:
+	if _fs == null or not _outputs.has(_absolute(root)):
+		return "generated_root"
+	var parents: Dictionary = {}
+	for path: String in paths:
+		if not path.begins_with(root + "/") or not _canonical(path):
+			return path if not path.is_empty() else "destination"
+		var file: String = _absolute(path)
+		if not _plain_file(file, parents) or _aliases(file, _files):
+			return path
+		if not _destinations.has(file) and _aliases(file, _destinations):
+			return path
+		_destinations[file] = path
+		_destination_roots[file] = _absolute(root)
+	return ""
+
+
+## 发布前重新核验物理边界，不复用上次预检的目录身份或缺失状态。
+## [br]
+## @api framework_internal
+## [br]
+## @param paths: 当前交付的已登记文件，空列表表示复核整个批次。
+## [br]
+## @return: 首个无法确认隔离的路径，成功时为空。
+func recheck(paths: PackedStringArray = []) -> String:
+	if _fs == null:
+		return "profile"
+	var outputs: Dictionary = _outputs if paths.is_empty() else {}
+	var targets: Dictionary = _destinations if paths.is_empty() else {}
+	for path: String in paths:
+		var file: String = _absolute(path)
+		if not _destinations.has(file) or _destinations[file] != path:
+			return path if not path.is_empty() else "destination"
+		var root: String = _destination_roots[file]
+		outputs[root] = _outputs[root]
+		targets[file] = path
+	_checked_paths.clear()
+	var parents: Dictionary = {}
+	for roots: Dictionary in [_inputs, outputs]:
+		for absolute: String in roots:
+			var path: String = roots[absolute]
+			if _absolute(path) != absolute or not _plain_directory(absolute, parents):
+				return path
+	for output: String in outputs:
+		for input: String in _inputs:
+			if _contains(output, input) or _contains(input, output):
+				return _inputs[input]
+		for file: String in _files:
+			if _contains(output, file):
+				return _files[file]
+	for files: Dictionary in [_files, targets]:
+		for absolute: String in files:
+			var path: String = files[absolute]
+			if _absolute(path) != absolute or not _plain_file(absolute, parents):
+				return path
+	for destination: String in targets:
+		if _aliases(destination, _files) or _aliases(destination, _destinations):
+			return targets[destination]
 	return ""
 
 
@@ -136,6 +226,64 @@ static func diagnostic(path: String) -> Dictionary:
 
 
 # --- 私有/辅助方法 ---
+
+## 允许动态来源使用本机绝对路径。只接受含义明确的文件名，保留检查前的分段。
+## [br]
+## @api private
+static func _dependency_path(value: String) -> String:
+	var path: String = value.replace("\\", "/")
+	if path.contains("://"):
+		return _absolute(path) if _canonical(path) else ""
+	if not path.is_absolute_path() or path.simplify_path() != path:
+		return ""
+	var local: String = path.substr(3) if path.substr(1, 2) == ":/" else path.trim_prefix("/")
+	for component: String in local.split("/"):
+		if not _FILES._valid_component(component):
+			return ""
+	return path
+
+
+## 缺失的可选依赖也要完整核验其各级父目录，不能只判断文件本身。
+## [br]
+## @api private
+func _plain_file(file: String, parents: Dictionary) -> bool:
+	if _fs.is_link(file) or DirAccess.dir_exists_absolute(file):
+		return false
+	return _plain_directory(
+		file.get_base_dir(),
+		parents
+	)
+
+
+## 单次复核中只检查一次共有祖先。父级可暂时缺失，已有目录必须可打开且不是联接。
+## [br]
+## @api private
+func _plain_directory(path: String, parents: Dictionary) -> bool:
+	var current: String = path
+	while not current.is_empty() and not parents.has(current):
+		if _fs.is_link(current) or FileAccess.file_exists(current):
+			return false
+		if DirAccess.dir_exists_absolute(current) and DirAccess.open(current) == null:
+			return false
+		parents[current] = true
+		var parent: String = current.get_base_dir()
+		if parent == current:
+			break
+		current = parent
+	return not path.is_empty()
+
+
+## 多个不同路径也可能指向同一文件，如硬链接。只判断物理身份，不绑定可替换产物的旧字节。
+## [br]
+## @api private
+func _aliases(file: String, candidates: Dictionary) -> bool:
+	if candidates.is_empty() or not FileAccess.file_exists(file):
+		return false
+	for other: String in candidates:
+		if file != other and _fs.is_equivalent(file, other):
+			return true
+	return false
+
 
 ## 当前和已存任务共用一套权限判断。只读已计入摘要的声明宿主，每个文件还原一次。
 ## [br]
@@ -247,11 +395,16 @@ func _authorize_inputs(
 	while index < pending.size():
 		var entry: Dictionary = pending[index]
 		index += 1
-		for source: String in GFVariantData.get_option_packed_string_array(entry, "sources"):
+		var sources: PackedStringArray = GFVariantData.get_option_packed_string_array(entry, "sources")
+		for source: String in sources:
 			if source.is_empty():
 				return "source_path"
 			if not _authorized(source, roots):
 				return source
+		# 已存任务的旧原表可能没有参与本次构建，仍须在发布前复核其完整路径。
+		var conflict: String = admit_dependencies(sources)
+		if not conflict.is_empty():
+			return conflict
 		for path: String in GFVariantData.get_option_packed_string_array(entry, "hosts"):
 			if visited.has(path):
 				continue
@@ -329,11 +482,7 @@ static func _canonical(path: String) -> bool:
 	if not path.begins_with("res://") and not path.begins_with("user://"):
 		return false
 	for segment: String in path.trim_prefix("res://").trim_prefix("user://").split("/"):
-		if (
-			not segment.is_valid_filename()
-			or segment.ends_with(".")
-			or segment != segment.strip_edges()
-		):
+		if not _FILES._valid_component(segment) or segment != segment.strip_edges():
 			return false
 	return true
 
@@ -356,6 +505,9 @@ func _contains(root: String, path: String) -> bool:
 	var checked: String = GFVariantData.get_option_string(_checked_paths, root)
 	var current: String = path
 	while not current.is_empty():
+		# 没有链接的目录不会等价于自身的严格祖先。
+		if root.begins_with(current + "/"):
+			break
 		if current == checked or checked.begins_with(current + "/"):
 			break
 		if DirAccess.dir_exists_absolute(current) and _fs.is_equivalent(root, current):
