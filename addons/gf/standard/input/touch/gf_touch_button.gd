@@ -250,15 +250,20 @@ func release() -> void:
 ## @api private
 ## [br]
 func _handle_touch(event: InputEventScreenTouch) -> void:
+	if event.is_canceled():
+		if _touch_matches(event):
+			release()
+			_mark_input_as_handled()
+		return
 	if event.pressed and event.long_press:
 		return
 	var local_pos: Vector2 = to_local(_screen_to_global_position(event.position))
 	if event.pressed:
-		if not is_touch_active() and local_pos.length() <= radius:
-			if _try_capture_touch_index(event.index):
+		if not _mouse_pressed_inside and local_pos.length() <= radius:
+			if _try_capture_touch(event):
 				_set_pressed(true)
 				_mark_input_as_handled()
-	elif _touch_matches(event.index):
+	elif _touch_matches(event):
 		release()
 		_mark_input_as_handled()
 
@@ -268,7 +273,7 @@ func _handle_touch(event: InputEventScreenTouch) -> void:
 ## @api private
 ## [br]
 func _handle_drag(event: InputEventScreenDrag) -> void:
-	if not _touch_matches(event.index):
+	if not _touch_matches(event):
 		return
 
 	var local_pos: Vector2 = to_local(_screen_to_global_position(event.position))
@@ -282,7 +287,7 @@ func _handle_drag(event: InputEventScreenDrag) -> void:
 ## @api private
 ## [br]
 func _handle_mouse_button(event: InputEventMouseButton) -> void:
-	if event.button_index != MOUSE_BUTTON_LEFT:
+	if is_touch_active() or event.button_index != MOUSE_BUTTON_LEFT:
 		return
 
 	var local_pos: Vector2 = to_local(_screen_to_global_position(event.position))

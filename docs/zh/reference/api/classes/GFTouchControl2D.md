@@ -18,9 +18,10 @@
 | 方法 | [`release`](#member-gftouchcontrol2d-methods-release) | `func release() -> void:` |
 | 方法 | [`is_touch_active`](#member-gftouchcontrol2d-methods-is_touch_active) | `func is_touch_active() -> bool:` |
 | 方法 | [`get_active_touch_index`](#member-gftouchcontrol2d-methods-get_active_touch_index) | `func get_active_touch_index() -> int:` |
-| 方法 | [`_try_capture_touch_index`](#member-gftouchcontrol2d-methods-_try_capture_touch_index) | `func _try_capture_touch_index(touch_index: int) -> bool:` |
-| 方法 | [`_release_touch_capture`](#member-gftouchcontrol2d-methods-_release_touch_capture) | `func _release_touch_capture(touch_index: int = _NO_POINTER_ID) -> bool:` |
-| 方法 | [`_touch_matches`](#member-gftouchcontrol2d-methods-_touch_matches) | `func _touch_matches(touch_index: int) -> bool:` |
+| 方法 | [`get_active_touch_device`](#member-gftouchcontrol2d-methods-get_active_touch_device) | `func get_active_touch_device() -> int:` |
+| 方法 | [`_try_capture_touch`](#member-gftouchcontrol2d-methods-_try_capture_touch) | `func _try_capture_touch(event: InputEventScreenTouch) -> bool:` |
+| 方法 | [`_release_touch_capture`](#member-gftouchcontrol2d-methods-_release_touch_capture) | `func _release_touch_capture(event: InputEvent = null) -> bool:` |
+| 方法 | [`_touch_matches`](#member-gftouchcontrol2d-methods-_touch_matches) | `func _touch_matches(event: InputEvent) -> bool:` |
 | 方法 | [`_screen_to_global_position`](#member-gftouchcontrol2d-methods-_screen_to_global_position) | `func _screen_to_global_position(screen_position: Vector2) -> Vector2:` |
 | 方法 | [`_mark_input_as_handled`](#member-gftouchcontrol2d-methods-_mark_input_as_handled) | `func _mark_input_as_handled() -> void:` |
 
@@ -69,68 +70,83 @@ func get_active_touch_index() -> int:
 
 返回：当前活动触点 index；没有捕获时返回 -1。
 
-<a id="member-gftouchcontrol2d-methods-_try_capture_touch_index"></a>
+<a id="member-gftouchcontrol2d-methods-get_active_touch_device"></a>
 
-### `_try_capture_touch_index`
+### `get_active_touch_device`
 
-- API：`protected`
-- 首次版本：`12.0.0`
+- API：`public`
+- 首次版本：`unreleased`
 
 ```gdscript
-func _try_capture_touch_index(touch_index: int) -> bool:
+func get_active_touch_device() -> int:
 ```
 
-捕获指定触点；拒绝哨兵索引，已有捕获时仅允许同一触点继续匹配。
+获取捕获的输入设备。模拟触摸可使用负编号，是否捕获请查询 is_touch_active()。
+
+返回：已捕获的设备编号，空闲时返回 -1。
+
+<a id="member-gftouchcontrol2d-methods-_try_capture_touch"></a>
+
+### `_try_capture_touch`
+
+- API：`protected`
+- 首次版本：`unreleased`
+
+```gdscript
+func _try_capture_touch(event: InputEventScreenTouch) -> bool:
+```
+
+只接受新的触摸按下。长按通知、取消和已持有捕获时的按下都不会重新捕获。
 
 参数：
 
 | 名称 | 说明 |
 |---|---|
-| `touch_index` | 输入事件的触点索引；-1 为未捕获哨兵，不可接纳。 |
+| `event` | 触摸按下事件，设备编号和触点编号共同标识本次捕获。 |
 
-返回：成功捕获或已由同一触点持有时返回 true。
+返回：新建捕获时返回 true。
 
 <a id="member-gftouchcontrol2d-methods-_release_touch_capture"></a>
 
 ### `_release_touch_capture`
 
 - API：`protected`
-- 首次版本：`12.0.0`
+- 首次版本：`unreleased`
 
 ```gdscript
-func _release_touch_capture(touch_index: int = _NO_POINTER_ID) -> bool:
+func _release_touch_capture(event: InputEvent = null) -> bool:
 ```
 
-释放触点捕获；可选索引必须匹配当前捕获，省略或传哨兵值时释放任意当前捕获。
+释放匹配的设备触点。仅主动结束交互或生命周期清理时省略事件。
 
 参数：
 
 | 名称 | 说明 |
 |---|---|
-| `touch_index` | 要释放的触点索引；-1 表示释放当前任意触点。 |
+| `event` | 当前触摸或拖动事件。 |
 
-返回：实际解除捕获时返回 true；未捕获或索引不匹配返回 false。
+返回：实际解除捕获时返回 true。
 
 <a id="member-gftouchcontrol2d-methods-_touch_matches"></a>
 
 ### `_touch_matches`
 
 - API：`protected`
-- 首次版本：`12.0.0`
+- 首次版本：`unreleased`
 
 ```gdscript
-func _touch_matches(touch_index: int) -> bool:
+func _touch_matches(event: InputEvent) -> bool:
 ```
 
-检查给定触点索引是否等于当前捕获索引。
+触摸事件和拖动事件必须来自捕获的设备和触点。
 
 参数：
 
 | 名称 | 说明 |
 |---|---|
-| `touch_index` | 要与当前捕获状态比较的索引。 |
+| `event` | 当前触摸或拖动事件。 |
 
-返回：索引与当前保存值相同时返回 true，包含未捕获时的 -1。
+返回：同一设备的同一触点持有捕获时返回 true。
 
 <a id="member-gftouchcontrol2d-methods-_screen_to_global_position"></a>
 

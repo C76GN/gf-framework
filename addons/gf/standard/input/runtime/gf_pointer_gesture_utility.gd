@@ -298,6 +298,20 @@ static func calculate_gesture(
 
 # --- 框架内部方法 ---
 
+## 查询本次释放是否只重发旧起点，不消耗捕获。需在处理释放之前调用。
+## [br]
+## @api framework_internal
+## [br]
+## @param event: 局部触摸事件。
+## [br]
+## @param screen: 可选的变换前事件。
+## [br]
+## @return 可以直接使用最后有效预览时返回 true。
+func is_touch_release_replay(event: InputEventScreenTouch, screen: InputEventScreenTouch = null) -> bool:
+	var capture: _TOUCH_CAPTURE = _touches.get(event.index)
+	return capture != null and capture.is_replayed_release(event, screen)
+
+
 ## 画布与手势摘要共用触摸终点。只在同一触点重复旧起点时使用最后轨迹。
 ## [br]
 ## @api framework_internal
@@ -309,7 +323,7 @@ static func calculate_gesture(
 ## @return 本次触摸的有效释放位置。
 func resolve_touch_release_position(event: InputEventScreenTouch, screen: InputEventScreenTouch = null) -> Vector2:
 	var capture: _TOUCH_CAPTURE = _touches.get(event.index)
-	if capture == null or not capture.owns(event.device, event.index):
+	if capture == null or not capture.owns(event):
 		return event.position
 	var last: Vector2 = _read_point(
 		_active_pointers,
@@ -347,7 +361,7 @@ func handle_touch_contact(event: InputEventScreenTouch, screen: InputEventScreen
 			&"touch_press"
 		)
 		return true
-	if capture == null or not capture.owns(event.device, event.index):
+	if capture == null or not capture.owns(event):
 		return false
 	if event.pressed:
 		capture.long_press(event, screen)
@@ -381,7 +395,7 @@ func handle_touch_drag(event: InputEventScreenDrag, screen: InputEventScreenDrag
 	if not track_touch or event == null:
 		return false
 	var capture: _TOUCH_CAPTURE = _touches.get(event.index)
-	if capture == null or not capture.owns(event.device, event.index):
+	if capture == null or not capture.owns(event):
 		return false
 	capture.drag(event, screen)
 	_move_pointer(

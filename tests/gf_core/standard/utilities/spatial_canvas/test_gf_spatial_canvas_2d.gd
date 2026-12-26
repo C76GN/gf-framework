@@ -2994,11 +2994,17 @@ func test_touch_placement_only_corrects_a_replayed_long_press_endpoint() -> void
 		)
 
 
-func test_screen_touch_replays_preserve_the_local_preview_when_canvas_moves() -> void:
-	for release_x: float in [
-		100.0,
-		105.0,
-		110.0,
+func test_screen_touch_replays_use_the_last_world_preview_until_real_input() -> void:
+	for scenario: String in [
+		"move",
+		"new_origin",
+		"new_up",
+		"zoom",
+		"pan",
+		"resize",
+		"snap",
+		"drag",
+		"cancel",
 	]:
 		var canvas: GFSpatialCanvas2D = _make_canvas(Vector2(200, 200))
 		var policy: GFSpatialCanvasInputPolicy = GFSpatialCanvasInputPolicy.new()
@@ -3015,6 +3021,12 @@ func test_screen_touch_replays_preserve_the_local_preview_when_canvas_moves() ->
 				var operation: Dictionary = GFVariantData.get_option_dictionary(report, "operation")
 				commits.append(GFVariantData.get_option_vector2(operation, "world_position"))
 		)
+		assert_true(
+			canvas.configure_grid(
+				Vector2.ZERO,
+				Vector2(10, 10)
+			)
+		)
 		assert_gt(
 			canvas.begin_placement(
 				&"shop",
@@ -3023,7 +3035,8 @@ func test_screen_touch_replays_preserve_the_local_preview_when_canvas_moves() ->
 					0,
 					2,
 					2
-				)
+				),
+				{ "snap_to_grid": scenario == "snap" }
 			),
 			0
 		)
@@ -3039,9 +3052,46 @@ func test_screen_touch_replays_preserve_the_local_preview_when_canvas_moves() ->
 				Vector2(106, 100)
 			)
 		)
-		canvas.position.x += 5.0
+		var preview: Vector2 = GFVariantData.get_option_vector2(
+			canvas.get_placement_snapshot(),
+			"world_position"
+		)
+		assert_eq(
+			preview,
+			Vector2(
+				10 if scenario == "snap" else 6,
+				0
+			)
+		)
+		var release_x: float = 100.0
+		match scenario:
+			"move", "new_origin", "new_up":
+				canvas.position.x += 5.0
+				if scenario != "move":
+					release_x = 105.0 if scenario == "new_origin" else 110.0
+			"zoom":
+				assert_true(canvas.set_view(Vector2.ZERO, 2.0))
+			"resize":
+				canvas.size.x += 20.0
+			_:
+				assert_true(
+					canvas.set_view(
+						Vector2(20, 0),
+						1.0
+					)
+				)
+		await get_tree().process_frame
 		touch.long_press = true
 		var _replay: int = canvas.handle_screen_input_event(touch)
+		if scenario == "drag":
+			release_x = 109.0
+			var _move: int = canvas.handle_screen_input_event(
+				_touch_drag_event(
+					3,
+					Vector2(release_x, 100)
+				)
+			)
+		touch.canceled = scenario == "cancel"
 		touch.pressed = false
 		touch.position.x = release_x
 		var _up: int = canvas.handle_screen_input_event(touch)
@@ -3049,10 +3099,20 @@ func test_screen_touch_replays_preserve_the_local_preview_when_canvas_moves() ->
 			touch.position,
 			Vector2(release_x, 100)
 		)
-		var local_x: float = 106.0 if release_x == 100.0 else release_x - 5.0
-		var expected: Array[Vector2] = [canvas.canvas_to_world(Vector2(local_x, 100))]
-		assert_eq(commits, expected)
-		assert_eq(history, expected)
+		var expected: Array[Vector2] = []
+		if not touch.canceled:
+			var local_x: float = release_x - (5.0 if scenario.begins_with("new_") else 0.0)
+			expected.append(preview if release_x == 100.0 else canvas.canvas_to_world(Vector2(local_x, 100)))
+		assert_eq(
+			commits,
+			expected,
+			scenario
+		)
+		assert_eq(
+			history,
+			expected,
+			scenario
+		)
 
 
 func test_touch_policy_selects_pans_and_can_disable_raw_touch() -> void:

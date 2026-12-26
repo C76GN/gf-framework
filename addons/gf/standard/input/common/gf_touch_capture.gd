@@ -49,17 +49,41 @@ func _init(event: InputEventScreenTouch, screen: InputEventScreenTouch = null) -
 
 # --- 框架内部方法 ---
 
-## 检查是否为同一设备上的同一触点。
+## 获取捕获的设备编号。
 ## [br]
 ## @api framework_internal
 ## [br]
-## @param device: 输入设备。
+## @return 原始设备编号，包含模拟设备。
+func get_device() -> int:
+	return _device
+
+
+## 获取设备内的触点编号。
 ## [br]
-## @param index: 设备内的触点编号。
+## @api framework_internal
 ## [br]
-## @return: 仅在两者都匹配时返回 true。
-func owns(device: int, index: int) -> bool:
-	return _device == device and _index == index
+## @return 捕获的触点编号。
+func get_index() -> int:
+	return _index
+
+
+## 触摸和拖动事件共用同一套身份判定。
+## [br]
+## @api framework_internal
+## [br]
+## @param event: 触摸或拖动事件。
+## [br]
+## @return 设备和编号都匹配时返回 true。
+func owns(event: InputEvent) -> bool:
+	if event == null or _device != event.device:
+		return false
+	if event is InputEventScreenTouch:
+		var touch: InputEventScreenTouch = event
+		return _index == touch.index
+	if event is InputEventScreenDrag:
+		var motion: InputEventScreenDrag = event
+		return _index == motion.index
+	return false
 
 
 ## 真实移动使上次重发失效。混用坐标入口时不据此推断重发。
@@ -86,6 +110,26 @@ func long_press(event: InputEventScreenTouch, screen: InputEventScreenTouch = nu
 	_replayed = _away and _at_origin(event, screen)
 
 
+## 判断释放是否仅重发已离开的旧起点。调用方可以直接沿用最后的业务预览。
+## [br]
+## @api framework_internal
+## [br]
+## @param event: 释放事件。
+## [br]
+## @param screen: 可选的变换前事件。
+## [br]
+## @return 没有提供新终点的长按重发返回 true。
+func is_replayed_release(event: InputEventScreenTouch, screen: InputEventScreenTouch = null) -> bool:
+	return (
+		_replayed
+		and owns(event)
+		and event.long_press
+		and not event.pressed
+		and not event.is_canceled()
+		and _at_origin(event, screen)
+	)
+
+
 ## 旧起点被再次重发时保留上次有效的局部位置，其他释放使用本次的局部位置。
 ## [br]
 ## @api framework_internal
@@ -102,13 +146,7 @@ func release_position(
 	last: Vector2,
 	screen: InputEventScreenTouch = null
 ) -> Vector2:
-	if (
-		_replayed
-		and event.long_press
-		and not event.pressed
-		and not event.is_canceled()
-		and _at_origin(event, screen)
-	):
+	if is_replayed_release(event, screen):
 		return last
 	return event.position
 

@@ -7,7 +7,7 @@
 | 模块 | 类 | 成员 | 页面内索引 |
 |---|---:|---:|---|
 | Kernel | 86 | 1189 | [Kernel](#module-kernel) |
-| Standard | 533 | 8042 | [Standard](#module-standard) |
+| Standard | 533 | 8043 | [Standard](#module-standard) |
 | Action Queue | 33 | 338 | [Action Queue](#module-extensions-action_queue) |
 | Extensions / Archive | 1 | 5 | [Extensions / Archive](#module-extensions-archive) |
 | Asset Metadata | 4 | 33 | [Asset Metadata](#module-extensions-asset_metadata) |
@@ -556,7 +556,7 @@
 | [`GFSummaryCatalogListing`](GFSummaryCatalogListing.md#gfsummarycataloglisting) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 3 | `addons/gf/standard/utilities/storage/gf_summary_catalog_listing.gd` |
 | [`GFTextGenerationContext`](GFTextGenerationContext.md#gftextgenerationcontext) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 24 | `addons/gf/standard/foundation/text/gf_text_generation_context.gd` |
 | [`GFTimeoutController`](GFTimeoutController.md#gftimeoutcontroller) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 19 | `addons/gf/standard/common/gf_timeout_controller.gd` |
-| [`GFTouchControl2D`](GFTouchControl2D.md#gftouchcontrol2d) | 运行时句柄 (`runtime_handle`) | `Node2D` | 8 | `addons/gf/standard/input/touch/gf_touch_control_2d.gd` |
+| [`GFTouchControl2D`](GFTouchControl2D.md#gftouchcontrol2d) | 运行时句柄 (`runtime_handle`) | `Node2D` | 9 | `addons/gf/standard/input/touch/gf_touch_control_2d.gd` |
 | [`GFUILoadingLease`](GFUILoadingLease.md#gfuiloadinglease) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 4 | `addons/gf/standard/utilities/ui/gf_ui_loading_lease.gd` |
 | [`GFUIPanelAsyncOperation`](GFUIPanelAsyncOperation.md#gfuipanelasyncoperation) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 14 | `addons/gf/standard/utilities/ui/gf_ui_panel_async_operation.gd` |
 | [`GFUIRouteOperation`](GFUIRouteOperation.md#gfuirouteoperation) | 运行时句柄 (`runtime_handle`) | `RefCounted` | 15 | `addons/gf/standard/utilities/ui/gf_ui_route_operation.gd` |

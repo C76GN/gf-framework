@@ -380,7 +380,7 @@ func _handle_mouse_motion(event: InputEventMouseMotion) -> bool:
 ## @api private
 ## [br]
 func _handle_screen_touch(event: InputEventScreenTouch) -> bool:
-	if _touch != null and not _touch.owns(event.device, event.index):
+	if _touch != null and not _touch.owns(event):
 		return false
 	if event.pressed and not event.long_press:
 		if is_pointer_pressed:
@@ -412,7 +412,7 @@ func _handle_screen_touch(event: InputEventScreenTouch) -> bool:
 ## @api private
 ## [br]
 func _handle_screen_drag(event: InputEventScreenDrag) -> bool:
-	if _touch == null or not _touch.owns(event.device, event.index):
+	if _touch == null or not _touch.owns(event):
 		return false
 	_touch.drag(event)
 	_move_pointer(

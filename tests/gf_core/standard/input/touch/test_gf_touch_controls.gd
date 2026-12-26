@@ -52,7 +52,7 @@ func test_joystick_callbacks_cannot_revive_or_release_gesture_twice() -> void:
 		CONNECT_ONE_SHOT as Object.ConnectFlags
 	) as Error
 	joystick._begin_touch(
-		10,
+		_press_event(10),
 		Vector2.ZERO,
 		Vector2(80.0, 0.0)
 	)
@@ -64,7 +64,7 @@ func test_joystick_callbacks_cannot_revive_or_release_gesture_twice() -> void:
 	)
 	joystick.release()
 	joystick._begin_touch(
-		11,
+		_press_event(11),
 		Vector2.ZERO,
 		Vector2(80.0, 0.0)
 	)
@@ -210,10 +210,75 @@ func test_touch_controls_share_base_touch_capture_state() -> void:
 		"释放后共享底座应清空触点捕获。"
 	)
 	assert_eq(
-		button._active_touch_index,
+		button.get_active_touch_index(),
 		-1,
 		"历史内部状态应与共享底座保持同步。"
 	)
+
+
+func test_touch_controls_keep_the_owning_device_until_release_or_cancel() -> void:
+	var button: GFTouchButton = GFTouchButton.new()
+	var stick: GFTouchJoystick = GFTouchJoystick.new()
+	add_child_autofree(button)
+	add_child_autofree(stick)
+	var foreign: InputEventScreenTouch = _press_event(3, 2)
+	var drag: InputEventScreenDrag = InputEventScreenDrag.new()
+	drag.device = foreign.device
+	drag.index = foreign.index
+	drag.position = Vector2(300, 0)
+	for control: GFTouchControl2D in [button, stick]:
+		var down: InputEventScreenTouch = _press_event(3, 1)
+		assert_true(control._try_capture_touch(down))
+		assert_false(control._touch_matches(drag))
+		assert_false(control._release_touch_capture(foreign))
+		assert_eq(
+			control.get_active_touch_device(),
+			1
+		)
+		assert_true(control._release_touch_capture(down))
+	button._handle_touch(_press_event(3, 1))
+	stick._handle_touch(_press_event(3, 1))
+	button._handle_mouse_button(_make_mouse_button_event(true, Vector2.ZERO))
+	button._handle_mouse_button(_make_mouse_button_event(false, Vector2.ZERO))
+	button._handle_touch(foreign)
+	stick._handle_touch(foreign)
+	button._handle_drag(drag)
+	stick._handle_drag(drag)
+	assert_eq(
+		stick.get_direction(),
+		Vector2.ZERO
+	)
+	foreign.pressed = false
+	for canceled: bool in [false, true]:
+		foreign.canceled = canceled
+		button._handle_touch(foreign)
+		stick._handle_touch(foreign)
+		assert_true(button.is_pressed())
+		assert_eq(
+			button.get_active_touch_device(),
+			1
+		)
+		assert_eq(
+			stick.get_active_touch_device(),
+			1
+		)
+	foreign.device = 1
+	button._handle_touch(foreign)
+	stick._handle_touch(foreign)
+	assert_false(button.is_pressed())
+	assert_false(stick.is_touch_active())
+	button._handle_touch(_press_event(3, 2))
+	stick._handle_touch(_press_event(3, 2))
+	assert_eq(
+		button.get_active_touch_device(),
+		2
+	)
+	assert_eq(
+		stick.get_active_touch_device(),
+		2
+	)
+	button.release()
+	stick.release()
 
 
 func test_overlapping_touch_buttons_real_input_path_has_single_owner() -> void:
@@ -346,12 +411,12 @@ func test_touch_joystick_active_region_blocks_start_and_release_outside() -> voi
 	)
 
 	joystick._begin_touch(
-		2,
+		_press_event(2),
 		Vector2.ZERO,
 		Vector2.ZERO
 	)
 	assert_eq(
-		joystick._active_touch_index,
+		joystick.get_active_touch_index(),
 		2,
 		"测试应能建立触控状态。"
 	)
@@ -362,7 +427,7 @@ func test_touch_joystick_active_region_blocks_start_and_release_outside() -> voi
 	joystick._handle_drag(drag)
 
 	assert_eq(
-		joystick._active_touch_index,
+		joystick.get_active_touch_index(),
 		-1,
 		"拖出 active region 后应自动释放。"
 	)
@@ -609,7 +674,7 @@ func test_touch_joystick_releases_action_when_hidden() -> void:
 	watch_signals(joystick)
 
 	joystick._begin_touch(
-		1,
+		_press_event(1),
 		Vector2.ZERO,
 		Vector2.ZERO
 	)
@@ -650,7 +715,7 @@ func test_touch_joystick_dpad_same_direction_does_not_repeat_action_or_signal() 
 	watch_signals(joystick)
 
 	joystick._begin_touch(
-		1,
+		_press_event(1),
 		Vector2.ZERO,
 		Vector2.ZERO
 	)
@@ -683,7 +748,7 @@ func test_touch_joystick_relative_release_restores_pre_touch_position() -> void:
 	var rest_position: Vector2 = joystick.global_position
 
 	joystick._begin_touch(
-		1,
+		_press_event(1),
 		Vector2(100.0, 100.0),
 		Vector2.ZERO
 	)
@@ -711,7 +776,7 @@ func test_touch_joystick_release_is_idempotent() -> void:
 	)
 
 	joystick._begin_touch(
-		1,
+		_press_event(1),
 		Vector2.ZERO,
 		Vector2.ZERO
 	)
@@ -889,7 +954,7 @@ func test_touch_joystick_releases_begin_time_actions_after_configuration_changes
 	add_child_autofree(joystick)
 
 	joystick._begin_touch(
-		1,
+		_press_event(1),
 		Vector2.ZERO,
 		Vector2.ZERO
 	)
@@ -912,7 +977,7 @@ func test_touch_joystick_releases_begin_time_actions_after_configuration_changes
 	)
 
 	joystick._begin_touch(
-		2,
+		_press_event(2),
 		Vector2.ZERO,
 		Vector2.ZERO
 	)
@@ -942,7 +1007,7 @@ func test_touch_joystick_releases_begin_time_joypad_lanes_after_configuration_ch
 	await get_tree().process_frame
 
 	joystick._begin_touch(
-		1,
+		_press_event(1),
 		Vector2.ZERO,
 		Vector2.ZERO
 	)
@@ -1019,7 +1084,7 @@ func test_touch_joystick_release_uses_begin_time_relative_mode() -> void:
 	var rest_position: Vector2 = joystick.global_position
 
 	joystick._begin_touch(
-		1,
+		_press_event(1),
 		Vector2(100.0, 100.0),
 		Vector2.ZERO
 	)
@@ -1042,7 +1107,7 @@ func test_touch_joystick_release_does_not_apply_stale_rest_to_fixed_gesture() ->
 	var fixed_position: Vector2 = joystick.global_position
 
 	joystick._begin_touch(
-		1,
+		_press_event(1),
 		Vector2(100.0, 100.0),
 		Vector2.ZERO
 	)
@@ -1118,3 +1183,11 @@ func _get_joy_axis_events(
 		if joy_motion.device == device_id and joy_motion.axis == axis:
 			result.append(joy_motion)
 	return result
+
+
+func _press_event(index: int, device: int = 0) -> InputEventScreenTouch:
+	var event: InputEventScreenTouch = InputEventScreenTouch.new()
+	event.pressed = true
+	event.index = index
+	event.device = device
+	return event

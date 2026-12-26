@@ -426,6 +426,11 @@ func release() -> void:
 ## @api private
 ## [br]
 func _handle_touch(event: InputEventScreenTouch) -> void:
+	if event.is_canceled():
+		if _touch_matches(event):
+			release()
+			_mark_input_as_handled()
+		return
 	if event.pressed and event.long_press:
 		return
 	var global_pos: Vector2 = _screen_to_global_position(event.position)
@@ -433,12 +438,12 @@ func _handle_touch(event: InputEventScreenTouch) -> void:
 	if event.pressed:
 		if not is_touch_active() and _can_begin_at(local_pos, event.position):
 			_begin_touch(
-				event.index,
+				event,
 				global_pos,
 				local_pos
 			)
 			_mark_input_as_handled()
-	elif _touch_matches(event.index):
+	elif _touch_matches(event):
 		release()
 		_mark_input_as_handled()
 
@@ -448,7 +453,7 @@ func _handle_touch(event: InputEventScreenTouch) -> void:
 ## @api private
 ## [br]
 func _handle_drag(event: InputEventScreenDrag) -> void:
-	if not _touch_matches(event.index):
+	if not _touch_matches(event):
 		return
 	if (
 		release_outside_active_region
@@ -467,11 +472,11 @@ func _handle_drag(event: InputEventScreenDrag) -> void:
 ## @api private
 ## [br]
 func _begin_touch(
-	touch_index: int,
+	event: InputEventScreenTouch,
 	global_pos: Vector2,
 	local_pos: Vector2
 ) -> void:
-	if _release_in_progress or not _try_capture_touch_index(touch_index):
+	if _release_in_progress or not _try_capture_touch(event):
 		return
 	_gesture_generation += 1
 	var generation: int = _gesture_generation
@@ -482,7 +487,7 @@ func _begin_touch(
 		local_pos = Vector2.ZERO
 	_knob_position = Vector2.ZERO
 	joystick_pressed.emit()
-	if generation != _gesture_generation or not _touch_matches(touch_index):
+	if generation != _gesture_generation or not _touch_matches(event):
 		return
 	_update_from_local_position(local_pos)
 

@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "893636146b1598ff5e8e35e2fc21bbe6ce75743190db38aea1592facb8254991",
+  "source_digest": "42dd92c258bc06fb0b595c58fa69e1574a98cabdebc558031cb9b511c1ba35bd",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -98410,23 +98410,30 @@
         },
         {
           "kind": "func",
-          "name": "_try_capture_touch_index",
-          "signature": "func _try_capture_touch_index(touch_index: int) -> bool",
-          "summary": "捕获指定触点；拒绝哨兵索引，已有捕获时仅允许同一触点继续匹配。",
+          "name": "get_active_touch_device",
+          "signature": "func get_active_touch_device() -> int",
+          "summary": "获取捕获的输入设备。模拟触摸可使用负编号，是否捕获请查询 is_touch_active()。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "_try_capture_touch",
+          "signature": "func _try_capture_touch(event: InputEventScreenTouch) -> bool",
+          "summary": "只接受新的触摸按下。长按通知、取消和已持有捕获时的按下都不会重新捕获。",
           "visibility": "protected"
         },
         {
           "kind": "func",
           "name": "_release_touch_capture",
-          "signature": "func _release_touch_capture(touch_index: int = _NO_POINTER_ID) -> bool",
-          "summary": "释放触点捕获；可选索引必须匹配当前捕获，省略或传哨兵值时释放任意当前捕获。",
+          "signature": "func _release_touch_capture(event: InputEvent = null) -> bool",
+          "summary": "释放匹配的设备触点。仅主动结束交互或生命周期清理时省略事件。",
           "visibility": "protected"
         },
         {
           "kind": "func",
           "name": "_touch_matches",
-          "signature": "func _touch_matches(touch_index: int) -> bool",
-          "summary": "检查给定触点索引是否等于当前捕获索引。",
+          "signature": "func _touch_matches(event: InputEvent) -> bool",
+          "summary": "触摸事件和拖动事件必须来自捕获的设备和触点。",
           "visibility": "protected"
         },
         {

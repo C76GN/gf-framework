@@ -3016,6 +3016,26 @@ func test_resource_paths_defer_script_type_checks_and_verify_cached_and_loaded_i
 	)
 	assert_false(ResourceLoader.has_cached(path))
 	assert_null(GF_RESOURCE_PATH_EDITOR_PROPERTY.load_resource_from_path(uid, "GFNetworkContract"))
+	for address: String in [path, uid]:
+		var submission: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+			address,
+			"GFNetworkContract",
+			true
+		)
+		assert_eq(
+			GFVariantData.get_option_string(submission, "state"),
+			"missing_or_type_mismatch"
+		)
+		var rows: Array[Dictionary] = GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY._collect_statuses(
+			addresses,
+			"GFNetworkContract",
+			submission
+		)
+		assert_eq(
+			GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY._summarize(rows),
+			{ "invalid_count": 2, "unverified_count": 1 }
+		)
+		assert_false(ResourceLoader.has_cached(path))
 	var cached: Resource = GF_RESOURCE_PATH_EDITOR_PROPERTY.load_resource_from_path(path, "GFInputModifier")
 	assert_true(cached is GFInputDeadzoneModifier)
 	assert_eq(
@@ -3048,8 +3068,17 @@ func test_resource_paths_defer_script_type_checks_and_verify_cached_and_loaded_i
 		GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY.summarize_resource_paths(addresses, "GFInputModifier"),
 		{ "invalid_count": 1, "unverified_count": 2 }
 	)
+	cached = GF_RESOURCE_PATH_EDITOR_PROPERTY.load_resource_from_path(path, "GFInputModifier")
+	assert_not_null(cached)
+	assert_eq(
+		DirAccess.remove_absolute(path),
+		OK
+	)
+	for address: String in [path, uid]:
+		var missing: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(address, "GFInputModifier")
+		assert_false(GFVariantData.get_option_bool(missing, "valid"))
+		assert_null(GF_RESOURCE_PATH_EDITOR_PROPERTY.load_resource_from_path(address, "GFInputModifier"))
 	ResourceUID.remove_id(id)
-	var _removed: Error = DirAccess.remove_absolute(path)
 
 
 func test_resource_path_editor_reports_invalid_resource_paths() -> void:

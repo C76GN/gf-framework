@@ -3228,7 +3228,12 @@ func _handle_screen_touch_input(event: InputEventScreenTouch, screen: InputEvent
 	if not tracked:
 		return InputDisposition.IGNORED
 	if _touch_selection_index == event.index:
-		_finish_selection_capture_at(_gesture_utility.resolve_touch_release_position(event, screen))
+		# 放置预览已保存吸附后的世界坐标。重发不提供新终点，不能按当前视图重新投影。
+		if has_active_placement() and _gesture_utility.is_touch_release_replay(event, screen):
+			var _committed: Dictionary = commit_placement()
+			_reset_selection_capture()
+		else:
+			_finish_selection_capture_at(_gesture_utility.resolve_touch_release_position(event, screen))
 	var handled: bool = _gesture_utility.handle_touch_contact(event, screen)
 	if handled:
 		return _general_disposition()
