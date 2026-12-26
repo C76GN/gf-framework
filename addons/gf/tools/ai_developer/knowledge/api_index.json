@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "9c2c8569fa942944aeb7e810466912bd0ea5cda84990c4553ecde4236f2e3583",
+  "source_digest": "42d8ee93a677f67eb50f5db6e05ec944fda8a16bcf563c79c5ef67364fc6abba",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -20078,9 +20078,16 @@
         },
         {
           "kind": "func",
+          "name": "export_profiles",
+          "signature": "func export_profiles(profiles: Array[GFConfigPipelineProfile], options: Dictionary = {}) -> Dictionary",
+          "summary": "每个任务只调用一次 create_pipeline()，预检和交付复用该实例。调用方实例的配置不传给任务。首次写入前跨任务核验当前与已保存目录、作者输入、编译依赖、产物路径及生成器声明的全局类名。各任务仍按原有文件事务依次交付。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "export_profile",
           "signature": "func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary",
-          "summary": "将所选消费目标直接导出到声明路径。dry_run 只预检本次文件写入；多目标导出使用同一份作者输入。",
+          "summary": "只在 Profile 的专属生成目录中写入所选产物。dry_run 只预检本次文件写入，多目标导出使用同一份作者输入。",
           "visibility": "public"
         },
         {
@@ -20163,7 +20170,7 @@
           "kind": "func",
           "name": "capture_inputs",
           "signature": "func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary",
-          "summary": "捕获作者文件、Profile 依赖的有界摘要，不读取或写入产物。",
+          "summary": "捕获作者文件、当前声明图中资源的宿主文件和已保存依赖的有界摘要，不读取或写入产物。",
           "visibility": "public"
         },
         {
@@ -20253,6 +20260,13 @@
           "name": "IMPLEMENTATION_VERSION",
           "signature": "const IMPLEMENTATION_VERSION: int = 4",
           "summary": "Commit 阶段的实现版本；改变事务或回滚语义时递增。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_path_error",
+          "signature": "func get_path_error(paths: PackedStringArray, options: Dictionary) -> String",
+          "summary": "检查最终产物路径，全程不创建文件。使用不同路径规则的提交阶段需同步覆盖此方法。",
           "visibility": "public"
         },
         {
@@ -20543,6 +20557,20 @@
           "name": "version",
           "signature": "var version: String = \"\"",
           "summary": "写入数据库资源的版本字符串。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "input_roots",
+          "signature": "var input_roots: PackedStringArray = []",
+          "summary": "自动导表可读取的作者数据目录。声明所有原表、外置 Schema 和其他数据资源所在的 res:// 或 user:// 子目录。各项均须与生成目录互斥。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "generated_root",
+          "signature": "var generated_root: String = \"\"",
+          "summary": "自动导表独占的输出目录。必须显式指定 res:// 或 user:// 子目录，作者输入和手写文件应放在目录外。纯构建无需指定。",
           "visibility": "public"
         },
         {

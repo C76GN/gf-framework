@@ -2,6 +2,46 @@
 
 [Config Pipeline](config-pipeline.md) 的目标隔离、项目校验规则与导出流程。
 
+## 生成目录与手工保存
+
+每份 Profile 在 `res://` 或 `user://` 下声明两类子目录，名称由项目决定。
+
+- `input_roots` 是非空的作者数据目录列表，覆盖所有 CSV、XLSX、JSON 等原表和独立保存的表来源、Schema、字段等数据资源。内嵌资源按宿主文件处理。任务 Profile 自身和脚本可以单独存放，但也受覆盖保护。
+- `generated_root` 是工具独占的生成目录。它必须与所有输入目录互斥，包含暂时未使用的输入目录。相同目录、任一方向的父子目录、大小写别名、链接和重解析点都会被拒绝。两个目录只是名字前缀相同，例如 `items` 与 `items_out`，可以并存。
+
+工作台创建任务时把首张表所在目录写入「作者输入目录」。后续换源不会自动修改列表。可在 JSON 数组中显式添加目录，例如 `["res://config/items", "res://skills", "res://schemas"]`。输出默认使用 `res://generated/config/`。数据库默认仍在 `main.tres`，配置访问器改为该目录下的 `gf_config_access.gd`。自选目录时，两者直接写到所选目录内。通用入口 `res://generated/gf_access.gd` 和网络生成物位于默认配置目录之外。
+
+**迁移已有任务**时，请同时填写作者输入目录和专属生成目录，并保存任务。选择一个只放生成物的目录，例如将表格、Schema、Profile 分别放在 `res://config/source/`、`res://config/schemas/`、`res://config/build/`，生成物统一放在 `res://config/generated/`。同步调整所有目标的数据库、访问器和显式清单路径，请通过 Godot 编辑器将旧的 `res://generated/gf_config_access.gd` 移至新目录并核对 UID，更新引用该脚本的路径。避免同时保留两个声明 `GFConfigAccess` 的脚本。先运行预检再导出。
+
+- 临时换源时，只能使用当前任务声明的输入目录。已保存任务还会从磁盘独立读取原声明，避免未保存的修改把旧原表所在的目录变成输出。旧声明缺少目录时应先补齐并保存。若要重新分配目录，先保存新的表来源、外部资源和目录声明。纯内存任务也可以导出，纯构建无需填写目录。
+- 框架从任务及其存储字段收集声明。扩展字段内的表来源遵守同样的输入目录限制。借用已保存任务的内嵌资源时，原任务声明的作者目录仍然受保护。无法核实声明或读取相应宿主时，自动导出在写入前拒绝。
+- 独立保存的 `GFConfigPipelineTableSource` 也有自己的磁盘声明。即使它只挂在内存任务中，临时换源也不能覆盖磁盘声明引用的旧原表。要重新分配这块目录，需先保存外置来源，并更新仍声明该目录为输入的任务。
+- 自定义阶段用 `required_implementation_dependencies` 声明必需的模板，用 `implementation_dependencies` 声明其他输入。两组文件无论是否存在都受保护。单任务、同一任务的多个目标和批量导出在首次写入前都核验启用的阶段。后台宿主在安装任何产物前复核工作进程返回的全部依赖。将模板放在单独的目录，生成目录内即使只有一个目标引用模板，也会拒绝导出。
+- 已保存的独立来源、编译依赖和最终产物使用同一套物理路径检查。Windows 目录联接、符号链接、输入与输出的硬链接别名都不能用来绕过隔离。交付前重新核验磁盘路径。调用期间请勿让其他进程替换工作目录。
+- 默认提交阶段在预检时使用与事务相同的路径规则，例如文件名和目录分量必须为可移植的 ASCII。批次中有一个目标不符合规则时，在第一份产物写入前报错。项目提交阶段若另有文件名规则，应同时覆盖 `get_path_error(paths, options)` 和相应的事务方法。路径预检不创建备份，也无法预测后续权限或空间变化。
+- 保护范围是本次调用中声明的目录、任务及其依赖。独立调用之间没有全项目登记或扫描。请勿将未声明的手写文件放入生成目录。
+- 预检、选定目标、命令行覆盖和后台提交都受目录约束。数据库、访问器和启用的清单必须位于该目录内。额外的 `allowed_roots` 只能缩小范围，`overwrite_existing = false` 仍可阻止替换。框架在分派 JSON、资源和项目写入器前检查目标路径，直接保存同样执行 `allowed_roots` 限制。后台导出先核验最终路径，再写入暂存目录，宿主在提交前重新检查最终路径。自定义写入器须遵守传入的路径和预检选项。
+- 自动导表按目录和本次声明的文件路径确定覆盖范围。即使旧库引用的 Schema 已删除，也可用新的有效输入重建。工具不会扫描并清空整个目录，改名或删除目标时请自行核对废弃文件。
+- 单独调用 `GFConfigPipeline.save_database()` 只处理指定文件，默认仍检查磁盘上的归属标记。请先修复该文件缺失的依赖，或经人工确认后为该次保存显式传入 `allow_unowned_overwrite`。生成目录不会给手工保存授予额外权限。
+
+## 批量导出
+
+```gdscript
+var tasks: Array[GFConfigPipelineProfile] = [items, skills]
+var pipeline := GFConfigPipeline.new()
+var preview := pipeline.export_profiles(tasks, {"dry_run": true})
+if preview.success:
+    var result := pipeline.export_profiles(tasks)
+    if not result.success:
+        push_error(str(result.failed_index, " ", result.error))
+```
+
+一次调用为每个任务调用一次 `create_pipeline()`，同一实例负责该任务的预检和交付。可在同一批次使用不同的校验器、输出语言和文件写入器。接收调用的 `pipeline` 只负责调度。此前通过调用方 `configure_stages()` 注入的定制行为，需移入相应 Profile 的工厂。单任务导出仍由调用方选择实例。
+
+每份任务只能使用自己的输入和输出范围。批次统一核验目录、文件依赖、产物路径，并检查 `get_global_class_names()` 返回的符号。匿名生成器可返回空名称列表。未启用的访问器不会占用模板或类名。
+
+预检冲突时整批不写入。实际交付前再次核对目标与编译器指纹。各任务按顺序独立提交，运行中途失败时，先前完成的任务可能已发布，可按 `failed_index` 和 `results` 排查。
+
 ## 消费目标与字段边界
 
 各目标的数据库和访问器路径共用写入器的 URI 规范化，并按忽略大小写的可移植身份检查冲突。首尾空白、点段或大小写别名不能形成独立产物；本次显式路径覆盖也不能占用其他目标或另一种产物的路径。
@@ -9,6 +49,8 @@
 Profile 的 `consumer_targets` 最多容纳 64 个 `GFConfigPipelineConsumerTarget`。每个目标声明唯一 `target_id`、根表 `root_tables`、每表可见字段 `visible_fields`，以及数据库和可选访问器的输出路径。构建单个目标可使用 `--target` 或 `default_consumer_target`。导出时省略选择器会生成全部声明目标。`--targets client,server` 可指定目标集合，`--target client` 可单独导出一端。`--dry-run` 可预检同一选择。
 
 ```gdscript
+profile.input_roots = ["res://config/source", "res://config/schemas"]
+profile.generated_root = "res://generated/config"
 var client := GFConfigPipelineConsumerTarget.new()
 client.target_id = &"client"
 client.root_tables = ["items"]
@@ -55,7 +97,7 @@ godot --headless --path . -s res://addons/gf/tools/config_pipeline/gf_config_pip
 
 CSV、XLSX 和其他来源共用资源目标校验。导出到 `.tres` 或 `.res` 时，若字符串以 U+FEFF 开头，Godot 回读时可能丢失这个字符，使两个不同的映射键合并。预检会拒绝这样的键或值并指出字段路径，普通和严格模式都适用。正文中间的 U+FEFF 可以保留。确需保留开头字符时，可显式选择 JSON 输出。
 
-预检不创建文件。检查已有文件的所有权时独立读盘，不会用旧内容覆盖调用方持有的编辑。正式导出会先保存暂存资源，再通过 `ResourceLoader.CACHE_MODE_IGNORE_DEEP` 递归回读数据库和外部依赖，核对表顺序、记录、索引、Schema 和配置元数据。字典按键查找，数组按位置比较，不要求资源对象身份、子资源编号或文件字节相同。只有内容和产物所有权检查通过后才交付。无法回读或发现差异时，旧数据库保持不变。自定义输出格式沿用各自的写入器。
+预检不创建文件。自动导表无需反序列化旧库及其依赖来判断归属。正式导出会先保存暂存资源，再通过 `ResourceLoader.CACHE_MODE_IGNORE_DEEP` 递归回读数据库和外部依赖，核对表顺序、记录、索引、Schema 和配置元数据。字典按键查找，数组按位置比较，不要求资源对象身份、子资源编号或文件字节相同。通过内容和资源身份校验后才交付。原生配置资源与现有文件字节相同时跳过替换。无法回读或发现差异时，旧数据库保持不变。自定义输出格式沿用各自的写入器。
 
 原生资源回读时，浮点值或分量在相同位置保留 `NaN` 视为一致。其余数值仍须精确相等。紧凑数组还要保留元素类型、长度和顺序。
 
@@ -87,15 +129,20 @@ func get_stage_descriptor() -> Dictionary:
         "implementation_variant": "client_items",
         "implementation_version": 1,
         "configuration_key": JSON.stringify([namespace_name, emit_types]),
-        "implementation_dependencies": ["res://tools/templates/items.txt"],
+        "required_implementation_dependencies": ["res://tools/templates/items.txt"],
+        "implementation_dependencies": ["res://tools/templates/optional_header.txt"],
     }
 ```
 
-`implementation_path` 指向可读取的实现源码。内部类填写外层脚本路径，并用不同的 `implementation_variant` 区分实现。无状态生成器可以将 `configuration_key` 设为空字符串；有状态生成器应按稳定顺序编码全部影响输出的设置。框架计算源码和依赖文件摘要。返回空描述、缺少具体身份或无法定位已声明文件时，仍然执行该目标的导出。没有访问器的目标不需要生成器身份。
+`implementation_path` 指向可读取的实现源码。内部类填写外层脚本路径，并用不同的 `implementation_variant` 区分实现。无状态生成器可以将 `configuration_key` 设为空字符串；有状态生成器应按稳定顺序编码全部影响输出的设置。没有访问器的目标不要求生成器身份。
+
+上例缺少 `items.txt` 时预检失败。缺少 `optional_header.txt` 时，生成器可以自行使用默认页眉。两组文件均可用字符串数组声明，路径须为规范的 `res://` 或 `user://` 文件路径。显式填写的实现源码、实际脚本链及必需文件必须可读。路径无法核实或文件存在但无法读取时拒绝生成。
+
+框架先收集所有启用阶段的输入，再记录文件摘要和可选文件的缺失状态。返回空描述、缺少具体身份或可选文件缺失时，对应阶段的 `source_declared` 为 `false`。导出仍实际执行生成，不能将这种指纹作为复用依据。若在生成和交付之间文件被改写，或缺失的文件出现，交付核验会失败。
 
 ## 工作台的后台导出
 
-CLI 和工作台子进程在启动游戏 Autoload 之前移除本进程内的自动加载设置，项目文件保持原样。工作进程使用 Profile 声明的读取器、规则、写入器及生成器。自定义 writer 要写入传入的暂存路径；需要把最终路径编码进产物时，从 options 的 `logical_output_path` 读取。代码生成器的 `get_artifact_marker(output_path)` 和正文生成选项 `output_path` 都使用规范化后的最终交付路径。重新导出时，工作台用这个路径核对已有访问器的来源标记。
+CLI 和工作台子进程在启动游戏 Autoload 之前移除本进程内的自动加载设置，项目文件保持原样。工作进程使用 Profile 声明的读取器、规则、写入器及生成器。自定义 writer 要写入传入的暂存路径；需要把最终路径编码进产物时，从 options 的 `logical_output_path` 读取。代码生成器的 `get_artifact_marker(output_path)` 和正文生成选项 `output_path` 都使用规范化后的最终交付路径。该标记用于追溯生成来源。
 
 工作进程生成暂存文件并记录目标和字节摘要。工作台宿主复核项目声明、作者输入、目标旧文件和暂存字节，然后逐目标提交。预览是对当次输入的独立检查，不写文件。预览后改表，下一次导出将重新检查当时的输入。需要绑定审核版本的项目可显式传入 `expected_input_digest` 或 `--expected-input-digest`。输入凭据覆盖 Godot Resource 默认值的原生存储属性。改变这些属性会使旧凭据失效，无法完整编码时不会签发凭据。规则缺少可复用的校验证据时仍会实际执行校验。单次作业从读取到交付期间仍会核对输入一致性。
 
@@ -112,7 +159,7 @@ CLI 和工作台子进程在启动游戏 Autoload 之前移除本进程内的自
 
 项目工具为每轮导出准备独立暂存目录，检查进程退出码、所有目标结果和文件。两端都成功后才停止或隔离测试服，保存上一对文件，替换两端并重启。用项目自己的版本标识或文件摘要确认两端加载了同一轮产物，再允许会话进入。任一步失败时恢复旧的一对并复核，或保持停机。运行中的旧对局如何继续使用配置，由项目决定。
 
-后台导出在宿主写入第一个文件之前，会复核所有暂存目标的编译文件。任一目标的模板在 worker 完成后发生变化，本次交付会停止。重新导出即可使用当前模板，此检查不改变每个目标独立提交的约定。
+后台导出时，宿主等待工作进程退出后再读取结果，即使结果文件已经可见。写入第一个文件之前，宿主会复核所有暂存目标的编译文件。任一目标的模板在 worker 完成后发生变化，本次交付会停止。重新导出即可使用当前模板，此检查不改变每个目标独立提交的约定。
 
 JSON 数据库及文本产物的 `allowed_roots` 和 `expected_previous_sha256` 都针对最终文件。后台 worker 对最终路径做预检，再将生成内容写入该作业的私有目录。宿主交付时复核原目录约束、旧文本摘要和文件字节身份。若生成期间有人更新了最终文件，本轮交付会被拒绝，保留其更新。
 

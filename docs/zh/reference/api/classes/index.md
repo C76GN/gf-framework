@@ -28,7 +28,7 @@
 | Physics | 4 | 50 | [Physics](#module-extensions-physics) |
 | Save | 61 | 751 | [Save](#module-extensions-save) |
 | Turn Based | 5 | 50 | [Turn Based](#module-extensions-turn_based) |
-| Tools | 30 | 251 | [Tools](#module-tools) |
+| Tools | 30 | 255 | [Tools](#module-tools) |
 
 ## 模块索引
 
@@ -1166,14 +1166,14 @@
 | [`GFAssetImportPreview`](GFAssetImportPreview.md#gfassetimportpreview) | 工具 API (`tool_api`) | `RefCounted` | 3 | `addons/gf/tools/asset_browser/gf_asset_import_preview.gd` |
 | [`GFCodeQualityAnalyzer`](GFCodeQualityAnalyzer.md#gfcodequalityanalyzer) | 工具 API (`tool_api`) | `RefCounted` | 4 | `addons/gf/tools/code_quality/gf_code_quality_analyzer.gd` |
 | [`GFConfigAccessGenerator`](GFConfigAccessGenerator.md#gfconfigaccessgenerator) | 工具 API (`tool_api`) | `RefCounted` | 14 | `addons/gf/tools/config_pipeline/gf_config_access_generator.gd` |
-| [`GFConfigPipeline`](GFConfigPipeline.md#gfconfigpipeline) | 工具 API (`tool_api`) | `RefCounted` | 14 | `addons/gf/tools/config_pipeline/gf_config_pipeline.gd` |
+| [`GFConfigPipeline`](GFConfigPipeline.md#gfconfigpipeline) | 工具 API (`tool_api`) | `RefCounted` | 15 | `addons/gf/tools/config_pipeline/gf_config_pipeline.gd` |
 | [`GFConfigPipelineArtifactManifest`](GFConfigPipelineArtifactManifest.md#gfconfigpipelineartifactmanifest) | 工具 API (`tool_api`) | `RefCounted` | 8 | `addons/gf/tools/config_pipeline/gf_config_pipeline_artifact_manifest.gd` |
 | [`GFConfigPipelineCommand`](GFConfigPipelineCommand.md#gfconfigpipelinecommand) | 工具 API (`tool_api`) | `RefCounted` | 3 | `addons/gf/tools/config_pipeline/gf_config_pipeline_command.gd` |
-| [`GFConfigPipelineCommitStage`](GFConfigPipelineCommitStage.md#gfconfigpipelinecommitstage) | 工具 API (`tool_api`) | `RefCounted` | 6 | `addons/gf/tools/config_pipeline/gf_config_pipeline_commit_stage.gd` |
+| [`GFConfigPipelineCommitStage`](GFConfigPipelineCommitStage.md#gfconfigpipelinecommitstage) | 工具 API (`tool_api`) | `RefCounted` | 7 | `addons/gf/tools/config_pipeline/gf_config_pipeline_commit_stage.gd` |
 | [`GFConfigPipelineConsumerTarget`](GFConfigPipelineConsumerTarget.md#gfconfigpipelineconsumertarget) | 工具 API (`tool_api`) | `Resource` | 9 | `addons/gf/tools/config_pipeline/gf_config_pipeline_consumer_target.gd` |
 | [`GFConfigPipelineIR`](GFConfigPipelineIR.md#gfconfigpipelineir) | 工具 API (`tool_api`) | `RefCounted` | 14 | `addons/gf/tools/config_pipeline/gf_config_pipeline_ir.gd` |
 | [`GFConfigPipelineLayoutStage`](GFConfigPipelineLayoutStage.md#gfconfigpipelinelayoutstage) | 工具 API (`tool_api`) | `RefCounted` | 4 | `addons/gf/tools/config_pipeline/gf_config_pipeline_layout_stage.gd` |
-| [`GFConfigPipelineProfile`](GFConfigPipelineProfile.md#gfconfigpipelineprofile) | 工具 API (`tool_api`) | `Resource` | 25 | `addons/gf/tools/config_pipeline/gf_config_pipeline_profile.gd` |
+| [`GFConfigPipelineProfile`](GFConfigPipelineProfile.md#gfconfigpipelineprofile) | 工具 API (`tool_api`) | `Resource` | 27 | `addons/gf/tools/config_pipeline/gf_config_pipeline_profile.gd` |
 | [`GFConfigPipelineReaderStage`](GFConfigPipelineReaderStage.md#gfconfigpipelinereaderstage) | 工具 API (`tool_api`) | `RefCounted` | 4 | `addons/gf/tools/config_pipeline/gf_config_pipeline_reader_stage.gd` |
 | [`GFConfigPipelineRunner`](GFConfigPipelineRunner.md#gfconfigpipelinerunner) | 工具 API (`tool_api`) | `RefCounted` | 5 | `addons/gf/tools/config_pipeline/gf_config_pipeline_runner.gd` |
 | [`GFConfigPipelineTableIR`](GFConfigPipelineTableIR.md#gfconfigpipelinetableir) | 工具 API (`tool_api`) | `RefCounted` | 14 | `addons/gf/tools/config_pipeline/gf_config_pipeline_table_ir.gd` |

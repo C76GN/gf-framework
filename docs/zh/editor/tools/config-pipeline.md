@@ -11,7 +11,7 @@
 ## 从第一张表开始
 
 1. 点击 **创建可运行示例**，确认项目中的样例根目录。工具以 create-only 事务创建 `data/config/items.csv`、对应的 Keep 导入配置、`config/build/main.tres`、读取脚本和示例场景；已有目标不会被覆盖。Keep 避免 Godot 把配置 CSV 当作翻译表导入。对已有配置 CSV，请在 Import 面板显式选择 Keep，工具不会改写已有来源的导入选项。
-2. 点击 **导出**。默认生成 `generated/config/main.tres`、`generated/gf_config_access.gd` 和数据库旁的 manifest。默认访问器类名为 `GFConfigAccess`；路径或全局类名已被占用时，新任务会选择带序号的建议名称，并在产物页展示。
+2. 点击 **导出**。默认生成 `generated/config/main.tres`、`generated/config/gf_config_access.gd` 和数据库旁的 manifest。默认访问器类名为 `GFConfigAccess`；路径或全局类名已被占用时，新任务会选择带序号的建议名称，并在产物页展示。
 3. 运行 `config/examples/read_config.tscn`，应看到 Potion 和 Ether。读取示例使用真实数据库路径，通过 `GFResourceConfigProvider.from_database()` 显式创建 Provider，不要求项目安装全局配置单例。
 4. 修改 CSV 后重新导出。工作台显示旧结果已过期，不自动改写来源或执行导出。
 
@@ -37,7 +37,7 @@ Schema 页可从最近一次成功且未过期的校验复制推导结果，也�
 
 校验、预览导出和导出均调用 `GFConfigPipelineCommand` / Runner。结果页保留原始报告、真实来源位置、产物状态和恢复状态。`strict`、`dry_run`、`write_manifest` 属于本次执行，不随 Profile 保存。严格模式可能在写出文件后因 warning 返回失败；页面只在实际写出产物时显示“文件操作已完成；严格质量检查未通过”。只读结构检查和未写出产物的操作会保留各自的检查结果，不宣称文件已写入。
 
-生成数据库、访问器和 manifest 沿用既有所有权与整批提交合同；手写来源和 Profile 是用户文件。`dry_run` 不创建输出文件或输出目录。真实 Resource 保存会创建所需父目录；失败补偿可能留下空目录。若报告要求 `recovery_required`，先使用 **重试报告要求的恢复动作** 完成清理或回滚，工作台会阻止后续写入。
+新建任务会记录首张表的目录及输出目录。已有任务请先保存[作者输入与专属生成目录](config-pipeline-targets.md#生成目录与手工保存)声明 `input_roots` 和 `generated_root`，将原表和外部 Schema 放在已声明的输入范围内。生成目录内声明的同名文件可能被替换。`dry_run` 不创建输出文件或输出目录。真实 Resource 保存会创建所需父目录；失败补偿可能留下空目录。若报告要求 `recovery_required`，先使用 **重试报告要求的恢复动作** 完成清理或回滚，工作台会阻止后续写入。
 
 Profile 已写入但清理失败时，成功重试会完成该次保存的路径与版本记录。恢复期间新增的草稿修改仍保持未保存；外部文件变化仍要求重载或另存，恢复不会覆盖这些改动。
 
@@ -79,7 +79,7 @@ Windows / Godot 4.7.2 的一次本地整数表测量中，10×100×20 的 Valida
 
 `GFConfigPipelineTableIR` 与 `GFConfigPipelineIR` 都带稳定 `FORMAT` / `FORMAT_VERSION`。Table IR 创建时会深拷贝记录、schema、来源映射和元数据，读取接口始终返回可变载荷的副本；数据库 IR 对重复表名 fail closed，并且只有 `seal()` 成功后才能交给 Target，封存后继续注册表会失败。数据库 IR 返回的表数组容器也是副本，元素则是已封装可变载荷的 Table IR。这个所有权和生命周期边界保证自定义 Target、并行预览或后续缓存不会通过共享 `Dictionary` / `Resource` 引用反向污染编译结果。
 
-项目或独立工具插件确实需要替换来源或目标时，可以继承对应 Stage，并通过 `configure_stages()` 注入。自定义阶段必须保持内置输入输出契约，只替换稳定机制；远程表服务、业务字段解释、分端裁剪、热更新签名和发布审批仍应留在项目流水线。`get_stage_descriptors()` 会按实际执行顺序返回阶段 ID、实现版本、实现路径、`implementation_dependencies` 和契约，可用于诊断、编译指纹与工具展示。具名脚本会自动提供 `implementation_path`；阶段依赖的 schema、列、Importer 或其他辅助实现必须显式列入 `implementation_dependencies`。项目阶段可在具体脚本中覆盖 `get_stage_descriptor()`，提供区分实现的 `implementation_variant` 和稳定表示所有影响产物设置的 `configuration_key`（无设置时显式填空字符串）。内部类使用外层源码的 URI。阶段描述用于记录本次构建来源。每次导出都会执行校验与生成。
+项目或独立工具插件确实需要替换来源或目标时，可以继承对应 Stage，并通过 `configure_stages()` 注入。自定义阶段必须保持内置输入输出契约，只替换稳定机制；远程表服务、业务字段解释、分端裁剪、热更新签名和发布审批仍应留在项目流水线。`get_stage_descriptors()` 会按实际执行顺序返回阶段 ID、实现版本、实现路径、`implementation_dependencies` 和契约，可用于诊断、编译指纹与工具展示。具名脚本会自动提供 `implementation_path`；必需文件列入 `required_implementation_dependencies`，其他输入列入 `implementation_dependencies`。详见[导出目标与生成器](config-pipeline-targets.md)。项目阶段可在具体脚本中覆盖 `get_stage_descriptor()`，提供区分实现的 `implementation_variant` 和稳定表示所有影响产物设置的 `configuration_key`（无设置时显式填空字符串）。内部类使用外层源码的 URI。阶段描述用于记录本次构建来源。每次导出都会执行校验与生成。
 
 ## 构建工作预算
 
@@ -143,11 +143,11 @@ JSON 导出包含稳定格式标识、数据库 ID、版本、元数据、表名
 
 `save_database()` 和访问器生成结果会返回 `artifact_report`，记录本次产物是 `new`、`changed`、`unchanged`、`skipped` 还是 `failed`，以及 `written`、`changed`、`dry_run` 和错误码。需要在 CI、编辑器预览或提交前审查中只看差异而不落盘时，可以传入 `dry_run: true`；需要防止覆盖已有产物时，可以传入 `overwrite_existing: false`。
 
-所有公开 Config Pipeline 写入口、Profile/Runner preflight、`dry_run` 与真实写入统一只接受 `res://` 或 `user://` 输出 URI。裸相对路径、主机绝对路径、未知或大小写错误的 URI scheme 会失败；成功结果和 artifact report 使用规范化后的 URI。`GFConfigPipeline` 的 database/access/manifest writer 以及 Profile/Runner 路由还会在任何产物 I/O 前闭合整批路径，并默认拒绝 `..` 父级片段；受信调用方可以对单个产物显式设置 `allow_parent_output_path: true`，但它只允许在既有 resource URI 域内折叠父级片段，不能越过 `res://` / `user://` 根，也不能授权主机文件系统路径。`allow_gf_source_output` 只放行默认受保护的 `res://addons/gf` 源码目录，`allow_unowned_overwrite` 只跳过既有产物的所有权确认；两者都不会扩大 URI 域。直接 `GFConfigAccessGenerator` 保留通用文本 writer 合同，不识别这些 Config Pipeline 路由授权选项。resource 格式的数据库输出还会在 ownership 与产物 I/O 前，以当前 `ResourceSaver` 为该数据库声明的扩展名列表校验目标；该规则对扩展名大小写不敏感，也同样作用于 `dry_run` 与真实保存。显式 JSON 格式不套用这项 ResourceSaver 策略。`dry_run` 证明确定性的路径、所有权与已声明格式策略已通过，不承诺自定义 saver 的额外路径识别、权限、磁盘状态或并发写入不会在真实提交时变化。Profile 里的普通构建选项只会保留导表自身识别的键；Runner 的 `dry_run`、`manifest_path` 等执行期选项不会混入数据库构建配置。
+所有公开 Config Pipeline 写入口、Profile/Runner preflight、`dry_run` 与真实写入统一只接受 `res://` 或 `user://` 输出 URI。裸相对路径、主机绝对路径、未知或大小写错误的 URI scheme 会失败；成功结果和 artifact report 使用规范化后的 URI。`GFConfigPipeline` 的 database/access/manifest writer 以及 Profile/Runner 路由还会在任何产物 I/O 前闭合整批路径，并默认拒绝 `..` 父级片段；受信调用方可以对单个产物显式设置 `allow_parent_output_path: true`，但它只允许在既有 resource URI 域内折叠父级片段，不能越过 `res://` / `user://` 根，也不能授权主机文件系统路径。独立单文件保存时，`allow_gf_source_output` 可单独放行受保护的 GF 源码目录，`allow_unowned_overwrite` 可跳过旧产物归属确认。自动导表始终受 `generated_root` 约束，拒绝写入 GF 源码目录。直接 `GFConfigAccessGenerator` 保留通用文本 writer 合同，不识别这些 Config Pipeline 路由授权选项。resource 格式的数据库输出还会在 ownership 与产物 I/O 前，以当前 `ResourceSaver` 为该数据库声明的扩展名列表校验目标；该规则对扩展名大小写不敏感，也同样作用于 `dry_run` 与真实保存。显式 JSON 格式不套用这项 ResourceSaver 策略。`dry_run` 证明确定性的路径、所有权与已声明格式策略已通过，不承诺自定义 saver 的额外路径识别、权限、磁盘状态或并发写入不会在真实提交时变化。Profile 里的普通构建选项只会保留导表自身识别的键；Runner 的 `dry_run`、`manifest_path` 等执行期选项不会混入数据库构建配置。
 
 需要追溯导出的依据时，可以让 Runner 为本次成功导出写入产物清单。清单列出作者声明、编译时来源收据、实际目标和输出文件。
 
-当前 artifact manifest 格式为 v2，校验成功状态和 issue/error/warning 计数一起绑定到 manifest 摘要。清单仅用于来源、产物及所有权核验。已有 v1 清单需要重新生成。升级时先找到该 Profile 的 `output_path + ".manifest.json"`（配置了 `manifest_path` 则使用其精确路径），核对 JSON 中的 `format` 为 `gf.config_pipeline.artifact_manifest`、`format_version` 为 `1`，并确认 Profile 和输出记录属于本次任务；然后仅移除这个生成 manifest，正常导出重建。源 Profile、配置数据和数据库产物不属于此清理步骤。
+当前 artifact manifest 格式为 v2，成功状态和 issue/error/warning 计数一起绑定到清单摘要。旧版或已损坏的清单无法作为有效来源凭据。确认目录内只保留生成物后，正常导出即可重新生成已声明的清单。
 
 每次导出都会重新校验当前输入并生成所选目标。可选清单记录作者声明、实际目标设置、编译器依赖和产物摘要，供项目追溯。表格、Profile 和依赖文件受既有单文件、总字节及条目数上限保护。
 
@@ -167,6 +167,7 @@ var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
 profile.profile_id = &"dev"
 profile.database_id = &"main"
 profile.version = "dev"
+profile.generated_root = "res://generated/config"
 profile.output_path = "res://generated/config/main_config.tres"
 profile.sources = [source]
 

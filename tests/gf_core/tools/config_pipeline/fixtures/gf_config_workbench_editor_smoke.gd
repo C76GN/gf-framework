@@ -248,7 +248,8 @@ func _run_recovery_refresh(
 	var context: GFEditorToolContext = GFEditorToolContext.from_plugin(self)
 	var dock: _CONFIG_DOCK_SCRIPT = _find_config_dock(workspace)
 	var session: Session = dock.get("_session")
-	var source_path: String = "user://refresh.csv"
+	var _author_dir: Error = DirAccess.make_dir_recursive_absolute("user://author")
+	var source_path: String = "user://author/refresh.csv"
 	var csv: FileAccess = FileAccess.open(source_path, FileAccess.WRITE)
 	var _saved: bool = csv.store_string("id:int!,name:string\n1,Sword\n")
 	csv.close()
@@ -259,6 +260,8 @@ func _run_recovery_refresh(
 	)
 	var profile: GFConfigPipelineProfile = preload("res://tests/gf_core/tools/config_pipeline/fixtures/project_export_profile.gd").new()
 	profile.sources = preset.sources
+	profile.input_roots = preset.input_roots.duplicate()
+	profile.generated_root = preset.generated_root
 	profile.output_path = "user://refresh-out/items.json"
 	var path: String = "user://refresh-profile.tres"
 	if not _check(
@@ -444,14 +447,14 @@ func _run_xlsx_wizard(workspace: Control, export_button: Button) -> bool:
 	saver.file_selected.emit("res://tests/gf_core/generated/config_workbench/config/build/xlsx.tres")
 	saver.hide()
 	var deadline: int = Time.get_ticks_msec() + 20000
-	while (not FileAccess.file_exists("res://tests/gf_core/generated/config_workbench/generated/config/xlsx.tres") and Time.get_ticks_msec() < deadline):
+	while (not FileAccess.file_exists("res://tests/gf_core/generated/config_workbench/generated/xlsx.tres") and Time.get_ticks_msec() < deadline):
 		await get_tree().process_frame
 	if not _check(
-		FileAccess.file_exists("res://tests/gf_core/generated/config_workbench/generated/config/xlsx.tres.manifest.json"),
+		FileAccess.file_exists("res://tests/gf_core/generated/config_workbench/generated/xlsx.tres.manifest.json"),
 		"XLSX wizard export must commit its manifest."
 	):
 		return false
-	var database: GFConfigDatabaseResource = load("res://tests/gf_core/generated/config_workbench/generated/config/xlsx.tres")
+	var database: GFConfigDatabaseResource = load("res://tests/gf_core/generated/config_workbench/generated/xlsx.tres")
 	var provider: GFResourceConfigProvider = GFResourceConfigProvider.from_database(database)
 	if not _check(
 		GFVariantData.get_option_int(
@@ -483,10 +486,10 @@ func _check_property_labels(dock: _CONFIG_DOCK_SCRIPT) -> bool:
 				count += 1
 	var path: GFEditorValueField = dock._source_form.get_node_or_null("SourcePath")
 	return _check(
-		count == 18
+		count == 20
 		and path != null
 		and path.label_text == GFEditorText.text("config_pipeline.profile.source_path"),
-		"The 11 profile and 7 source fields must display catalog labels."
+		"The 13 profile and 7 source fields must display catalog labels."
 	)
 
 
@@ -924,8 +927,8 @@ func _check(condition: bool, message: String) -> bool:
 
 func _check_cleared_targets(dock: _CONFIG_DOCK_SCRIPT, with_baseline: bool) -> bool:
 	var folder: String = "user://selection-" + str(with_baseline)
-	var _made: Error = DirAccess.make_dir_recursive_absolute(folder)
-	var path: String = folder.path_join("items.csv")
+	var _made: Error = DirAccess.make_dir_recursive_absolute(folder.path_join("source"))
+	var path: String = folder.path_join("source/items.csv")
 	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
 	var _stored: bool = file.store_string("id:int!,name:string\n1,Potion\n")
 	file.close()
@@ -934,7 +937,7 @@ func _check_cleared_targets(dock: _CONFIG_DOCK_SCRIPT, with_baseline: bool) -> b
 		"create_profile",
 		path,
 		"items",
-		folder
+		folder.path_join("generated")
 	)
 	var profile: GFConfigPipelineProfile = session.call("get_profile")
 	for id: String in ["client", "server"]:
@@ -944,7 +947,7 @@ func _check_cleared_targets(dock: _CONFIG_DOCK_SCRIPT, with_baseline: bool) -> b
 		consumer.visible_fields = {
 			"items": ["id", "name"],
 		}
-		consumer.output_path = folder.path_join(id + ".json")
+		consumer.output_path = profile.generated_root.path_join(id + ".json")
 		profile.consumer_targets.append(consumer)
 	var saved: Dictionary = session.call(
 		"save_profile",
@@ -983,7 +986,7 @@ func _check_cleared_targets(dock: _CONFIG_DOCK_SCRIPT, with_baseline: bool) -> b
 		true,
 		false
 	) as Button
-	var client_path: String = folder.path_join("client.json")
+	var client_path: String = profile.generated_root.path_join("client.json")
 	var before: String = FileAccess.get_sha256(client_path) if FileAccess.file_exists(client_path) else ""
 	dry_run.pressed.emit()
 	var preview: Dictionary = await _selection_result(dock, session)
@@ -1028,12 +1031,12 @@ func _check_cleared_targets(dock: _CONFIG_DOCK_SCRIPT, with_baseline: bool) -> b
 		artifact_paths.append(GFVariantData.to_text(artifacts.get_item_metadata(index)))
 	for id: String in ["client", "server"]:
 		if not _check(
-			artifact_paths.has(folder.path_join(id + ".json")),
+			artifact_paths.has(profile.generated_root.path_join(id + ".json")),
 			"Show the exported path for " + id
 		):
 			return false
 		if not _check(
-			FileAccess.get_file_as_string(folder.path_join(id + ".json")).contains("Elixir"),
+			FileAccess.get_file_as_string(profile.generated_root.path_join(id + ".json")).contains("Elixir"),
 			"Read the latest exported data for " + id
 		):
 			return false
@@ -1053,6 +1056,8 @@ func _selection_result(dock: _CONFIG_DOCK_SCRIPT, session: RefCounted) -> Dictio
 func _check_resource_uid(profile: GFConfigPipelineProfile, extension: String) -> bool:
 	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
 	var isolated: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	isolated.generated_root = "res://generated/uid-regression"
+	isolated.input_roots = profile.input_roots.duplicate()
 	isolated.sources = profile.sources
 	var target: GFConfigPipelineConsumerTarget = profile.consumer_targets[0].duplicate_target()
 	target.output_path = "res://generated/uid-regression/database." + extension
@@ -1171,12 +1176,12 @@ func _check_resource_uid(profile: GFConfigPipelineProfile, extension: String) ->
 
 func _check_discovered_export(dock: _CONFIG_DOCK_SCRIPT) -> bool:
 	var session: RefCounted = dock.get("_session")
-	var source: String = "user://selection-false/items.csv"
+	var source: String = "user://selection-false/source/items.csv"
 	session.call(
 		"create_profile",
 		source,
 		"items",
-		"user://"
+		"res://generated/workbench-discovery"
 	)
 	var profile: GFConfigPipelineProfile = session.call("get_profile")
 	var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
@@ -1185,7 +1190,7 @@ func _check_discovered_export(dock: _CONFIG_DOCK_SCRIPT) -> bool:
 	target.visible_fields = {
 		"items": ["id", "name"],
 	}
-	var folder: String = "res://generated/workbench-discovery"
+	var folder: String = profile.generated_root
 	target.output_path = folder.path_join("client.tres")
 	target.output_format = &"resource"
 	target.access_output_path = folder.path_join("access.gd")

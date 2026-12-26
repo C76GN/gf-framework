@@ -95,7 +95,7 @@ func make_manifest( profile_path: String, profile: GFConfigPipelineProfile, opti
 func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
 ```
 
-捕获作者文件、Profile 依赖的有界摘要，不读取或写入产物。
+捕获作者文件、当前声明图中资源的宿主文件和已保存依赖的有界摘要，不读取或写入产物。
 
 参数：
 
@@ -109,7 +109,7 @@ func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 结构：
 
 - `options`: Dictionary，可含 max_freshness_file_bytes、max_freshness_total_bytes、max_freshness_entries。
-- `return`: 封闭 Dictionary，success:bool、digest:String、profile_digest:String、source_digest:String、files:Dictionary（路径到实际读取的 SHA-256）、scan_report:Dictionary、error:String；失败时 digest 为空。
+- `return`: 封闭 Dictionary，success:bool、digest:String、profile_digest:String、source_digest:String、files:Dictionary（路径到实际读取的 SHA-256）、directory_declaration:Dictionary（当前作者目录及表路径快照）、scan_report:Dictionary、error:String；失败时 digest 为空。
 
 <a id="member-gfconfigpipelineartifactmanifest-methods-load_manifest"></a>
 

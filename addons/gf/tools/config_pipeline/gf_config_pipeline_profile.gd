@@ -60,6 +60,20 @@ const _BUILD_OPTION_KEYS: PackedStringArray = [
 ## @since 5.2.0
 @export var version: String = ""
 
+## 自动导表可读取的作者数据目录。声明所有原表、外置 Schema 和其他数据资源所在的 res:// 或 user:// 子目录。各项均须与生成目录互斥。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+@export var input_roots: PackedStringArray = []
+
+## 自动导表独占的输出目录。必须显式指定 res:// 或 user:// 子目录，作者输入和手写文件应放在目录外。纯构建无需指定。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+@export_dir var generated_root: String = ""
+
 ## 导出目标 URI。导出时必须位于 res:// 或 user://，通常以 .tres、.res 或 .json 结尾。
 ## [br]
 ## @api public
@@ -112,7 +126,7 @@ const _BUILD_OPTION_KEYS: PackedStringArray = [
 ## [br]
 ## @since 5.2.0
 ## [br]
-## @schema save_options: Dictionary，可包含 output_format、include_schema、include_indexes、indent、sort_keys、overwrite_existing、allow_parent_output_path、allow_gf_source_output、allow_unowned_overwrite 和 dry_run；parent opt-in 不能越过 resource URI 根。
+## @schema save_options: Dictionary，可包含 output_format、include_schema、include_indexes、indent、sort_keys、overwrite_existing、allow_parent_output_path、allowed_roots 和 dry_run；目标须在 generated_root 内，allowed_roots 只能缩小范围。
 @export var save_options: Dictionary = {}
 
 ## 传给 GFConfigAccessGenerator 的访问器生成选项。
@@ -121,7 +135,7 @@ const _BUILD_OPTION_KEYS: PackedStringArray = [
 ## [br]
 ## @since 5.2.0
 ## [br]
-## @schema access_options: Dictionary，可包含 method_name_style、constant_prefix、record_method_pattern、table_method_pattern、include_schema_comments、include_typed_records、typed_record_method_pattern、typed_record_class_suffix、overwrite_existing、allow_parent_output_path、allow_gf_source_output、allow_unowned_overwrite 和 dry_run；parent opt-in 不能越过 resource URI 根。
+## @schema access_options: Dictionary，可包含 method_name_style、constant_prefix、record_method_pattern、table_method_pattern、include_schema_comments、include_typed_records、typed_record_method_pattern、typed_record_class_suffix、overwrite_existing、allow_parent_output_path、allowed_roots 和 dry_run；目标须在 generated_root 内，allowed_roots 只能缩小范围。
 @export var access_options: Dictionary = {}
 
 ## 附加到生成数据库资源的元数据。
@@ -320,7 +334,7 @@ func make_build_options(overrides: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @param overrides: 本次导出的覆盖选项。
 ## [br]
-## @schema overrides: Dictionary，可包含 save_options；save_options 可包含 output_format、include_schema、include_indexes、indent、sort_keys、overwrite_existing、allow_parent_output_path、allow_gf_source_output、allow_unowned_overwrite 和 dry_run。
+## @schema overrides: Dictionary，可包含 save_options；save_options 可包含 output_format、include_schema、include_indexes、indent、sort_keys、overwrite_existing、allow_parent_output_path、allowed_roots 和 dry_run。
 ## [br]
 ## @return: 传给 GFConfigPipeline.save_database() 的选项。
 ## [br]
@@ -342,7 +356,7 @@ func make_save_options(overrides: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @param overrides: 本次访问器生成的覆盖选项。
 ## [br]
-## @schema overrides: Dictionary，可包含 access_options；access_options 可包含生成器选项、overwrite_existing、allow_parent_output_path、allow_gf_source_output、allow_unowned_overwrite 和 dry_run。
+## @schema overrides: Dictionary，可包含 access_options；access_options 可包含生成器选项、overwrite_existing、allow_parent_output_path、allowed_roots 和 dry_run。
 ## [br]
 ## @return: 传给 GFConfigAccessGenerator 的生成选项。
 ## [br]
@@ -479,12 +493,14 @@ func duplicate_profile() -> GFConfigPipelineProfile:
 ## [br]
 ## @return: Profile 摘要字典。
 ## [br]
-## @schema return: Dictionary，包含 profile_id、database_id、version、output_path、access_output_path、access_class_name、access_provider_accessor、source_count、sources、build_options、save_options、access_options 和 metadata。另含consumer_targets:Array[Dictionary]（各目标capture结果）、default_consumer_target:String。
+## @schema return: Dictionary，包含 profile_id、database_id、version、input_roots、generated_root、output_path、access_output_path、access_class_name、access_provider_accessor、source_count、sources、build_options、save_options、access_options 和 metadata。另含consumer_targets:Array[Dictionary]（各目标capture结果）、default_consumer_target:String。
 func describe() -> Dictionary:
 	return {
 		"profile_id": profile_id,
 		"database_id": database_id,
 		"version": version,
+		"input_roots": input_roots.duplicate(),
+		"generated_root": generated_root,
 		"output_path": output_path,
 		"access_output_path": access_output_path,
 		"access_class_name": access_class_name,

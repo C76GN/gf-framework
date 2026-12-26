@@ -880,7 +880,7 @@ func _show_new_dialog() -> void:
 	var output: LineEdit = _line(
 		form,
 		GFEditorText.text("config_pipeline.output_directory"),
-		"res://generated"
+		preload("res://addons/gf/kernel/core/gf_project_artifact_paths.gd").CONFIG_GENERATED_ROOT
 	)
 	add_child(dialog)
 	var _confirm_connection: int = dialog.confirmed.connect(
@@ -1043,6 +1043,8 @@ func _refresh_profile() -> void:
 		"profile_id",
 		"database_id",
 		"version",
+		"input_roots",
+		"generated_root",
 		"output_path",
 		"access_output_path",
 		"access_class_name",
@@ -1182,16 +1184,31 @@ func _bind_property(
 			var field: GFEditorValueField = GFEditorValueField.new()
 			field.name = property_name.to_pascal_case()
 			parent.add_child(field)
-			field.configure(
-				property_info,
-				resource.get(property_name)
-			)
+			var directories: bool = property_name == "input_roots"
+			var initial: Variant = resource.get(property_name)
+			if directories:
+				property_info = property_info.merged(
+					{ "type": TYPE_ARRAY },
+					true
+				)
+				var values: PackedStringArray = resource.get(property_name)
+				initial = Array(values)
+			field.configure(property_info, initial)
 			field.set_label(GFEditorText.text("config_pipeline.profile." + property_name))
 			var _connection: int = field.value_changed.connect(
 				func(value: Variant) -> void:
 					if not _accept_callback(field, generation):
 						return
-					resource.set(property_name, value)
+					if directories:
+						var roots: PackedStringArray = []
+						for item: Variant in GFVariantData.as_array(value):
+							if item is not String:
+								roots.clear()
+								break
+							var _added: bool = roots.append(GFVariantData.to_text(item))
+						resource.set(property_name, roots)
+					else:
+						resource.set(property_name, value)
 					_changed()
 			)
 			return

@@ -17,6 +17,10 @@ const _TEST_GF_CONFIG_PIPELINE_DIFF_UNIT: Array[StringName] = [&"StampedPipeline
 
 # --- Godot 生命周期方法 ---
 
+func before_each() -> void:
+	var _author_dir: Error = DirAccess.make_dir_recursive_absolute("user://gf-author")
+
+
 func after_each() -> void:
 	for path: String in _paths:
 		if FileAccess.file_exists(path):
@@ -235,7 +239,7 @@ func test_cli_target_and_inspect_match_projected_tables() -> void:
 		).size(),
 		1
 	)
-	assert_false(FileAccess.file_exists(path + ".output.tres"))
+	assert_false(FileAccess.file_exists("user://gf-output/" + path.get_file() + ".output.tres"))
 
 
 func test_session_revalidates_edited_rows_after_preview() -> void:
@@ -258,7 +262,7 @@ func test_session_revalidates_edited_rows_after_preview() -> void:
 	)
 	var blocked: Dictionary = session.run_operation("export", {})
 	assert_false(GFVariantData.get_option_bool(blocked, "success"))
-	assert_false(FileAccess.file_exists(path + ".output.tres"))
+	assert_false(FileAccess.file_exists("user://gf-output/" + path.get_file() + ".output.tres"))
 	_write(source, "id,name\n1,fixed\n")
 	assert_true(
 		GFVariantData.get_option_bool(
@@ -266,12 +270,12 @@ func test_session_revalidates_edited_rows_after_preview() -> void:
 			"success"
 		)
 	)
-	assert_true(FileAccess.file_exists(path + ".output.tres"))
+	assert_true(FileAccess.file_exists("user://gf-output/" + path.get_file() + ".output.tres"))
 
 
 func test_export_does_not_bypass_preview_credential() -> void:
 	var path: String = _profile_path("id,name\n1,old\n")
-	var manifest_path: String = path + ".manifest.json"
+	var manifest_path: String = "user://gf-output/" + path.get_file() + ".manifest.json"
 	var _tracked: bool = _paths.append(manifest_path)
 	var runner: GFConfigPipelineRunner = GFConfigPipelineRunner.new()
 	var options: Dictionary = { "write_manifest": true, "manifest_path": manifest_path }
@@ -435,7 +439,7 @@ func test_default_json_tracks_the_last_schema_default() -> void:
 		target.visible_fields = {
 			"items": ["id", "values"],
 		}
-		target.output_path = source.source_path + ".json"
+		target.output_path = "user://gf-output/" + source.source_path.get_file() + ".json"
 		target.output_format = &"json"
 		profile.consumer_targets = [target]
 		profile.default_consumer_target = target.target_id
@@ -895,8 +899,8 @@ func test_background_export_reads_saved_external_target_while_old_instance_is_he
 	var path: String = _profile_path("id,name\n1,current\n", true)
 	var profile: GFConfigPipelineProfile = _load_saved_profile(path)
 	var target_path: String = path + ".target.tres"
-	var old_output: String = path + ".old.json"
-	var fresh_output: String = path + ".fresh.json"
+	var old_output: String = "user://gf-output/" + path.get_file() + ".old.json"
+	var fresh_output: String = "user://gf-output/" + path.get_file() + ".fresh.json"
 	_paths.append_array(
 		[
 			target_path,
@@ -969,15 +973,17 @@ func test_native_resource_with_unencodable_stored_state_cannot_issue_input_crede
 
 func _input_profile() -> GFConfigPipelineProfile:
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.input_roots = ["user://gf-author"]
+	profile.generated_root = "user://gf-output"
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 	source.table_name = &"items"
 	source.source_path = (
-		"user://gf_input_capture_%d_%d.csv"
+		"user://gf-author/gf_input_capture_%d_%d.csv"
 		% [Time.get_ticks_usec(), _paths.size()]
 	)
 	source.schema = _schema(&"items")
 	profile.sources = [source]
-	profile.output_path = source.source_path + ".output.tres"
+	profile.output_path = "user://gf-output/" + source.source_path.get_file() + ".output.tres"
 	_paths.append_array([source.source_path, profile.output_path])
 	_write(source.source_path, "id,name\n1,item\n")
 	return profile
@@ -1046,17 +1052,19 @@ func _profile_path(
 	profile: GFConfigPipelineProfile = null
 ) -> String:
 	var path: String = (
-		"user://gf_diff_%d_%d.tres"
+		"user://gf-author/gf_diff_%d_%d.tres"
 		% [Time.get_ticks_usec(), _paths.size()]
 	)
 	if profile == null:
 		profile = GFConfigPipelineProfile.new()
+	profile.input_roots = ["user://gf-author"]
+	profile.generated_root = "user://gf-output"
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 	source.table_name = &"items"
 	source.source_path = path + ".csv"
 	source.schema = _schema(&"items")
 	profile.sources = [source]
-	profile.output_path = path + ".output.tres"
+	profile.output_path = "user://gf-output/" + path.get_file() + ".output.tres"
 	if with_target:
 		var target: GFConfigPipelineConsumerTarget = GFConfigPipelineConsumerTarget.new()
 		target.target_id = &"client"
@@ -1143,7 +1151,7 @@ class TrackedPipeline extends StampedPipeline:
 func test_export_checks_actual_pipeline_before_reusing_database() -> void:
 	var path: String = _profile_path("id,name\n1,first\n", true)
 	var profile: GFConfigPipelineProfile = _load_saved_profile(path)
-	var manifest: String = path + ".manifest.json"
+	var manifest: String = "user://gf-output/" + path.get_file() + ".manifest.json"
 	var _added: bool = _paths.append(manifest)
 	var options: Dictionary = {
 		"targets": ["client"],
@@ -1208,11 +1216,11 @@ func test_generator_can_declare_anonymous_or_fixed_symbols_per_output() -> void:
 	var path: String = _profile_path("id,name\n1,first\n", true)
 	var profile: GFConfigPipelineProfile = _load_saved_profile(path)
 	var client: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
-	client.access_output_path = path + ".gd"
+	client.access_output_path = "user://gf-output/" + path.get_file() + ".gd"
 	var server: GFConfigPipelineConsumerTarget = client.duplicate_target()
 	server.target_id = &"server"
-	server.access_output_path = path + ".server.gd"
-	server.output_path = path + ".server.tres"
+	server.access_output_path = "user://gf-output/" + path.get_file() + ".server.gd"
+	server.output_path = "user://gf-output/" + path.get_file() + ".server.tres"
 	profile.consumer_targets.append(server)
 	_paths.append_array(
 		[
@@ -1310,7 +1318,7 @@ func test_worker_reports_effective_preview_for_single_and_grouped_exports() -> v
 		elif mode == "mixed":
 			var server: GFConfigPipelineConsumerTarget = client.duplicate_target()
 			server.target_id = &"server"
-			server.output_path = path + ".server.tres"
+			server.output_path = "user://gf-output/" + path.get_file() + ".server.tres"
 			profile.consumer_targets.append(server)
 			_paths.append_array([server.output_path, server.output_path + ".manifest.json"])
 		options["write_manifest"] = mode != "inactive_manifest"
@@ -1374,7 +1382,7 @@ func test_background_staging_keeps_destination_constraints_on_installed_artifact
 	var path: String = _profile_path("id,name\n1,old\n", true)
 	var profile: GFConfigPipelineProfile = _load_saved_profile(path)
 	var client: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
-	var folder: String = path + ".generated"
+	var folder: String = "user://gf-output/" + path.get_file() + ".generated"
 	client.output_path = folder.path_join("items.json")
 	client.output_format = &"json"
 	client.visible_fields = {
@@ -1459,7 +1467,7 @@ func test_background_staging_keeps_destination_constraints_on_installed_artifact
 		var job: Job = Job.new()
 		assert_true(job.start(session.make_arguments("export", options)))
 		var deadline: int = Time.get_ticks_msec() + 30000
-		while not FileAccess.file_exists(job.directory.path_join("result.json")) and Time.get_ticks_msec() < deadline:
+		while OS.is_process_running(job.pid) and Time.get_ticks_msec() < deadline:
 			await get_tree().process_frame
 		assert_true(FileAccess.file_exists(job.directory.path_join("result.json")))
 		if mode == "changed_before_install":
@@ -1495,11 +1503,21 @@ func test_background_staging_keeps_destination_constraints_on_installed_artifact
 					error
 				)
 				var log_text: String = FileAccess.get_file_as_string(job.directory.path_join("worker.log"))
-				var diagnostic: String = "generated_artifact_report.read_baseline_changed" if mode == "wrong_baseline" else "generated_artifact_report.output_path_invalid"
-				assert_true(
-					log_text.contains(diagnostic),
-					mode
-				)
+				if mode == "wrong_root":
+					assert_true(
+						log_text.contains("config_pipeline.outside_allowed_roots"),
+						log_text
+					)
+					assert_true(
+						log_text.contains(client.output_path),
+						log_text
+					)
+					assert_false(log_text.contains("generated_artifact_report.output_path_invalid"))
+				else:
+					assert_true(
+						log_text.contains("generated_artifact_report.read_baseline_changed"),
+						mode
+					)
 			for output: String in [client.access_output_path, manifest]:
 				var original: String = old[output]
 				assert_eq(
@@ -1529,7 +1547,7 @@ func test_destroyed_workbenches_reclaim_staging_without_late_delivery() -> void:
 	var path: String = _profile_path(csv, true)
 	var profile: GFConfigPipelineProfile = _load_saved_profile(path)
 	var target: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
-	target.output_path = path + ".json"
+	target.output_path = "user://gf-output/" + path.get_file() + ".json"
 	target.output_format = &"json"
 	var manifest: String = target.output_path + ".manifest.json"
 	_paths.append_array([target.output_path, manifest])
@@ -1641,7 +1659,7 @@ func test_destroyed_workbench_leaves_live_writer_staging_until_exit() -> void:
 		profile
 	)
 	var client: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
-	client.access_output_path = path + ".gd"
+	client.access_output_path = "user://gf-output/" + path.get_file() + ".gd"
 	client.access_class_name = "WaitForStagingWriter"
 	var template: String = profile.sources[0].source_path + ".template"
 	var gate: String = template + ".wait"
@@ -1682,6 +1700,14 @@ func test_destroyed_workbench_leaves_live_writer_staging_until_exit() -> void:
 	while not FileAccess.file_exists(entered) and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
 	assert_true(FileAccess.file_exists(entered))
+	# 结果路径提前可见不代表生产者已经放弃写入权。
+	var terminal: String = directory.path_join("result.json")
+	_write(terminal, "{}")
+	assert_true(job.poll().is_empty())
+	assert_eq(
+		DirAccess.remove_absolute(terminal),
+		OK
+	)
 	var weak_job: WeakRef = weakref(job)
 	job = null
 	dock.free()
@@ -1719,8 +1745,8 @@ func test_worker_artifacts_describe_only_final_delivery_for_both_selectors() -> 
 		var profile: GFConfigPipelineProfile = _load_saved_profile(path)
 		var client: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
 		client.output_format = &"json"
-		client.output_path = path + ".json"
-		client.access_output_path = path + ".gd"
+		client.output_path = "user://gf-output/" + path.get_file() + ".json"
+		client.access_output_path = "user://gf-output/" + path.get_file() + ".gd"
 		client.access_class_name = "DeliveryItems"
 		var paths: Dictionary = {
 			"save_result": client.output_path,
@@ -1750,10 +1776,10 @@ func test_worker_artifacts_describe_only_final_delivery_for_both_selectors() -> 
 			var job: Job = Job.new()
 			assert_true(job.start(session.make_arguments("export", options)))
 			var deadline: int = Time.get_ticks_msec() + 30000
-			while not FileAccess.file_exists(job.directory.path_join("result.json")):
+			while OS.is_process_running(job.pid):
 				if Time.get_ticks_msec() >= deadline:
 					job.cancel()
-					fail_test("Missing worker result")
+					fail_test("Worker did not exit")
 					return
 				await get_tree().process_frame
 			if mode == "reject":

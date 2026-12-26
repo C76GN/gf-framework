@@ -38,20 +38,23 @@ func _initialize() -> void:
 		return
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 	source.table_name = &"items"
-	source.source_path = "user://drift.csv"
+	var _author_dir: Error = DirAccess.make_dir_recursive_absolute("user://author")
+	source.source_path = "user://author/drift.csv"
 	var csv: FileAccess = FileAccess.open(source.source_path, FileAccess.WRITE)
 	if csv == null or not csv.store_string("id,name\n1,Potion\n"):
 		quit(1)
 		return
 	csv.close()
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.input_roots = ["user://author"]
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"commit_drift"
 	profile.database_id = &"main"
 	profile.sources = [source]
 	var reader: DriftReader = DriftReader.new()
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(reader)
 	var digest: String = FileAccess.get_sha256(HELPER)
-	profile.output_path = "user://control.tres"
+	profile.output_path = "user://gf-output/control.tres"
 	var control: Dictionary = pipeline.export_profile(profile)
 	if (
 		digest.is_empty()
@@ -62,7 +65,7 @@ func _initialize() -> void:
 		quit(1)
 		return
 
-	profile.output_path = "user://drift.tres"
+	profile.output_path = "user://gf-output/drift.tres"
 	reader.change_helper = true
 	var result: Dictionary = pipeline.export_profile(profile)
 	var error: String = GFVariantData.get_option_string(result, "error")
