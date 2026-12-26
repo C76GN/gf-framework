@@ -1158,9 +1158,9 @@
     "source": "只支持 res:// 或 uid:// 资源路径: %s"
   },
   "editor.resource_path_editor_property.type_unverified": {
-    "en": "Load the resource to verify its type: %s",
-    "zh_CN": "加载前无法确认资源类型: %s",
-    "source": "加载前无法确认资源类型: %s"
+    "en": "Resource type unverified: %s",
+    "zh_CN": "资源类型待核实: %s",
+    "source": "资源类型待核实: %s"
   },
   "editor.resource_path_editor_property.resource_missing_or_type_mismatch": {
     "en": "Resource missing or type mismatch: %s",

@@ -328,9 +328,6 @@ func _ready() -> void:
 func _input(event: InputEvent) -> void:
 	if Engine.is_editor_hint():
 		return
-	if not is_visible_in_tree():
-		release()
-		return
 
 	if _route_pointer_echo(
 		event,

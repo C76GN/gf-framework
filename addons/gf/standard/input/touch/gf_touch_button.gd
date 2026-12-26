@@ -164,9 +164,6 @@ var _active_joy_button: JoyButton = JOY_BUTTON_A
 func _input(event: InputEvent) -> void:
 	if Engine.is_editor_hint():
 		return
-	if not is_visible_in_tree():
-		release()
-		return
 	var accepts_mouse: bool = accept_mouse_input or _mouse != null
 	if _route_pointer_echo(
 		event,

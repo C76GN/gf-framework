@@ -369,6 +369,93 @@ func test_touch_button_and_joystick_consume_emulated_pair_over_mouse_canvas() ->
 	Input.emulate_mouse_from_touch = old_mouse
 
 
+func test_consumed_emulated_press_survives_synchronous_release_and_hide() -> void:
+	var old_mouse: bool = Input.is_emulating_mouse_from_touch()
+	var old_touch: bool = Input.is_emulating_touch_from_mouse()
+	Input.emulate_mouse_from_touch = true
+	Input.emulate_touch_from_mouse = true
+	for mouse: bool in [true, false]:
+		for hide_on_press: bool in [true, false]:
+			await _exercise_button_callback(mouse, hide_on_press)
+	Input.emulate_touch_from_mouse = old_touch
+	Input.emulate_mouse_from_touch = old_mouse
+
+
+func _exercise_button_callback(mouse: bool, hide_on_press: bool) -> void:
+	var canvas: GFSpatialCanvas2D = GFSpatialCanvas2D.new()
+	canvas.size = Vector2(300, 300)
+	add_child(canvas)
+	var policy: GFSpatialCanvasInputPolicy = canvas.get_input_policy()
+	policy.touch_enabled = false
+	assert_true(canvas.set_input_policy(policy))
+	assert_gt(
+		canvas.begin_placement(
+			&"tower",
+			Rect2(
+				0,
+				0,
+				2,
+				2
+			)
+		),
+		0
+	)
+	var button: GFTouchButton = GFTouchButton.new()
+	button.position = Vector2(100, 100)
+	add_child(button)
+	var events: Array[String] = []
+	var _press: int = button.button_pressed.connect(
+		func() -> void:
+			events.append("press")
+			if hide_on_press:
+				button.hide()
+			else:
+				button.release()
+	)
+	var _release: int = button.button_released.connect(
+		func() -> void:
+			events.append("release")
+	)
+	var _commit: int = canvas.placement_committed.connect(
+		func(_report: Dictionary) -> void:
+			events.append("commit")
+	)
+	var _history: int = canvas.history_operation_requested.connect(
+		func(_operation: Dictionary) -> void:
+			events.append("history")
+	)
+	for pressed: bool in [true, false]:
+		if mouse:
+			await _dispatch_pointer(_make_mouse_button_event(pressed, button.position))
+		else:
+			await _dispatch_pointer(
+				_make_touch_event(
+					0,
+					pressed,
+					button.position
+				)
+			)
+	assert_eq(
+		events,
+		["press", "release"]
+	)
+	assert_false(button.is_pressed())
+	var point: Vector2 = button.position if hide_on_press else Vector2(240, 100)
+	for pressed: bool in [true, false]:
+		await _dispatch_pointer(_make_mouse_button_event(pressed, point))
+	assert_eq(
+		events,
+		[
+			"press",
+			"release",
+			"history",
+			"commit",
+		]
+	)
+	button.free()
+	canvas.free()
+
+
 func test_unpaired_touch_emulation_releases_the_candidate_mouse_source() -> void:
 	var button: GFTouchButton = GFTouchButton.new()
 	add_child_autofree(button)

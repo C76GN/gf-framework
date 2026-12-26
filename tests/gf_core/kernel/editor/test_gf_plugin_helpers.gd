@@ -3157,6 +3157,102 @@ func test_resource_path_checks_are_scoped_to_address_type_and_exact_file_content
 	_remove_path_if_exists(other)
 
 
+func test_resource_path_verification_tracks_external_scripts_and_unnamed_bases_without_reloading() -> void:
+	for change_parent: bool in [false, true]:
+		var path: String = "res://ai_analysis/path-script-%d.tres" % Time.get_ticks_usec()
+		var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+		var leaf: String = path + ".gd"
+		var parent: String = path + "-base.gd"
+		_write_text_file(parent, "extends GFNetworkContract\n")
+		_write_text_file(
+			leaf,
+			'extends "%s"\n' % parent
+		)
+		var source: Resource = Resource.new()
+		source.set_script(ResourceLoader.load(leaf))
+		assert_eq(
+			ResourceSaver.save(source, path),
+			OK
+		)
+		var id: int = ResourceUID.create_id()
+		assert_eq(
+			ResourceSaver.set_uid(path, id),
+			OK
+		)
+		if not ResourceUID.has_id(id):
+			ResourceUID.add_id(id, path)
+		var held: Resource = ResourceLoader.load(path)
+		assert_true(held is GFNetworkContract)
+		var attached: Script = held.get_script()
+		var changed: Script = attached.get_base_script() if change_parent else attached
+		var previous: String = changed.source_code
+		var uid: String = ResourceUID.id_to_text(id)
+		var addresses: PackedStringArray = [path, uid]
+		var entries: Dictionary[String, Dictionary] = {}
+		for address: String in addresses:
+			var entry: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+				address,
+				"GFNetworkContract",
+				address == uid
+			)
+			assert_eq(
+				str(entry.state),
+				"ok"
+			)
+			entries[address] = entry
+		_write_text_file(changed.resource_path, "extends Resource\n")
+		await get_tree().process_frame
+		var rows: Array[Dictionary] = GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY._collect_statuses(
+			addresses,
+			"GFNetworkContract",
+			entries
+		)
+		assert_eq(
+			GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY._summarize(rows),
+			{ "invalid_count": 0, "unverified_count": 2 }
+		)
+		for address: String in addresses:
+			var retry: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+				address,
+				"GFNetworkContract",
+				address == uid
+			)
+			assert_eq(
+				str(retry.state),
+				"unverified_type"
+			)
+			assert_false(GFVariantData.get_option_bool(retry, "valid"))
+			assert_null(GF_RESOURCE_PATH_EDITOR_PROPERTY.load_resource_from_path(address, "GFNetworkContract"))
+		var retained: Script = held.get_script()
+		assert_same(retained, attached)
+		assert_eq(changed.source_code, previous)
+		assert_true(held is GFNetworkContract)
+		# 模拟用户重载临时脚本。只有这一步可改变持有者的脚本类型。
+		changed.source_code = FileAccess.get_file_as_string(changed.resource_path)
+		assert_eq(
+			changed.reload(true),
+			OK
+		)
+		for address: String in addresses:
+			var fresh: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+				address,
+				"GFNetworkContract",
+				address == uid
+			)
+			assert_eq(
+				str(fresh.state),
+				"missing_or_type_mismatch"
+			)
+		ResourceUID.remove_id(id)
+		for file: String in [
+			path,
+			leaf,
+			parent,
+		]:
+			_remove_path_if_exists(file)
+			_remove_path_if_exists(file + ".uid")
+
+
 func test_resource_paths_defer_script_type_checks_until_explicit_verification() -> void:
 	var path: String = "res://ai_analysis/path-type-%d.tres" % Time.get_ticks_usec()
 	var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())

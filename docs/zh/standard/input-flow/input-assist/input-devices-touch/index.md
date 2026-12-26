@@ -18,7 +18,9 @@
 
 按钮和摇杆会在命中区域内消费同一操作的模拟副本，防止底层画布再次处理按下。若控件只接收触摸，鼠标模拟的触摸已被接纳后，紧随其后、位置相同的原始鼠标按下也归本次操作。独立鼠标输入及未命中的操作仍可传给其他组件。控件不修改项目的全局模拟设置。
 
-项目自定义触屏控件可继承 `GFTouchControl2D`。在分派具体事件前调用 `_route_pointer_echo(event, accepts_mouse, hit)`，返回 `true` 时结束当前处理。`hit` 接收视口坐标，应复用控件的按下命中条件，包括是否处于可用状态。首次按下将完整事件传给 `_try_capture_touch(event)`。移动、释放和取消都先用 `_touch_matches(event)` 校验设备与触点，再更新输出。`_release_touch_capture(event)` 只释放匹配的捕获。控件失焦、隐藏或禁用时，子类在 `release()` 中清理输出并调用无参的 `_release_touch_capture()`。用 `get_active_touch_device()` 和 `get_active_touch_index()` 一起查询来源，先用 `is_touch_active()` 确认捕获有效。
+按下信号的回调中可以立即调用 `release()` 或 `hide()`。控件立即归还业务动作，同时继续消费本次按下已对应的事件副本。隐藏时不会对新按下做命中判断。下一次独立点击可以到达底层控件。
+
+项目自定义触屏控件可继承 `GFTouchControl2D`。在可见性判断和具体事件分派前调用 `_route_pointer_echo(event, accepts_mouse, hit)`，返回 `true` 时结束当前处理。`hit` 接收视口坐标，应复用控件的按下命中条件，包括是否处于可用状态。首次按下将完整事件传给 `_try_capture_touch(event)`。移动、释放和取消都先用 `_touch_matches(event)` 校验设备与触点，再更新输出。`_release_touch_capture(event)` 只释放匹配的捕获。控件失焦、隐藏或禁用时，子类在 `release()` 中清理输出并调用无参的 `_release_touch_capture()`。用 `get_active_touch_device()` 和 `get_active_touch_index()` 一起查询来源，先用 `is_touch_active()` 确认捕获有效。
 
 从旧版迁移时，将按编号调用的 `_try_capture_touch_index(index)` 改为传入按下事件，匹配和释放也传入完整触摸或拖动事件。不同设备可以复用相同触点编号。坐标转换继续使用 `_screen_to_global_position()`，消费事件后调用 `_mark_input_as_handled()`。
 

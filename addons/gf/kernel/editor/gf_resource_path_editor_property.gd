@@ -409,6 +409,7 @@ static func get_resource_path_status(
 		and expected == _get_string_option(submitted, "base_type")
 		and resolved == _get_string_option(submitted, "resolved_path")
 		and FileAccess.get_sha256(resolved.get_slice("::", 0)) == digest
+		and _script_sources_match(submitted.get("script_sha256"))
 	):
 		return submitted
 	return current
@@ -426,7 +427,7 @@ static func get_resource_path_status(
 ## [br]
 ## @return 显式检查后的路径与诊断，不保留资源强引用。
 ## [br]
-## @schema return: 路径状态字典，需跨帧复核时另含 base_type 和 source_sha256。
+## @schema return: 路径状态字典，需跨帧复核时另含 base_type、source_sha256 和 script_sha256（继承链的外部脚本路径到源码摘要）。
 static func validate_submission(
 	path: String,
 	base_type: String,
@@ -438,21 +439,29 @@ static func validate_submission(
 	if state != _STATUS_OK and state != STATUS_UNVERIFIED:
 		return status
 	var resolved: String = _get_string_option(status, "resolved_path")
-	var resource: Resource = _load_matching_resource(
+	# 只绕开主资源缓存。递归加载可能替换其他编辑对象持有的脚本。
+	var resource: Resource = ResourceLoader.load(
 		resolved,
-		expected,
+		_get_loader_hint(expected),
 		ResourceLoader.CACHE_MODE_IGNORE
 	)
-	var address: String = _get_string_option(status, "path") if resource == null else get_stable_resource_path(resource, prefer_uid)
+	var scripts: Dictionary[String, String] = {}
+	var loaded_state: String = _loaded_type_state(
+		resource,
+		expected,
+		scripts
+	)
+	var address: String = get_stable_resource_path(resource, prefer_uid) if loaded_state == _STATUS_OK else _get_string_option(status, "path")
 	var result: Dictionary = _type_status(
 		address,
 		resolved,
-		_STATUS_MISSING_OR_TYPE_MISMATCH if resource == null else _STATUS_OK
+		loaded_state
 	)
 	# 仅在静态检查不能重现加载结论时复核文件摘要，避免每次刷新都读取整份原生资源。
-	if state != _get_string_option(result, "state"):
+	if state != loaded_state and loaded_state != STATUS_UNVERIFIED:
 		result["base_type"] = expected
 		result["source_sha256"] = FileAccess.get_sha256(resolved.get_slice("::", 0))
+		result["script_sha256"] = scripts
 	return result
 
 
@@ -473,10 +482,16 @@ static func load_resource_from_path(path: String, base_type: String = DEFAULT_BA
 	var state: String = _get_string_option(status, "state")
 	if state != _STATUS_OK and state != STATUS_UNVERIFIED:
 		return null
-	return _load_matching_resource(
+	var resource: Resource = ResourceLoader.load(
 		_get_string_option(status, "resolved_path"),
-		normalized_base_type
+		_get_loader_hint(normalized_base_type)
 	)
+	var scripts: Dictionary[String, String] = {}
+	return resource if _loaded_type_state(
+		resource,
+		normalized_base_type,
+		scripts
+	) == _STATUS_OK else null
 
 
 ## 静态刷新和显式提交都基于当前磁盘来源。旧缓存可能属于同一路径下已被替换的文件。
@@ -545,7 +560,7 @@ static func _type_status(
 			state,
 			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
 				"editor.resource_path_editor_property.type_unverified",
-				"加载前无法确认资源类型: %s",
+				"资源类型待核实: %s",
 				[normalized_path]
 			)
 		)
@@ -582,22 +597,6 @@ static func _get_loader_hint(base_type: String) -> String:
 	return "" if native_type == DEFAULT_BASE_TYPE else native_type
 
 
-## 显式加载时按真实脚本继承关系核验。
-## [br]
-## @api private
-static func _load_matching_resource(
-	resolved_path: String,
-	normalized_base_type: String,
-	cache_mode: ResourceLoader.CacheMode = ResourceLoader.CACHE_MODE_REUSE
-) -> Resource:
-	var resource: Resource = ResourceLoader.load(
-		resolved_path,
-		_get_loader_hint(normalized_base_type),
-		cache_mode
-	)
-	return resource if _matches_resource(resource, normalized_base_type) else null
-
-
 # --- 私有/辅助方法 ---
 
 ## 文件头的父类关系无法证明实际对象具有更具体的类型。
@@ -623,23 +622,49 @@ static func _resource_type_state(path: String, base_type: String) -> String:
 	return STATUS_UNVERIFIED if ClassDB.is_parent_class(expected, actual) else _STATUS_MISSING_OR_TYPE_MISMATCH
 
 
-## 复核加载器返回的实例。脚本类允许通过未注册全局名称的中间脚本继承。
+## 仅记录决定类型的脚本链。没有 class_name 的中间脚本也能改变继承关系。
 ## [br]
 ## @api private
-static func _matches_resource(resource: Resource, base_type: String) -> bool:
+static func _loaded_type_state(
+	resource: Resource,
+	base_type: String,
+	scripts: Dictionary[String, String]
+) -> String:
 	if resource == null:
-		return false
+		return _STATUS_MISSING_OR_TYPE_MISMATCH
 	if ClassDB.class_exists(base_type):
-		return resource.is_class(base_type)
+		return _STATUS_OK if resource.is_class(base_type) else _STATUS_MISSING_OR_TYPE_MISMATCH
 	var attached: Variant = resource.get_script()
 	if not attached is Script:
-		return false
+		return _STATUS_MISSING_OR_TYPE_MISMATCH
+	var state: String = _STATUS_MISSING_OR_TYPE_MISMATCH
 	var script: Script = attached
-	while script != null:
-		if script.get_global_name() == StringName(base_type):
-			return true
-		script = script.get_base_script()
-	return false
+	for current: Script in GFScriptTypeInspector.get_inheritance_chain(script):
+		if current.is_built_in():
+			# 只有主资源中的内嵌脚本才能由主文件摘要覆盖。
+			if current.resource_path.get_slice("::", 0) != resource.resource_path.get_slice("::", 0):
+				return STATUS_UNVERIFIED
+		elif current.has_source_code():
+			scripts[current.resource_path] = current.source_code.sha256_text()
+		else:
+			return STATUS_UNVERIFIED
+		if current.get_global_name() == StringName(base_type):
+			state = _STATUS_OK
+	return state if _script_sources_match(scripts) else STATUS_UNVERIFIED
+
+
+## 脚本源码与磁盘内容都按文本核验，允许加载器去除文件开头的 UTF-8 BOM。
+## [br]
+## @api private
+static func _script_sources_match(value: Variant) -> bool:
+	if not value is Dictionary[String, String]:
+		return false
+	var scripts: Dictionary[String, String] = value
+	for path: String in scripts:
+		var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+		if file == null or file.get_as_text().sha256_text() != scripts[path]:
+			return false
+	return true
 
 
 ## 修剪基础类型首尾空白；结果为空时回退到默认 Resource 类型。

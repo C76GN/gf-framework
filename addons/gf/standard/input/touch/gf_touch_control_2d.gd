@@ -51,12 +51,11 @@ func _notification(what: int) -> void:
 		what == Node.NOTIFICATION_DISABLED
 		or what == NOTIFICATION_APPLICATION_FOCUS_OUT
 		or what == NOTIFICATION_APPLICATION_PAUSED
-		or (
-			what == CanvasItem.NOTIFICATION_VISIBILITY_CHANGED
-			and not is_visible_in_tree()
-		)
 	):
 		_echo.reset()
+		release()
+	elif what == CanvasItem.NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree():
+		# 隐藏可结束业务动作，不能撤销本次输入先前作出的消费决定。
 		release()
 
 
@@ -127,12 +126,17 @@ func get_active_touch_device() -> int:
 ## [br]
 ## @param hit: 接收屏幕坐标并判断当前能否开始交互的回调。
 ## [br]
-## @return 是模拟副本时返回 true，调用方不应再派发业务操作。
+## @return 当前事件属于已处理的副本或控件已隐藏时返回 true，调用方应结束处理。
 func _route_pointer_echo(
 	event: InputEvent,
 	accepts_mouse: bool,
 	hit: Callable
 ) -> bool:
+	if not is_visible_in_tree():
+		# 已消费的副本继续接收与之配对的原始事件，隐藏期间不做新的命中。
+		if _echo.claims(event):
+			_mark_input_as_handled()
+		return true
 	if _touch_matches(event):
 		_echo.clear_pending()
 		return false
@@ -188,7 +192,6 @@ func _release_touch_capture(event: InputEvent = null) -> bool:
 		return false
 	if event != null and not _touch_matches(event):
 		return false
-	_echo.clear_pending()
 	_touch_capture = null
 	return true
 

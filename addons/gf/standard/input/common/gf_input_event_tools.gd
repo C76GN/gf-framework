@@ -523,10 +523,42 @@ class EchoCapture extends RefCounted:
 			_position = touch.position
 
 
+	## 仅鼠标策略接纳模拟按下后，将配对的原始触点交给该鼠标捕获。
+	## [br]
+	## @api framework_internal
+	func take_touch_source(event: InputEvent, screen: InputEvent) -> _TOUCH:
+		if not _expect_touch or not event is InputEventScreenTouch:
+			return null
+		var touch: InputEventScreenTouch = event
+		if (
+			touch.device == InputEvent.DEVICE_ID_EMULATION
+			or not touch.pressed
+			or touch.long_press
+			or touch.index < 0
+			or touch.position != _position
+		):
+			return null
+		clear_pending()
+		return _TOUCH.new(
+			touch,
+			screen as InputEventScreenTouch
+		)
+
+
 	func claims(event: InputEvent, hit: Callable = Callable()) -> bool:
-		# 只与紧邻的原始事件配对，流中断、抬起或其他输入均使本次候选失效。
+		# 信号回调可以同步发出手柄或动作事件，配对只考察相邻的指针事件。
+		if (
+			not event is InputEventMouse
+			and not event is InputEventScreenTouch
+			and not event is InputEventScreenDrag
+		):
+			return false
+		# 回调取消了模拟鼠标的业务捕获时，仍要消费与该按下配对的原始触点。
+		var source: _TOUCH = take_touch_source(event, null)
+		if source != null:
+			_touch = source
+			return true
 		var expect_mouse: bool = _expect_mouse and event.device != InputEvent.DEVICE_ID_EMULATION
-		var expect_touch: bool = _expect_touch and event.device != InputEvent.DEVICE_ID_EMULATION
 		clear_pending()
 		if event is InputEventMouseButton:
 			var button: InputEventMouseButton = event
@@ -550,10 +582,9 @@ class EchoCapture extends RefCounted:
 		elif event is InputEventScreenTouch:
 			var touch: InputEventScreenTouch = event
 			if touch.pressed and not touch.long_press:
-				var paired: bool = expect_touch and touch.position == _position
 				if _touch != null and _touch.owns(event):
 					_touch = null
-				if paired or _hits(hit, touch.position):
+				if _hits(hit, touch.position):
 					_touch = _TOUCH.new(touch)
 					return true
 				return false

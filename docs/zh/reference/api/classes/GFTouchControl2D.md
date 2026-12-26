@@ -107,7 +107,7 @@ func _route_pointer_echo( event: InputEvent, accepts_mouse: bool, hit: Callable 
 | `accepts_mouse` | 本次交互是否直接接受鼠标。 |
 | `hit` | 接收屏幕坐标并判断当前能否开始交互的回调。 |
 
-返回：是模拟副本时返回 true，调用方不应再派发业务操作。
+返回：当前事件属于已处理的副本或控件已隐藏时返回 true，调用方应结束处理。
 
 <a id="member-gftouchcontrol2d-methods-_try_capture_touch"></a>
 
