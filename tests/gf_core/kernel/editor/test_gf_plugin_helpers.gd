@@ -3204,7 +3204,7 @@ func test_resource_path_distinguishes_missing_script_from_unscripted_resources()
 			),
 			OK
 		)
-		assert_null(partial.get_script())
+		assert_true(partial.get_script() == null)
 		var unverified: String = GF_RESOURCE_PATH_EDITOR_PROPERTY._loaded_type_state(
 			partial,
 			kind,
@@ -3221,7 +3221,7 @@ func test_resource_path_distinguishes_missing_script_from_unscripted_resources()
 			str(repaired.state),
 			"ok"
 		)
-		assert_null(partial.get_script())
+		assert_true(partial.get_script() == null)
 		_remove_path_if_exists(path)
 
 
