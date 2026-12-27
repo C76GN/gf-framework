@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "2cab5e518ef54efb98735cca4c3db713160aed8982cb63e2e111feffa64a48a8",
+  "source_digest": "54fbd4ad0fff06d15c76cfb4ceb01bfdce79569b15e4f03af03701d5bff5a3b6",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -63191,8 +63191,8 @@
         {
           "kind": "func",
           "name": "handle_input_event",
-          "signature": "func handle_input_event(event: InputEvent) -> bool",
-          "summary": "处理一个输入事件。追踪开关决定新按下，已捕获的设备继续接收移动和结束事件。",
+          "signature": "func handle_input_event(event: InputEvent, emulated_only: bool = false) -> bool",
+          "summary": "按原始设备追踪完整输入流，已捕获的设备继续接收移动和结束事件。即使通过模拟方式接纳，也保留原始指针身份和事件。",
           "visibility": "public"
         },
         {
@@ -63364,8 +63364,8 @@
         {
           "kind": "func",
           "name": "handle_input_event",
-          "signature": "func handle_input_event(event: InputEvent) -> bool",
-          "summary": "处理一个输入事件。追踪开关决定新按下，已捕获的设备继续接收移动和结束事件。",
+          "signature": "func handle_input_event(event: InputEvent, emulated_only: bool = false) -> bool",
+          "summary": "按原始设备追踪完整输入流，已捕获的设备继续接收移动和结束事件。即使通过模拟方式接纳，也保留原始指针身份和事件。",
           "visibility": "public"
         },
         {
@@ -88068,14 +88068,14 @@
         {
           "kind": "func",
           "name": "handle_input_event",
-          "signature": "func handle_input_event(event: InputEvent) -> InputDisposition",
+          "signature": "func handle_input_event(event: InputEvent, emulated_only: bool = false) -> InputDisposition",
           "summary": "处理一个项目转发的输入事件。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "handle_screen_input_event",
-          "signature": "func handle_screen_input_event(event: InputEvent) -> InputDisposition",
+          "signature": "func handle_screen_input_event(event: InputEvent, emulated_only: bool = false) -> InputDisposition",
           "summary": "处理一个使用 Viewport 屏幕坐标的输入事件。",
           "visibility": "public"
         },
@@ -98396,6 +98396,13 @@
       "members": [
         {
           "kind": "func",
+          "name": "handle_pointer_input",
+          "signature": "func handle_pointer_input(event: InputEvent, emulated_only: bool = false) -> void",
+          "summary": "将视口输入分派到触控控件。自动分派时无需手动调用。只转发模拟事件时须禁用重复分派。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "release",
           "signature": "func release() -> void",
           "summary": "手动释放触屏控件。",
@@ -98424,9 +98431,16 @@
         },
         {
           "kind": "func",
-          "name": "_route_pointer_echo",
-          "signature": "func _route_pointer_echo( event: InputEvent, accepts_mouse: bool, hit: Callable ) -> bool",
-          "summary": "在业务处理前拦截本控件已接纳来源的模拟副本。命中后按当前捕获继续消费副本。",
+          "name": "_accepts_mouse_input",
+          "signature": "func _accepts_mouse_input() -> bool",
+          "summary": "是否直接处理鼠标输入。默认只通过触摸语义处理附带模拟触摸的原始左键。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
+          "name": "_handle_pointer_input",
+          "signature": "func _handle_pointer_input(_event: InputEvent) -> void",
+          "summary": "处理已分派的指针事件。子类在这里判断命中和消费，直接使用视口坐标。",
           "visibility": "protected"
         },
         {

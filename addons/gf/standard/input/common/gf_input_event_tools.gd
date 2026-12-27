@@ -56,33 +56,6 @@ const _SKIPPED_EVENT_PROPERTIES: Dictionary = {
 
 # --- 公共方法 ---
 
-## 当组件能直接处理原始事件时，跳过由另一种指针派生的副本。
-## [br]
-## @api framework_internal
-## [br]
-## @layer standard/input
-## [br]
-## @param event: 当前指针事件。
-## [br]
-## @param accepts_mouse: 组件可直接处理鼠标。
-## [br]
-## @param accepts_touch: 组件可直接处理触摸。
-## [br]
-## @return 是否应跳过这份模拟事件。
-static func is_pointer_echo(
-	event: InputEvent,
-	accepts_mouse: bool,
-	accepts_touch: bool
-) -> bool:
-	if event.device != InputEvent.DEVICE_ID_EMULATION:
-		return false
-	if event is InputEventMouse:
-		return accepts_touch
-	if event is InputEventScreenTouch or event is InputEventScreenDrag:
-		return accepts_mouse
-	return false
-
-
 ## 复制输入事件，并在复制失败或类型不匹配时返回 null。
 ## [br]
 ## @api framework_internal
@@ -486,116 +459,98 @@ class MouseCapture extends RefCounted:
 		return event is InputEventMouseMotion
 
 
-## 同一次输入沿用首次命中的传播决定。双输入控件消费先到的副本，单输入控件
-## 若用副本完成捕获，则为紧随其后的同位置原始按下保留归属。后续按设备与按键或触点匹配。
+## 完整流的副本只能说明本次按下提供了哪种替代输入。业务分派、命中和捕获都等原始事件。
+## 仅模拟流由转发者明确指定，直接使用它提供的事件，不等待原始事件。
 ## [br]
 ## @api framework_internal
-class EchoCapture extends RefCounted:
-	const _TOUCH = preload("res://addons/gf/standard/input/common/gf_touch_capture.gd")
-	var _mouse: MouseCapture
-	var _touch: _TOUCH
-	var _expect_mouse: bool = false
-	var _expect_touch: bool = false
+class PointerStream extends RefCounted:
+	enum Route {
+		SKIP,
+		DIRECT,
+		MOUSE_AS_TOUCH,
+		TOUCH_AS_MOUSE,
+	}
+
+	var _offer: Route = Route.DIRECT
+	var _window: int = 0
 	var _position: Vector2
 
 
 	func reset() -> void:
-		_mouse = null
-		_touch = null
-		clear_pending()
+		_offer = Route.DIRECT
 
 
-	func clear_pending() -> void:
-		_expect_mouse = false
-		_expect_touch = false
-
-
-	func capture_source(event: InputEvent) -> void:
-		if event.device != InputEvent.DEVICE_ID_EMULATION:
-			return
-		if event is InputEventMouseButton:
-			var button: InputEventMouseButton = event
-			_expect_touch = true
-			_position = button.position
-		elif event is InputEventScreenTouch:
-			var touch: InputEventScreenTouch = event
-			_expect_mouse = true
-			_position = touch.position
-
-
-	## 仅鼠标策略接纳模拟按下后，将配对的原始触点交给该鼠标捕获。
-	## [br]
-	## @api framework_internal
-	func take_touch_source(event: InputEvent, screen: InputEvent) -> _TOUCH:
-		if not _expect_touch or not event is InputEventScreenTouch:
-			return null
-		var touch: InputEventScreenTouch = event
-		if (
-			touch.device == InputEvent.DEVICE_ID_EMULATION
-			or not touch.pressed
-			or touch.long_press
-			or touch.index < 0
-			or touch.position != _position
-		):
-			return null
-		clear_pending()
-		return _TOUCH.new(
-			touch,
-			screen as InputEventScreenTouch
-		)
-
-
-	func claims(event: InputEvent, hit: Callable = Callable()) -> bool:
-		# 信号回调可以同步发出手柄或动作事件，配对只考察相邻的指针事件。
+	## 完整流按窗口与相邻的原始按下分派。视口级入口还可以排除位置不符的残缺流。
+	## 不用局部坐标或等待时长推断身份，不在副本到达时命中、消费或执行回调。
+	func route(
+		event: InputEvent,
+		accepts_mouse: bool,
+		accepts_touch: bool,
+		emulated_only: bool = false,
+		viewport_space: bool = true
+	) -> Route:
+		if event == null:
+			return Route.SKIP
+		var offered: Route = _offer
+		reset()
 		if (
 			not event is InputEventMouse
 			and not event is InputEventScreenTouch
 			and not event is InputEventScreenDrag
 		):
-			return false
-		# 回调取消了模拟鼠标的业务捕获时，仍要消费与该按下配对的原始触点。
-		var source: _TOUCH = take_touch_source(event, null)
-		if source != null:
-			_touch = source
-			return true
-		var expect_mouse: bool = _expect_mouse and event.device != InputEvent.DEVICE_ID_EMULATION
-		clear_pending()
-		if event is InputEventMouseButton:
-			var button: InputEventMouseButton = event
-			if button.pressed:
-				var paired: bool = (
-					expect_mouse
-					and button.button_index == MOUSE_BUTTON_LEFT
-					and button.position == _position
-				)
-				if _mouse != null and _mouse.owns(event):
-					_mouse = null
-				if paired or _hits(hit, button.position):
-					_mouse = MouseCapture.new(button)
-					return true
-				return false
-			if _mouse != null and _mouse.owns(button):
-				_mouse = null
-				return true
-		elif event is InputEventMouseMotion:
-			return _mouse != null and _mouse.owns(event)
-		elif event is InputEventScreenTouch:
-			var touch: InputEventScreenTouch = event
-			if touch.pressed and not touch.long_press:
-				if _touch != null and _touch.owns(event):
-					_touch = null
-				if _hits(hit, touch.position):
-					_touch = _TOUCH.new(touch)
-					return true
-				return false
-			if _touch != null and _touch.owns(touch):
-				if not touch.pressed:
-					_touch = null
-				return true
-		elif event is InputEventScreenDrag:
-			return _touch != null and _touch.owns(event)
-		return false
+			return Route.SKIP if emulated_only else Route.DIRECT
+		var emulated: bool = event.device == InputEvent.DEVICE_ID_EMULATION
+		if emulated_only:
+			return Route.DIRECT if emulated else Route.SKIP
+		var window: int = (event as InputEventFromWindow).window_id
+		if emulated:
+			if _left_press(event):
+				_offer = Route.TOUCH_AS_MOUSE
+				_position = (event as InputEventMouseButton).position
+			elif _touch_press(event):
+				_offer = Route.MOUSE_AS_TOUCH
+				_position = (event as InputEventScreenTouch).position
+			_window = window
+			return Route.SKIP
+		if (
+			offered == Route.DIRECT
+			or window != _window
+			or accepts_mouse == accepts_touch
+		):
+			return Route.DIRECT
+		if (
+			offered == Route.MOUSE_AS_TOUCH
+			and accepts_touch
+			and _left_press(event)
+		):
+			if not viewport_space or _position == (event as InputEventMouseButton).position:
+				return offered
+		elif (
+			offered == Route.TOUCH_AS_MOUSE
+			and accepts_mouse
+			and _touch_press(event)
+		):
+			if not viewport_space or _position == (event as InputEventScreenTouch).position:
+				return offered
+		return Route.DIRECT
 
 
-	func _hits(hit: Callable, point: Vector2) -> bool:
-		return hit.is_valid() and hit.call(point) == true
+	func _left_press(event: InputEvent) -> bool:
+		var button: InputEventMouseButton = event as InputEventMouseButton
+		return (
+			button != null
+			and button.pressed
+			and not button.is_canceled()
+			and button.button_index == MOUSE_BUTTON_LEFT
+		)
+
+
+	func _touch_press(event: InputEvent) -> bool:
+		var touch: InputEventScreenTouch = event as InputEventScreenTouch
+		return (
+			touch != null
+			and touch.pressed
+			and not touch.long_press
+			and not touch.is_canceled()
+			and touch.index >= 0
+		)

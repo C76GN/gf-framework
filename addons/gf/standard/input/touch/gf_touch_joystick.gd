@@ -325,26 +325,6 @@ func _ready() -> void:
 	_rest_global_position = global_position
 
 
-func _input(event: InputEvent) -> void:
-	if Engine.is_editor_hint():
-		return
-
-	if _route_pointer_echo(
-		event,
-		false,
-		_can_begin_at_screen_position
-	):
-		return
-	var screen_touch: InputEventScreenTouch = _INPUT_EVENT_TOOLS.get_screen_touch_event(event)
-	if screen_touch != null:
-		_handle_touch(screen_touch)
-		return
-
-	var screen_drag: InputEventScreenDrag = _INPUT_EVENT_TOOLS.get_screen_drag_event(event)
-	if screen_drag != null:
-		_handle_drag(screen_drag)
-
-
 func _draw() -> void:
 	if draw_interaction_zone and _uses_touch_origin():
 		draw_circle(
@@ -409,17 +389,30 @@ func release() -> void:
 		or _direction != Vector2.ZERO
 		or _knob_position != Vector2.ZERO
 	)
+	var _released_touch: bool = _release_touch_capture()
 	if not was_active:
 		return
 	_release_in_progress = true
 	_gesture_generation += 1
-	var _released_touch: bool = _release_touch_capture()
 	_set_direction(Vector2.ZERO, Vector2.ZERO)
 	if _gesture_binding_active and _position_mode_uses_touch_origin(_active_position_mode):
 		global_position = _rest_global_position
 	_clear_gesture_binding()
 	_release_in_progress = false
 	joystick_released.emit()
+
+
+# --- 可重写钩子 / 虚方法 ---
+
+func _handle_pointer_input(event: InputEvent) -> void:
+	var screen_touch: InputEventScreenTouch = _INPUT_EVENT_TOOLS.get_screen_touch_event(event)
+	if screen_touch != null:
+		_handle_touch(screen_touch)
+		return
+
+	var screen_drag: InputEventScreenDrag = _INPUT_EVENT_TOOLS.get_screen_drag_event(event)
+	if screen_drag != null:
+		_handle_drag(screen_drag)
 
 
 # --- 私有/辅助方法 ---
@@ -431,8 +424,8 @@ func release() -> void:
 func _handle_touch(event: InputEventScreenTouch) -> void:
 	if event.is_canceled():
 		if _touch_matches(event):
-			release()
 			_mark_input_as_handled()
+			release()
 		return
 	if event.pressed and event.long_press:
 		if _touch_matches(event):
@@ -447,10 +440,9 @@ func _handle_touch(event: InputEventScreenTouch) -> void:
 				global_pos,
 				local_pos
 			)
-			_mark_input_as_handled()
 	elif _touch_matches(event):
-		release()
 		_mark_input_as_handled()
+		release()
 
 
 ## 只处理当前捕获触点；越出配置的 active_region 时释放，否则按拖动位置更新方向。
@@ -465,11 +457,11 @@ func _handle_drag(event: InputEventScreenDrag) -> void:
 		and use_active_region
 		and not _is_screen_position_in_active_region(event.position)
 	):
-		release()
 		_mark_input_as_handled()
+		release()
 		return
-	_update_from_local_position(to_local(_screen_to_global_position(event.position)))
 	_mark_input_as_handled()
+	_update_from_local_position(to_local(_screen_to_global_position(event.position)))
 
 
 ## 捕获触点并冻结手势配置；相对/跟随模式把控件中心移到起点，发出按下信号后检查重入并初始化方向。
@@ -483,6 +475,7 @@ func _begin_touch(
 ) -> void:
 	if _release_in_progress or not _try_capture_touch(event):
 		return
+	_mark_input_as_handled()
 	_gesture_generation += 1
 	var generation: int = _gesture_generation
 	_capture_gesture_binding()
@@ -495,19 +488,6 @@ func _begin_touch(
 	if generation != _gesture_generation or not _touch_matches(event):
 		return
 	_update_from_local_position(local_pos)
-
-
-## 检查可选屏幕 active_region 以及定位模式对应的起点半径。
-## [br]
-## @api private
-## [br]
-func _can_begin_at_screen_position(screen_position: Vector2) -> bool:
-	if is_touch_active():
-		return false
-	return _can_begin_at(
-		to_local(_screen_to_global_position(screen_position)),
-		screen_position
-	)
 
 
 ## 检查当前活动范围与摇杆起点。

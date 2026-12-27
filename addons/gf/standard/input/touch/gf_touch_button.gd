@@ -161,37 +161,6 @@ var _active_joy_button: JoyButton = JOY_BUTTON_A
 
 # --- Godot 生命周期方法 ---
 
-func _input(event: InputEvent) -> void:
-	if Engine.is_editor_hint():
-		return
-	var accepts_mouse: bool = accept_mouse_input or _mouse != null
-	if _route_pointer_echo(
-		event,
-		accepts_mouse,
-		_can_begin_at
-	):
-		return
-
-	var screen_touch: InputEventScreenTouch = _INPUT_EVENT_TOOLS.get_screen_touch_event(event)
-	if screen_touch != null:
-		_handle_touch(screen_touch)
-		return
-
-	var screen_drag: InputEventScreenDrag = _INPUT_EVENT_TOOLS.get_screen_drag_event(event)
-	if screen_drag != null:
-		_handle_drag(screen_drag)
-		return
-
-	var mouse_button: InputEventMouseButton = _INPUT_EVENT_TOOLS.get_mouse_button_event(event)
-	if mouse_button != null and accepts_mouse:
-		_handle_mouse_button(mouse_button)
-		return
-
-	var mouse_motion: InputEventMouseMotion = _INPUT_EVENT_TOOLS.get_mouse_motion_event(event)
-	if mouse_motion != null and _mouse != null:
-		_handle_mouse_motion(mouse_motion)
-
-
 func _draw() -> void:
 	draw_circle(
 		Vector2.ZERO,
@@ -237,6 +206,33 @@ func release() -> void:
 	_set_pressed(false)
 
 
+# --- 可重写钩子 / 虚方法 ---
+
+func _accepts_mouse_input() -> bool:
+	return accept_mouse_input or _mouse != null
+
+
+func _handle_pointer_input(event: InputEvent) -> void:
+	var screen_touch: InputEventScreenTouch = _INPUT_EVENT_TOOLS.get_screen_touch_event(event)
+	if screen_touch != null:
+		_handle_touch(screen_touch)
+		return
+
+	var screen_drag: InputEventScreenDrag = _INPUT_EVENT_TOOLS.get_screen_drag_event(event)
+	if screen_drag != null:
+		_handle_drag(screen_drag)
+		return
+
+	var mouse_button: InputEventMouseButton = _INPUT_EVENT_TOOLS.get_mouse_button_event(event)
+	if mouse_button != null and _accepts_mouse_input():
+		_handle_mouse_button(mouse_button)
+		return
+
+	var mouse_motion: InputEventMouseMotion = _INPUT_EVENT_TOOLS.get_mouse_motion_event(event)
+	if mouse_motion != null and _mouse != null:
+		_handle_mouse_motion(mouse_motion)
+
+
 # --- 私有/辅助方法 ---
 
 ## 真实按下与模拟副本共用命中条件。
@@ -253,8 +249,8 @@ func _can_begin_at(screen_position: Vector2) -> bool:
 func _handle_touch(event: InputEventScreenTouch) -> void:
 	if event.is_canceled():
 		if _touch_matches(event):
-			release()
 			_mark_input_as_handled()
+			release()
 		return
 	if event.pressed and event.long_press:
 		if _touch_matches(event):
@@ -262,11 +258,11 @@ func _handle_touch(event: InputEventScreenTouch) -> void:
 		return
 	if event.pressed:
 		if _can_begin_at(event.position) and _try_capture_touch(event):
-			_set_pressed(true)
 			_mark_input_as_handled()
+			_set_pressed(true)
 	elif _touch_matches(event):
-		release()
 		_mark_input_as_handled()
+		release()
 
 
 ## 只跟踪已捕获触点的拖动；触点离开半径时释放，跟踪中的拖动会标记为已处理。
@@ -277,10 +273,10 @@ func _handle_drag(event: InputEventScreenDrag) -> void:
 	if not _touch_matches(event):
 		return
 
+	_mark_input_as_handled()
 	var local_pos: Vector2 = to_local(_screen_to_global_position(event.position))
 	if local_pos.length() > radius:
 		release()
-	_mark_input_as_handled()
 
 
 ## 处理左键鼠标模拟：按下时判断命中区域并开始跟踪，跟踪中的释放完成按钮释放。
@@ -294,11 +290,11 @@ func _handle_mouse_button(event: InputEventMouseButton) -> void:
 	if event.pressed:
 		if accept_mouse_input and _can_begin_at(event.position):
 			_mouse = _INPUT_EVENT_TOOLS.MouseCapture.new(event)
-			_set_pressed(true)
 			_mark_input_as_handled()
+			_set_pressed(true)
 	elif _mouse != null and _mouse.owns(event):
-		release()
 		_mark_input_as_handled()
+		release()
 
 
 ## 只跟踪本按钮内开始的鼠标按压；指针移出半径后释放并标记输入已处理。
@@ -309,10 +305,10 @@ func _handle_mouse_motion(event: InputEventMouseMotion) -> void:
 	if _mouse == null or not _mouse.owns(event):
 		return
 
+	_mark_input_as_handled()
 	var local_pos: Vector2 = to_local(_screen_to_global_position(event.position))
 	if local_pos.length() > radius:
 		release()
-	_mark_input_as_handled()
 
 
 ## 忽略重复状态；按下时冻结输出配置，再应用动作和手柄事件、发信号并请求重绘。

@@ -375,13 +375,17 @@ func test_consumed_emulated_press_survives_synchronous_release_and_hide() -> voi
 	Input.emulate_mouse_from_touch = true
 	Input.emulate_touch_from_mouse = true
 	for mouse: bool in [true, false]:
-		for hide_on_press: bool in [true, false]:
-			await _exercise_button_callback(mouse, hide_on_press)
+		for response: String in [
+			"hide",
+			"release",
+			"detach",
+		]:
+			await _exercise_button_callback(mouse, response)
 	Input.emulate_touch_from_mouse = old_touch
 	Input.emulate_mouse_from_touch = old_mouse
 
 
-func _exercise_button_callback(mouse: bool, hide_on_press: bool) -> void:
+func _exercise_button_callback(mouse: bool, response: String) -> void:
 	var canvas: GFSpatialCanvas2D = GFSpatialCanvas2D.new()
 	canvas.size = Vector2(300, 300)
 	add_child(canvas)
@@ -407,7 +411,9 @@ func _exercise_button_callback(mouse: bool, hide_on_press: bool) -> void:
 	var _press: int = button.button_pressed.connect(
 		func() -> void:
 			events.append("press")
-			if hide_on_press:
+			if response == "detach":
+				remove_child(button)
+			elif response == "hide":
 				button.hide()
 			else:
 				button.release()
@@ -440,7 +446,7 @@ func _exercise_button_callback(mouse: bool, hide_on_press: bool) -> void:
 		["press", "release"]
 	)
 	assert_false(button.is_pressed())
-	var point: Vector2 = button.position if hide_on_press else Vector2(240, 100)
+	var point: Vector2 = Vector2(240, 100) if response == "release" else button.position
 	for pressed: bool in [true, false]:
 		await _dispatch_pointer(_make_mouse_button_event(pressed, point))
 	assert_eq(
@@ -456,17 +462,27 @@ func _exercise_button_callback(mouse: bool, hide_on_press: bool) -> void:
 	canvas.free()
 
 
-func test_unpaired_touch_emulation_releases_the_candidate_mouse_source() -> void:
+func test_manual_release_drops_an_unconfirmed_compatibility_press() -> void:
+	for control: GFTouchControl2D in [GFTouchButton.new(), GFTouchJoystick.new()]:
+		add_child_autofree(control)
+		control.handle_pointer_input(_press_event(0, InputEvent.DEVICE_ID_EMULATION))
+		assert_false(control.is_touch_active())
+		control.release()
+		control.handle_pointer_input(_make_mouse_button_event(true, Vector2.ZERO))
+		assert_false(control.is_touch_active())
+
+
+func test_explicit_emulation_stream_releases_before_an_independent_mouse_press() -> void:
 	var button: GFTouchButton = GFTouchButton.new()
 	add_child_autofree(button)
 	for canceled: bool in [true, false]:
 		button.accept_mouse_input = false
 		var touch: InputEventScreenTouch = _press_event(0, InputEvent.DEVICE_ID_EMULATION)
-		button._input(touch)
+		button.handle_pointer_input(touch, true)
 		assert_true(button.is_pressed())
 		touch.pressed = false
 		touch.canceled = canceled
-		button._input(touch)
+		button.handle_pointer_input(touch, true)
 		button.accept_mouse_input = true
 		button._input(_make_mouse_button_event(true, Vector2.ZERO))
 		assert_true(button.is_pressed())

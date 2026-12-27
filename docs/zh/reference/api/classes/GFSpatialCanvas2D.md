@@ -77,8 +77,8 @@
 | 方法 | [`get_placement_snapshot`](#member-gfspatialcanvas2d-methods-get_placement_snapshot) | `func get_placement_snapshot() -> Dictionary:` |
 | 方法 | [`set_input_policy`](#member-gfspatialcanvas2d-methods-set_input_policy) | `func set_input_policy(policy: GFSpatialCanvasInputPolicy) -> bool:` |
 | 方法 | [`get_input_policy`](#member-gfspatialcanvas2d-methods-get_input_policy) | `func get_input_policy() -> GFSpatialCanvasInputPolicy:` |
-| 方法 | [`handle_input_event`](#member-gfspatialcanvas2d-methods-handle_input_event) | `func handle_input_event(event: InputEvent) -> InputDisposition:` |
-| 方法 | [`handle_screen_input_event`](#member-gfspatialcanvas2d-methods-handle_screen_input_event) | `func handle_screen_input_event(event: InputEvent) -> InputDisposition:` |
+| 方法 | [`handle_input_event`](#member-gfspatialcanvas2d-methods-handle_input_event) | `func handle_input_event(event: InputEvent, emulated_only: bool = false) -> InputDisposition:` |
+| 方法 | [`handle_screen_input_event`](#member-gfspatialcanvas2d-methods-handle_screen_input_event) | `func handle_screen_input_event(event: InputEvent, emulated_only: bool = false) -> InputDisposition:` |
 | 方法 | [`cancel_input_capture`](#member-gfspatialcanvas2d-methods-cancel_input_capture) | `func cancel_input_capture() -> void:` |
 | 方法 | [`set_input_enabled`](#member-gfspatialcanvas2d-methods-set_input_enabled) | `func set_input_enabled(enabled: bool) -> void:` |
 | 方法 | [`get_debug_snapshot`](#member-gfspatialcanvas2d-methods-get_debug_snapshot) | `func get_debug_snapshot() -> Dictionary:` |
@@ -1364,7 +1364,7 @@ func get_input_policy() -> GFSpatialCanvasInputPolicy:
 - 首次版本：`10.0.0`
 
 ```gdscript
-func handle_input_event(event: InputEvent) -> InputDisposition:
+func handle_input_event(event: InputEvent, emulated_only: bool = false) -> InputDisposition:
 ```
 
 处理一个项目转发的输入事件。 事件按当前 [GFSpatialCanvasInputPolicy] 解释。方法不会调用 Viewport 的 handled API； 手工路由方应根据 [enum InputDisposition] 决定是否继续传播。 鼠标与原始触摸只允许一个来源持有瞬态捕获；冲突来源及系统手势在物理释放或 显式取消前返回 [constant InputDisposition.IGNORED] 且不修改画布状态。 系统标记为 canceled 的当前捕获事件只释放瞬态状态，不提交选择或放置。
@@ -1373,7 +1373,8 @@ func handle_input_event(event: InputEvent) -> InputDisposition:
 
 | 名称 | 说明 |
 |---|---|
-| `event` | Godot 输入事件。 |
+| `event` | 完整事件流中的局部输入。模拟副本本身不触发业务，按原始事件决定传播。 |
+| `emulated_only` | 只转发模拟指针时整段传 true，按收到的信息立即处理。 |
 
 返回：[enum InputDisposition] 值。
 
@@ -1385,7 +1386,7 @@ func handle_input_event(event: InputEvent) -> InputDisposition:
 - 首次版本：`10.0.0`
 
 ```gdscript
-func handle_screen_input_event(event: InputEvent) -> InputDisposition:
+func handle_screen_input_event(event: InputEvent, emulated_only: bool = false) -> InputDisposition:
 ```
 
 处理一个使用 Viewport 屏幕坐标的输入事件。 拖动中画布可能移动时，整段交互应使用此入口，以便在变换前识别长按起点重发。 适合从 `_input()` 或自定义全局路由转发事件；事件会先复制并转换到本 Control 的局部画布坐标。`_gui_input()` 已提供局部事件，应直接使用 handle_input_event()。
@@ -1395,6 +1396,7 @@ func handle_screen_input_event(event: InputEvent) -> InputDisposition:
 | 名称 | 说明 |
 |---|---|
 | `event` | 使用 Viewport 屏幕坐标的 Godot 输入事件。 |
+| `emulated_only` | 只转发模拟指针时整段传 true，完整流请保持默认值。 |
 
 返回：[enum InputDisposition] 值；变换不可逆时返回 [constant InputDisposition.IGNORED]。
 

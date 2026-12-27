@@ -15,11 +15,13 @@
 
 | 类型 | 名称 | 签名 |
 |---|---|---|
+| 方法 | [`handle_pointer_input`](#member-gftouchcontrol2d-methods-handle_pointer_input) | `func handle_pointer_input(event: InputEvent, emulated_only: bool = false) -> void:` |
 | 方法 | [`release`](#member-gftouchcontrol2d-methods-release) | `func release() -> void:` |
 | 方法 | [`is_touch_active`](#member-gftouchcontrol2d-methods-is_touch_active) | `func is_touch_active() -> bool:` |
 | 方法 | [`get_active_touch_index`](#member-gftouchcontrol2d-methods-get_active_touch_index) | `func get_active_touch_index() -> int:` |
 | 方法 | [`get_active_touch_device`](#member-gftouchcontrol2d-methods-get_active_touch_device) | `func get_active_touch_device() -> int:` |
-| 方法 | [`_route_pointer_echo`](#member-gftouchcontrol2d-methods-_route_pointer_echo) | `func _route_pointer_echo( event: InputEvent, accepts_mouse: bool, hit: Callable ) -> bool:` |
+| 方法 | [`_accepts_mouse_input`](#member-gftouchcontrol2d-methods-_accepts_mouse_input) | `func _accepts_mouse_input() -> bool:` |
+| 方法 | [`_handle_pointer_input`](#member-gftouchcontrol2d-methods-_handle_pointer_input) | `func _handle_pointer_input(_event: InputEvent) -> void:` |
 | 方法 | [`_try_capture_touch`](#member-gftouchcontrol2d-methods-_try_capture_touch) | `func _try_capture_touch(event: InputEventScreenTouch) -> bool:` |
 | 方法 | [`_release_touch_capture`](#member-gftouchcontrol2d-methods-_release_touch_capture) | `func _release_touch_capture(event: InputEvent = null) -> bool:` |
 | 方法 | [`_touch_matches`](#member-gftouchcontrol2d-methods-_touch_matches) | `func _touch_matches(event: InputEvent) -> bool:` |
@@ -27,6 +29,26 @@
 | 方法 | [`_mark_input_as_handled`](#member-gftouchcontrol2d-methods-_mark_input_as_handled) | `func _mark_input_as_handled() -> void:` |
 
 ## 方法
+
+<a id="member-gftouchcontrol2d-methods-handle_pointer_input"></a>
+
+### `handle_pointer_input`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func handle_pointer_input(event: InputEvent, emulated_only: bool = false) -> void:
+```
+
+将视口输入分派到触控控件。自动分派时无需手动调用。只转发模拟事件时须禁用重复分派。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `event` | 视口坐标输入事件。 |
+| `emulated_only` | 仅转发模拟指针时整段传 true。 |
 
 <a id="member-gftouchcontrol2d-methods-release"></a>
 
@@ -86,28 +108,37 @@ func get_active_touch_device() -> int:
 
 返回：已捕获的设备编号，空闲时返回 -1。
 
-<a id="member-gftouchcontrol2d-methods-_route_pointer_echo"></a>
+<a id="member-gftouchcontrol2d-methods-_accepts_mouse_input"></a>
 
-### `_route_pointer_echo`
+### `_accepts_mouse_input`
 
 - API：`protected`
 - 首次版本：`unreleased`
 
 ```gdscript
-func _route_pointer_echo( event: InputEvent, accepts_mouse: bool, hit: Callable ) -> bool:
+func _accepts_mouse_input() -> bool:
 ```
 
-在业务处理前拦截本控件已接纳来源的模拟副本。命中后按当前捕获继续消费副本。
+是否直接处理鼠标输入。默认只通过触摸语义处理附带模拟触摸的原始左键。
+
+<a id="member-gftouchcontrol2d-methods-_handle_pointer_input"></a>
+
+### `_handle_pointer_input`
+
+- API：`protected`
+- 首次版本：`unreleased`
+
+```gdscript
+func _handle_pointer_input(_event: InputEvent) -> void:
+```
+
+处理已分派的指针事件。子类在这里判断命中和消费，直接使用视口坐标。
 
 参数：
 
 | 名称 | 说明 |
 |---|---|
-| `event` | 视口输入事件。 |
-| `accepts_mouse` | 本次交互是否直接接受鼠标。 |
-| `hit` | 接收屏幕坐标并判断当前能否开始交互的回调。 |
-
-返回：当前事件属于已处理的副本或控件已隐藏时返回 true，调用方应结束处理。
+| `_event` | 原始指针或已按本控件策略转换的触摸事件。 |
 
 <a id="member-gftouchcontrol2d-methods-_try_capture_touch"></a>
 

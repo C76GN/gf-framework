@@ -24,7 +24,7 @@
 | 属性 | [`mouse_button_index`](#member-gfpointergestureutility-properties-mouse_button_index) | `var mouse_button_index: MouseButton = MOUSE_BUTTON_LEFT` |
 | 属性 | [`mouse_wheel_zoom_factor`](#member-gfpointergestureutility-properties-mouse_wheel_zoom_factor) | `var mouse_wheel_zoom_factor: float = 1.1` |
 | 属性 | [`minimum_pinch_distance`](#member-gfpointergestureutility-properties-minimum_pinch_distance) | `var minimum_pinch_distance: float = _DEFAULT_MINIMUM_PINCH_DISTANCE` |
-| 方法 | [`handle_input_event`](#member-gfpointergestureutility-methods-handle_input_event) | `func handle_input_event(event: InputEvent) -> bool:` |
+| 方法 | [`handle_input_event`](#member-gfpointergestureutility-methods-handle_input_event) | `func handle_input_event(event: InputEvent, emulated_only: bool = false) -> bool:` |
 | 方法 | [`reset_gesture`](#member-gfpointergestureutility-methods-reset_gesture) | `func reset_gesture() -> void:` |
 | 方法 | [`get_active_pointer_count`](#member-gfpointergestureutility-methods-get_active_pointer_count) | `func get_active_pointer_count() -> int:` |
 | 方法 | [`get_gesture_snapshot`](#member-gfpointergestureutility-methods-get_gesture_snapshot) | `func get_gesture_snapshot() -> Dictionary:` |
@@ -182,16 +182,17 @@ var minimum_pinch_distance: float = _DEFAULT_MINIMUM_PINCH_DISTANCE
 - 首次版本：`7.0.0`
 
 ```gdscript
-func handle_input_event(event: InputEvent) -> bool:
+func handle_input_event(event: InputEvent, emulated_only: bool = false) -> bool:
 ```
 
-处理一个输入事件。追踪开关决定新按下，已捕获的设备继续接收移动和结束事件。
+按原始设备追踪完整输入流，已捕获的设备继续接收移动和结束事件。即使通过模拟方式接纳，也保留原始指针身份和事件。
 
 参数：
 
 | 名称 | 说明 |
 |---|---|
 | `event` | 输入事件。 |
+| `emulated_only` | 仅转发模拟指针时整段传 true，按收到的模拟事件立即处理。 |
 
 返回：识别为受追踪手势事件时返回 true。
 

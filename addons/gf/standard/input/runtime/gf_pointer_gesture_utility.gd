@@ -142,10 +142,15 @@ var _last_snapshot: Dictionary = _make_empty_snapshot(&"none")
 ## @api private
 var _mouse: _INPUT_EVENT_TOOLS.MouseCapture
 
+## 完整事件流只在原始按下时决定接纳哪一个指针。
+## [br]
+## @api private
+var _stream: _INPUT_EVENT_TOOLS.PointerStream = _INPUT_EVENT_TOOLS.PointerStream.new()
+
 
 # --- 公共方法 ---
 
-## 处理一个输入事件。追踪开关决定新按下，已捕获的设备继续接收移动和结束事件。
+## 按原始设备追踪完整输入流，已捕获的设备继续接收移动和结束事件。即使通过模拟方式接纳，也保留原始指针身份和事件。
 ## [br]
 ## @api public
 ## [br]
@@ -153,20 +158,27 @@ var _mouse: _INPUT_EVENT_TOOLS.MouseCapture
 ## [br]
 ## @param event: 输入事件。
 ## [br]
+## @param emulated_only: 仅转发模拟指针时整段传 true，按收到的模拟事件立即处理。
+## [br]
 ## @return 识别为受追踪手势事件时返回 true。
-func handle_input_event(event: InputEvent) -> bool:
-	if event == null:
+func handle_input_event(event: InputEvent, emulated_only: bool = false) -> bool:
+	var route: int = _stream.route(
+		event,
+		track_mouse,
+		track_touch,
+		emulated_only
+	)
+	if route == _INPUT_EVENT_TOOLS.PointerStream.Route.SKIP:
 		return false
 	var owns_mouse: bool = _mouse != null and _mouse.owns(event)
 	var owns_contact: bool = owns_touch(event)
-	if not owns_mouse and not owns_contact:
-		if _INPUT_EVENT_TOOLS.is_pointer_echo(
-			event,
-			track_mouse,
-			track_touch
-		):
-			return false
-	var accepts_touch: bool = track_touch or owns_contact
+	var as_touch: bool = route == _INPUT_EVENT_TOOLS.PointerStream.Route.MOUSE_AS_TOUCH
+	var as_mouse: bool = route == _INPUT_EVENT_TOOLS.PointerStream.Route.TOUCH_AS_MOUSE and mouse_button_index == MOUSE_BUTTON_LEFT
+	var accepts_touch: bool = (
+		track_touch
+		or owns_contact
+		or as_mouse
+	)
 
 	var magnify_gesture: InputEventMagnifyGesture = _INPUT_EVENT_TOOLS.get_magnify_gesture_event(event)
 	if track_gesture_events and magnify_gesture != null:
@@ -177,9 +189,13 @@ func handle_input_event(event: InputEvent) -> bool:
 		return _handle_pan_gesture(pan_gesture)
 
 	var mouse_button: InputEventMouseButton = _INPUT_EVENT_TOOLS.get_mouse_button_event(event)
-	var accepts_mouse: bool = track_mouse or owns_mouse
+	var accepts_mouse: bool = (
+		track_mouse
+		or owns_mouse
+		or as_touch
+	)
 	if mouse_button != null and accepts_mouse:
-		return _handle_mouse_button(mouse_button)
+		return _handle_mouse_button(mouse_button, as_touch)
 
 	var mouse_motion: InputEventMouseMotion = _INPUT_EVENT_TOOLS.get_mouse_motion_event(event)
 	if mouse_motion != null and owns_mouse:
@@ -187,7 +203,11 @@ func handle_input_event(event: InputEvent) -> bool:
 
 	var screen_touch: InputEventScreenTouch = _INPUT_EVENT_TOOLS.get_screen_touch_event(event)
 	if screen_touch != null and accepts_touch:
-		return handle_touch_contact(screen_touch)
+		return handle_touch_contact(
+			screen_touch,
+			null,
+			as_mouse
+		)
 
 	var screen_drag: InputEventScreenDrag = _INPUT_EVENT_TOOLS.get_screen_drag_event(event)
 	if screen_drag != null and accepts_touch:
@@ -202,6 +222,7 @@ func handle_input_event(event: InputEvent) -> bool:
 ## [br]
 ## @since 7.0.0
 func reset_gesture() -> void:
+	_stream.reset()
 	var had_active_gesture: bool = not _active_pointers.is_empty()
 	_active_pointers.clear()
 	_mouse = null
@@ -381,12 +402,17 @@ func resolve_touch_release_position(event: InputEventScreenTouch, screen: InputE
 ## @param screen: 可选的变换前事件，用于识别起点重发。
 ## [br]
 ## @return 是否接受该触摸事件。
-func handle_touch_contact(event: InputEventScreenTouch, screen: InputEventScreenTouch = null) -> bool:
+func handle_touch_contact(
+	event: InputEventScreenTouch,
+	screen: InputEventScreenTouch = null,
+	as_mouse: bool = false
+) -> bool:
 	if event == null:
 		return false
 	var capture: _TOUCH_CAPTURE = _touches.get(event.index)
 	if event.pressed and not event.long_press:
-		if not track_touch or capture != null:
+		var accepted: bool = track_touch or as_mouse
+		if not accepted or capture != null:
 			return false
 		_touches[event.index] = _TOUCH_CAPTURE.new(event, screen)
 		_start_pointer(
@@ -448,11 +474,12 @@ func handle_touch_drag(event: InputEventScreenDrag, screen: InputEventScreenDrag
 ## [br]
 ## @api private
 ## [br]
-func _handle_mouse_button(event: InputEventMouseButton) -> bool:
+func _handle_mouse_button(event: InputEventMouseButton, as_touch: bool) -> bool:
 	if track_mouse_wheel and _is_mouse_wheel_button(event.button_index):
 		return _handle_mouse_wheel(event)
 	if event.pressed:
-		if _mouse != null or event.button_index != mouse_button_index:
+		var expected: MouseButton = MOUSE_BUTTON_LEFT if as_touch else mouse_button_index
+		if _mouse != null or event.button_index != expected:
 			return false
 		_mouse = _INPUT_EVENT_TOOLS.MouseCapture.new(event)
 		_start_pointer(

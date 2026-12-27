@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFTouchControl2D" path="addons/gf/standard/input/touch/gf_touch_control_2d.gd" module="standard" extends="Node2D" classDigest="8dbb9c09e42d6a53275d7dd0f3faf99b8e2a89b1a62a2ac0954c5bd3e52e7f69">
+<class name="GFTouchControl2D" path="addons/gf/standard/input/touch/gf_touch_control_2d.gd" module="standard" extends="Node2D" classDigest="7ee880f6c585ce004d2d08aa60289ca87da81b68a55be4284f7d7c6c7b81fd3f">
 	<description>GFTouchControl2D: 触屏 Node2D 控件共享底座。
 提供触点捕获、隐藏/离树/process mode 禁用释放、屏幕坐标到画布坐标转换和输入 handled 标记。
 具体按钮、摇杆、滑条或项目自定义触屏控件仍负责自己的形状、输出和业务无关配置。
@@ -14,6 +14,16 @@
 	<constants />
 	<properties />
 	<methods>
+		<member kind="method" name="handle_pointer_input">
+			<signature>func handle_pointer_input(event: InputEvent, emulated_only: bool = false) -&gt; void:</signature>
+			<description>将视口输入分派到触控控件。自动分派时无需手动调用。只转发模拟事件时须禁用重复分派。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">event: 视口坐标输入事件。</tag>
+				<tag name="param">emulated_only: 仅转发模拟指针时整段传 true。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
 		<member kind="method" name="release">
 			<signature>func release() -&gt; void:</signature>
 			<description>手动释放触屏控件。
@@ -50,15 +60,20 @@
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
-		<member kind="method" name="_route_pointer_echo">
-			<signature>func _route_pointer_echo( event: InputEvent, accepts_mouse: bool, hit: Callable ) -&gt; bool:</signature>
-			<description>在业务处理前拦截本控件已接纳来源的模拟副本。命中后按当前捕获继续消费副本。</description>
+		<member kind="method" name="_accepts_mouse_input">
+			<signature>func _accepts_mouse_input() -&gt; bool:</signature>
+			<description>是否直接处理鼠标输入。默认只通过触摸语义处理附带模拟触摸的原始左键。</description>
 			<tags>
 				<tag name="api">protected</tag>
-				<tag name="param">event: 视口输入事件。</tag>
-				<tag name="param">accepts_mouse: 本次交互是否直接接受鼠标。</tag>
-				<tag name="param">hit: 接收屏幕坐标并判断当前能否开始交互的回调。</tag>
-				<tag name="return">当前事件属于已处理的副本或控件已隐藏时返回 true，调用方应结束处理。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="_handle_pointer_input">
+			<signature>func _handle_pointer_input(_event: InputEvent) -&gt; void:</signature>
+			<description>处理已分派的指针事件。子类在这里判断命中和消费，直接使用视口坐标。</description>
+			<tags>
+				<tag name="api">protected</tag>
+				<tag name="param">_event: 原始指针或已按本控件策略转换的触摸事件。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

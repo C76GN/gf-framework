@@ -148,31 +148,31 @@ func test_captured_pointer_finishes_after_both_tracking_flags_change() -> void:
 	touch.pressed = true
 	touch.device = InputEvent.DEVICE_ID_EMULATION
 	activity.track_mouse = false
-	assert_true(activity.handle_input_event(touch))
+	assert_true(activity.handle_input_event(touch, true))
 	activity.track_touch = false
 	activity.track_mouse = true
 	var drag: InputEventScreenDrag = InputEventScreenDrag.new()
 	drag.device = touch.device
 	drag.position = Vector2(50, 10)
-	assert_true(activity.handle_input_event(drag))
+	assert_true(activity.handle_input_event(drag, true))
 	touch.pressed = false
-	assert_true(activity.handle_input_event(touch))
+	assert_true(activity.handle_input_event(touch, true))
 	assert_false(activity.is_pointer_pressed)
 	var mouse: InputEventMouseButton = InputEventMouseButton.new()
 	mouse.button_index = MOUSE_BUTTON_LEFT
 	mouse.pressed = true
 	mouse.device = InputEvent.DEVICE_ID_EMULATION
-	assert_true(activity.handle_input_event(mouse))
+	assert_true(activity.handle_input_event(mouse, true))
 	activity.track_touch = true
 	activity.track_mouse = false
 	activity.mouse_button_index = MOUSE_BUTTON_RIGHT
 	mouse.pressed = false
 	mouse.device = 7
-	assert_false(activity.handle_input_event(mouse))
+	assert_false(activity.handle_input_event(mouse, true))
 	assert_true(activity.is_pointer_pressed)
 	mouse.device = InputEvent.DEVICE_ID_EMULATION
-	assert_true(activity.handle_input_event(mouse))
-	assert_false(activity.handle_input_event(mouse))
+	assert_true(activity.handle_input_event(mouse, true))
+	assert_false(activity.handle_input_event(mouse, true))
 	assert_false(activity.is_pointer_pressed)
 	assert_signal_emit_count(
 		activity,
@@ -193,12 +193,12 @@ func test_pointer_activity_keeps_emulation_when_only_one_source_is_enabled() -> 
 	assert_false(activity.handle_input_event(mouse))
 	assert_false(activity.handle_input_event(touch))
 	activity.track_touch = false
-	assert_true(activity.handle_input_event(mouse))
+	assert_true(activity.handle_input_event(mouse, true))
 	assert_true(activity.is_pointer_pressed)
 	activity.reset_activity()
 	activity.track_touch = true
 	activity.track_mouse = false
-	assert_true(activity.handle_input_event(touch))
+	assert_true(activity.handle_input_event(touch, true))
 	assert_true(activity.is_pointer_pressed)
 	activity.reset_activity()
 

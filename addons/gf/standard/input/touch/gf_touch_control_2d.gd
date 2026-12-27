@@ -30,10 +30,15 @@ const _POINTER_EVENTS = preload("res://addons/gf/standard/input/common/gf_input_
 
 # --- 私有变量 ---
 
-## 记录已命中控件的模拟副本，避免在底层重新触发业务操作。
+## 完整流以原始指针接纳交互。
 ## [br]
 ## @api private
-var _echo: _POINTER_EVENTS.EchoCapture = _POINTER_EVENTS.EchoCapture.new()
+var _stream: _POINTER_EVENTS.PointerStream = _POINTER_EVENTS.PointerStream.new()
+
+## 仅触摸模式从原始鼠标接纳左键后，保留物理设备直至释放。
+## [br]
+## @api private
+var _touch_mouse: _POINTER_EVENTS.MouseCapture
 
 ## 从按下到释放期间由当前触点独占，释放后可重新捕获。
 ## [br]
@@ -52,21 +57,60 @@ func _notification(what: int) -> void:
 		or what == NOTIFICATION_APPLICATION_FOCUS_OUT
 		or what == NOTIFICATION_APPLICATION_PAUSED
 	):
-		_echo.reset()
+		_stream.reset()
 		release()
 	elif what == CanvasItem.NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree():
-		# 隐藏可结束业务动作，不能撤销本次输入先前作出的消费决定。
+		_stream.reset()
 		release()
 
 
 func _exit_tree() -> void:
 	if Engine.is_editor_hint():
 		return
-	_echo.reset()
+	_stream.reset()
 	release()
 
 
+func _input(event: InputEvent) -> void:
+	handle_pointer_input(event)
+
+
 # --- 公共方法 ---
+
+## 将视口输入分派到触控控件。自动分派时无需手动调用。只转发模拟事件时须禁用重复分派。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param event: 视口坐标输入事件。
+## [br]
+## @param emulated_only: 仅转发模拟指针时整段传 true。
+func handle_pointer_input(event: InputEvent, emulated_only: bool = false) -> void:
+	if Engine.is_editor_hint() or not is_visible_in_tree():
+		return
+	var route: int = _stream.route(
+		event,
+		_accepts_mouse_input(),
+		true,
+		emulated_only
+	)
+	if route == _POINTER_EVENTS.PointerStream.Route.SKIP:
+		return
+	if _touch_mouse != null:
+		if _touch_mouse.owns(event):
+			_handle_pointer_input(_mouse_as_touch(event))
+		return
+	if route == _POINTER_EVENTS.PointerStream.Route.MOUSE_AS_TOUCH:
+		if is_touch_active():
+			return
+		_touch_mouse = _POINTER_EVENTS.MouseCapture.new(event as InputEventMouseButton)
+		_handle_pointer_input(_mouse_as_touch(event))
+		if not is_touch_active():
+			_touch_mouse = null
+		return
+	_handle_pointer_input(event)
+
 
 ## 手动释放触屏控件。
 ## [br]
@@ -114,44 +158,24 @@ func get_active_touch_device() -> int:
 
 # --- 可重写钩子 / 虚方法 ---
 
-## 在业务处理前拦截本控件已接纳来源的模拟副本。命中后按当前捕获继续消费副本。
+## 是否直接处理鼠标输入。默认只通过触摸语义处理附带模拟触摸的原始左键。
+## [br]
+## @api protected
+## [br]
+## @since unreleased
+func _accepts_mouse_input() -> bool:
+	return false
+
+
+## 处理已分派的指针事件。子类在这里判断命中和消费，直接使用视口坐标。
 ## [br]
 ## @api protected
 ## [br]
 ## @since unreleased
 ## [br]
-## @param event: 视口输入事件。
-## [br]
-## @param accepts_mouse: 本次交互是否直接接受鼠标。
-## [br]
-## @param hit: 接收屏幕坐标并判断当前能否开始交互的回调。
-## [br]
-## @return 当前事件属于已处理的副本或控件已隐藏时返回 true，调用方应结束处理。
-func _route_pointer_echo(
-	event: InputEvent,
-	accepts_mouse: bool,
-	hit: Callable
-) -> bool:
-	if not is_visible_in_tree():
-		# 已消费的副本继续接收与之配对的原始事件，隐藏期间不做新的命中。
-		if _echo.claims(event):
-			_mark_input_as_handled()
-		return true
-	if _touch_matches(event):
-		_echo.clear_pending()
-		return false
-	var echo: bool = _POINTER_EVENTS.is_pointer_echo(
-		event,
-		accepts_mouse,
-		true
-	)
-	if _echo.claims(
-		event,
-		hit if echo else Callable()
-	):
-		_mark_input_as_handled()
-		return true
-	return echo
+## @param _event: 原始指针或已按本控件策略转换的触摸事件。
+func _handle_pointer_input(_event: InputEvent) -> void:
+	pass
 
 
 ## 只接受新的触摸按下。长按通知、取消和已持有捕获时的按下都不会重新捕获。
@@ -173,7 +197,6 @@ func _try_capture_touch(event: InputEventScreenTouch) -> bool:
 		or event.is_canceled()
 	):
 		return false
-	_echo.capture_source(event)
 	_touch_capture = _TOUCH_CAPTURE.new(event)
 	return true
 
@@ -188,11 +211,15 @@ func _try_capture_touch(event: InputEventScreenTouch) -> bool:
 ## [br]
 ## @return 实际解除捕获时返回 true。
 func _release_touch_capture(event: InputEvent = null) -> bool:
+	if event == null:
+		_stream.reset()
+		_touch_mouse = null
 	if _touch_capture == null:
 		return false
 	if event != null and not _touch_matches(event):
 		return false
 	_touch_capture = null
+	_touch_mouse = null
 	return true
 
 
@@ -236,3 +263,27 @@ func _mark_input_as_handled() -> void:
 	var viewport: Viewport = get_viewport()
 	if viewport != null:
 		viewport.set_input_as_handled()
+
+
+# --- 私有/辅助方法 ---
+
+## 用原始鼠标的位置和取消状态驱动触摸控件。物理设备由 _touch_mouse 校验。
+## [br]
+## @api private
+func _mouse_as_touch(event: InputEvent) -> InputEvent:
+	if event is InputEventMouseMotion:
+		var motion: InputEventMouseMotion = event
+		var drag: InputEventScreenDrag = InputEventScreenDrag.new()
+		drag.device = InputEvent.DEVICE_ID_EMULATION
+		drag.position = motion.position
+		drag.relative = motion.relative
+		drag.velocity = motion.velocity
+		return drag
+	var button: InputEventMouseButton = event
+	var touch: InputEventScreenTouch = InputEventScreenTouch.new()
+	touch.device = InputEvent.DEVICE_ID_EMULATION
+	touch.position = button.position
+	touch.pressed = button.pressed
+	touch.canceled = button.is_canceled()
+	touch.double_tap = button.double_click
+	return touch

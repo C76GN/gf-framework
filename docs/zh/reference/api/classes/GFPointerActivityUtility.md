@@ -36,7 +36,7 @@
 | 属性 | [`last_pointer_id`](#member-gfpointeractivityutility-properties-last_pointer_id) | `var last_pointer_id: int = -1` |
 | 属性 | [`press_position`](#member-gfpointeractivityutility-properties-press_position) | `var press_position: Vector2 = Vector2.ZERO` |
 | 属性 | [`last_position`](#member-gfpointeractivityutility-properties-last_position) | `var last_position: Vector2 = Vector2.ZERO` |
-| 方法 | [`handle_input_event`](#member-gfpointeractivityutility-methods-handle_input_event) | `func handle_input_event(event: InputEvent) -> bool:` |
+| 方法 | [`handle_input_event`](#member-gfpointeractivityutility-methods-handle_input_event) | `func handle_input_event(event: InputEvent, emulated_only: bool = false) -> bool:` |
 | 方法 | [`tick`](#member-gfpointeractivityutility-methods-tick) | `func tick(delta: float) -> void:` |
 | 方法 | [`reset_activity`](#member-gfpointeractivityutility-methods-reset_activity) | `func reset_activity() -> void:` |
 | 方法 | [`get_debug_snapshot`](#member-gfpointeractivityutility-methods-get_debug_snapshot) | `func get_debug_snapshot() -> Dictionary:` |
@@ -377,16 +377,17 @@ var last_position: Vector2 = Vector2.ZERO
 - API：`public`
 
 ```gdscript
-func handle_input_event(event: InputEvent) -> bool:
+func handle_input_event(event: InputEvent, emulated_only: bool = false) -> bool:
 ```
 
-处理一个输入事件。追踪开关决定新按下，已捕获的设备继续接收移动和结束事件。
+按原始设备追踪完整输入流，已捕获的设备继续接收移动和结束事件。即使通过模拟方式接纳，也保留原始指针身份和事件。
 
 参数：
 
 | 名称 | 说明 |
 |---|---|
 | `event` | 输入事件。 |
+| `emulated_only` | 仅转发模拟指针时整段传 true，按收到的模拟事件立即处理。 |
 
 返回：识别为受追踪指针事件时返回 true。
 
