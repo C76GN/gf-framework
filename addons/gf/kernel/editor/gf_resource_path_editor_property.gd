@@ -408,6 +408,7 @@ static func get_resource_path_status(
 		and _get_string_option(current, "path") == _get_string_option(submitted, "path")
 		and expected == _get_string_option(submitted, "base_type")
 		and resolved == _get_string_option(submitted, "resolved_path")
+		and _script_bindings_match(submitted.get("script_bindings"))
 		and FileAccess.get_sha256(resolved.get_slice("::", 0)) == digest
 		and _script_sources_match(submitted.get("script_sha256"))
 	):
@@ -427,7 +428,7 @@ static func get_resource_path_status(
 ## [br]
 ## @return 显式检查后的路径与诊断，不保留资源强引用。
 ## [br]
-## @schema return: 路径状态字典，需跨帧复核时另含 base_type、source_sha256 和 script_sha256（继承链的外部脚本路径到源码摘要）。
+## @schema return: 需跨帧复核时，路径状态字典另含 base_type、source_sha256、script_sha256（继承链的源码摘要）和 script_bindings（脚本 UID 到解析路径）。
 static func validate_submission(
 	path: String,
 	base_type: String,
@@ -446,10 +447,12 @@ static func validate_submission(
 		ResourceLoader.CACHE_MODE_IGNORE
 	)
 	var scripts: Dictionary[String, String] = {}
+	var bindings: Dictionary[int, String] = {}
 	var loaded_state: String = _loaded_type_state(
 		resource,
 		expected,
-		scripts
+		scripts,
+		bindings
 	)
 	var address: String = get_stable_resource_path(resource, prefer_uid) if loaded_state == _STATUS_OK else _get_string_option(status, "path")
 	var result: Dictionary = _type_status(
@@ -462,6 +465,7 @@ static func validate_submission(
 		result["base_type"] = expected
 		result["source_sha256"] = FileAccess.get_sha256(resolved.get_slice("::", 0))
 		result["script_sha256"] = scripts
+		result["script_bindings"] = bindings
 	return result
 
 
@@ -487,10 +491,12 @@ static func load_resource_from_path(path: String, base_type: String = DEFAULT_BA
 		_get_loader_hint(normalized_base_type)
 	)
 	var scripts: Dictionary[String, String] = {}
+	var bindings: Dictionary[int, String] = {}
 	return resource if _loaded_type_state(
 		resource,
 		normalized_base_type,
-		scripts
+		scripts,
+		bindings
 	) == _STATUS_OK else null
 
 
@@ -628,7 +634,8 @@ static func _resource_type_state(path: String, base_type: String) -> String:
 static func _loaded_type_state(
 	resource: Resource,
 	base_type: String,
-	scripts: Dictionary[String, String]
+	scripts: Dictionary[String, String],
+	bindings: Dictionary[int, String]
 ) -> String:
 	if resource == null:
 		return _STATUS_MISSING_OR_TYPE_MISMATCH
@@ -646,11 +653,38 @@ static func _loaded_type_state(
 				return STATUS_UNVERIFIED
 		elif current.has_source_code():
 			scripts[current.resource_path] = current.source_code.sha256_text()
+			var uid: int = ResourceLoader.get_resource_uid(current.resource_path)
+			if uid != ResourceUID.INVALID_ID:
+				bindings[uid] = current.resource_path
 		else:
 			return STATUS_UNVERIFIED
 		if current.get_global_name() == StringName(base_type):
 			state = _STATUS_OK
-	return state if _script_sources_match(scripts) else STATUS_UNVERIFIED
+	# 挂载脚本的声明 UID 可能已失效，加载器仍会通过备用路径找到脚本。
+	# 只在显式核验时检查主文件的直接引用，不在 Inspector 刷新时遍历依赖。
+	for entry: String in ResourceLoader.get_dependencies(resource.resource_path.get_slice("::", 0)):
+		if not entry.begins_with(UID_PREFIX):
+			continue
+		var uid: int = ResourceUID.text_to_id(entry.get_slice("::", 0))
+		var target: String = ResourceUID.get_id_path(uid) if ResourceUID.has_id(uid) else ""
+		if scripts.has(target):
+			bindings[uid] = target
+		elif entry.get_slice("::", 2) == script.resource_path:
+			return STATUS_UNVERIFIED
+	return state if _script_bindings_match(bindings) and _script_sources_match(scripts) else STATUS_UNVERIFIED
+
+
+## 即使原文件内容未变，编辑器重扫也可能将 UID 绑定到另一份脚本。
+## [br]
+## @api private
+static func _script_bindings_match(value: Variant) -> bool:
+	if not value is Dictionary[int, String]:
+		return false
+	var bindings: Dictionary[int, String] = value
+	for uid: int in bindings:
+		if not ResourceUID.has_id(uid) or ResourceUID.get_id_path(uid) != bindings[uid]:
+			return false
+	return true
 
 
 ## 脚本源码与磁盘内容都按文本核验，允许加载器去除文件开头的 UTF-8 BOM。

@@ -3157,6 +3157,93 @@ func test_resource_path_checks_are_scoped_to_address_type_and_exact_file_content
 	_remove_path_if_exists(other)
 
 
+func test_resource_path_refresh_tracks_script_uid_resolution_for_success_and_mismatch() -> void:
+	var path: String = "res://ai_analysis/script-binding-%d.tres" % Time.get_ticks_usec()
+	var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var original: String = path + ".gd"
+	var other: String = path + "-other.gd"
+	_write_text_file(original, "extends GFNetworkContract\n")
+	_write_text_file(other, "extends Resource\n")
+	var script_id: int = ResourceUID.create_id()
+	ResourceUID.add_id(script_id, original)
+	var id: int = ResourceUID.create_id()
+	ResourceUID.add_id(id, path)
+	var uid: String = ResourceUID.id_to_text(id)
+	var header: String = '[gd_resource type="Resource" format=3 uid="%s"]\n' % uid
+	var external: String = (
+		'[ext_resource type="Script" uid="%s" path="%s" id="1"]\n'
+		% [ResourceUID.id_to_text(script_id), original]
+	)
+	_write_text_file(
+		path,
+		header + external + '[resource]\nscript = ExtResource("1")\n'
+	)
+	var held: Resource = ResourceLoader.load(path)
+	assert_true(held is GFNetworkContract)
+	var attached: Script = held.get_script()
+	var addresses: PackedStringArray = [path, uid]
+	var entries: Dictionary[String, Dictionary] = {}
+	for target: String in [original, other]:
+		var expected: String = "ok" if target == original else "missing_or_type_mismatch"
+		for address: String in addresses:
+			var entry: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+				address,
+				"GFNetworkContract",
+				address == uid
+			)
+			assert_eq(
+				str(entry.state),
+				expected
+			)
+			entries[address] = entry
+		await get_tree().process_frame
+		var rows: Array[Dictionary] = GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY._collect_statuses(
+			addresses,
+			"GFNetworkContract",
+			entries
+		)
+		for row: Dictionary in rows:
+			assert_eq(
+				str(row.state),
+				expected
+			)
+		ResourceUID.remove_id(script_id)
+		var missing: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(
+			uid,
+			"GFNetworkContract",
+			entries[uid]
+		)
+		assert_eq(
+			str(missing.state),
+			"unverified_type"
+		)
+		ResourceUID.add_id(
+			script_id,
+			other if target == original else original
+		)
+		rows = GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY._collect_statuses(
+			addresses,
+			"GFNetworkContract",
+			entries
+		)
+		assert_eq(
+			GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY._summarize(rows),
+			{ "invalid_count": 0, "unverified_count": 2 }
+		)
+		var retained: Script = held.get_script()
+		assert_same(retained, attached)
+		assert_true(held is GFNetworkContract)
+	ResourceUID.remove_id(id)
+	ResourceUID.remove_id(script_id)
+	for file: String in [
+		path,
+		original,
+		other,
+	]:
+		_remove_path_if_exists(file)
+		_remove_path_if_exists(file + ".uid")
+
+
 func test_resource_path_verification_tracks_external_scripts_and_unnamed_bases_without_reloading() -> void:
 	for change_parent: bool in [false, true]:
 		var path: String = "res://ai_analysis/path-script-%d.tres" % Time.get_ticks_usec()
@@ -3168,6 +3255,8 @@ func test_resource_path_verification_tracks_external_scripts_and_unnamed_bases_w
 			leaf,
 			'extends "%s"\n' % parent
 		)
+		var parent_id: int = ResourceUID.create_id()
+		ResourceUID.add_id(parent_id, parent)
 		var source: Resource = Resource.new()
 		source.set_script(ResourceLoader.load(leaf))
 		assert_eq(
@@ -3200,6 +3289,17 @@ func test_resource_path_verification_tracks_external_scripts_and_unnamed_bases_w
 				"ok"
 			)
 			entries[address] = entry
+		ResourceUID.remove_id(parent_id)
+		var stale: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(
+			path,
+			"GFNetworkContract",
+			entries[path]
+		)
+		assert_eq(
+			str(stale.state),
+			"unverified_type"
+		)
+		ResourceUID.add_id(parent_id, parent)
 		_write_text_file(changed.resource_path, "extends Resource\n")
 		await get_tree().process_frame
 		var rows: Array[Dictionary] = GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY._collect_statuses(
@@ -3244,6 +3344,7 @@ func test_resource_path_verification_tracks_external_scripts_and_unnamed_bases_w
 				"missing_or_type_mismatch"
 			)
 		ResourceUID.remove_id(id)
+		ResourceUID.remove_id(parent_id)
 		for file: String in [
 			path,
 			leaf,
