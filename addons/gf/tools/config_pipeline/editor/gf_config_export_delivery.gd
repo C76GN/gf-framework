@@ -66,7 +66,7 @@ var _targets: Dictionary = {}
 ## 本次各目标的产物类型及其最终路径。
 ## [br]
 ## @api private
-var _artifact_paths: Dictionary = {}
+var _artifact_paths: Dictionary[String, Dictionary] = {}
 
 ## 单目标命令将产物放在 runner_result，批量命令放在各目标结果中。
 ## [br]
@@ -182,17 +182,21 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 		)
 		if not GFVariantData.get_option_bool(plan, "success"):
 			return
-		if not admission.accepts_root(GFVariantData.get_option_string(plan, "generated_root")):
+		_generated_root = plan.generated_root
+		var artifacts: Dictionary = plan.artifacts
+		if not admission.admit_destinations(
+			_generated_root,
+			StringName(id),
+			artifacts
+		).is_empty():
 			_digest = ""
 			return
-		_generated_root = plan.generated_root
 		var database_path: String = plan.output_path
 		var database_options: Dictionary = plan.save_options
 		var access_path: String = plan.access_output_path
 		var access_options: Dictionary = plan.access_options
 		var effective: Dictionary = plan.options
 		var manifest_path: String = GFVariantData.get_option_string(effective, "manifest_path")
-		var artifacts: Dictionary = { "save_result": database_path }
 		var format: StringName = _EXPORT_PATHS.database_format(database_path, database_options)
 		_pin_destination_guard(
 			database_path,
@@ -200,10 +204,8 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 			format == &"json"
 		)
 		if not access_path.is_empty():
-			artifacts["access_result"] = access_path
 			_pin_destination_guard(access_path, access_options)
 		if not manifest_path.is_empty():
-			artifacts["manifest_result"] = manifest_path
 			_pin_destination_guard(
 				manifest_path,
 				GFVariantData.get_option_dictionary(effective, "manifest_options")
@@ -349,7 +351,8 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 		var files: Dictionary = GFVariantData.get_option_dictionary(group, "files")
 		var destination_issue: String = admission.admit_destinations(
 			_generated_root,
-			PackedStringArray(prior.keys())
+			StringName(id),
+			_artifact_paths[id]
 		)
 		if not destination_issue.is_empty():
 			return _fail(terminal, destination_issue)
@@ -425,13 +428,18 @@ func _describe_artifacts(
 ) -> void:
 	var paths: Dictionary = _artifact_paths.get(id, {})
 	report["written"] = not written.is_empty()
-	for key: String in paths:
-		var path: String = paths[key]
+	const RESULT_KEYS: Dictionary = {
+		"output_path": "save_result",
+		"access_output_path": "access_result",
+		"manifest_path": "manifest_result",
+	}
+	for role: String in paths:
+		var path: String = paths[role]
 		var copied: bool = written.has(path)
 		var status: String = "not_delivered"
 		if delivered:
 			status = "written" if copied else "unchanged"
-		report[key] = {
+		report[RESULT_KEYS[role]] = {
 			"path": path,
 			"output_path": path,
 			"success": delivered,
@@ -439,9 +447,9 @@ func _describe_artifacts(
 			"status": status,
 		}
 	if not _single:
-		report["output_path"] = GFVariantData.get_option_string(paths, "save_result")
-		report["access_output_path"] = GFVariantData.get_option_string(paths, "access_result")
-		report["manifest_path"] = GFVariantData.get_option_string(paths, "manifest_result")
+		report["output_path"] = GFVariantData.get_option_string(paths, "output_path")
+		report["access_output_path"] = GFVariantData.get_option_string(paths, "access_output_path")
+		report["manifest_path"] = GFVariantData.get_option_string(paths, "manifest_path")
 
 
 ## 宿主终态至多请求一次资源发现。

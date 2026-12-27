@@ -100,7 +100,7 @@ func get_extension_sources() -> PackedStringArray:
 ## [br]
 ## @return: 每个任务的声明、表路径和外部作者文件。空字典表示无法完整取证。
 ## [br]
-## @schema return: Dictionary with origin, hosts, sources, optional input_roots, generated_root and nested declarations.
+## @schema return: Dictionary with origin, hosts, sources, outputs, stored_outputs, resource_path, optional input_roots, generated_root and nested declarations.
 func get_directory_declaration() -> Dictionary:
 	if _declaration.is_empty():
 		return {}
@@ -120,6 +120,19 @@ func get_directory_declaration() -> Dictionary:
 		return {}
 	nested.make_read_only()
 	root["nested"] = nested
+	root["resource_path"] = _nodes[0].resource_path
+	root["outputs"] = _output_rows(0)
+	# 外置目标可能仍由编辑器持有，磁盘宿主只为自己保存的对象提供路径证据。
+	var stored: Dictionary = {}
+	if not _host.is_empty():
+		for index: int in _nodes.size():
+			var node: Resource = _nodes[index]
+			if not node is GFConfigPipelineProfile and not node is GFConfigPipelineConsumerTarget:
+				continue
+			if not _external(node) and not node.resource_path.is_empty():
+				stored[node.resource_path] = root.outputs if index == 0 else _output_rows(index)
+	stored.make_read_only()
+	root["stored_outputs"] = stored
 	root.make_read_only()
 	return root
 
@@ -150,6 +163,35 @@ func hash_profile(dependencies: Array[Dictionary], limits: Dictionary) -> String
 
 
 # --- 私有/辅助方法 ---
+
+## 仅提取任务直接声明的目标，普通任务以空目标编号登记数据库和访问器。
+## [br]
+## @api private
+func _output_rows(start: int) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var indices: Array = []
+	if _nodes[start] is GFConfigPipelineProfile:
+		var edges: Dictionary = _declaration[start].edges
+		var targets: Dictionary = GFVariantData.as_dictionary(edges.get("consumer_targets"))
+		indices = GFVariantData.as_array(targets.get("items"))
+	if indices.is_empty():
+		if _nodes[start] is GFConfigPipelineProfile or _nodes[start] is GFConfigPipelineConsumerTarget:
+			indices = [start]
+	for index: int in indices:
+		if index < 0:
+			continue
+		var node: Resource = _nodes[index]
+		var row: Dictionary = { "origin": node.resource_path }
+		if not _external(node):
+			var values: Dictionary = _declaration[index]["values"]
+			row["target_id"] = GFVariantData.get_option_string_name(values, "target_id")
+			row["output_path"] = GFVariantData.get_option_string(values, "output_path")
+			row["access_output_path"] = GFVariantData.get_option_string(values, "access_output_path")
+		row.make_read_only()
+		result.append(row)
+	result.make_read_only()
+	return result
+
 
 ## 从任务或宿主沿已捕获的边收集作者输入。嵌套任务按自己的声明独立授权。
 ## [br]

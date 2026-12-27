@@ -36,6 +36,16 @@ var _directories: _DIRECTORIES = _DIRECTORIES.new()
 ## @api private
 var _roots: Dictionary[int, String] = {}
 
+## 任务选择前保留全部声明。登记未选目标不执行其构建、生成或提交阶段。
+## [br]
+## @api private
+var _declared: Dictionary[int, Dictionary] = {}
+
+## 本次实际交付的路径所属任务、目标和角色，供封口前复核文件别名。
+## [br]
+## @api private
+var _owners: Dictionary[String, Array] = {}
+
 ## 批次内独占的文件路径。
 ## [br]
 ## @api private
@@ -66,7 +76,12 @@ var _targets: Dictionary = {}
 ## [br]
 ## @return: 冲突路径，成功时为空。
 func admit(profile: GFConfigPipelineProfile, capture: Dictionary) -> String:
-	var conflict: String = _directories.admit(profile, capture)
+	var outputs: Array[Dictionary] = []
+	var conflict: String = _directories.admit(
+		profile,
+		capture,
+		outputs
+	)
 	if not conflict.is_empty():
 		return conflict
 	var root: String = _DIRECTORIES.captured_root(capture)
@@ -74,6 +89,22 @@ func admit(profile: GFConfigPipelineProfile, capture: Dictionary) -> String:
 		return "generated_root"
 	if _roots.has(task_index) and not accepts_root(root):
 		return "generated_root"
+	if not _declared.has(task_index):
+		var declared: Dictionary = {}
+		for output: Dictionary in outputs:
+			for role: String in ["output_path", "access_output_path"]:
+				var path: String = _PATHS.reserved_path(GFVariantData.get_option_string(output, role))
+				if path.is_empty():
+					continue
+				var identity: Array = [
+					task_index,
+					GFVariantData.get_option_string_name(output, "target_id"),
+					role,
+				]
+				if declared.has(path) and declared[path] != identity:
+					return path
+				declared[path] = identity
+		_declared[task_index] = declared
 	_roots[task_index] = root
 	return ""
 
@@ -111,7 +142,7 @@ func admit_compiler(files: Dictionary) -> String:
 ## [br]
 ## @param plan: 已由任务实例解析并固定编译器的目标计划。
 ## [br]
-## @schema plan: Dictionary，包含 target、generated_root、output_path、paths、global_classes、compiler。
+## @schema plan: Dictionary，包含 target、generated_root、output_path、artifacts、paths、global_classes、compiler。
 ## [br]
 ## @return: 错误说明，成功时为空。
 func check_target(plan: Dictionary) -> String:
@@ -122,9 +153,12 @@ func check_target(plan: Dictionary) -> String:
 	var paths: PackedStringArray = plan.paths
 	var names: PackedStringArray = plan.global_classes
 	var target: GFConfigPipelineConsumerTarget = plan.get("target")
+	var target_id: StringName = target.target_id if target != null else &""
+	var artifacts: Dictionary = plan.artifacts
 	var contract: Array = [
 		task_index,
-		target.target_id if target != null else &"",
+		target_id,
+		artifacts,
 		paths,
 		names,
 		compiler._compiled_fingerprint,
@@ -151,7 +185,8 @@ func check_target(plan: Dictionary) -> String:
 	_targets[path] = contract.duplicate(true)
 	var conflict: String = admit_destinations(
 		GFVariantData.get_option_string(plan, "generated_root"),
-		paths
+		target_id,
+		artifacts
 	)
 	if not conflict.is_empty():
 		return conflict
@@ -164,13 +199,39 @@ func check_target(plan: Dictionary) -> String:
 ## [br]
 ## @param root: 已批准的生成根。
 ## [br]
-## @param paths: 本目标的全部交付路径。
+## @param target_id: 本次实际选择的目标。
+## [br]
+## @param artifacts: 本目标的产物角色与最终规范路径。
+## [br]
+## @schema artifacts: Dictionary with output_path and optional access_output_path and manifest_path.
 ## [br]
 ## @return: 冲突说明，成功时为空。
-func admit_destinations(root: String, paths: PackedStringArray) -> String:
+func admit_destinations(
+	root: String,
+	target_id: StringName,
+	artifacts: Dictionary
+) -> String:
 	if not accepts_root(root):
 		return "unapproved_generated_root"
-	var conflict: String = _directories.admit_destinations(root, paths)
+	var parents: Dictionary = {}
+	for role: String in artifacts:
+		var path: String = artifacts[role]
+		var identity: Array = [
+			task_index,
+			target_id,
+			role,
+		]
+		if _owners.has(path) or not _owns_path(
+			path,
+			identity,
+			parents
+		):
+			return "duplicate_export_destination"
+		_owners[path] = identity
+	var conflict: String = _directories.admit_destinations(
+		root,
+		PackedStringArray(artifacts.values())
+	)
 	return "" if conflict.is_empty() else "export_destination_conflict: " + conflict
 
 
@@ -182,6 +243,15 @@ func admit_destinations(root: String, paths: PackedStringArray) -> String:
 ## [br]
 ## @return: 冲突说明，成功时为空。
 func recheck(paths: PackedStringArray = []) -> String:
+	var selected: PackedStringArray = PackedStringArray(_owners.keys()) if paths.is_empty() else paths
+	var parents: Dictionary = {}
+	for path: String in selected:
+		if not _owners.has(path) or not _owns_path(
+			path,
+			_owners[path],
+			parents
+		):
+			return "duplicate_export_destination"
 	var conflict: String = _directories.recheck(paths)
 	return "" if conflict.is_empty() else "export_path_identity_changed: " + conflict
 
@@ -191,3 +261,26 @@ func recheck(paths: PackedStringArray = []) -> String:
 ## @api framework_internal
 func seal() -> void:
 	_targets.make_read_only()
+
+
+# --- 私有/辅助方法 ---
+
+## 选中目标只能重建自身同一角色的产物。其他目标、角色及任务的声明继续生效。
+## [br]
+## @api private
+func _owns_path(
+	path: String,
+	identity: Array,
+	parents: Dictionary
+) -> bool:
+	for declarations: Dictionary in _declared.values():
+		for other: String in declarations:
+			if declarations[other] == identity:
+				continue
+			if not _directories.separate_files(
+				path,
+				other,
+				parents
+			):
+				return false
+	return true

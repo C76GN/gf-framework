@@ -1152,6 +1152,308 @@ func test_export_freezes_dynamic_target_and_next_export_rechecks_field_projectio
 				var _manifest: String = _track_path(target.output_path + ".manifest.json")
 
 
+func test_declared_artifact_roles_protect_unselected_outputs_and_allow_independent_overrides() -> void:
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	_setup_consumer_profile(
+		profile,
+		[
+			"client",
+			"server",
+			"tools",
+		]
+	)
+	var client: String = profile.consumer_targets[0].output_path
+	var server: GFConfigPipelineConsumerTarget = profile.consumer_targets[1]
+	var tools: String = profile.consumer_targets[2].output_path
+	server.output_path = _track_path(client + ".manifest.json")
+	server.access_output_path = _track_path(server.output_path + ".gd")
+	server.access_class_name = "ServerItems"
+	var pipeline: GFConfigPipeline = profile.create_pipeline()
+	var initial: Dictionary = pipeline.export_profile(
+		profile,
+		{ "target": "server", "scan_filesystem": false }
+	)
+	assert_true(GFVariantData.get_option_bool(initial, "success"))
+	var db_hash: String = FileAccess.get_sha256(server.output_path)
+	var access_hash: String = FileAccess.get_sha256(server.access_output_path)
+	assert_false(db_hash.is_empty())
+	assert_false(access_hash.is_empty())
+	for selection: Dictionary in [
+		{ "target": "client", "manifest_path": server.output_path },
+		{ "target": "client", "manifest_path": profile.generated_root.path_join(server.access_output_path.get_file().to_upper()) },
+		{ "target": "client", "write_manifest": true },
+		{
+			"targets": ["client"],
+			"manifest_path": server.output_path,
+		},
+		{
+			"targets": ["tools", "client"],
+			"write_manifest": true,
+		},
+		{ "target": "client", "output_path": tools },
+	]:
+		for preview: bool in [true, false]:
+			var result: Dictionary = pipeline.export_profile(
+				profile,
+				selection.merged({ "dry_run": preview, "scan_filesystem": false })
+			)
+			assert_false(
+				GFVariantData.get_option_bool(result, "success"),
+				str(selection)
+			)
+			assert_eq(
+				FileAccess.get_sha256(server.output_path),
+				db_hash
+			)
+			assert_eq(
+				FileAccess.get_sha256(server.access_output_path),
+				access_hash
+			)
+			assert_false(FileAccess.file_exists(client))
+			assert_false(FileAccess.file_exists(tools))
+	var alternate_path: String = _track_path(client + ".alternate.json")
+	var separate: String = _track_path(alternate_path + ".manifest.json")
+	for selection: Dictionary in [
+		{ "target": "client" },
+		{
+			"target": "client",
+			"output_path": alternate_path,
+			"write_manifest": true,
+		},
+		{ "target": "client", "manifest_path": separate },
+	]:
+		var allowed: Dictionary = pipeline.export_profile(
+			profile,
+			selection.merged({ "scan_filesystem": false })
+		)
+		assert_true(
+			GFVariantData.get_option_bool(allowed, "success"),
+			str(allowed.get("error"))
+		)
+	assert_true(FileAccess.file_exists(client))
+	assert_true(FileAccess.file_exists(separate))
+	assert_eq(
+		FileAccess.get_sha256(server.output_path),
+		db_hash
+	)
+	assert_eq(
+		FileAccess.get_sha256(server.access_output_path),
+		access_hash
+	)
+
+
+func test_declared_artifact_roles_keep_plain_profile_paths_when_overridden() -> void:
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	_setup_consumer_profile(profile, [])
+	profile.default_consumer_target = &""
+	var pipeline: GFConfigPipeline = profile.create_pipeline()
+	var prefix: String = profile.generated_root.path_join(GFUuid.generate_v4())
+	profile.output_path = _track_path(prefix + ".json")
+	profile.access_output_path = _track_path(prefix + ".gd")
+	var initial: Dictionary = pipeline.export_profile(
+		profile,
+		{ "scan_filesystem": false }
+	)
+	assert_true(GFVariantData.get_option_bool(initial, "success"))
+	var alternate_path: String = _track_path(prefix + "-new.json")
+	for path: String in [profile.output_path, profile.access_output_path]:
+		var previous: String = FileAccess.get_sha256(path)
+		assert_false(previous.is_empty())
+		for preview: bool in [true, false]:
+			var result: Dictionary = pipeline.export_profile(
+				profile,
+				{
+					"output_path": alternate_path,
+					"access_output_path": "",
+					"manifest_path": path,
+					"dry_run": preview,
+					"scan_filesystem": false,
+				}
+			)
+			assert_false(GFVariantData.get_option_bool(result, "success"))
+			assert_eq(
+				FileAccess.get_sha256(path),
+				previous
+			)
+			assert_false(FileAccess.file_exists(alternate_path))
+
+
+func test_declared_artifact_roles_retain_saved_targets_until_the_declaration_is_replaced() -> void:
+	for external: bool in [false, true]:
+		var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+		_setup_consumer_profile(
+			profile,
+			["client", "server"]
+		)
+		var server: String = profile.consumer_targets[1].output_path
+		var client: String = profile.consumer_targets[0].output_path
+		var path: String = _track_path(profile.sources[0].source_path + ".tres")
+		var target_path: String = _track_path(profile.sources[0].source_path + "-server.tres")
+		if external:
+			assert_eq(
+				ResourceSaver.save(
+					profile.consumer_targets[1],
+					target_path
+				),
+				OK
+			)
+			profile.consumer_targets[1] = ResourceLoader.load(target_path)
+		assert_eq(
+			ResourceSaver.save(profile, path),
+			OK
+		)
+		profile = ResourceLoader.load(path)
+		var pipeline: GFConfigPipeline = profile.create_pipeline()
+		var options: Dictionary = { "target": "server", "scan_filesystem": false }
+		for _attempt: int in 2:
+			assert_true(
+				GFVariantData.get_option_bool(
+					pipeline.export_profile(profile, options),
+					"success"
+				)
+			)
+		var previous: String = FileAccess.get_sha256(server)
+		profile.consumer_targets[1].output_path = _track_path(server + ".new.json")
+		options = {
+			"target": "client",
+			"manifest_path": server,
+			"scan_filesystem": false,
+		}
+		for preview: bool in [true, false]:
+			options["dry_run"] = preview
+			assert_false(
+				GFVariantData.get_option_bool(
+					pipeline.export_profile(profile, options),
+					"success"
+				)
+			)
+			assert_eq(
+				FileAccess.get_sha256(server),
+				previous
+			)
+			assert_false(FileAccess.file_exists(client))
+		if external:
+			assert_eq(
+				ResourceSaver.save(
+					profile.consumer_targets[1],
+					target_path
+				),
+				OK
+			)
+		else:
+			assert_eq(
+				ResourceSaver.save(profile, path),
+				OK
+			)
+		var replaced: Dictionary = pipeline.export_profile(profile, options)
+		assert_true(
+			GFVariantData.get_option_bool(replaced, "success"),
+			str(replaced.get("error"))
+		)
+		assert_true(FileAccess.file_exists(client))
+
+
+func test_declared_artifact_roles_span_profiles_before_the_first_write() -> void:
+	var first: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	var second: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	_setup_consumer_profile(
+		first,
+		["client"]
+	)
+	_setup_consumer_profile(
+		second,
+		["client", "server"]
+	)
+	var client: String = first.consumer_targets[0].output_path
+	var other: String = second.consumer_targets[0].output_path
+	var reserved: String = _track_path(client + ".manifest.json")
+	second.consumer_targets[1].output_path = reserved
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var profiles: Array[GFConfigPipelineProfile] = [first, second]
+	for _order: int in 2:
+		for preview: bool in [true, false]:
+			var result: Dictionary = pipeline.export_profiles(
+				profiles,
+				{
+					"target": "client",
+					"write_manifest": true,
+					"dry_run": preview,
+				}
+			)
+			assert_false(GFVariantData.get_option_bool(result, "success"))
+			assert_false(FileAccess.file_exists(client))
+			assert_false(FileAccess.file_exists(other))
+			assert_false(FileAccess.file_exists(reserved))
+		profiles.reverse()
+	var allowed: Dictionary = pipeline.export_profiles(
+		profiles,
+		{ "target": "client", "scan_filesystem": false }
+	)
+	assert_true(GFVariantData.get_option_bool(allowed, "success"))
+	assert_false(FileAccess.file_exists(reserved))
+
+
+func test_declared_artifact_roles_protect_unselected_database_in_background_exports() -> void:
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	_setup_consumer_profile(
+		profile,
+		["client", "server"]
+	)
+	var client: String = profile.consumer_targets[0].output_path
+	var server: String = profile.consumer_targets[1].output_path
+	var path: String = _track_path(profile.sources[0].source_path + ".tres")
+	assert_eq(
+		ResourceSaver.save(profile, path),
+		OK
+	)
+	var initial: Dictionary = profile.create_pipeline().export_profile(
+		profile,
+		{ "target": "server", "scan_filesystem": false }
+	)
+	assert_true(GFVariantData.get_option_bool(initial, "success"))
+	var before: String = FileAccess.get_sha256(server)
+	var separate: String = _track_path(client + ".manifest.json")
+	for manifest: String in [server, separate]:
+		var job: Job = Job.new()
+		assert_true(
+			job.start(
+				[
+					"--profile",
+					path,
+					"--operation",
+					"export",
+					"--target",
+					"client",
+					"--manifest",
+					manifest,
+				]
+			)
+		)
+		var result: Dictionary = job.poll()
+		var deadline: int = Time.get_ticks_msec() + 60000
+		while result.is_empty() and Time.get_ticks_msec() < deadline:
+			await get_tree().process_frame
+			result = job.poll()
+		assert_false(result.is_empty())
+		assert_eq(
+			GFVariantData.get_option_bool(result, "success"),
+			manifest == separate
+		)
+		assert_eq(
+			FileAccess.file_exists(client),
+			manifest == separate
+		)
+		assert_eq(
+			FileAccess.file_exists(separate),
+			manifest == separate
+		)
+		assert_eq(
+			FileAccess.get_sha256(server),
+			before
+		)
+
+
 func test_export_admission_protects_all_active_templates_for_an_injected_pipeline() -> void:
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
 	_setup_consumer_profile(

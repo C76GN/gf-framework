@@ -3081,9 +3081,7 @@ func _export_one(
 			"",
 			GFDiagnosticMessage.create("config_pipeline.authoring_input_changed_or_could_not_be_captured", "作者输入已变化或无法完整捕获；请重新预览。")
 		)
-	if plan.is_empty():
-		plan = resolve_export_consumer(profile, options)
-	if prepared.is_empty() and GFVariantData.get_option_bool(plan, "success"):
+	if prepared.is_empty():
 		var conflict_path: String = admission.admit(profile, input_capture)
 		if not conflict_path.is_empty():
 			plan = { "success": false, "artifact": "destination" }
@@ -3092,6 +3090,8 @@ func _export_one(
 				"error",
 				_DIRECTORIES.diagnostic(conflict_path)
 			)
+	if plan.is_empty():
+		plan = resolve_export_consumer(profile, options)
 	if not GFVariantData.get_option_bool(plan, "success"):
 		var reason: Variant = GFDiagnosticMessage.get_field(plan, "error")
 		var artifact: String = GFVariantData.get_option_string(plan, "artifact")

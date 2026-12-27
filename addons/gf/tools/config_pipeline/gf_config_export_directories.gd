@@ -71,8 +71,16 @@ var _fs: DirAccess = DirAccess.open("res://")
 ## [br]
 ## @schema captured: Dictionary，包含 success、files、directory_declaration。
 ## [br]
+## @param outputs: 回填本任务当前及已存的产物角色。
+## [br]
+## @schema outputs: Array of records with target_id, output_path and access_output_path.
+## [br]
 ## @return: 冲突位置。空串表示可继续。
-func admit(profile: GFConfigPipelineProfile, captured: Dictionary) -> String:
+func admit(
+	profile: GFConfigPipelineProfile,
+	captured: Dictionary,
+	outputs: Array[Dictionary] = []
+) -> String:
 	if (
 		profile == null
 		or _fs == null
@@ -92,7 +100,11 @@ func admit(profile: GFConfigPipelineProfile, captured: Dictionary) -> String:
 	var invalid: String = admit_dependencies(PackedStringArray(files.keys()))
 	if not invalid.is_empty():
 		return invalid
-	return _include_graph(declaration, files)
+	return _include_graph(
+		declaration,
+		files,
+		outputs
+	)
 
 
 ## 返回本次捕获声明中的规范生成目录，供导出计划绑定权限。
@@ -208,6 +220,37 @@ func recheck(paths: PackedStringArray = []) -> String:
 	return ""
 
 
+## 已声明但未发布的文件也不能被其他角色复用或替换为上级目录。
+## [br]
+## @api framework_internal
+## [br]
+## @param path: 计划写入的规范文件路径。
+## [br]
+## @param reserved: 其他角色已保留的规范文件路径。
+## [br]
+## @param parents: 仅限本次核验复用的已检查父目录。
+## [br]
+## @schema parents: Dictionary mapping checked absolute directories to true.
+## [br]
+## @return: 两个文件位置相互独立时返回 true。
+func separate_files(
+	path: String,
+	reserved: String,
+	parents: Dictionary
+) -> bool:
+	var file: String = _absolute(path)
+	var other: String = _absolute(reserved)
+	if (
+		file.nocasecmp_to(other) == 0
+		or file.to_lower().begins_with(other.to_lower() + "/")
+		or other.to_lower().begins_with(file.to_lower() + "/")
+	):
+		return false
+	if _fs == null or not _plain_file(other, parents):
+		return false
+	return not FileAccess.file_exists(file) or not _fs.is_equivalent(file, other)
+
+
 ## 同步和批次出口提供相同的纠正提示。
 ## [br]
 ## @api framework_internal
@@ -288,7 +331,11 @@ func _aliases(file: String, candidates: Dictionary) -> bool:
 ## 当前和已存任务共用一套权限判断。只读已计入摘要的声明宿主，每个文件还原一次。
 ## [br]
 ## @api private
-func _include_graph(declaration: Dictionary, files: Dictionary) -> String:
+func _include_graph(
+	declaration: Dictionary,
+	files: Dictionary,
+	outputs: Array[Dictionary]
+) -> String:
 	var scopes: Array[Dictionary] = [declaration]
 	var nested: Array[Dictionary] = declaration.nested
 	scopes.append_array(nested)
@@ -322,7 +369,52 @@ func _include_graph(declaration: Dictionary, files: Dictionary) -> String:
 		)
 		if not conflict.is_empty():
 			return conflict
+	return _collect_outputs(
+		declaration,
+		stored,
+		outputs
+	)
+
+
+## 只合并本次任务及所引用目标自己的已存声明，不遍历项目中的其他 Profile。
+## [br]
+## @api private
+static func _collect_outputs(
+	declaration: Dictionary,
+	stored: Dictionary,
+	outputs: Array[Dictionary]
+) -> String:
+	var origin: String = GFVariantData.get_option_string(declaration, "resource_path")
+	var rows: Array[Dictionary] = []
+	rows.append_array(GFVariantData.as_array(declaration.get("outputs")))
+	if not origin.is_empty():
+		rows.append_array(_stored_rows(stored, origin))
+	var visited: Dictionary = {}
+	for row: Dictionary in rows:
+		var path: String = GFVariantData.get_option_string(row, "origin")
+		if row.has("target_id"):
+			outputs.append(row)
+		if (
+			path.is_empty()
+			or path == origin
+			or visited.has(path)
+		):
+			continue
+		visited[path] = true
+		var saved: Array = _stored_rows(stored, path)
+		if saved.is_empty() and not row.has("target_id"):
+			return path
+		outputs.append_array(saved)
 	return ""
+
+
+## 使用已经通过文件预算并独立还原的宿主，资源子路径只在对应宿主内查找。
+## [br]
+## @api private
+static func _stored_rows(stored: Dictionary, path: String) -> Array:
+	var host: Dictionary = GFVariantData.as_dictionary(stored.get(path.get_slice("::", 0)))
+	var entries: Dictionary = GFVariantData.as_dictionary(host.get("stored_outputs"))
+	return GFVariantData.as_array(entries.get(path))
 
 
 ## 读取自身时忽略缓存。外部声明沿文件边独立还原，避免重载使用中的校验脚本。

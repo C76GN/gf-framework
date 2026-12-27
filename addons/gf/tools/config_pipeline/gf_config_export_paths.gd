@@ -27,7 +27,7 @@ const _OUTPUT_PATH_POLICY_SCRIPT = preload("gf_config_pipeline_output_path_polic
 ## [br]
 ## @return: 此次交付允许写入的规范路径和捕获的写入设置。
 ## [br]
-## @schema return: Dictionary with success, generated_root, paths, options, save_options, access_options, manifest_path and error.
+## @schema return: Dictionary with success, generated_root, artifacts, paths, options, save_options, access_options, manifest_path and error.
 static func resolve(
 	profile: GFConfigPipelineProfile,
 	options: Dictionary,
@@ -96,11 +96,12 @@ static func resolve(
 		manifest_path = GFVariantData.get_option_string(manifest_result, "path")
 		effective_options["manifest_path"] = manifest_path
 
-	var paths: PackedStringArray = [output_path]
+	var artifacts: Dictionary = { "output_path": output_path }
 	if not access_output_path.is_empty():
-		var _added_access: bool = paths.append(access_output_path)
+		artifacts["access_output_path"] = access_output_path
 	if should_use_manifest:
-		var _added_manifest: bool = paths.append(manifest_path)
+		artifacts["manifest_path"] = manifest_path
+	var paths: PackedStringArray = PackedStringArray(artifacts.values())
 	var root: String = profile.generated_root.strip_edges().replace("\\", "/").trim_suffix("/")
 	var root_plan: Dictionary = _OUTPUT_PATH_POLICY_SCRIPT.resolve_output_path(
 		root,
@@ -153,6 +154,7 @@ static func resolve(
 			)
 	return {
 		"generated_root": root,
+		"artifacts": artifacts,
 		"paths": paths,
 		"save_options": output_options,
 		"access_options": access_options,
@@ -166,6 +168,24 @@ static func resolve(
 		"error_code": OK,
 		"error": "",
 	}
+
+
+## 对所有声明使用与交付相同的路径规范化。此处只保留文件位置，实际写入权限仍由目标选项决定。
+## [br]
+## @api framework_internal
+## [br]
+## @param value: 原始声明的产物 URI。
+## [br]
+## @return: 可定位的文件路径。未设置或不属于资源域时为空。
+static func reserved_path(value: String) -> String:
+	if value.is_empty():
+		return ""
+	var result: Dictionary = _OUTPUT_PATH_POLICY_SCRIPT.resolve_output_path(
+		value,
+		{ "allow_parent_output_path": true, "allow_gf_source_output": true },
+		"配置产物"
+	)
+	return GFVariantData.get_option_string(result, "path")
 
 
 ## 在计划和提交时都验证目录边界，防止别名、重解析点或同名前缀绕过生成范围。
