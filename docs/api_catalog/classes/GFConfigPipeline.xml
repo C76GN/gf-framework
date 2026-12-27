@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipeline" path="addons/gf/tools/config_pipeline/gf_config_pipeline.gd" module="tools" extends="RefCounted" classDigest="e1e711623d2390410281bc1e5bbab67c16e4fdcaea37c2c9f8fc4bd3cce54ef5">
+<class name="GFConfigPipeline" path="addons/gf/tools/config_pipeline/gf_config_pipeline.gd" module="tools" extends="RefCounted" classDigest="92c8eac409da4bb11dc3b8f77ded8ff64f2cfd9164313c75a737b436eb24b03c">
 	<description>GFConfigPipeline: 配置导表工具的资源构建入口。
 负责把 CSV / JSON / ConfigFile / XLSX 文件来源构建为 GFConfigTableResource 与 GFConfigDatabaseResource。
 该工具只处理通用导入、校验、索引重建和 Resource 保存，不绑定任何项目业务表或发布流程。</description>
@@ -106,7 +106,7 @@
 		</member>
 		<member kind="method" name="export_profiles">
 			<signature>func export_profiles(profiles: Array[GFConfigPipelineProfile], options: Dictionary = {}) -&gt; Dictionary:</signature>
-			<description>每个任务只调用一次 create_pipeline()，预检和交付复用该实例。调用方实例的配置不传给任务。首次写入前跨任务核验当前与已保存目录、作者输入、编译依赖、产物路径及生成器声明的全局类名。各任务仍按原有文件事务依次交付。</description>
+			<description>每个任务只调用一次 create_pipeline()，每个选定目标只解析一次。预检与交付使用同一份字段、路径和生成设置，各自计量工作预算。调用方实例的配置不传给任务。首次写入前跨任务核验当前与已保存目录、作者输入、编译依赖、产物路径及生成器声明的全局类名。各任务仍按原有文件事务依次交付。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">profiles: 待导出的非空任务列表。相同批次内任一输入目录都不能用作生成目录。</tag>
@@ -119,7 +119,7 @@
 		</member>
 		<member kind="method" name="export_profile">
 			<signature>func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -&gt; Dictionary:</signature>
-			<description>只在 Profile 的专属生成目录中写入所选产物。dry_run 只预检本次文件写入，多目标导出使用同一份作者输入。</description>
+			<description>一次解析每个所选目标的字段和交付设置，只在 Profile 的专属生成目录中写入所选产物。dry_run 只预检本次文件写入，多目标导出使用同一份作者输入。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">profile: 导表 Profile 资源。</tag>

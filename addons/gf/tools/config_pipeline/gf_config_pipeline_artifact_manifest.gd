@@ -1226,12 +1226,14 @@ func _make_compiler_fingerprint(
 	if (profile != null and not (profile.resolve_access_output_path(options) if _plan.is_empty() else GFVariantData.get_option_string(_plan, "access_output_path")).is_empty()):
 		for definition: Dictionary in _ACCESS_COMPILER_STAGE_DEFINITIONS:
 			if definition.id == "config_access_generator" and valid_stage_descriptors:
-				stage_definitions.append(
-					_configured_implementation(
-						definition,
-						GFVariantData.get_option_dictionary(target, "access_generator")
+				var generator: Dictionary = GFVariantData.get_option_dictionary(target, "access_generator")
+				if GFVariantData.get_option_bool(generator, "unresolved_script_host"):
+					_set_digest_budget_failure(
+						budget_state,
+						"compiler_generator_host_unresolved",
+						GFDiagnosticMessage.create("config_pipeline.compiler_generator_host_unresolved", "无法核实访问器生成器的内部类来源。请在 implementation_path 中声明生成器宿主，并在 required_implementation_dependencies 中列出内部父类的宿主脚本。")
 					)
-				)
+				stage_definitions.append(_configured_implementation(definition, generator))
 			else:
 				stage_definitions.append(definition)
 

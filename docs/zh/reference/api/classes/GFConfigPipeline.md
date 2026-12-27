@@ -219,7 +219,7 @@ func build_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -
 func export_profiles(profiles: Array[GFConfigPipelineProfile], options: Dictionary = {}) -> Dictionary:
 ```
 
-每个任务只调用一次 create_pipeline()，预检和交付复用该实例。调用方实例的配置不传给任务。首次写入前跨任务核验当前与已保存目录、作者输入、编译依赖、产物路径及生成器声明的全局类名。各任务仍按原有文件事务依次交付。
+每个任务只调用一次 create_pipeline()，每个选定目标只解析一次。预检与交付使用同一份字段、路径和生成设置，各自计量工作预算。调用方实例的配置不传给任务。首次写入前跨任务核验当前与已保存目录、作者输入、编译依赖、产物路径及生成器声明的全局类名。各任务仍按原有文件事务依次交付。
 
 参数：
 
@@ -246,7 +246,7 @@ func export_profiles(profiles: Array[GFConfigPipelineProfile], options: Dictiona
 func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
 ```
 
-只在 Profile 的专属生成目录中写入所选产物。dry_run 只预检本次文件写入，多目标导出使用同一份作者输入。
+一次解析每个所选目标的字段和交付设置，只在 Profile 的专属生成目录中写入所选产物。dry_run 只预检本次文件写入，多目标导出使用同一份作者输入。
 
 参数：
 

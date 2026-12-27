@@ -56,11 +56,6 @@ var _destinations: Array[String] = []
 ## @api private
 var _symbols: Dictionary = {}
 
-## 按数据库路径记录独占该路径的任务、消费目标和编译器指纹。
-## [br]
-## @api private
-var _targets: Dictionary = {}
-
 
 # --- 框架内部方法 ---
 
@@ -136,7 +131,7 @@ func admit_compiler(files: Dictionary) -> String:
 	return ""
 
 
-## 写入前登记每个目标的路径、类名及实现依赖。跨任务预检后只允许交付匹配原凭据的目标。
+## 在计划阶段登记每个目标的路径、类名及实现依赖。预检与交付都只使用已登记的计划。
 ## [br]
 ## @api framework_internal
 ## [br]
@@ -155,19 +150,6 @@ func check_target(plan: Dictionary) -> String:
 	var target: GFConfigPipelineConsumerTarget = plan.get("target")
 	var target_id: StringName = target.target_id if target != null else &""
 	var artifacts: Dictionary = plan.artifacts
-	var contract: Array = [
-		task_index,
-		target_id,
-		artifacts,
-		paths,
-		names,
-		compiler._compiled_fingerprint,
-		compiler._compiled_files,
-	]
-	if _targets.is_read_only():
-		if not _targets.has(path) or _targets[path] != contract:
-			return "export_plan_changed_during_batch: " + path
-		return ""
 	for destination: String in paths:
 		if not _PATHS.reserve(_destinations, destination):
 			return "duplicate_export_destination"
@@ -182,7 +164,6 @@ func check_target(plan: Dictionary) -> String:
 				]
 			)
 		_symbols[symbol] = path
-	_targets[path] = contract.duplicate(true)
 	var conflict: String = admit_destinations(
 		GFVariantData.get_option_string(plan, "generated_root"),
 		target_id,
@@ -254,13 +235,6 @@ func recheck(paths: PackedStringArray = []) -> String:
 			return "duplicate_export_destination"
 	var conflict: String = _directories.recheck(paths)
 	return "" if conflict.is_empty() else "export_path_identity_changed: " + conflict
-
-
-## 所有预检通过后关闭登记，后续交付只能复核。
-## [br]
-## @api framework_internal
-func seal() -> void:
-	_targets.make_read_only()
 
 
 # --- 私有/辅助方法 ---

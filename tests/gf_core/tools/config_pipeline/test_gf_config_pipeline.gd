@@ -13751,6 +13751,13 @@ class UntrackedAccess extends GFConfigAccessGenerator:
 	var setting: String = "red"
 	var template_path: String
 
+	func get_stage_descriptor() -> Dictionary:
+		return {
+			"implementation_path": "res://tests/gf_core/tools/config_pipeline/test_gf_config_pipeline.gd",
+			"required_implementation_dependencies": [template_path],
+		}
+
+
 	func build_source_with_report(
 		schemas: Array,
 		access_class_name: String = DEFAULT_CLASS_NAME,
@@ -13880,4 +13887,123 @@ func test_export_checks_generator_implementation_input_and_instance_configuratio
 				generator.setting,
 				FileAccess.get_file_as_string(template_path),
 			]
+		)
+
+
+func test_generator_host_tracks_external_base_during_commit() -> void:
+	_check_generator_host(&"outer")
+
+
+func test_generator_host_requires_evidence_for_an_inner_base() -> void:
+	_check_generator_host(&"undeclared")
+
+
+func test_generator_host_pins_required_inner_base_during_commit() -> void:
+	_check_generator_host(&"declared")
+
+
+func test_generator_host_cannot_be_overwritten_by_generated_access() -> void:
+	_check_generator_host(&"declared", true)
+	_check_generator_host(&"undeclared", true)
+
+
+func test_generator_host_rejects_a_child_claiming_its_imported_alias() -> void:
+	_check_generator_host(&"self", true)
+
+
+func _check_generator_host(mode: StringName, overlap: bool = false) -> void:
+	const DRIFT = preload("fixtures/compiler_generator_drift.gd")
+	var tag: String = GFUuid.generate_v4()
+	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,power\n7,Sword,3\n")
+	source.schema = _make_item_schema()
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.input_roots = ["user://gf-author"]
+	profile.generated_root = "user://gf-output"
+	profile.sources = [source]
+	profile.output_path = _write_text(
+		"user://gf-output/" + tag + ".json",
+		"old database"
+	)
+	profile.access_output_path = _write_text(
+		"user://gf-output/" + tag + ".gd",
+		"# old accessor"
+	)
+	profile.access_class_name = "TestHostAccess"
+	var commit: DRIFT = DRIFT.new()
+	var host_path: String = profile.access_output_path if overlap else "user://gf-author/" + tag + "-host.gd"
+	var host: String = _write_text(host_path, DRIFT.HOST)
+	commit.host_path = host
+	var child: String = "user://gf-author/" + tag + "-child.gd"
+	var alias: String = 'const BORROWED = preload("%s").Inner' % host if overlap else ""
+	var dependencies: Array[String] = []
+	if mode == &"declared":
+		dependencies.append(host)
+	elif mode == &"self":
+		dependencies.append(child)
+	var _written: String = _write_text(
+		child,
+		DRIFT.CHILD
+		% [
+			host,
+			"" if mode == &"outer" else ".Inner",
+			alias,
+			child,
+			JSON.stringify(dependencies),
+		]
+	)
+	var script: GDScript = ResourceLoader.load(child)
+	var generator: GFConfigAccessGenerator = script.new()
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
+		null,
+		null,
+		null,
+		null,
+		commit,
+		generator
+	)
+	var verified: bool = mode == &"outer" or mode == &"declared"
+	var descriptor: Dictionary = pipeline.get_stage_descriptors()[3].access_generator
+	assert_eq(
+		GFVariantData.get_option_bool(descriptor, "source_declared"),
+		verified
+	)
+	var required: PackedStringArray = GFVariantData.get_option_packed_string_array(descriptor, "required_implementation_dependencies")
+	assert_eq(
+		required.has(host),
+		verified
+	)
+	var check: Dictionary = pipeline.export_profile(
+		profile,
+		{ "dry_run": true }
+	)
+	assert_eq(
+		GFVariantData.get_option_bool(check, "success"),
+		verified and not overlap,
+		str(check.get("error"))
+	)
+	assert_eq(
+		FileAccess.get_file_as_string(host),
+		DRIFT.HOST
+	)
+	var result: Dictionary = pipeline.export_profile(profile)
+	assert_false(GFVariantData.get_option_bool(result, "success"))
+	var failure: String = "required_implementation_dependencies"
+	if verified:
+		failure = "compiler_dependency_in_generated_root" if overlap else "compiler_changed_during_export"
+	assert_string_contains(
+		GFVariantData.get_option_string(result, "error"),
+		failure
+	)
+	assert_eq(
+		FileAccess.get_file_as_string(host),
+		DRIFT.HOST.replace("v1", "v2") if verified and not overlap else DRIFT.HOST
+	)
+	assert_eq(
+		FileAccess.get_file_as_string(profile.output_path),
+		"old database"
+	)
+	if not overlap:
+		assert_eq(
+			FileAccess.get_file_as_string(profile.access_output_path),
+			"# old accessor"
 		)

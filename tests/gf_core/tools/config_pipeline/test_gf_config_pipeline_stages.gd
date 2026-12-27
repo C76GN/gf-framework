@@ -1152,6 +1152,146 @@ func test_export_freezes_dynamic_target_and_next_export_rechecks_field_projectio
 				var _manifest: String = _track_path(target.output_path + ".manifest.json")
 
 
+func test_batch_freezes_each_projection_before_preview_and_allows_new_plans_next_time() -> void:
+	const Profile = preload("fixtures/fixed_plan_profile.gd")
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	for selection: Dictionary in [
+		{ "target": "client" },
+		{
+			"targets": ["client"],
+		},
+		{},
+	]:
+		var profiles: Array[GFConfigPipelineProfile] = []
+		for expand: bool in [false, true]:
+			var profile: Profile = Profile.new()
+			_setup_consumer_profile(
+				profile,
+				["client", "server"]
+			)
+			profile.expand_on_repeat = expand
+			profile.sources[0].schema = null
+			profile.sources[0].schema_options = { "typed_headers": true }
+			var _source: String = _write_text(
+				profile.sources[0].source_path,
+				"id:int!,power:int!,secret:string\n1,3,STAFF_ONLY\n"
+			)
+			profiles.append(profile)
+		var options: Dictionary = selection.merged({ "scan_filesystem": false })
+		for pass_index: int in 2:
+			var result: Dictionary = pipeline.export_profiles(profiles, options)
+			assert_true(
+				GFVariantData.get_option_bool(result, "success"),
+				str(result.get("error"))
+			)
+			if not GFVariantData.get_option_bool(result, "success"):
+				continue
+			for profile: Profile in profiles:
+				var target: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
+				for key: String in [
+					"client",
+					"save_client",
+					"build_client",
+				]:
+					assert_eq(
+						GFVariantData.get_option_int(profile.calls, key),
+						pass_index + 1,
+						key
+					)
+				assert_eq(
+					GFVariantData.get_option_int(profile.calls, "server"),
+					pass_index + 1 if selection.is_empty() else 0
+				)
+				var json: String = _read_text(target.output_path)
+				var data: Dictionary = JSON.parse_string(json)
+				var row: Dictionary = data.tables[0].records[0]
+				var include_secret: bool = profile.expand_on_repeat and pass_index == 1
+				assert_eq(
+					row.has("power"),
+					not profile.expand_on_repeat and pass_index == 0
+				)
+				assert_eq(
+					row.has("secret"),
+					include_secret
+				)
+				assert_eq(
+					json.contains("STAFF_ONLY"),
+					include_secret
+				)
+				assert_eq(
+					GFVariantData.get_option_int(row, "id"),
+					1
+				)
+
+
+func test_export_plan_detaches_resource_settings_from_the_project() -> void:
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	_setup_consumer_profile(
+		profile,
+		["client"]
+	)
+	var setting: Gradient = Gradient.new()
+	setting.set_color(0, Color.RED)
+	var options: Dictionary = {
+		"target": "client",
+		"save_options": { "project_setting": setting },
+	}
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var plan: Dictionary = pipeline.resolve_export_consumer(profile, options)
+	assert_true(GFVariantData.get_option_bool(plan, "success"))
+	var frozen: Gradient = plan.save_options.project_setting
+	assert_not_same(frozen, setting)
+	setting.set_color(0, Color.BLUE)
+	assert_eq(
+		frozen.get_color(0),
+		Color.RED
+	)
+	var target: GFConfigPipelineConsumerTarget = plan.target
+	assert_not_same(
+		target,
+		profile.consumer_targets[0]
+	)
+	assert_eq(
+		String(target.target_id),
+		"client"
+	)
+
+
+func test_batch_preview_and_delivery_start_with_separate_work_budgets() -> void:
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	_setup_consumer_profile(
+		profile,
+		["client"]
+	)
+	var options: Dictionary = { "target": "client", "scan_filesystem": false }
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var warmup: Dictionary = pipeline.export_profiles(
+		[profile],
+		options
+	)
+	assert_true(GFVariantData.get_option_bool(warmup, "success"))
+	var before: String = FileAccess.get_sha256(profile.consumer_targets[0].output_path)
+	options["work_limits"] = { "max_input_bytes": FileAccess.get_file_as_bytes(profile.sources[0].source_path).size() }
+	var exact: Dictionary = pipeline.export_profiles(
+		[profile],
+		options
+	)
+	assert_true(
+		GFVariantData.get_option_bool(exact, "success"),
+		str(exact.get("error"))
+	)
+	options.work_limits.max_input_bytes -= 1
+	var blocked: Dictionary = pipeline.export_profiles(
+		[profile],
+		options
+	)
+	assert_false(GFVariantData.get_option_bool(blocked, "success"))
+	assert_eq(
+		FileAccess.get_sha256(profile.consumer_targets[0].output_path),
+		before
+	)
+
+
 func test_declared_artifact_roles_protect_unselected_outputs_and_allow_independent_overrides() -> void:
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
 	_setup_consumer_profile(
@@ -1833,7 +1973,7 @@ func test_cross_profile_export_forbids_reusing_another_tasks_approved_destinatio
 	assert_false(GFVariantData.get_option_bool(result, "success"))
 	assert_string_contains(
 		GFVariantData.get_option_string(result, "error"),
-		"export_plan_changed_during_batch"
+		"duplicate_export_destination"
 	)
 	assert_eq(
 		GFVariantData.get_option_int(result, "failed_index"),

@@ -1189,6 +1189,10 @@ func test_export_checks_actual_pipeline_before_reusing_database() -> void:
 class AnonymousAccess extends GFConfigAccessGenerator:
 	var symbol: String = ""
 
+	func get_stage_descriptor() -> Dictionary:
+		return { "implementation_path": "res://tests/gf_core/tools/config_pipeline/test_gf_config_pipeline_diff.gd" }
+
+
 	func get_global_class_names(_output_path: String, _access_class_name: String) -> PackedStringArray:
 		return PackedStringArray() if symbol.is_empty() else PackedStringArray([symbol])
 
