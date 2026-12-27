@@ -615,13 +615,14 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	mouse_force_pass_scroll_events = false
 	_ensure_runtime_nodes()
-	_pointer_watch = _GuiPointerWatch.new()
-	_pointer_watch.canvas = self
-	add_child(
-		_pointer_watch,
-		false,
-		Node.INTERNAL_MODE_BACK
-	)
+	if not is_instance_valid(_pointer_watch):
+		_pointer_watch = _GuiPointerWatch.new()
+		_pointer_watch.canvas = self
+		add_child(
+			_pointer_watch,
+			false,
+			Node.INTERNAL_MODE_BACK
+		)
 	_set_gui_pointer_watch(false)
 	_ensure_gesture_utility()
 	if not focus_exited.is_connected(_on_focus_exited):

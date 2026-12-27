@@ -3022,6 +3022,49 @@ class ParentPanel extends Control:
 				replays += 1
 
 
+func test_canvas_reuses_one_gui_pointer_listener_across_tree_reentry() -> void:
+	var canvas: GFSpatialCanvas2D = _make_canvas()
+	var parent: Node = canvas.get_parent()
+	var children: Array[Node] = canvas.get_children(true)
+	var listeners: Array[Node] = _input_listeners(canvas)
+	assert_eq(
+		listeners.size(),
+		1
+	)
+	for repeat_ready: bool in [false, true]:
+		for _cycle: int in 100:
+			parent.remove_child(canvas)
+			if repeat_ready:
+				canvas.request_ready()
+			parent.add_child(canvas)
+		assert_eq(
+			canvas.get_children(true),
+			children
+		)
+		assert_eq(
+			_input_listeners(canvas),
+			listeners
+		)
+		canvas.set_input_enabled(false)
+		assert_eq(
+			_input_listeners(canvas).size(),
+			0
+		)
+		parent.remove_child(canvas)
+		if repeat_ready:
+			canvas.request_ready()
+		parent.add_child(canvas)
+		assert_eq(
+			_input_listeners(canvas).size(),
+			0
+		)
+		canvas.set_input_enabled(true)
+		assert_eq(
+			_input_listeners(canvas),
+			listeners
+		)
+
+
 func test_canvas_gui_watcher_preserves_subclass_callbacks_and_long_press_disposition() -> void:
 	var panel: ParentPanel = ParentPanel.new()
 	panel.size = Vector2(200, 200)
@@ -5638,6 +5681,14 @@ func test_system_pan_preserves_half_pixel_steps_at_large_world_centers() -> void
 		"view_changed",
 		16
 	)
+
+
+func _input_listeners(canvas: GFSpatialCanvas2D) -> Array[Node]:
+	var listeners: Array[Node] = []
+	for child: Node in canvas.get_children(true):
+		if child.is_processing_input():
+			listeners.append(child)
+	return listeners
 
 
 func _make_canvas(canvas_size: Vector2 = Vector2(800.0, 600.0)) -> GFSpatialCanvas2D:
