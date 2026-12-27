@@ -3157,6 +3157,74 @@ func test_resource_path_checks_are_scoped_to_address_type_and_exact_file_content
 	_remove_path_if_exists(other)
 
 
+func test_resource_path_distinguishes_missing_script_from_unscripted_resources() -> void:
+	var kind: String = "GFNetworkContract"
+	var missing: String = GF_RESOURCE_PATH_EDITOR_PROPERTY._loaded_type_state(
+		null,
+		kind,
+		{},
+		{}
+	)
+	assert_eq(missing, "unverified_type")
+	for suffix: String in ["tres", "res"]:
+		var path: String = "res://ai_analysis/path-partial-%d." % Time.get_ticks_usec() + suffix
+		var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+		assert_eq(
+			ResourceSaver.save(
+				Resource.new(),
+				path
+			),
+			OK
+		)
+		var partial: Resource = ResourceLoader.load(path)
+		var entry: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+			path,
+			kind,
+			false
+		)
+		assert_eq(
+			str(entry.state),
+			"missing_or_type_mismatch"
+		)
+		await get_tree().process_frame
+		var status: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(
+			path,
+			kind,
+			entry
+		)
+		assert_eq(
+			str(status.state),
+			"missing_or_type_mismatch"
+		)
+		# 模拟编辑器无法加载依赖时返回的原生对象，避免人为触发引擎的缺文件错误。
+		assert_eq(
+			ResourceSaver.save(
+				GFNetworkContract.new(),
+				path
+			),
+			OK
+		)
+		assert_null(partial.get_script())
+		var unverified: String = GF_RESOURCE_PATH_EDITOR_PROPERTY._loaded_type_state(
+			partial,
+			kind,
+			{},
+			{}
+		)
+		assert_eq(unverified, "unverified_type")
+		var repaired: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+			path,
+			kind,
+			false
+		)
+		assert_eq(
+			str(repaired.state),
+			"ok"
+		)
+		assert_null(partial.get_script())
+		_remove_path_if_exists(path)
+
+
 func test_resource_path_refresh_tracks_script_uid_resolution_for_success_and_mismatch() -> void:
 	var path: String = "res://ai_analysis/script-binding-%d.tres" % Time.get_ticks_usec()
 	var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())

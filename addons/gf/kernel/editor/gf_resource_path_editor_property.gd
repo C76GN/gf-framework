@@ -11,6 +11,11 @@ extends EditorProperty
 ## @api private
 const _DIAGNOSTIC_MESSAGE_SCRIPT = preload("res://addons/gf/kernel/core/gf_diagnostic_message.gd")
 
+## 在加载器未能提供脚本实例时复核磁盘上的根脚本声明。
+## [br]
+## @api private
+const _SCRIPT_IDENTITY = preload("res://addons/gf/kernel/editor/workspace/gf_resource_script_identity.gd")
+
 ## 默认资源基类名。
 ## [br]
 ## @api framework_internal
@@ -42,7 +47,7 @@ const _STATUS_EMPTY: String = "empty"
 ## @api private
 const _STATUS_OK: String = "ok"
 
-## 文件头不能确认脚本类或更具体原生类型，需显式加载后再确认。
+## 当前文件头或加载结果不足以确认类型。依赖修复后可在原地址重新核验。
 ## [br]
 ## @api framework_internal
 const STATUS_UNVERIFIED: String = "unverified_type"
@@ -461,7 +466,7 @@ static func validate_submission(
 		loaded_state
 	)
 	# 仅在静态检查不能重现加载结论时复核文件摘要，避免每次刷新都读取整份原生资源。
-	if state != loaded_state and loaded_state != STATUS_UNVERIFIED:
+	if state != loaded_state:
 		result["base_type"] = expected
 		result["source_sha256"] = FileAccess.get_sha256(resolved.get_slice("::", 0))
 		result["script_sha256"] = scripts
@@ -638,11 +643,16 @@ static func _loaded_type_state(
 	bindings: Dictionary[int, String]
 ) -> String:
 	if resource == null:
-		return _STATUS_MISSING_OR_TYPE_MISMATCH
+		return STATUS_UNVERIFIED
 	if ClassDB.class_exists(base_type):
 		return _STATUS_OK if resource.is_class(base_type) else _STATUS_MISSING_OR_TYPE_MISMATCH
 	var attached: Variant = resource.get_script()
 	if not attached is Script:
+		# 缺少依赖时，编辑器仍可能返回未挂载脚本的主资源。
+		# 只有磁盘声明也确认没有脚本，才可据此判定脚本类型不匹配。
+		var path: String = resource.resource_path
+		if path.get_extension().to_lower() in ["tres", "res"] and not _SCRIPT_IDENTITY.read_root_script(path).has("native_type"):
+			return STATUS_UNVERIFIED
 		return _STATUS_MISSING_OR_TYPE_MISMATCH
 	var state: String = _STATUS_MISSING_OR_TYPE_MISMATCH
 	var script: Script = attached

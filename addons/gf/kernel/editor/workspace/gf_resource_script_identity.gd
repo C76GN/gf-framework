@@ -71,16 +71,7 @@ static func classify(
 	if paths.has(indexed_type):
 		descriptor = { "path": paths[indexed_type] }
 	else:
-		var file: FileAccess = FileAccess.open(path, FileAccess.READ)
-		if file == null:
-			return MatchResult.UNKNOWN
-		match path.get_extension().to_lower():
-			"tres":
-				descriptor = _TEXT.new().read_script(file)
-			"res":
-				descriptor = _BINARY.new().read_script(file)
-			_:
-				return MatchResult.UNKNOWN
+		descriptor = read_root_script(path)
 	if descriptor.is_empty():
 		return MatchResult.UNKNOWN
 	var resolved: String
@@ -97,6 +88,29 @@ static func classify(
 	if resolved.is_empty():
 		return MatchResult.UNKNOWN
 	return MatchResult.MATCH if _matches_class(resolved, classes) else MatchResult.MISMATCH
+
+
+## 只读根资源的脚本声明，区分未挂载脚本与挂载失败。沿用文本和二进制读取器的预算。
+## [br]
+## @api framework_internal
+## [br]
+## @layer kernel/editor
+## [br]
+## @param path: 主资源路径。
+## [br]
+## @return 根脚本描述，无法确认时返回空字典。
+## [br]
+## @schema return: 外部脚本含 path 和可选的 uid，内嵌脚本含 source，明确无脚本时含 native_type。
+static func read_root_script(path: String) -> Dictionary:
+	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return {}
+	match path.get_extension().to_lower():
+		"tres":
+			return _TEXT.new().read_script(file)
+		"res":
+			return _BINARY.new().read_script(file)
+	return {}
 
 
 # --- 私有/辅助方法 ---
