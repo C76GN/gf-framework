@@ -33,45 +33,15 @@ static func resolve(
 	options: Dictionary,
 	manifest_helper: GFConfigPipelineArtifactManifest
 ) -> Dictionary:
-	var effective_options: Dictionary = options.duplicate(true)
-	var output_path: String = profile.resolve_output_path(options) if profile != null else ""
-	var output_options: Dictionary = profile.make_save_options(options).duplicate(true) if profile != null else {}
-	var access_options: Dictionary = profile.make_access_options(options).duplicate(true) if profile != null else {}
-	var output_result: Dictionary = _OUTPUT_PATH_POLICY_SCRIPT.resolve_output_path(
-		output_path,
-		output_options,
-		"配置数据库"
-	)
-	if not GFVariantData.get_option_bool(output_result, "success"):
-		return _make_output_path_plan_failure(
-			"database",
-			output_path,
-			"",
-			GFDiagnosticMessage.get_field(output_result, "error"),
-			effective_options
-		)
-	output_path = GFVariantData.get_option_string(output_result, "path")
-	effective_options["output_path"] = output_path
-
-	var access_output_path: String = (profile.resolve_access_output_path(options) if profile != null else "")
-	if not access_output_path.is_empty():
-		var access_result: Dictionary = _OUTPUT_PATH_POLICY_SCRIPT.resolve_output_path(
-			access_output_path,
-			access_options,
-			"配置访问器"
-		)
-		if not GFVariantData.get_option_bool(access_result, "success"):
-			return _make_output_path_plan_failure(
-				"access",
-				access_output_path,
-				"",
-				GFDiagnosticMessage.get_field(access_result, "error"),
-				effective_options,
-				output_path
-			)
-		access_output_path = GFVariantData.get_option_string(access_result, "path")
-		effective_options["access_output_path"] = access_output_path
-
+	var settings: Dictionary = resolve_products(profile, options)
+	var failure: Dictionary = settings.failure
+	if not failure.is_empty():
+		return failure
+	var effective_options: Dictionary = settings.options
+	var output_path: String = settings.output_path
+	var access_output_path: String = settings.access_output_path
+	var output_options: Dictionary = settings.save_options
+	var access_options: Dictionary = settings.access_options
 	var manifest_path: String = GFVariantData.get_option_string(options, "manifest_path")
 	if manifest_path.is_empty():
 		manifest_path = manifest_helper.get_default_manifest_path(output_path)
@@ -167,6 +137,72 @@ static func resolve(
 		"input_path": "",
 		"error_code": OK,
 		"error": "",
+	}
+
+
+## 独立清单查询与发布共用数据库和访问器设置。查询可描述尚未指定输出的任务，发布必须先检查 failure。
+## [br]
+## @api framework_internal
+## [br]
+## @param profile: 目标所属的任务。
+## [br]
+## @param options: 已选消费目标的实际参数。
+## [br]
+## @schema options: Dictionary with output_path, access_output_path, save_options and access_options.
+## [br]
+## @return: 规范化后的路径、有效选项及路径诊断。
+## [br]
+## @schema return: Dictionary with options, output_path, access_output_path, save_options, access_options and failure.
+static func resolve_products(profile: GFConfigPipelineProfile, options: Dictionary) -> Dictionary:
+	var effective_options: Dictionary = options.duplicate(true)
+	var output_path: String = profile.resolve_output_path(options) if profile != null else ""
+	var output_options: Dictionary = profile.make_save_options(options).duplicate(true) if profile != null else {}
+	var access_options: Dictionary = profile.make_access_options(options).duplicate(true) if profile != null else {}
+	var failure: Dictionary = {}
+	var output_result: Dictionary = _OUTPUT_PATH_POLICY_SCRIPT.resolve_output_path(
+		output_path,
+		output_options,
+		"配置数据库"
+	)
+	if not GFVariantData.get_option_bool(output_result, "success"):
+		failure = _make_output_path_plan_failure(
+			"database",
+			output_path,
+			"",
+			GFDiagnosticMessage.get_field(output_result, "error"),
+			effective_options
+		)
+	else:
+		output_path = GFVariantData.get_option_string(output_result, "path")
+		effective_options["output_path"] = output_path
+
+	var access_output_path: String = (profile.resolve_access_output_path(options) if profile != null else "")
+	if failure.is_empty() and not access_output_path.is_empty():
+		var access_result: Dictionary = _OUTPUT_PATH_POLICY_SCRIPT.resolve_output_path(
+			access_output_path,
+			access_options,
+			"配置访问器"
+		)
+		if not GFVariantData.get_option_bool(access_result, "success"):
+			failure = _make_output_path_plan_failure(
+				"access",
+				access_output_path,
+				"",
+				GFDiagnosticMessage.get_field(access_result, "error"),
+				effective_options,
+				output_path
+			)
+		else:
+			access_output_path = GFVariantData.get_option_string(access_result, "path")
+			effective_options["access_output_path"] = access_output_path
+
+	return {
+		"options": effective_options,
+		"output_path": output_path,
+		"access_output_path": access_output_path,
+		"save_options": output_options,
+		"access_options": access_options,
+		"failure": failure,
 	}
 
 

@@ -2436,6 +2436,73 @@ func test_batch_preview_and_delivery_start_with_separate_work_budgets() -> void:
 	)
 
 
+func test_standalone_manifest_uses_the_published_database_and_access_paths() -> void:
+	var manifests: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+	for spelling: String in [
+		"exact",
+		"trim",
+		"dot",
+		"override",
+		"slash",
+	]:
+		var profile: GFConfigPipelineProfile = _resource_option_profile(".json")
+		var output: String = profile.output_path
+		var access: String = _track_path(output.get_basename() + ".gd")
+		profile.access_output_path = access
+		profile.access_class_name = "OrderedItems"
+		var options: Dictionary = { "scan_filesystem": false, "write_manifest": true }
+		match spelling:
+			"trim":
+				profile.output_path = " " + output + " "
+				profile.access_output_path = " " + access + " "
+			"dot":
+				profile.output_path = output.get_base_dir() + "/./" + output.get_file()
+				profile.access_output_path = access.get_base_dir() + "/./" + access.get_file()
+			"override":
+				options["output_path"] = " " + output + " "
+				options["access_output_path"] = " " + access + " "
+			"slash":
+				profile.output_path = output.replace("output/", "output\\")
+				profile.access_output_path = access.replace("output/", "output\\")
+		var result: Dictionary = GFConfigPipeline.new().export_profile(profile, options)
+		assert_true(
+			GFVariantData.get_option_bool(result, "success"),
+			str(result.get("error"))
+		)
+		if not GFVariantData.get_option_bool(result, "success"):
+			continue
+		var loaded: Dictionary = manifests.load_manifest(_track_path(str(result.manifest_path)))
+		var query: Dictionary = manifests.make_manifest(
+			"",
+			profile,
+			options
+		)
+		var scan: Dictionary = query.scan_report
+		assert_true(GFVariantData.get_option_bool(scan, "success"))
+		assert_eq(
+			str(query.output_entries[0].path),
+			output
+		)
+		assert_eq(
+			str(query.output_entries[1].path),
+			access
+		)
+		for entry: Dictionary in query.output_entries:
+			assert_true(GFVariantData.get_option_bool(entry, "exists"))
+		for field: String in [
+			"profile_digest",
+			"compiler_digest",
+			"input_digest",
+			"options_digest",
+			"output_digest",
+		]:
+			assert_eq(
+				str(query[field]),
+				str(loaded.manifest[field]),
+				spelling + " " + field
+			)
+
+
 func test_declared_artifact_roles_protect_unselected_outputs_and_allow_independent_overrides() -> void:
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
 	_setup_consumer_profile(

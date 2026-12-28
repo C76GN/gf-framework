@@ -107,6 +107,11 @@ const _PLUGIN_CONFIG_PATH: String = "res://addons/gf/plugin.cfg"
 ## @api private
 const _DECLARATION_EVIDENCE = preload("res://addons/gf/tools/config_pipeline/gf_config_declaration_evidence.gd")
 
+## 独立查询复用发布时的 URI 规范化，但不申请写入权限。
+## [br]
+## @api private
+const _EXPORT_PATHS = preload("gf_config_export_paths.gd")
+
 ## 构成 compiler fingerprint 的阶段定义表。
 ## [br]
 ## @api private
@@ -372,12 +377,12 @@ func make_manifest(
 		budget_state
 	)
 	var source_entries: Array[Dictionary] = (_get_dictionary_array_value(GFVariantData.get_option_value(receipt_entries_result, "entries")) if GFVariantData.get_option_bool(receipt_entries_result, "available") else _make_source_entries(profile, budget_state))
+	var tracked_options: Dictionary = _make_tracked_options(profile, options) if _plan.is_empty() else GFVariantData.get_option_dictionary(_plan, "tracked_options")
 	var compiler_fingerprint: Dictionary = _compiled_fingerprint.duplicate(true) if not _compiled_fingerprint.is_empty() else _make_compiler_fingerprint(
 		profile,
-		options,
+		tracked_options,
 		budget_state
 	)
-	var tracked_options: Dictionary = _make_tracked_options(profile, options) if _plan.is_empty() else GFVariantData.get_option_dictionary(_plan, "tracked_options")
 	var output_entries: Array[Dictionary] = _make_output_entries(tracked_options, budget_state)
 	var manifest: Dictionary = {
 		"format": FORMAT,
@@ -1058,7 +1063,7 @@ func _pin_compiler(
 	_compiled_files = {}
 	_compiled_fingerprint = _make_compiler_fingerprint(
 		profile,
-		options,
+		_plan,
 		_compiled_budget,
 		_compiled_files
 	)
@@ -1083,7 +1088,7 @@ func _compiler_matches(
 	var files: Dictionary = {}
 	var current: Dictionary = _make_compiler_fingerprint(
 		profile,
-		options,
+		_plan,
 		budget,
 		files
 	)
@@ -1151,7 +1156,7 @@ func _make_empty_manifest(
 	var budget_state: Dictionary = _make_digest_budget_state(options)
 	var compiler_fingerprint: Dictionary = _make_compiler_fingerprint(
 		null,
-		options,
+		{},
 		budget_state
 	)
 	var manifest: Dictionary = {
@@ -1301,7 +1306,7 @@ func _copy_script_evidence(stage: Dictionary, identity: Dictionary) -> void:
 ## @api private
 func _make_compiler_fingerprint(
 	profile: GFConfigPipelineProfile,
-	options: Dictionary,
+	destination: Dictionary,
 	budget_state: Dictionary,
 	files: Dictionary = {}
 ) -> Dictionary:
@@ -1351,7 +1356,7 @@ func _make_compiler_fingerprint(
 			)
 		else:
 			stage_definitions.append(definition)
-	if (profile != null and not (profile.resolve_access_output_path(options) if _plan.is_empty() else GFVariantData.get_option_string(_plan, "access_output_path")).is_empty()):
+	if not GFVariantData.get_option_string(destination, "access_output_path").is_empty():
 		for definition: Dictionary in _ACCESS_COMPILER_STAGE_DEFINITIONS:
 			if definition.id == "config_access_generator" and valid_stage_descriptors:
 				var generator: Dictionary = GFVariantData.get_option_dictionary(target, "access_generator")
@@ -1855,25 +1860,24 @@ func _make_output_entry(
 	}
 
 
-## 先去除非内容选项，再用 Profile 解析实际输出路径、访问器配置和各阶段选项，形成 freshness 的选项摘要输入。
+## 用本次实际参数解析目标和交付位置，再由统一投影过滤与内容无关的设置。
 ## [br]
 ## @api private
 func _make_tracked_options(profile: GFConfigPipelineProfile, options: Dictionary) -> Dictionary:
-	var semantic: Dictionary = _make_semantic_options(options)
-	var consumer: Dictionary = profile.resolve_consumer(semantic)
+	var consumer: Dictionary = profile.resolve_consumer(options).duplicate(false)
 	var effective: Dictionary = GFVariantData.get_option_dictionary(
 		consumer,
 		"options",
-		semantic
+		options
 	)
-	consumer = consumer.duplicate(false)
-	consumer["output_path"] = profile.resolve_output_path(effective)
-	consumer["access_output_path"] = profile.resolve_access_output_path(effective)
-	consumer["access_class_name"] = profile.resolve_access_class_name(effective)
-	consumer["access_provider_accessor"] = profile.resolve_access_provider_accessor(effective)
-	consumer["build_options"] = profile.make_build_options(effective)
-	consumer["save_options"] = profile.make_save_options(effective)
-	consumer["access_options"] = profile.make_access_options(effective)
+	consumer.merge(
+		_EXPORT_PATHS.resolve_products(profile, effective),
+		true
+	)
+	var resolved: Dictionary = consumer.options
+	consumer["access_class_name"] = profile.resolve_access_class_name(resolved)
+	consumer["access_provider_accessor"] = profile.resolve_access_provider_accessor(resolved)
+	consumer["build_options"] = profile.make_build_options(resolved)
 	return _track_consumer(profile, consumer)
 
 
