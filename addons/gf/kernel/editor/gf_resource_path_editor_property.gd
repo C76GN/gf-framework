@@ -459,7 +459,11 @@ static func validate_submission(
 		scripts,
 		bindings
 	)
-	var address: String = get_stable_resource_path(resource, prefer_uid) if loaded_state == _STATUS_OK else _get_string_option(status, "path")
+	var address: String = _get_string_option(status, "path")
+	if loaded_state == _STATUS_OK:
+		# 与最终写入的路径或 UID 对应，避免将包含 ./ 或 ../ 的原始输入记作核验依据。
+		address = get_stable_resource_path(resource, prefer_uid)
+		resolved = resource.resource_path
 	var result: Dictionary = _type_status(
 		address,
 		resolved,
@@ -654,8 +658,12 @@ static func _loaded_type_state(
 		if path.get_extension().to_lower() in ["tres", "res"] and not _SCRIPT_IDENTITY.read_root_script(path).has("native_type"):
 			return STATUS_UNVERIFIED
 		return _STATUS_MISSING_OR_TYPE_MISMATCH
-	var state: String = _STATUS_MISSING_OR_TYPE_MISMATCH
 	var script: Script = attached
+	# 缺失父脚本时仍可能挂载脚本，但无法解析原生基类。
+	# 不能用 can_instantiate() 代替，编辑器中的普通非工具脚本也会返回 false。
+	if script.get_instance_base_type().is_empty():
+		return STATUS_UNVERIFIED
+	var state: String = _STATUS_MISSING_OR_TYPE_MISMATCH
 	for current: Script in GFScriptTypeInspector.get_inheritance_chain(script):
 		if current.is_built_in():
 			# 只有主资源中的内嵌脚本才能由主文件摘要覆盖。

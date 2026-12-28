@@ -23,6 +23,7 @@ const _GF_PLUGIN_PROJECT_SETTINGS_SCRIPT = preload("res://addons/gf/kernel/edito
 const _GF_EXTENSION_SETTINGS_SCRIPT = preload("res://addons/gf/kernel/extension/gf_extension_settings.gd")
 const _GF_EDITOR_CONTRIBUTION_REGISTRY_SCRIPT = preload("res://addons/gf/kernel/editor/gf_editor_contribution_registry.gd")
 const _GF_NETWORK_EDITOR_ACTIONS_SCRIPT = preload("res://addons/gf/extensions/network/editor/gf_network_editor_actions.gd")
+const _PATH_EDITOR = preload("res://addons/gf/kernel/editor/gf_resource_path_editor_property.gd")
 const _GF_VARIANT_ACCESS_SCRIPT = preload("res://addons/gf/kernel/core/gf_variant_access.gd")
 const _STANDARD_CONTRIBUTIONS_PATH: String = "res://addons/gf/standard/editor/gf_editor_contributions.json"
 const _EXTENSIONS_SECTION: String = "gf/extensions"
@@ -333,6 +334,20 @@ func _run_resource_dialog_smoke() -> void:
 
 
 func _check_path_refresh() -> void:
+	# 编辑器允许挂载尚未解析出父类的脚本。直接构造此状态，避免引入预期的解析错误。
+	var unresolved: GDScript = GDScript.new()
+	unresolved.source_code = 'extends "res://missing_parent.gd"\n'
+	var partial: Resource = Resource.new()
+	partial.set_script(unresolved)
+	var state: String = _PATH_EDITOR._loaded_type_state(
+		partial,
+		"GFNetworkContract",
+		{},
+		{}
+	)
+	if partial.get_script() != unresolved or state != _PATH_EDITOR.STATUS_UNVERIFIED:
+		_fail("An unresolved parent script must leave the resource type unverified")
+		return
 	var prefix: String = "res://gf-inspector-%d-" % Time.get_ticks_usec()
 	var first: String = prefix + "one.tres"
 	var second: String = prefix + "two.tres"

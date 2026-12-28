@@ -3133,21 +3133,45 @@ func test_resource_path_checks_are_scoped_to_address_type_and_exact_file_content
 		str(status.state),
 		"unverified_type"
 	)
-	entry = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+	# 提交别名后，单项与数组刷新使用的都是实际保存的地址。
+	for address: String in [
 		uid,
-		"GFNetworkContract",
-		false
-	)
-	assert_true(GFVariantData.get_option_bool(entry, "valid"))
-	status = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(
-		str(entry.path),
-		"GFNetworkContract",
-		entry
-	)
-	assert_eq(
-		str(status.state),
-		"ok"
-	)
+		path.replace("res://", "res://./"),
+		path.replace("res://", "res://addons/../"),
+	]:
+		entry = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+			address,
+			"GFNetworkContract",
+			false
+		)
+		assert_true(GFVariantData.get_option_bool(entry, "valid"))
+		assert_eq(
+			str(entry.path),
+			path
+		)
+		assert_eq(
+			str(entry.resolved_path),
+			path
+		)
+		await get_tree().process_frame
+		status = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(
+			path,
+			"GFNetworkContract",
+			entry
+		)
+		assert_eq(
+			str(status.state),
+			"ok"
+		)
+		var rows: Array[Dictionary] = GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY._collect_statuses(
+			[path],
+			"GFNetworkContract",
+			{ path: entry }
+		)
+		assert_eq(
+			str(rows[0].state),
+			"ok"
+		)
 	assert_same(
 		ResourceLoader.get_cached_ref(path),
 		held
