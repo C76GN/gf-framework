@@ -33,6 +33,11 @@ var _nodes: Array[Resource] = []
 ## @api private
 var _items: int = 0
 
+## 数据库预检沿用本轮作者构建组预算。空值表示按固定的作者声明上限取证。
+## [br]
+## @api private
+var _preview_budget: GFConfigWorkBudget
+
 ## 同一遍历得到的声明内容和路径构成同一份凭据，空数组表示无法完整取证。
 ## [br]
 ## @api private
@@ -49,8 +54,13 @@ var _host: String = ""
 ## 枚举传入的实际资源图，包含尚未写入 Profile 文件的引用。
 ## [br]
 ## @api private
-func _init(root: Resource, host: String = "") -> void:
+func _init(
+	root: Resource,
+	host: String = "",
+	preview_budget: GFConfigWorkBudget = null
+) -> void:
 	_host = host
+	_preview_budget = preview_budget
 	_declaration = _capture(root)
 
 
@@ -85,7 +95,11 @@ func copy_internal() -> Resource:
 	var copy: Resource = _nodes[0].duplicate_deep(Resource.DEEP_DUPLICATE_INTERNAL)
 	if copy == null:
 		return null
-	return copy if new(copy)._matches_copy(
+	return copy if new(
+		copy,
+		"",
+		_preview_budget
+	)._matches_copy(
 		_nodes,
 		_ids,
 		_declaration,
@@ -413,21 +427,27 @@ func _capture(root: Resource) -> Array[Dictionary]:
 			var usage: int = GFVariantData.get_option_int(prop, "usage")
 			if not (usage & PROPERTY_USAGE_STORAGE):
 				continue
-			_items += 1
-			if _items > _MAX_ITEMS:
-				break
+			if _preview_budget == null:
+				_items += 1
+				if _items > _MAX_ITEMS:
+					return []
 			var key: StringName = GFVariantData.get_option_string_name(prop, "name")
 			if resource is GDScript and key == &"script/source":
 				continue
 			var value: Variant = resource.get(key)
+			# 复制前和副本核验时各准入一次。admit_value 已覆盖整棵容器树、字典键、深度和载荷。
+			# Resource 是引用边，每个不同的对象只在出队时展开其存储字段。
+			if _preview_budget != null and not _preview_budget.admit_value(value, "pipeline.preview_snapshot"):
+				return []
 			if value is Resource:
 				var child: Resource = value
 				edges[key] = _id(child)
 			elif value is Array and GFVariantData.as_array(value).get_typed_builtin() == TYPE_OBJECT:
 				var children: Array = value
-				_items += children.size()
-				if _items > _MAX_ITEMS:
-					break
+				if _preview_budget == null:
+					_items += children.size()
+					if _items > _MAX_ITEMS:
+						return []
 				var references: Array[int] = []
 				for child: Variant in children:
 					if child is Resource:
@@ -471,10 +491,11 @@ func _container(
 	links: Array[int],
 	depth: int
 ) -> Variant:
-	_items += 1
-	if depth > 64 or _items > _MAX_ITEMS:
-		_items = _MAX_ITEMS + 1
-		return null
+	if _preview_budget == null:
+		_items += 1
+		if depth > 64 or _items > _MAX_ITEMS:
+			_items = _MAX_ITEMS + 1
+			return null
 	if value is Resource:
 		var resource: Resource = value
 		var index: int = _id(resource)

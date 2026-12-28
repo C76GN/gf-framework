@@ -3438,6 +3438,32 @@ func _save_database_json(
 	)
 
 
+## 将作者组预算的首次失败同时反馈给只显示顶层错误的 CLI 和编辑器。
+## [br]
+## @api private
+func _snapshot_limit_error(report: Dictionary) -> String:
+	var kind: String = GFVariantData.get_option_string(report, "error_kind")
+	var metric: String = ""
+	match kind:
+		"config_work_limit_exceeded":
+			metric = "max_work_units"
+		"config_work_value_bytes_exceeded":
+			metric = "max_value_bytes"
+		"config_work_depth_exceeded":
+			metric = "max_depth"
+	if metric.is_empty():
+		return "pipeline.preview_snapshot: " + kind
+	var limits: Dictionary = GFVariantData.get_option_dictionary(report, "limits")
+	return (
+		"pipeline.preview_snapshot: %s (%s=%d)"
+		% [
+			kind,
+			metric,
+			GFVariantData.get_option_int(limits, metric),
+		]
+	)
+
+
 ## 导出一个目标；多目标调用传入已解析并校验的作者数据，以免重复读表。
 ## [br]
 ## @api private
@@ -3560,16 +3586,35 @@ func _export_one(
 		publication_budget = GFConfigWorkBudget.from_options(build_options)
 		save_options["work_budget"] = publication_budget
 	# 项目写入器和访问器允许修改本轮参数。预检不能触碰交付阶段将读取的资源。
-	var preview_settings: Dictionary = { "save": save_options, "access": access_options }
+	var preflight: Dictionary = _copy_settings({ "save": save_options, "access": access_options })
+	var preview_database: GFConfigDatabaseResource = database
 	var custom_access: bool = not access_output_path.is_empty() and generator.get_script() != GFConfigAccessGenerator
-	if (
+	var custom_preview: bool = (
 		get_script() != GFConfigPipeline
 		or _target_stage.get_script() != GFConfigPipelineTargetStage
 		or custom_access
-	):
-		preview_settings["database"] = database
-	var preflight: Dictionary = _copy_settings(preview_settings)
-	if preflight.is_empty():
+	)
+	if custom_preview and not preflight.is_empty():
+		var snapshot_budget: GFConfigWorkBudget = GFConfigWorkBudget.from_options(build_options)
+		var evidence: _EVIDENCE = _EVIDENCE.new(
+			database,
+			"",
+			snapshot_budget
+		)
+		preview_database = evidence.copy_internal() as GFConfigDatabaseResource
+		build_result["budget_report"] = snapshot_budget.get_report()
+		if not snapshot_budget.is_ok():
+			var failure: Dictionary = _make_database_work_failure(snapshot_budget)
+			return _make_profile_export_result(
+				false,
+				failure,
+				{},
+				{},
+				profile_id,
+				output_path,
+				_snapshot_limit_error(snapshot_budget.get_report())
+			)
+	if preflight.is_empty() or preview_database == null:
 		return _make_profile_export_result(
 			false,
 			build_result,
@@ -3579,7 +3624,6 @@ func _export_one(
 			output_path,
 			"invalid_export_snapshot"
 		)
-	var preview_database: GFConfigDatabaseResource = preflight.get("database", database)
 	var save_preflight_result: Dictionary = save_database(
 		preview_database,
 		output_path,
@@ -4226,6 +4270,7 @@ func _export_targets(
 			"output_path": built.output_path,
 			"access_output_path": consumer.access_output_path,
 			"manifest_path": GFVariantData.get_option_string(delivery, "manifest_path"),
+			"budget_report": GFVariantData.get_option_dictionary(built, "budget_report"),
 			"error": delivery.get("error", ""),
 		}
 		if not successful:

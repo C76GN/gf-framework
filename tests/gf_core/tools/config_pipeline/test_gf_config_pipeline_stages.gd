@@ -1569,6 +1569,189 @@ func _init(initial: String = ""):
 			)
 
 
+func test_preview_snapshot_of_large_database_uses_the_work_budget_instead_of_the_declaration_limit() -> void:
+	var profile: GFConfigPipelineProfile = _resource_option_profile(".json")
+	var records: PackedStringArray = ["id,name"]
+	for i: int in 22000:
+		var _added: bool = records.append("%d,Apple" % (i + 1))
+	var _table: String = _write_text(
+		profile.sources[0].source_path,
+		"\n".join(records) + "\n"
+	)
+	var _power: Variant = profile.sources[0].schema.columns.pop_back()
+	var pipeline: GFConfigPipeline = _pipeline_with_empty_target_subclass()
+	var result: Dictionary = pipeline.export_profile(
+		profile,
+		{
+			"scan_filesystem": false,
+			"work_limits": { "max_work_units": 20000000 },
+			"save_options": { "max_nodes": 1000000 },
+		}
+	)
+	assert_true(
+		GFVariantData.get_option_bool(result, "success"),
+		str(result.get("error"))
+	)
+	if not FileAccess.file_exists(profile.output_path):
+		fail_test("Missing large database")
+		return
+	var published: Dictionary = JSON.parse_string(_read_text(profile.output_path))
+	var rows: Array = published.tables[0].records
+	assert_eq(
+		rows.size(),
+		22000
+	)
+	assert_eq(
+		str(rows.back().name),
+		"Apple"
+	)
+
+
+func test_preview_snapshot_shares_the_exact_author_group_limit_in_either_target_order() -> void:
+	const Profile = preload("fixtures/resource_setting_profile.gd")
+	var profile: Profile = Profile.new()
+	_setup_consumer_profile(
+		profile,
+		["client", "server"]
+	)
+	var pipeline: GFConfigPipeline = _pipeline_with_empty_target_subclass()
+	for ids: Array in [
+		["client", "server"],
+		["server", "client"],
+	]:
+		profile.server_setting = null
+		var options: Dictionary = {
+			"targets": ids,
+			"scan_filesystem": false,
+			"dry_run": true,
+			"work_limits": { "max_work_units": 100000 },
+		}
+		var preview: Dictionary = pipeline.export_profile(profile, options)
+		assert_true(
+			GFVariantData.get_option_bool(preview, "success"),
+			str(preview.get("error"))
+		)
+		if not GFVariantData.get_option_bool(preview, "success"):
+			continue
+		var first: Dictionary = preview.targets[ids[0]].budget_report.usage
+		var last: Dictionary = preview.targets[ids[1]].budget_report.usage
+		assert_gt(
+			GFVariantData.get_option_int(last, "work_units"),
+			GFVariantData.get_option_int(first, "work_units")
+		)
+		assert_eq(
+			GFVariantData.get_option_int(last, "input_bytes"),
+			GFVariantData.get_option_int(first, "input_bytes")
+		)
+		var limit: int = last.work_units
+		options.work_limits.max_work_units = limit
+		var exact: Dictionary = pipeline.export_profile(profile, options)
+		assert_true(
+			GFVariantData.get_option_bool(exact, "success"),
+			str(exact.get("error"))
+		)
+		options.work_limits.max_work_units = limit - 1
+		var rejected: Dictionary = pipeline.export_profile(profile, options)
+		assert_false(GFVariantData.get_option_bool(rejected, "success"))
+		assert_eq(
+			str(rejected.get("failed_target")),
+			str(ids[1])
+		)
+		assert_string_contains(
+			str(rejected.get("error")),
+			"pipeline.preview_snapshot"
+		)
+		assert_string_contains(
+			str(rejected.get("error")),
+			"max_work_units=%d" % (limit - 1)
+		)
+		var budget: Dictionary = rejected.targets[ids[1]].budget_report
+		assert_eq(
+			str(budget.context),
+			"pipeline.preview_snapshot"
+		)
+		assert_eq(
+			str(budget.error_kind),
+			"config_work_limit_exceeded"
+		)
+		profile.server_setting = Gradient.new()
+		var separate: Dictionary = pipeline.export_profile(profile, options)
+		assert_true(
+			GFVariantData.get_option_bool(separate, "success"),
+			str(separate.get("error"))
+		)
+	for target: GFConfigPipelineConsumerTarget in profile.consumer_targets:
+		assert_false(FileAccess.file_exists(target.output_path))
+
+
+func test_preview_snapshot_exhaustion_reports_the_limit_before_replacing_a_database() -> void:
+	var profile: GFConfigPipelineProfile = _resource_option_profile(".json")
+	var pipeline: GFConfigPipeline = _pipeline_with_empty_target_subclass()
+	var limits: Dictionary = { "max_work_units": 100000, "max_value_bytes": 100000 }
+	var options: Dictionary = {
+		"scan_filesystem": false,
+		"dry_run": false,
+		"work_limits": limits,
+	}
+	var published: Dictionary = pipeline.export_profile(profile, options)
+	assert_true(
+		GFVariantData.get_option_bool(published, "success"),
+		str(published.get("error"))
+	)
+	if not GFVariantData.get_option_bool(published, "success"):
+		return
+	var usage: Dictionary = published.build_result.budget_report.usage
+	var previous: String = FileAccess.get_sha256(profile.output_path)
+	var path: String = profile.sources[0].source_path
+	var _edit: String = _write_text(
+		path,
+		_read_text(path).replace("Apple", "Mango")
+	)
+	for field: String in ["work_units", "value_bytes"]:
+		var limit: int = GFVariantData.get_option_int(usage, field) - 1
+		limits["max_" + field] = limit
+		var rejected: Dictionary = pipeline.export_profile(profile, options)
+		assert_false(GFVariantData.get_option_bool(rejected, "success"))
+		assert_string_contains(
+			str(rejected.get("error")),
+			"pipeline.preview_snapshot"
+		)
+		assert_string_contains(
+			str(rejected.get("error")),
+			"max_%s=%d"
+			% [field, limit]
+		)
+		assert_eq(
+			FileAccess.get_sha256(profile.output_path),
+			previous
+		)
+		limits["max_" + field] = GFVariantData.get_option_int(usage, field)
+	var exact: Dictionary = pipeline.export_profile(profile, options)
+	assert_true(
+		GFVariantData.get_option_bool(exact, "success"),
+		str(exact.get("error"))
+	)
+	assert_string_contains(
+		_read_text(profile.output_path),
+		"Mango"
+	)
+
+
+func _pipeline_with_empty_target_subclass() -> GFConfigPipeline:
+	var path: String = _write_text(
+		"user://gf-author/" + GFUuid.generate_v4() + ".gd",
+		"extends GFConfigPipelineTargetStage\n"
+	)
+	var script: GDScript = ResourceLoader.load(path)
+	var stage: GFConfigPipelineTargetStage = script.new()
+	return GFConfigPipeline.new().configure_stages(
+		null,
+		null,
+		null,
+		stage
+	)
+
+
 func test_export_snapshot_isolates_the_mutable_writer_preview_from_delivery() -> void:
 	const Writer = preload("fixtures/resource_setting_writer.gd")
 	var writer: Writer = Writer.new()
