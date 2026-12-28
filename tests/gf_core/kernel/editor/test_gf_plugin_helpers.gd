@@ -3336,6 +3336,57 @@ func test_resource_path_refresh_tracks_script_uid_resolution_for_success_and_mis
 		_remove_path_if_exists(file + ".uid")
 
 
+func test_direct_script_submission_checks_native_type_without_running_initializers() -> void:
+	var path: String = "res://ai_analysis/installer-%d.gd" % Time.get_ticks_usec()
+	var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	const KEY: StringName = &"_gf_installer_init"
+	const CODE: String = """@tool
+extends GFInstaller
+static func _static_init() -> void:
+	Engine.set_meta(&"_gf_installer_init", true)
+"""
+	_write_text_file(path, CODE)
+	for kind: String in [
+		"Script",
+		"GDScript",
+		"Resource",
+	]:
+		var cold: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+			path,
+			kind,
+			false
+		)
+		assert_eq(
+			str(cold.state),
+			"ok",
+			kind
+		)
+		assert_false(Engine.has_meta(KEY))
+	var held: Script = ResourceLoader.load(path)
+	assert_true(Engine.has_meta(KEY))
+	Engine.remove_meta(KEY)
+	for _submission: int in 3:
+		var entry: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+			path,
+			"Script",
+			true
+		)
+		assert_eq(
+			str(entry.state),
+			"ok"
+		)
+		assert_false(Engine.has_meta(KEY))
+		assert_same(
+			ResourceLoader.get_cached_ref(path),
+			held
+		)
+		path = str(entry.path)
+	if Engine.has_meta(KEY):
+		Engine.remove_meta(KEY)
+	_remove_path_if_exists(held.resource_path)
+	_remove_path_if_exists(held.resource_path + ".uid")
+
+
 func test_resource_path_check_does_not_repeat_tool_script_static_initialization() -> void:
 	var path: String = "res://ai_analysis/verify-tool-%d.tres" % Time.get_ticks_usec()
 	var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())

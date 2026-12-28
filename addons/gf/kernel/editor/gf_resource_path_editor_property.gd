@@ -355,7 +355,16 @@ static func get_stable_resource_path(resource: Resource, prefer_uid: bool = true
 	if resource == null:
 		return ""
 
-	var resource_path: String = resource.resource_path.strip_edges()
+	return _stable_address(
+		resource.resource_path.strip_edges(),
+		prefer_uid
+	)
+
+
+## 脚本路径无需实例化脚本即可取得与普通资源相同的持久地址。
+## [br]
+## @api private
+static func _stable_address(resource_path: String, prefer_uid: bool) -> String:
 	if resource_path.is_empty():
 		return ""
 	if prefer_uid:
@@ -446,6 +455,18 @@ static func validate_submission(
 	if state != _STATUS_OK and state != STATUS_UNVERIFIED:
 		return status
 	var resolved: String = _get_string_option(status, "resolved_path")
+	# 直接提交的是脚本资源本身。原生资源类型已由加载器识别，重新加载会执行工具脚本静态初始化。
+	# 无法证明更窄的类型时保留待核实，后续刷新仍按当前路径和 UID 重新判断。
+	var native_type: String = ResourceLoader.get_resource_type(resolved)
+	if ClassDB.class_exists(native_type) and ClassDB.is_parent_class(native_type, &"Script"):
+		if state != _STATUS_OK:
+			return status
+		resolved = resolved.simplify_path()
+		return _type_status(
+			_stable_address(resolved, prefer_uid),
+			resolved,
+			state
+		)
 	# 只绕开主资源缓存。递归加载可能替换其他编辑对象持有的脚本。
 	var resource: Resource = ResourceLoader.load(
 		resolved,
