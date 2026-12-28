@@ -56,6 +56,45 @@ func _init(root: Resource, host: String = "") -> void:
 
 # --- 框架内部方法 ---
 
+## Resource.duplicate_deep 只能无参创建内嵌资源。逐层检查脚本构造函数的默认参数。
+## [br]
+## @api framework_internal
+static func can_construct(script: Script) -> bool:
+	while script != null:
+		for method: Dictionary in script.get_script_method_list():
+			if GFVariantData.get_option_string_name(method, "name") == &"_init":
+				return GFVariantData.get_option_array(method, "args").size() <= GFVariantData.get_option_array(method, "default_args").size()
+		script = script.get_base_script()
+	return true
+
+
+## 复制前检查脚本构造要求，复制后核对全部存储字段、脚本、共享边和外部资源身份。
+## 引擎复制失败可能仍返回 Resource，因此不能直接把返回值当作预检依据。
+## [br]
+## @api framework_internal
+## [br]
+## @return 通过核验的独立载体，无法无损复制时返回 null。
+func copy_internal() -> Resource:
+	if _declaration.is_empty():
+		return null
+	for node: Resource in _nodes:
+		var script: Script = node.get_script()
+		if (
+			node.is_built_in()
+			and not node is Script
+			and not can_construct(script)
+		):
+			return null
+	var copy: Resource = _nodes[0].duplicate_deep(Resource.DEEP_DUPLICATE_INTERNAL)
+	if copy == null:
+		return null
+	return copy if new(copy)._matches_copy(
+		_nodes,
+		_ids,
+		_declaration
+	) else null
+
+
 ## 返回声明中所有资源的宿主文件。内嵌资源归属于其外层文件。
 ## [br]
 ## @api framework_internal
@@ -185,6 +224,34 @@ func hash_profile(dependencies: Array[Dictionary], limits: Dictionary) -> String
 
 
 # --- 私有/辅助方法 ---
+
+## 核对原图和执行图中每条边的语义。外部节点沿用原对象，内嵌节点必须完全分离。
+## [br]
+## @api private
+func _matches_copy(
+	originals: Array[Resource],
+	identifiers: Dictionary,
+	expected: Array[Dictionary]
+) -> bool:
+	if _nodes.size() != originals.size() or _declaration.is_empty():
+		return false
+	for index: int in _nodes.size():
+		var original: Resource = originals[index]
+		var candidate: Resource = _nodes[index]
+		if original is Script or not original.is_built_in():
+			if not is_same(original, candidate):
+				return false
+		elif (
+			identifiers.has(candidate)
+			or not candidate.is_built_in()
+			or original.get_script() != candidate.get_script()
+		):
+			return false
+		elif original.resource_path != candidate.resource_path:
+			# 独立副本不继承内嵌资源在原宿主中的局部编号。
+			_declaration[index]["origin"] = original.resource_path
+	return _declaration == expected
+
 
 ## 仅提取任务直接声明的目标，普通任务以空目标编号登记数据库和访问器。
 ## [br]

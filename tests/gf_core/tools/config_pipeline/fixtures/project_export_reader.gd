@@ -1,7 +1,13 @@
 @tool
 extends GFConfigPipelineReaderStage
 
-static var reads: int = 0
+# 不同编译会话有各自的脚本静态状态，通过独立观察者统计真实调用次数。
+const Observer = preload("project_reader_observer.gd")
+static var reads: int:
+	get:
+		return Observer.reads
+	set(value):
+		Observer.reads = value
 
 func get_stage_descriptor() -> Dictionary:
 	var descriptor: Dictionary = super.get_stage_descriptor()

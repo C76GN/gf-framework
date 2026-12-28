@@ -82,7 +82,7 @@ const _DIGEST_CHUNK_BYTES: int = 64 * 1024
 ## [br]
 ## @api private
 ## [br]
-const _COMPILER_CONTRACT_VERSION: int = 5
+const _COMPILER_CONTRACT_VERSION: int = 6
 
 ## source receipt 格式标识。
 ## [br]
@@ -173,6 +173,7 @@ const _COMPILER_STAGE_DEFINITIONS: Array[Dictionary] = [
 		"implementation_dependencies": [
 			"res://addons/gf/standard/foundation/deterministic/gf_canonical_encoder.gd",
 			"res://addons/gf/tools/config_pipeline/gf_config_declaration_evidence.gd",
+			"res://addons/gf/tools/config_pipeline/gf_config_compiler_loader.gd",
 			"res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd",
 		],
 	},
@@ -1291,6 +1292,7 @@ func _copy_script_evidence(stage: Dictionary, identity: Dictionary) -> void:
 	stage["invalid_inputs"] = GFVariantData.get_option_bool(identity, "invalid_inputs")
 	stage["unresolved_script_host"] = GFVariantData.get_option_bool(identity, "unresolved_script_host")
 	stage["script_hosts"] = GFVariantData.get_option_dictionary(identity, "script_hosts")
+	stage["implementation_entry"] = GFVariantData.get_option_string(identity, "implementation_entry")
 
 
 ## 汇集契约、框架和 Godot 版本及阶段文件摘要；自定义阶段数量须匹配流水线，生成访问器时另纳入访问器阶段，失败仍返回可诊断的部分指纹。
@@ -1418,7 +1420,11 @@ func _make_compiler_fingerprint(
 			)
 			stage_entries.append(stage_entry)
 			break
-		for key: String in ["source_declared", "configuration_key"]:
+		for key: String in [
+			"source_declared",
+			"configuration_key",
+			"implementation_entry",
+		]:
 			if definition.has(key):
 				stage_entry[key] = definition[key]
 		if definition.has("implementation_variant") and not str(definition.implementation_variant).is_empty():
@@ -1451,7 +1457,7 @@ func _make_compiler_fingerprint(
 					"compiler_script_host_changed",
 					GFDiagnosticMessage.create(
 						"config_pipeline.compiler_script_host_changed",
-						"已加载的内部类宿主与磁盘文件不一致，请重新加载脚本后重试：%s。",
+						"本次编译的脚本与磁盘文件不一致，请重新加载脚本后重试：%s。",
 						[path]
 					)
 				)

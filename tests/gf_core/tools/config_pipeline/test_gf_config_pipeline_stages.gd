@@ -1411,6 +1411,296 @@ func test_resource_metadata_rejects_unsaved_edits_before_replacing_a_database() 
 		)
 
 
+func test_export_snapshot_rejects_unconstructable_or_lossy_resources_before_writing() -> void:
+	const SETTING: String = """extends Resource
+@export var tag: String
+func _init(initial: String):
+	tag = initial
+"""
+	const LOSSY: String = """extends Resource
+var _tag: String
+@export var tag: String:
+	get:
+		return _tag
+	set(_value):
+		pass
+func _init(initial: String = ""):
+	_tag = initial
+"""
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	for source: String in [
+		SETTING,
+		LOSSY,
+		SETTING.replace("initial: String", 'initial: String = ""'),
+	]:
+		var script_path: String = _write_text(
+			"user://gf-author/" + GFUuid.generate_v4() + ".gd",
+			source
+		)
+		var setting: GDScript = ResourceLoader.load(script_path)
+		var value: Resource = setting.new("server-beta")
+		var supported: bool = source != SETTING and source != LOSSY
+		for extension: String in [".res", ".tres"]:
+			var profile: GFConfigPipelineProfile = _resource_option_profile(extension)
+			var initial: Dictionary = pipeline.export_profile(
+				profile,
+				{
+					"metadata": { "season": "previous" },
+				}
+			)
+			assert_true(GFVariantData.get_option_bool(initial, "success"))
+			var previous: String = FileAccess.get_sha256(profile.output_path)
+			for mode: String in [
+				"options",
+				"batch",
+				"profile",
+			]:
+				var options: Dictionary = { "scan_filesystem": false }
+				var metadata: Dictionary = { "season": value }
+				if mode == "profile":
+					profile.metadata = metadata
+				else:
+					options["metadata"] = metadata
+				for preview: bool in [true, false]:
+					options["dry_run"] = preview
+					var result: Dictionary = pipeline.export_profiles(
+						[profile],
+						options
+					) if mode == "batch" else pipeline.export_profile(profile, options)
+					if not supported:
+						_assert_resource_option_rejected(
+							result,
+							profile.output_path,
+							previous
+						)
+						continue
+					assert_true(
+						GFVariantData.get_option_bool(result, "success"),
+						str(result.get("error"))
+					)
+					if preview:
+						assert_eq(
+							FileAccess.get_sha256(profile.output_path),
+							previous
+						)
+						continue
+					var cold: GFConfigDatabaseResource = ResourceLoader.load(
+						profile.output_path,
+						"",
+						ResourceLoader.CACHE_MODE_IGNORE_DEEP
+					)
+					var saved: Resource = cold.metadata.season
+					assert_eq(
+						str(saved.get("tag")),
+						"server-beta"
+					)
+					assert_eq(
+						str(saved.get_script().resource_path),
+						script_path
+					)
+					previous = FileAccess.get_sha256(profile.output_path)
+			assert_eq(
+				str(value.get("tag")),
+				"server-beta"
+			)
+
+
+func test_export_snapshot_isolates_the_mutable_writer_preview_from_delivery() -> void:
+	const Writer = preload("fixtures/resource_setting_writer.gd")
+	var writer: Writer = Writer.new()
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
+		null,
+		null,
+		null,
+		writer
+	)
+	var profile: GFConfigPipelineProfile = _resource_option_profile(".txt")
+	var palette: Gradient = Gradient.new()
+	palette.set_color(0, Color.RED)
+	palette.set_color(1, Color.BLUE)
+	var options: Dictionary = {
+		"write_manifest": true,
+		"scan_filesystem": false,
+		"save_options": {
+			"output_format": &"palette",
+			"project_setting": palette,
+			"reverse": true,
+		},
+	}
+	var result: Dictionary = pipeline.export_profile(profile, options)
+	assert_true(
+		GFVariantData.get_option_bool(result, "success"),
+		str(result.get("error"))
+	)
+	assert_eq(
+		writer.colors,
+		[Color.RED, Color.RED]
+	)
+	assert_eq(
+		writer.names,
+		["Apple", "Apple"]
+	)
+	assert_eq(
+		palette.get_color(0),
+		Color.RED
+	)
+	assert_eq(
+		_read_text(profile.output_path),
+		"0000ff\n"
+	)
+
+
+func test_compiler_entry_rejects_disk_drift_and_recompiles_even_when_text_was_assigned() -> void:
+	const SOURCE: String = """extends GFConfigPipelineTargetStage
+const Artifact = preload("res://addons/gf/kernel/editor/gf_generated_artifact_report.gd")
+func get_stage_descriptor() -> Dictionary:
+	var descriptor: Dictionary = super.get_stage_descriptor()
+	descriptor["implementation_variant"] = "hot_writer"
+	descriptor["configuration_key"] = ""
+	return descriptor
+func version() -> String:
+	return "writer-v1"
+func write_custom_format(_db: GFConfigDatabaseResource, path: String, _format: StringName, options: Dictionary) -> Dictionary:
+	return Artifact.save_text(path, version(), options)
+"""
+	var profile: GFConfigPipelineProfile = _resource_option_profile(".txt")
+	var path: String = _write_text(
+		"user://gf-author/" + GFUuid.generate_v4() + ".gd",
+		SOURCE
+	)
+	var cached: GDScript = ResourceLoader.load(path)
+	var writer: GFConfigPipelineTargetStage = cached.new()
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
+		null,
+		null,
+		null,
+		writer
+	)
+	var options: Dictionary = {
+		"write_manifest": true,
+		"save_options": { "output_format": &"test" },
+	}
+	var _generated: Error = DirAccess.make_dir_recursive_absolute(profile.generated_root)
+	var _old: String = _write_text(profile.output_path, "previous")
+	var previous: String = FileAccess.get_sha256(profile.output_path)
+	var updated: String = SOURCE.replace("writer-v1", "writer-v2")
+	var _updated: String = _write_text(path, updated)
+	for preview: bool in [true, false]:
+		options["dry_run"] = preview
+		_assert_resource_option_rejected(
+			pipeline.export_profile(profile, options),
+			profile.output_path,
+			previous
+		)
+	cached.source_code = updated
+	assert_eq(
+		str(writer.call("version")),
+		"writer-v1"
+	)
+	var result: Dictionary = pipeline.export_profile(profile, options)
+	assert_true(
+		GFVariantData.get_option_bool(result, "success"),
+		str(result.get("error"))
+	)
+	assert_eq(
+		_read_text(profile.output_path).strip_edges(),
+		"writer-v2"
+	)
+	assert_eq(
+		str(writer.call("version")),
+		"writer-v1"
+	)
+	assert_same(
+		ResourceLoader.get_cached_ref(path),
+		cached
+	)
+
+
+func test_compiler_entry_recompiles_a_cached_external_parent_before_using_its_methods() -> void:
+	const PARENT: String = """extends GFConfigPipelineTargetStage
+const Artifact = preload("res://addons/gf/kernel/editor/gf_generated_artifact_report.gd")
+func write_custom_format(_db: GFConfigDatabaseResource, path: String, _format: StringName, options: Dictionary) -> Dictionary:
+	return Artifact.save_text(path, "parent-v1", options)
+"""
+	var prefix: String = "user://gf-author/" + GFUuid.generate_v4()
+	var parent_path: String = _write_text(
+		prefix + ".gd",
+		PARENT
+	)
+	var child_path: String = _write_text(
+		prefix + "-child.gd",
+		'extends "' + parent_path + '"\n'
+	)
+	var child: GDScript = ResourceLoader.load(child_path)
+	var parent: Script = child.get_base_script()
+	var writer: GFConfigPipelineTargetStage = child.new()
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
+		null,
+		null,
+		null,
+		writer
+	)
+	var profile: GFConfigPipelineProfile = _resource_option_profile(".txt")
+	var options: Dictionary = {
+		"save_options": { "output_format": &"test" },
+	}
+	var updated: String = PARENT.replace("parent-v1", "parent-v2")
+	var _updated: String = _write_text(parent_path, updated)
+	assert_false(
+		GFVariantData.get_option_bool(
+			pipeline.export_profile(profile, options),
+			"success"
+		)
+	)
+	assert_false(FileAccess.file_exists(profile.output_path))
+	parent.source_code = updated
+	var result: Dictionary = pipeline.export_profile(profile, options)
+	assert_true(
+		GFVariantData.get_option_bool(result, "success"),
+		str(result.get("error"))
+	)
+	assert_eq(
+		_read_text(profile.output_path).strip_edges(),
+		"parent-v2"
+	)
+
+
+func test_compiler_entry_uses_actual_inner_classes_even_with_alias_text_in_comments() -> void:
+	const SOURCE: String = """extends RefCounted
+# const Reader = preload("res://unrelated.gd")
+class Group:
+	class Reader extends GFConfigPipelineReaderStage:
+		func get_stage_descriptor() -> Dictionary:
+			var descriptor: Dictionary = super.get_stage_descriptor()
+			descriptor["implementation_path"] = "%s"
+			return descriptor
+"""
+	var path: String = "user://gf-author/" + GFUuid.generate_v4() + ".gd"
+	var _host: String = _write_text(
+		path,
+		SOURCE % path
+	)
+	var host: Script = ResourceLoader.load(path)
+	var group: Script = host.get_script_constant_map()[&"Group"]
+	var entry: GDScript = group.get_script_constant_map()[&"Reader"]
+	var reader: GFConfigPipelineReaderStage = entry.new()
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(reader)
+	var profile: GFConfigPipelineProfile = _resource_option_profile(".json")
+	for preview: bool in [true, false]:
+		var result: Dictionary = pipeline.export_profile(
+			profile,
+			{ "dry_run": preview }
+		)
+		assert_true(
+			GFVariantData.get_option_bool(result, "success"),
+			str(result.get("error"))
+		)
+		assert_eq(
+			FileAccess.file_exists(profile.output_path),
+			not preview
+		)
+
+
 func test_resource_writer_sees_the_dependency_and_rejects_changes_after_preview() -> void:
 	const Writer = preload("fixtures/resource_setting_writer.gd")
 	var profile: GFConfigPipelineProfile = _resource_option_profile(".txt")
