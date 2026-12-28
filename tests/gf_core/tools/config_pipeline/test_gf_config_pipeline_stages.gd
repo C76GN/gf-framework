@@ -1321,6 +1321,148 @@ func test_export_plan_detaches_resource_settings_from_the_project() -> void:
 	)
 
 
+func test_ordered_settings_keep_single_and_joint_exports_equivalent() -> void:
+	const Profile = preload("fixtures/ordered_setting_profile.gd")
+	const Reader = preload("fixtures/project_export_reader.gd")
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(Reader.new())
+	var profile: Profile = Profile.new()
+	_setup_consumer_profile(
+		profile,
+		["client", "server"]
+	)
+	var _csv: String = _write_text(
+		profile.sources[0].source_path,
+		"id,en,fr\n1,Apple,Pomme\n"
+	)
+	for target: GFConfigPipelineConsumerTarget in profile.consumer_targets:
+		target.output_path = _track_path(target.output_path.get_basename() + ".res")
+		var _manifest: String = _track_path(target.output_path + ".manifest.json")
+	for plain: bool in [false, true]:
+		profile.plain_options = plain
+		profile.client_french = false
+		var digests: Dictionary = {}
+		for ids: Array in [
+			["client"],
+			["server"],
+			["client", "server"],
+			["server", "client"],
+		]:
+			var options: Dictionary = { "write_manifest": true, "scan_filesystem": false }
+			if ids.size() == 1:
+				options["target"] = ids[0]
+			else:
+				options["targets"] = ids
+			Reader.reads = 0
+			var result: Dictionary = pipeline.export_profile(profile, options)
+			assert_true(
+				GFVariantData.get_option_bool(result, "success"),
+				str(result.get("error"))
+			)
+			assert_eq(
+				Reader.reads,
+				ids.size()
+			)
+			for target: GFConfigPipelineConsumerTarget in profile.consumer_targets:
+				var id: String = String(target.target_id)
+				if not ids.has(id):
+					continue
+				_check_ordered_product(
+					target.output_path,
+					"Apple" if id == "client" else "Pomme"
+				)
+				var digest: String = _options_from_manifest(target.output_path)
+				assert_eq(
+					digest,
+					GFVariantData.get_option_string(
+						digests,
+						id,
+						digest
+					)
+				)
+				digests[id] = digest
+		profile.client_french = true
+		Reader.reads = 0
+		var shared: Dictionary = pipeline.export_profile(
+			profile,
+			{ "write_manifest": true, "scan_filesystem": false }
+		)
+		assert_true(GFVariantData.get_option_bool(shared, "success"))
+		assert_eq(Reader.reads, 1)
+		var path: String = profile.consumer_targets[0].output_path
+		_check_ordered_product(path, "Pomme")
+		assert_ne(
+			_options_from_manifest(path),
+			GFVariantData.get_option_string(digests, "client")
+		)
+
+
+func _check_ordered_product(path: String, expected: String) -> void:
+	var database: GFConfigDatabaseResource = ResourceLoader.load(
+		path,
+		"",
+		ResourceLoader.CACHE_MODE_IGNORE_DEEP
+	)
+	assert_not_null(database)
+	if database != null:
+		var record: Dictionary = database.tables[0].records[0]
+		assert_eq(
+			GFVariantData.get_option_string(record, "name"),
+			expected
+		)
+
+
+func _options_from_manifest(path: String) -> String:
+	var loaded: Dictionary = GFConfigPipelineArtifactManifest.new().load_manifest(path + ".manifest.json")
+	var manifest: Dictionary = GFVariantData.get_option_dictionary(loaded, "manifest")
+	var digest: String = GFVariantData.get_option_string(manifest, "options_digest")
+	assert_false(digest.is_empty())
+	return digest
+
+
+func test_reordering_setting_setter_rejects_snapshot_before_writes() -> void:
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	_setup_consumer_profile(
+		profile,
+		["client"]
+	)
+	var path: String = profile.consumer_targets[0].output_path
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var settings: Dictionary = { "target": "client", "scan_filesystem": false }
+	assert_true(
+		GFVariantData.get_option_bool(
+			pipeline.export_profile(profile, settings),
+			"success"
+		)
+	)
+	var previous: String = FileAccess.get_sha256(path)
+	var script_path: String = _write_text(
+		profile.sources[0].source_path + ".gd",
+		"extends Resource\n@export var priority: Dictionary = {}:\n\tset(value):\n\t\tpriority = value.duplicate()\n\t\tpriority.sort()\n"
+	)
+	var script: GDScript = load(script_path)
+	var hint: Resource = script.new()
+	var priority: Dictionary = hint.get("priority")
+	priority["fr"] = 2
+	priority["en"] = 1
+	settings["build_options"] = { "language_setting": hint }
+	for preview: bool in [true, false]:
+		settings["dry_run"] = preview
+		var result: Dictionary = pipeline.export_profile(profile, settings)
+		assert_false(GFVariantData.get_option_bool(result, "success"))
+		assert_eq(
+			GFVariantData.get_option_string(result, "error"),
+			"invalid_export_snapshot"
+		)
+		assert_eq(
+			priority.keys(),
+			["fr", "en"]
+		)
+		assert_eq(
+			FileAccess.get_sha256(path),
+			previous
+		)
+
+
 func test_resource_build_settings_share_reads_and_work_only_within_one_author_group() -> void:
 	const Profile = preload("fixtures/resource_setting_profile.gd")
 	const Reader = preload("fixtures/project_export_reader.gd")

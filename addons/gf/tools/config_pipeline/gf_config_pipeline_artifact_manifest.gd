@@ -82,7 +82,7 @@ const _DIGEST_CHUNK_BYTES: int = 64 * 1024
 ## [br]
 ## @api private
 ## [br]
-const _COMPILER_CONTRACT_VERSION: int = 6
+const _COMPILER_CONTRACT_VERSION: int = 7
 
 ## source receipt 格式标识。
 ## [br]
@@ -949,19 +949,14 @@ func make_source_receipt_validation_report(
 
 # --- 私有/辅助方法 ---
 
-## 仅使用本次构建的有效值建立分组。资源以存储字段、共享关系和来源区分，普通选项沿用原值比较。
+## 对实际构建选项取证。普通字典和资源内的字典均按项目可观察到的迭代顺序参与分组。
 ## [br]
 ## @api private
-func _author_group(settings: Dictionary) -> Dictionary:
-	var evidence: _DECLARATION_EVIDENCE = _settings_evidence(settings)
-	if not evidence.needs_graph():
-		return { "settings": settings }
-	return {
-		"digest": evidence.hash_profile(
-			[],
-			_digest_limits()
-		),
-	}
+func _author_group(settings: Dictionary) -> String:
+	return _settings_evidence(settings).hash_profile(
+		[],
+		_digest_limits()
+	)
 
 
 ## 通过临时存储字段将普通选项纳入和 Profile 相同的有界资源遍历，不改变调用方对象。
@@ -1001,8 +996,6 @@ func _capture_settings(
 	if not GFVariantData.get_option_bool(budget, "success"):
 		return ""
 	var evidence: _DECLARATION_EVIDENCE = _settings_evidence(GFVariantData.get_option_dictionary(_plan, "tracked_options"))
-	if not evidence.needs_graph():
-		return ""
 	var entries: Array[Dictionary] = _make_profile_resource_entries(
 		"",
 		budget,
@@ -1915,8 +1908,6 @@ func _options_digest(settings: Dictionary, budget: Dictionary) -> String:
 	if not _settings_digest.is_empty():
 		return _settings_digest
 	var evidence: _DECLARATION_EVIDENCE = _settings_evidence(settings)
-	if not evidence.needs_graph():
-		return _semantic_digest(settings, budget)
 	var entries: Array[Dictionary] = _make_profile_resource_entries(
 		"",
 		budget,

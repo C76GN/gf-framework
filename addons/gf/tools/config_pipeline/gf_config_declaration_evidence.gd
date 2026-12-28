@@ -123,15 +123,6 @@ func get_backing_paths() -> PackedStringArray:
 	return result
 
 
-## 判定选项容器是否需要资源图编码。空声明表示超限，也必须拒绝将它按普通值处理。
-## [br]
-## @api framework_internal
-## [br]
-## @return: 只有外层载体且完整时返回 false。
-func needs_graph() -> bool:
-	return _declaration.size() != 1
-
-
 ## 获取参与本轮计算的实际外部资源。内嵌节点的内容计入宿主，脚本作为文件依赖单独核验。
 ## [br]
 ## @api framework_internal
@@ -464,7 +455,7 @@ func _capture(root: Resource) -> Array[Dictionary]:
 					"items": references,
 				}
 			elif value is Dictionary or value is Array:
-				# 扩展设置可以把资源放在任意层容器中。保留纯值声明原来的规范编码。
+				# 普通容器和嵌套资源共用有序表示，快照、构建分组和清单观察同一份内容。
 				var links: Array[int] = []
 				var shape: Variant = _container(
 					value,
@@ -472,7 +463,7 @@ func _capture(root: Resource) -> Array[Dictionary]:
 					0
 				)
 				if links.is_empty():
-					data[key] = value
+					data[key] = shape
 				else:
 					edges[key] = { "items": links, "shape": shape }
 			else:
@@ -522,16 +513,21 @@ func _container(
 		]
 	if value is Dictionary:
 		var mapping: Dictionary = value
-		var entries: Dictionary = {}
+		# Dictionary 的相等比较和规范编码都会忽略插入顺序，Reader 却能按插入顺序遍历。
+		# 按遍历顺序交错保存键和值，避免把业务字典再次当成无序映射。
+		var entries: Array = []
 		for key: Variant in mapping:
 			# 字典的资源键按对象身份查找，无法在独立回读中重建。
 			if key is Object:
 				_items = _MAX_ITEMS + 1
 				return null
-			entries[key] = _container(
-				mapping[key],
-				links,
-				depth + 1
+			entries.append(key)
+			entries.append(
+				_container(
+					mapping[key],
+					links,
+					depth + 1
+				)
 			)
 			if _items > _MAX_ITEMS:
 				break

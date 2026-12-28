@@ -18,4 +18,17 @@ func get_stage_descriptor() -> Dictionary:
 
 func read_source(source: GFConfigPipelineTableSource, options: Dictionary = {}) -> Dictionary:
 	reads += 1
-	return super.read_source(source, options)
+	var result: Dictionary = super.read_source(source, options)
+	var translation: Resource = options.get("translation")
+	var languages: Array = GFVariantData.get_option_array(options, "languages")
+	if translation != null:
+		languages = GFVariantData.as_array(translation.get_meta("languages"))
+	if not languages.is_empty() and GFVariantData.get_option_bool(result, "success"):
+		var order: Dictionary = languages[0]
+		var lines: PackedStringArray = GFVariantData.get_option_string(result, "text").split("\n")
+		var row: PackedStringArray = lines[1].split(",")
+		for language: String in order:
+			var column: int = order[language]
+			result["text"] = "id,name,power\n1,%s,3\n" % row[column]
+			break
+	return result

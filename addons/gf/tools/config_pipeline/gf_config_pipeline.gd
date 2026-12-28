@@ -506,7 +506,10 @@ func resolve_export_consumer(profile: GFConfigPipelineProfile, options: Dictiona
 	# 先固定作者组，再为预检和交付复制执行值。同一资源在不同执行副本中的实例编号不参与分组。
 	var semantic_build: Dictionary = build.duplicate(false)
 	_removed = semantic_build.erase("export_progress")
-	consumer["author_group"] = helper._author_group(semantic_build)
+	var group: String = helper._author_group(semantic_build)
+	if group.is_empty():
+		return { "success": false, "error": "invalid_export_snapshot" }
+	consumer["author_group"] = group
 	consumer["tracked_options"] = helper._track_consumer(profile, consumer)
 	consumer = _copy_settings(consumer)
 	if consumer.is_empty():
@@ -4183,7 +4186,7 @@ func _export_targets(
 			result.report = rejected.report
 			result.failed_target = target_id
 			return result
-		var key: Dictionary = consumer.author_group
+		var key: String = consumer.author_group
 		var author: Dictionary = {}
 		for group: Dictionary in author_groups:
 			if group.options == key and group.limits == budget.get_report().limits:
