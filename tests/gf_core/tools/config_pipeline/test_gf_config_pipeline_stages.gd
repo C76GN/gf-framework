@@ -1152,6 +1152,70 @@ func test_export_freezes_dynamic_target_and_next_export_rechecks_field_projectio
 				var _manifest: String = _track_path(target.output_path + ".manifest.json")
 
 
+func test_profile_business_methods_supply_the_effective_plan_without_framework_reload() -> void:
+	const SOURCE: String = """extends GFConfigPipelineProfile
+func resolve_consumer(options: Dictionary = {}) -> Dictionary:
+	var result: Dictionary = super.resolve_consumer(options)
+	if result.success:
+		result.target.visible_fields = {"items": ["id", "name"]}
+	return result
+"""
+	var path: String = _write_text(
+		"user://gf-author/" + GFUuid.generate_v4() + ".gd",
+		SOURCE
+	)
+	var script: GDScript = ResourceLoader.load(path)
+	var profile: GFConfigPipelineProfile = script.new()
+	_setup_consumer_profile(
+		profile,
+		["client"]
+	)
+	var target: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
+	var _manifest: String = _track_path(target.output_path + ".manifest.json")
+	var updated: String = SOURCE.replace('["id", "name"]', '["id"]')
+	var _updated: String = _write_text(path, updated)
+	script.source_code = updated
+	var pipeline: GFConfigPipeline = profile.create_pipeline()
+	var options: Dictionary = {
+		"target": "client",
+		"write_manifest": true,
+		"scan_filesystem": false,
+	}
+	var digests: Array[String] = []
+	for reloaded: bool in [false, true]:
+		if reloaded:
+			assert_eq(
+				script.reload(true),
+				OK
+			)
+		var result: Dictionary = pipeline.export_profile(profile, options)
+		assert_true(
+			GFVariantData.get_option_bool(result, "success"),
+			str(result.get("error"))
+		)
+		if not GFVariantData.get_option_bool(result, "success"):
+			continue
+		var manifest: Dictionary = result.manifest
+		var digest: String = GFVariantData.get_option_string(manifest, "options_digest")
+		assert_false(digest.is_empty())
+		assert_false(digests.has(digest))
+		digests.append(digest)
+		var data: Dictionary = JSON.parse_string(_read_text(target.output_path))
+		var row: Dictionary = data.tables[0].records[0]
+		assert_eq(
+			row.has("name"),
+			not reloaded
+		)
+		assert_eq(
+			GFVariantData.get_option_int(row, "id"),
+			1
+		)
+	assert_eq(
+		digests.size(),
+		2
+	)
+
+
 func test_batch_freezes_each_projection_before_preview_and_allows_new_plans_next_time() -> void:
 	const Profile = preload("fixtures/fixed_plan_profile.gd")
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
@@ -1548,6 +1612,177 @@ func test_export_snapshot_isolates_the_mutable_writer_preview_from_delivery() ->
 		_read_text(profile.output_path),
 		"0000ff\n"
 	)
+
+
+func test_compiler_entry_restores_the_complete_configuration_before_observing_writes() -> void:
+	const FIELDS: String = """var fields: String = "all"
+var selected: Array[String] = ["id", "name"]
+"""
+	const PRESET: String = """var preset: String = "":
+	set(value):
+		preset = value
+		fields = "all"
+		selected.assign(["id", "name"])
+"""
+	const SOURCE: String = """extends GFConfigPipelineTargetStage
+const Artifact = preload("res://addons/gf/kernel/editor/gf_generated_artifact_report.gd")
+%s
+func get_stage_descriptor() -> Dictionary:
+	var descriptor: Dictionary = super.get_stage_descriptor()
+	descriptor["implementation_variant"] = "preset"
+	descriptor["configuration_key"] = preset + "/" + fields
+	return descriptor
+func write_custom_format(db: GFConfigDatabaseResource, path: String, _format: StringName, options: Dictionary) -> Dictionary:
+	var row: Dictionary = db.tables[0].records[0]
+	var content: String = str(row.id)
+	if fields != "id" or selected.has("name"):
+		content += "," + str(row.name)
+	return Artifact.save_text(path, content, options)
+"""
+	for declaration: String in [FIELDS + PRESET, PRESET + FIELDS]:
+		var profile: GFConfigPipelineProfile = _resource_option_profile(".txt")
+		var path: String = _write_text(
+			"user://gf-author/" + GFUuid.generate_v4() + ".gd",
+			SOURCE % declaration
+		)
+		var script: GDScript = ResourceLoader.load(path)
+		var writer: GFConfigPipelineTargetStage = script.new()
+		writer.set(&"preset", "server")
+		writer.set(&"fields", "id")
+		var selected: Array[String] = ["id"]
+		writer.set(&"selected", selected)
+		var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
+			null,
+			null,
+			null,
+			writer
+		)
+		var options: Dictionary = {
+			"scan_filesystem": false,
+			"write_manifest": true,
+			"save_options": { "output_format": &"fields" },
+		}
+		var _generated: Error = DirAccess.make_dir_recursive_absolute(profile.generated_root)
+		var _old: String = _write_text(profile.output_path, "previous")
+		var manifest: String = _track_path(profile.output_path + ".manifest.json")
+		for preview: bool in [true, false]:
+			options["dry_run"] = preview
+			var result: Dictionary = pipeline.export_profile(profile, options)
+			assert_true(
+				GFVariantData.get_option_bool(result, "success"),
+				str(result.get("error"))
+			)
+			assert_eq(
+				str(writer.get("fields")),
+				"id"
+			)
+			assert_eq(
+				str(writer.get("preset")),
+				"server"
+			)
+			var retained: Array[String] = writer.get("selected")
+			assert_same(retained, selected)
+			assert_eq(
+				selected,
+				["id"]
+			)
+			assert_eq(
+				_read_text(profile.output_path).strip_edges(),
+				"previous" if preview else "1"
+			)
+			assert_eq(
+				FileAccess.file_exists(manifest),
+				not preview
+			)
+		assert_string_contains(
+			_read_text(manifest),
+			"server/id"
+		)
+		# 新编译的入口无法恢复选项时，禁止将默认值作为调用方的执行结果。
+		var previous: String = FileAccess.get_sha256(profile.output_path)
+		var digest: String = FileAccess.get_sha256(manifest)
+		var incompatible: String = script.source_code.replace('var fields: String = "all"', 'var fields: String = "all":\n\tset(_value):\n\t\tfields = "all"')
+		var _updated: String = _write_text(path, incompatible)
+		script.source_code = incompatible
+		for preview: bool in [true, false]:
+			options["dry_run"] = preview
+			_assert_resource_option_rejected(
+				pipeline.export_profile(profile, options),
+				profile.output_path,
+				previous
+			)
+			assert_eq(
+				FileAccess.get_sha256(manifest),
+				digest
+			)
+			assert_eq(
+				str(writer.get("fields")),
+				"id"
+			)
+			assert_eq(
+				selected,
+				["id"]
+			)
+
+
+func test_snapshot_keeps_external_subtrees_and_still_checks_embedded_content() -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	for extension: String in [".tres", ".res"]:
+		var profile: GFConfigPipelineProfile = _resource_option_profile(extension)
+		var path: String = _track_path("user://gf-author/" + GFUuid.generate_v4() + extension)
+		var source: GradientTexture1D = GradientTexture1D.new()
+		source.gradient = Gradient.new()
+		source.gradient.set_color(0, Color.RED)
+		assert_eq(
+			ResourceSaver.save(source, path),
+			OK
+		)
+		var texture: GradientTexture1D = ResourceLoader.load(path)
+		var owned: Gradient = texture.gradient
+		assert_true(owned.is_built_in())
+		profile.metadata = { "texture": texture }
+		var options: Dictionary = { "scan_filesystem": false }
+		for preview: bool in [true, false]:
+			options["dry_run"] = preview
+			var result: Dictionary = pipeline.export_profile(profile, options)
+			assert_true(
+				GFVariantData.get_option_bool(result, "success"),
+				str(result.get("error"))
+			)
+			assert_same(texture.gradient, owned)
+			assert_eq(
+				FileAccess.file_exists(profile.output_path),
+				not preview
+			)
+		var database: GFConfigDatabaseResource = ResourceLoader.load(
+			profile.output_path,
+			"",
+			ResourceLoader.CACHE_MODE_IGNORE_DEEP
+		)
+		assert_not_null(database)
+		if database == null:
+			continue
+		var stored: GradientTexture1D = database.metadata.texture
+		assert_ne(stored, texture)
+		assert_eq(stored.resource_path, path)
+		assert_true(stored.gradient.is_built_in())
+		assert_eq(
+			stored.gradient.get_color(0),
+			Color.RED
+		)
+		var previous: String = FileAccess.get_sha256(profile.output_path)
+		owned.set_color(0, Color.BLUE)
+		for preview: bool in [true, false]:
+			options["dry_run"] = preview
+			_assert_resource_option_rejected(
+				pipeline.export_profile(profile, options),
+				profile.output_path,
+				previous
+			)
+			assert_eq(
+				owned.get_color(0),
+				Color.BLUE
+			)
 
 
 func test_compiler_entry_rejects_disk_drift_and_recompiles_even_when_text_was_assigned() -> void:

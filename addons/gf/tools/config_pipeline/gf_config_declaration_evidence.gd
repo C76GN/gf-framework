@@ -77,13 +77,10 @@ static func can_construct(script: Script) -> bool:
 func copy_internal() -> Resource:
 	if _declaration.is_empty():
 		return null
-	for node: Resource in _nodes:
-		var script: Script = node.get_script()
-		if (
-			node.is_built_in()
-			and not node is Script
-			and not can_construct(script)
-		):
+	var owned: Dictionary[int, bool] = _snapshot_nodes()
+	for index: int in owned:
+		var script: Script = _nodes[index].get_script()
+		if not can_construct(script):
 			return null
 	var copy: Resource = _nodes[0].duplicate_deep(Resource.DEEP_DUPLICATE_INTERNAL)
 	if copy == null:
@@ -91,7 +88,8 @@ func copy_internal() -> Resource:
 	return copy if new(copy)._matches_copy(
 		_nodes,
 		_ids,
-		_declaration
+		_declaration,
+		owned
 	) else null
 
 
@@ -225,20 +223,45 @@ func hash_profile(dependencies: Array[Dictionary], limits: Dictionary) -> String
 
 # --- 私有/辅助方法 ---
 
-## 核对原图和执行图中每条边的语义。外部节点沿用原对象，内嵌节点必须完全分离。
+## 只沿设置拥有的存储属性遍历。外部文件是引用边界，它自己拥有的内嵌资源仍由该文件管理。
+## 这里只选择需要分离的节点，内容核验和依赖收集仍检查完整声明图。
+## [br]
+## @api private
+func _snapshot_nodes() -> Dictionary[int, bool]:
+	var owned: Dictionary[int, bool] = {}
+	var indices: Array[int] = [0]
+	var cursor: int = 0
+	while cursor < indices.size():
+		var index: int = indices[cursor]
+		cursor += 1
+		if index < 0 or owned.has(index):
+			continue
+		var node: Resource = _nodes[index]
+		if node is Script or not node.is_built_in():
+			continue
+		owned[index] = true
+		_append_children(
+			_declaration[index],
+			indices
+		)
+	return owned
+
+
+## 核对原图和执行图中每条边的语义。外部子图沿用原对象，设置拥有的节点必须完全分离。
 ## [br]
 ## @api private
 func _matches_copy(
 	originals: Array[Resource],
 	identifiers: Dictionary,
-	expected: Array[Dictionary]
+	expected: Array[Dictionary],
+	owned: Dictionary[int, bool]
 ) -> bool:
 	if _nodes.size() != originals.size() or _declaration.is_empty():
 		return false
 	for index: int in _nodes.size():
 		var original: Resource = originals[index]
 		var candidate: Resource = _nodes[index]
-		if original is Script or not original.is_built_in():
+		if not owned.has(index):
 			if not is_same(original, candidate):
 				return false
 		elif (
@@ -251,6 +274,21 @@ func _matches_copy(
 			# 独立副本不继承内嵌资源在原宿主中的局部编号。
 			_declaration[index]["origin"] = original.resource_path
 	return _declaration == expected
+
+
+## 只读取已经过数量和深度限制的引用边，保留声明顺序及空槽。
+## [br]
+## @api private
+func _append_children(entry: Dictionary, indices: Array[int]) -> void:
+	var edges: Dictionary = entry.edges
+	for edge: Variant in edges.values():
+		if edge is Dictionary:
+			var links: Dictionary = edge
+			var children: Array[int] = links.items
+			indices.append_array(children)
+		else:
+			var child: int = edge
+			indices.append(child)
 
 
 ## 仅提取任务直接声明的目标，普通任务以空目标编号登记数据库和访问器。
@@ -322,17 +360,9 @@ func _scope(start: int) -> Dictionary:
 		if node is GFConfigPipelineTableSource:
 			var data: Dictionary = entry["values"]
 			sources[GFVariantData.get_option_string(data, "source_path")] = true
-		var edges: Dictionary = entry.edges
-		for edge: Variant in edges.values():
-			if edge is Dictionary:
-				var links: Dictionary = edge
-				var children: Array[int] = links.items
-				_items += children.size()
-				indices.append_array(children)
-			else:
-				var child: int = edge
-				_items += 1
-				indices.append(child)
+		var previous: int = indices.size()
+		_append_children(entry, indices)
+		_items += indices.size() - previous
 	var files: Array = hosts.keys()
 	var paths: Array = sources.keys()
 	files.make_read_only()
