@@ -46,6 +46,11 @@ var _touch_mouse: _POINTER_EVENTS.MouseCapture
 ## [br]
 var _touch_capture: _TOUCH_CAPTURE
 
+## 每层同步分派仅记录自身是否接纳了事件。隐藏或释放捕获不会撤回已经作出的消费决定。
+## [br]
+## @api private
+var _dispatch_handled: bool = false
+
 
 # --- Godot 生命周期方法 ---
 
@@ -99,17 +104,17 @@ func handle_pointer_input(event: InputEvent, emulated_only: bool = false) -> voi
 		return
 	if _touch_mouse != null:
 		if _touch_mouse.owns(event):
-			_handle_pointer_input(_mouse_as_touch(event))
+			_dispatch_pointer_input(_mouse_as_touch(event))
 		return
 	if route == _POINTER_EVENTS.PointerStream.Route.MOUSE_AS_TOUCH:
 		if is_touch_active():
 			return
 		_touch_mouse = _POINTER_EVENTS.MouseCapture.new(event as InputEventMouseButton)
-		_handle_pointer_input(_mouse_as_touch(event))
+		_dispatch_pointer_input(_mouse_as_touch(event))
 		if not is_touch_active():
 			_touch_mouse = null
 		return
-	_handle_pointer_input(event)
+	_dispatch_pointer_input(event)
 
 
 ## 手动释放触屏控件。
@@ -260,12 +265,27 @@ func _screen_to_global_position(screen_position: Vector2) -> Vector2:
 ## @since 12.0.0
 ## [br]
 func _mark_input_as_handled() -> void:
+	_dispatch_handled = true
 	var viewport: Viewport = get_viewport()
 	if viewport != null:
 		viewport.set_input_as_handled()
 
 
 # --- 私有/辅助方法 ---
+
+## 虚拟手柄或业务回调可同步分派另一事件，重置 Viewport 的 handled 标记。
+## 退出本层时将消费决定交还原视口，即使控件已离树或更换了视口。
+## [br]
+## @api private
+func _dispatch_pointer_input(event: InputEvent) -> void:
+	var viewport: Viewport = get_viewport()
+	var outer_handled: bool = _dispatch_handled
+	_dispatch_handled = false
+	_handle_pointer_input(event)
+	if _dispatch_handled and is_instance_valid(viewport):
+		viewport.set_input_as_handled()
+	_dispatch_handled = outer_handled
+
 
 ## 用原始鼠标的位置和取消状态驱动触摸控件。物理设备由 _touch_mouse 校验。
 ## [br]

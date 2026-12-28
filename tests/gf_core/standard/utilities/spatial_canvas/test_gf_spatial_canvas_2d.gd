@@ -3596,6 +3596,77 @@ func test_preview_callback_policy_switch_cannot_replay_the_original_press_in_new
 	Input.emulate_touch_from_mouse = old_touch
 
 
+func test_focus_callback_can_finish_or_cancel_a_fully_bound_pointer() -> void:
+	for canceled: bool in [true, false]:
+		var canvas: GFSpatialCanvas2D = _make_canvas(Vector2(200, 200))
+		var history: Array[Vector2] = []
+		var nested: Array[int] = []
+		var _history: int = canvas.history_operation_requested.connect(
+			func(operation: Dictionary) -> void:
+				history.append(operation.world_position)
+		)
+		assert_gt(
+			canvas.begin_placement(
+				&"tower",
+				Rect2(
+					0,
+					0,
+					2,
+					2
+				)
+			),
+			0
+		)
+		var end: InputEventMouseButton = _mouse_button(
+			MOUSE_BUTTON_LEFT,
+			Vector2(120, 100),
+			false
+		)
+		end.canceled = canceled
+		var _focus: int = canvas.focus_entered.connect(
+			func() -> void:
+				nested.append(canvas.handle_screen_input_event(end)),
+			CONNECT_ONE_SHOT
+		)
+		var press: InputEventMouseButton = _mouse_button(
+			MOUSE_BUTTON_LEFT,
+			Vector2(110, 100),
+			true
+		)
+		assert_eq(
+			canvas.handle_screen_input_event(press),
+			GFSpatialCanvas2D.InputDisposition.CONSUMED
+		)
+		assert_eq(
+			nested,
+			[GFSpatialCanvas2D.InputDisposition.CONSUMED]
+		)
+		assert_eq(
+			history.size(),
+			0 if canceled else 1
+		)
+		for down: bool in [true, false]:
+			var next: InputEventMouseButton = _mouse_button_for_device(
+				MOUSE_BUTTON_LEFT,
+				Vector2(180, 100),
+				down,
+				1
+			)
+			assert_eq(
+				canvas.handle_screen_input_event(next),
+				GFSpatialCanvas2D.InputDisposition.CONSUMED
+			)
+		assert_eq(
+			history,
+			[
+				Vector2(
+					80 if canceled else 20,
+					0
+				),
+			]
+		)
+
+
 func test_preview_callback_cannot_revive_canceled_press_or_commit_next_placement() -> void:
 	var old_mouse: bool = Input.is_emulating_mouse_from_touch()
 	var old_touch: bool = Input.is_emulating_touch_from_mouse()

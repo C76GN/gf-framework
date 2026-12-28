@@ -369,6 +369,97 @@ func test_touch_button_and_joystick_consume_emulated_pair_over_mouse_canvas() ->
 	Input.emulate_mouse_from_touch = old_mouse
 
 
+func test_nested_input_does_not_reopen_a_consumed_pointer_press() -> void:
+	var old_mouse: bool = Input.is_emulating_mouse_from_touch()
+	var old_touch: bool = Input.is_emulating_touch_from_mouse()
+	var accumulated: bool = Input.use_accumulated_input
+	Input.emulate_mouse_from_touch = false
+	Input.emulate_touch_from_mouse = false
+	Input.use_accumulated_input = false
+	for front: String in [
+		"button",
+		"mouse",
+		"stick",
+		"detach",
+	]:
+		await _exercise_nested_input(front)
+	Input.use_accumulated_input = accumulated
+	Input.emulate_mouse_from_touch = old_mouse
+	Input.emulate_touch_from_mouse = old_touch
+
+
+func _exercise_nested_input(front: String) -> void:
+	var canvas: GFSpatialCanvas2D = GFSpatialCanvas2D.new()
+	canvas.size = Vector2(300, 300)
+	var policy: GFSpatialCanvasInputPolicy = canvas.get_input_policy()
+	policy.touch_primary_behavior = GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.SELECT
+	assert_true(canvas.set_input_policy(policy))
+	add_child(canvas)
+	assert_gt(
+		canvas.begin_placement(
+			&"tower",
+			Rect2(
+				0,
+				0,
+				2,
+				2
+			)
+		),
+		0
+	)
+	var events: Array[String] = []
+	var _preview: int = canvas.placement_preview_changed.connect(
+		func(_report: Dictionary) -> void:
+			events.append("preview")
+	)
+	var _history: int = canvas.history_operation_requested.connect(
+		func(_operation: Dictionary) -> void:
+			events.append("history")
+	)
+	var control: GFTouchControl2D
+	if front == "stick":
+		var stick: GFTouchJoystick = GFTouchJoystick.new()
+		stick.emit_joypad_motion = true
+		control = stick
+	else:
+		var button: GFTouchButton = GFTouchButton.new()
+		button.emit_joypad_button = front != "detach"
+		button.accept_mouse_input = front == "mouse"
+		control = button
+	control.position = Vector2(100, 100)
+	add_child(control)
+	var pressed_signal: StringName = &"joystick_pressed" if front == "stick" else &"button_pressed"
+	var _press: int = control.connect(
+		pressed_signal,
+		func() -> void:
+			events.append("press")
+			if front == "detach":
+				remove_child(control)
+				var action: InputEventAction = InputEventAction.new()
+				action.action = &"ui_accept"
+				get_viewport().push_input(action, true)
+	)
+	var point: Vector2 = Vector2(130, 100)
+	for pressed: bool in [true, false]:
+		if front == "mouse":
+			await _dispatch_pointer(_make_mouse_button_event(pressed, point))
+		else:
+			await _dispatch_pointer(
+				_make_touch_event(
+					0,
+					pressed,
+					point
+				)
+			)
+	assert_eq(
+		events,
+		["press"],
+		front
+	)
+	control.free()
+	canvas.free()
+
+
 func test_consumed_emulated_press_survives_synchronous_release_and_hide() -> void:
 	var old_mouse: bool = Input.is_emulating_mouse_from_touch()
 	var old_touch: bool = Input.is_emulating_touch_from_mouse()

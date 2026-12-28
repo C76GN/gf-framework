@@ -3202,22 +3202,25 @@ func _handle_mouse_button_input(
 	if source != null:
 		_mouse_touch = _TOUCH_CAPTURE.new(source, screen)
 	_mouse_last_position = event.position
-	if is_inside_tree():
-		grab_focus()
-	if generation != _capture_generation:
-		return disposition
 	if pan_matches:
 		_mouse_pan_active = true
 		_mouse_pan_button = event.button_index
-		return disposition
-	var selection_mode: SelectionMode = _selection_mode_from_modifier_mask(_modifier_mask_from_mouse_event(event))
-	if not _start_selection_capture(
-		event.position,
-		selection_mode,
-		event.button_index,
-		-1
+	else:
+		var selection_mode: SelectionMode = _selection_mode_from_modifier_mask(_modifier_mask_from_mouse_event(event))
+		if not _start_selection_capture(
+			event.position,
+			selection_mode,
+			event.button_index,
+			-1
+		):
+			return InputDisposition.IGNORED
+	# focus_entered 和预览回调都可能同步结束或替换本次操作。获得焦点后不再写入捕获状态。
+	if (
+		generation == _capture_generation
+		and _input_capture_owner == _InputCaptureOwner.MOUSE
+		and is_inside_tree()
 	):
-		return InputDisposition.IGNORED
+		grab_focus()
 	return disposition
 
 
