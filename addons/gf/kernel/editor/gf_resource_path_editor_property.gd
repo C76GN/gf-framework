@@ -160,6 +160,11 @@ var _base_type: String = DEFAULT_BASE_TYPE
 ## @api private
 var _prefer_uid: bool = true
 
+## 业务明确要求 UID 时，缺失或冲突的 UID 不可用于覆盖原字段。
+## [br]
+## @api private
+var _require_uid: bool = false
+
 ## 当前属性的显式检查结论。只保留值与来源凭据，不持有资源。
 ## [br]
 ## @api private
@@ -239,9 +244,16 @@ func _make_custom_tooltip(_for_text: String) -> Object:
 ## @param base_type: ResourcePicker 接受的资源基类。
 ## [br]
 ## @param prefer_uid: 保存资源路径时是否优先写入 uid://。
-func setup(base_type: String = DEFAULT_BASE_TYPE, prefer_uid: bool = true) -> void:
+## [br]
+## @param require_uid: 非空提交必须能转换为指向所选文件的 UID。
+func setup(
+	base_type: String = DEFAULT_BASE_TYPE,
+	prefer_uid: bool = true,
+	require_uid: bool = false
+) -> void:
 	_base_type = base_type if not base_type.strip_edges().is_empty() else DEFAULT_BASE_TYPE
 	_prefer_uid = prefer_uid
+	_require_uid = require_uid
 	if _picker != null:
 		_picker.call(
 			&"setup",
@@ -369,9 +381,20 @@ static func _stable_address(resource_path: String, prefer_uid: bool) -> String:
 		return ""
 	if prefer_uid:
 		var uid: int = ResourceLoader.get_resource_uid(resource_path)
-		if uid != ResourceUID.INVALID_ID:
+		if _uid_matches(uid, resource_path):
 			return ResourceUID.id_to_text(uid)
 	return resource_path
+
+
+## 复制出的文件在重扫前可携带其他文件的 UID。只有双向一致时才转换。
+## [br]
+## @api private
+static func _uid_matches(uid: int, path: String) -> bool:
+	return (
+		uid != ResourceUID.INVALID_ID
+		and ResourceUID.has_id(uid)
+		and ResourceUID.get_id_path(uid).simplify_path() == path.simplify_path()
+	)
 
 
 ## 解析资源路径对应的 `res://` 路径。
@@ -427,6 +450,24 @@ static func get_resource_path_status(
 		and _script_sources_match(submitted.get("script_sha256"))
 		and _compiled_types_match(submitted.get("script_types"))
 	):
+		# 缓存只证明类型。UID 绑定可能在资源内容未变化时被编辑器重新分配。
+		if _get_bool_option(submitted, "valid"):
+			var refreshed: Dictionary = submitted.duplicate()
+			var _removed: bool = refreshed.erase("uid_conflict")
+			_DIAGNOSTIC_MESSAGE_SCRIPT.set_field(
+				refreshed,
+				"message",
+				""
+			)
+			refreshed.merge(
+				_type_status(
+					_get_string_option(current, "path"),
+					resolved,
+					_STATUS_OK
+				),
+				true
+			)
+			return refreshed
 		return submitted
 	return current
 
@@ -441,10 +482,46 @@ static func get_resource_path_status(
 ## [br]
 ## @param prefer_uid: 有效资源优先保存为 UID。
 ## [br]
+## @param require_uid: 业务要求稳定 UID 时，非空地址不能安全转换会返回 rejected。
+## [br]
 ## @return 显式检查后的路径与诊断，不保留资源强引用。
 ## [br]
 ## @schema return: 需跨帧复核时，路径状态字典另含 base_type、source_sha256、script_sha256（继承链的源码摘要）、script_types（已核实的直接继承关系）和 script_bindings（脚本 UID 到解析路径）。
 static func validate_submission(
+	path: String,
+	base_type: String,
+	prefer_uid: bool,
+	require_uid: bool = false
+) -> Dictionary:
+	var result: Dictionary = _validate_address(
+		path,
+		base_type,
+		prefer_uid or require_uid
+	)
+	if not require_uid or path.strip_edges().is_empty():
+		return result
+	if _get_bool_option(result, "valid") and _get_string_option(result, "path").begins_with(UID_PREFIX):
+		return result
+	result["rejected"] = true
+	if _get_bool_option(result, "valid"):
+		result["valid"] = false
+		result["state"] = "uid_required"
+		_DIAGNOSTIC_MESSAGE_SCRIPT.set_field(
+			result,
+			"message",
+			_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+				"editor.resource_path_editor_property.uid_required",
+				"该字段要求 UID。请先确认 UID 指向所选文件并重新扫描：%s",
+				[path]
+			)
+		)
+	return result
+
+
+## 核验文件与类型，保留用户实际选定的资源身份。
+## [br]
+## @api private
+static func _validate_address(
 	path: String,
 	base_type: String,
 	prefer_uid: bool
@@ -616,6 +693,22 @@ static func _type_status(
 				[normalized_path]
 			)
 		)
+	if normalized_path.begins_with(RESOURCE_PREFIX):
+		var uid: int = ResourceLoader.get_resource_uid(resolved_path)
+		if uid != ResourceUID.INVALID_ID and not _uid_matches(uid, resolved_path):
+			var conflict: Dictionary = _make_resource_path_status(
+				normalized_path,
+				resolved_path,
+				true,
+				state,
+				_DIAGNOSTIC_MESSAGE_SCRIPT.create(
+					"editor.resource_path_editor_property.uid_conflict",
+					"UID 未指向所选文件，已保留路径。请重新扫描并确认：%s",
+					[resolved_path]
+				)
+			)
+			conflict["uid_conflict"] = true
+			return conflict
 	var message: String = (
 		"%s -> %s"
 		% [normalized_path, resolved_path]
@@ -949,7 +1042,8 @@ func _apply_status(status: Dictionary) -> void:
 	_status_label.tooltip_text = message
 	_status_label.visible = not message.is_empty()
 	var pending: bool = _get_string_option(status, "state") == STATUS_UNVERIFIED
-	_status_label.modulate = _INFO_TEXT_COLOR if valid or pending else _WARNING_TEXT_COLOR
+	var accepted: bool = valid and not _get_bool_option(status, "uid_conflict")
+	_status_label.modulate = _INFO_TEXT_COLOR if accepted or pending else _WARNING_TEXT_COLOR
 
 
 # --- 信号处理函数 ---
@@ -962,11 +1056,17 @@ func _on_path_submitted(path: String) -> void:
 		return
 
 	var property_name: String = get_edited_property()
-	_submitted = validate_submission(
+	var submitted: Dictionary = validate_submission(
 		path,
 		_base_type,
-		_prefer_uid
+		_prefer_uid,
+		_require_uid
 	)
+	if _get_bool_option(submitted, "rejected"):
+		_update_property()
+		_apply_status(submitted)
+		return
+	_submitted = submitted
 	var next_path: String = _get_string_option(_submitted, "path")
 	_picker.call(&"set_path", next_path)
 	_apply_status(_submitted)

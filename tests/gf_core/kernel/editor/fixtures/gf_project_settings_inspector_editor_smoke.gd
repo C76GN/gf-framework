@@ -432,7 +432,35 @@ func _exercise_path_refresh(first: String, second: String) -> String:
 	var complete: String = GFEditorText.text("editor.resource_path_array_editor_property.resource_paths") % 2
 	if summary.text != complete or status.text != uid + " -> " + first:
 		return "Reconfirming the unchanged UID did not verify the replacement file"
-	return ""
+	# 模拟文件管理器在扫描前复制同一资源，两个文件都声称同一个 UID。
+	var file: FileAccess = FileAccess.open(second, FileAccess.WRITE)
+	if file == null:
+		return "Cannot create the duplicate UID fixture"
+	var _written: bool = file.store_string(FileAccess.get_file_as_string(first))
+	file.close()
+	var claimed: int = ResourceLoader.get_resource_uid(second)
+	if claimed != ResourceUID.text_to_id(uid) or ResourceUID.get_id_path(claimed) != first:
+		return "The duplicate UID fixture must still resolve to the original file"
+	_submit_address(single, second)
+	_submit_address(
+		rows.get_child(0),
+		second
+	)
+	await get_tree().process_frame
+	var warning: String = GFEditorText.text("editor.resource_path_editor_property.uid_conflict") % second
+	if contract_path != second or contract_paths[0] != second:
+		return "Submitting a copied resource redirected a field to the original file"
+	if status.text != warning:
+		return "A verified resource with a conflicting UID must warn and keep the selected path"
+	for label: Label in rows.get_child(0).find_children(
+		"*",
+		"Label",
+		true,
+		false
+	):
+		if label.text == warning:
+			return ""
+	return "The array did not retain the UID conflict warning"
 
 
 func _submit_address(parent: Node, address: String) -> void:

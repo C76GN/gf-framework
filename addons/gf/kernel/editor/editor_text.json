@@ -1167,6 +1167,16 @@
     "zh_CN": "资源不存在或类型不匹配: %s",
     "source": "资源不存在或类型不匹配: %s"
   },
+  "editor.resource_path_editor_property.uid_conflict": {
+    "en": "The UID does not resolve to the selected file. The path was kept. Rescan and check %s",
+    "zh_CN": "UID 未指向所选文件，已保留路径。请重新扫描并确认：%s",
+    "source": "UID 未指向所选文件，已保留路径。请重新扫描并确认：%s"
+  },
+  "editor.resource_path_editor_property.uid_required": {
+    "en": "This field requires a UID. Rescan and verify that the UID resolves to %s",
+    "zh_CN": "该字段要求 UID。请先确认 UID 指向所选文件并重新扫描：%s",
+    "source": "该字段要求 UID。请先确认 UID 指向所选文件并重新扫描：%s"
+  },
   "editor.resource_path_picker_control.browse_project_resources": {
     "en": "Browse project resources",
     "zh_CN": "浏览项目资源"

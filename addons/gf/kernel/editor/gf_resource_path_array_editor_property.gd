@@ -94,6 +94,11 @@ var _property_type: Variant.Type = TYPE_ARRAY
 ## @api private
 var _prefer_uid: bool = true
 
+## 业务明确要求 UID 时，缺失或冲突的 UID 不可用于覆盖原字段。
+## [br]
+## @api private
+var _require_uid: bool = false
+
 ## 正在编辑和展示的路径序列；从属性读取时会逐项修剪空白。
 ## [br]
 ## @api private
@@ -181,14 +186,18 @@ func _make_custom_tooltip(_for_text: String) -> Object:
 ## @param property_type: 被编辑属性的 Godot Variant 类型。
 ## [br]
 ## @param prefer_uid: 保存资源路径时是否优先写入 uid://。
+## [br]
+## @param require_uid: 非空提交必须能转换为指向所选文件的 UID。
 func setup(
 	base_type: String = _GF_RESOURCE_PATH_EDITOR_PROPERTY.DEFAULT_BASE_TYPE,
 	property_type: Variant.Type = TYPE_ARRAY,
-	prefer_uid: bool = true
+	prefer_uid: bool = true,
+	require_uid: bool = false
 ) -> void:
 	_base_type = (base_type if not base_type.strip_edges().is_empty() else _GF_RESOURCE_PATH_EDITOR_PROPERTY.DEFAULT_BASE_TYPE)
 	_property_type = property_type
 	_prefer_uid = prefer_uid
+	_require_uid = require_uid
 
 
 ## 判断属性是否适合用资源路径数组编辑器接管。
@@ -467,7 +476,8 @@ func _create_row(index: int, status: Dictionary) -> Control:
 		status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		status_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 		var pending: bool = _get_string_option(status, "state") == _GF_RESOURCE_PATH_EDITOR_PROPERTY.STATUS_UNVERIFIED
-		status_label.modulate = _INFO_TEXT_COLOR if pending or _get_bool_option(status, "valid") else _WARNING_TEXT_COLOR
+		var accepted: bool = _get_bool_option(status, "valid") and not _get_bool_option(status, "uid_conflict")
+		status_label.modulate = _INFO_TEXT_COLOR if pending or accepted else _WARNING_TEXT_COLOR
 		wrapper.add_child(status_label)
 
 	return wrapper
@@ -547,8 +557,18 @@ func _on_row_path_submitted(path: String, index: int) -> void:
 	var submitted: Dictionary = _GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
 		path,
 		_base_type,
-		_prefer_uid
+		_prefer_uid,
+		_require_uid
 	)
+	if _get_bool_option(submitted, "rejected"):
+		_refresh_paths(false)
+		_summary_label.text = GFEditorText.report_field(
+			"editor",
+			submitted,
+			"message"
+		)
+		_summary_label.modulate = _WARNING_TEXT_COLOR
+		return
 	var next_path: String = _get_string_option(submitted, "path")
 	var changed: bool = next_path != _paths[index]
 	_paths[index] = next_path

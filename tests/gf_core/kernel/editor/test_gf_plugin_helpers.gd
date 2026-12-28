@@ -2978,6 +2978,108 @@ func test_resource_path_editor_rejects_incompatible_cached_types_for_path_and_ui
 		)
 
 
+func test_resource_path_duplicate_uid_preserves_chosen_file_until_reverse_mapping_agrees() -> void:
+	var root: String = "res://ai_analysis/path-uid-%d" % Time.get_ticks_usec()
+	var _created: Error = DirAccess.make_dir_recursive_absolute(root.get_base_dir())
+	var original: String = root + "-original.tres"
+	var chosen: String = root + "-chosen.tres"
+	var id: int = ResourceUID.create_id()
+	var uid: String = ResourceUID.id_to_text(id)
+	for path: String in [original, chosen]:
+		var gradient: Gradient = Gradient.new()
+		gradient.resource_name = path
+		assert_eq(
+			ResourceSaver.save(gradient, path),
+			OK
+		)
+		assert_eq(
+			ResourceSaver.set_uid(path, id),
+			OK
+		)
+	if ResourceUID.has_id(id):
+		ResourceUID.remove_id(id)
+	var unknown: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+		chosen,
+		"Gradient",
+		true
+	)
+	assert_eq(
+		str(unknown.path),
+		chosen
+	)
+	ResourceUID.add_id(id, original)
+	var entry: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+		chosen,
+		"Gradient",
+		true
+	)
+	assert_eq(
+		str(entry.path),
+		chosen
+	)
+	assert_true(GFVariantData.get_option_bool(entry, "valid"))
+	# 运行时只提供已登记的 UID，重复文件头的冲突提示另由真实编辑器冒烟测试覆盖。
+	assert_false(GF_RESOURCE_PATH_EDITOR_PROPERTY._uid_matches(id, chosen))
+	var resolved: Resource = ResourceLoader.load(
+		str(entry.path),
+		"",
+		ResourceLoader.CACHE_MODE_IGNORE
+	)
+	assert_eq(resolved.resource_name, chosen)
+	var required: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+		chosen,
+		"Gradient",
+		true,
+		true
+	)
+	assert_true(GFVariantData.get_option_bool(required, "rejected"))
+	assert_eq(
+		str(required.state),
+		"uid_required"
+	)
+	var status: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(
+		chosen,
+		"Gradient",
+		entry
+	)
+	assert_eq(
+		str(status.path),
+		chosen
+	)
+	ResourceUID.set_id(id, chosen)
+	status = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(
+		chosen,
+		"Gradient",
+		entry
+	)
+	assert_false(status.has("uid_conflict"))
+	assert_false(status.has("message_diagnostic"))
+	assert_eq(
+		str(
+			GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+				chosen,
+				"Gradient",
+				false
+			).path
+		),
+		chosen
+	)
+	assert_eq(
+		str(
+			GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+				chosen,
+				"Gradient",
+				true,
+				true
+			).path
+		),
+		uid
+	)
+	ResourceUID.remove_id(id)
+	_remove_path_if_exists(chosen)
+	_remove_path_if_exists(original)
+
+
 func test_resource_path_refresh_uses_current_native_type_even_with_a_stale_cache() -> void:
 	for valid: bool in [false, true]:
 		var path: String = "res://ai_analysis/path-native-%d.tres" % Time.get_ticks_usec()
