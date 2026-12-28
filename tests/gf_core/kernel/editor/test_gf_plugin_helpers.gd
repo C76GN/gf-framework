@@ -3421,6 +3421,8 @@ func test_resource_path_verification_tracks_external_scripts_and_unnamed_bases_w
 		assert_true(held is GFNetworkContract)
 		# 模拟用户重载临时脚本。只有这一步可改变持有者的脚本类型。
 		changed.source_code = FileAccess.get_file_as_string(changed.resource_path)
+		_assert_pending_script_submissions(addresses, uid)
+		assert_true(held is GFNetworkContract)
 		assert_eq(
 			changed.reload(true),
 			OK
@@ -3435,6 +3437,45 @@ func test_resource_path_verification_tracks_external_scripts_and_unnamed_bases_w
 				str(fresh.state),
 				"missing_or_type_mismatch"
 			)
+		# 反向切换。未编译的文本不能证明类型已恢复。
+		_write_text_file(changed.resource_path, previous)
+		changed.source_code = previous
+		_assert_pending_script_submissions(addresses, uid)
+		assert_eq(
+			changed.reload(true),
+			OK
+		)
+		for address: String in addresses:
+			var restored: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+				address,
+				"GFNetworkContract",
+				address == uid
+			)
+			assert_eq(
+				str(restored.state),
+				"ok"
+			)
+			entries[address] = restored
+		# 文件与文本最终都没变，只有已加载的继承关系变化。刷新仍须撤回旧凭据。
+		changed.source_code = "extends Resource\n"
+		assert_eq(
+			changed.reload(true),
+			OK
+		)
+		changed.source_code = previous
+		rows = GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY._collect_statuses(
+			addresses,
+			"GFNetworkContract",
+			entries
+		)
+		assert_eq(
+			GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY._summarize(rows),
+			{ "invalid_count": 0, "unverified_count": 2 }
+		)
+		assert_eq(
+			changed.reload(true),
+			OK
+		)
 		ResourceUID.remove_id(id)
 		ResourceUID.remove_id(parent_id)
 		for file: String in [
@@ -3444,6 +3485,31 @@ func test_resource_path_verification_tracks_external_scripts_and_unnamed_bases_w
 		]:
 			_remove_path_if_exists(file)
 			_remove_path_if_exists(file + ".uid")
+
+
+func _assert_pending_script_submissions(addresses: PackedStringArray, uid: String) -> void:
+	var entries: Dictionary[String, Dictionary] = {}
+	for address: String in addresses:
+		var entry: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+			address,
+			"GFNetworkContract",
+			address == uid
+		)
+		assert_eq(
+			str(entry.state),
+			"unverified_type"
+		)
+		assert_false(entry.has("source_sha256"))
+		entries[address] = entry
+	var rows: Array[Dictionary] = GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY._collect_statuses(
+		addresses,
+		"GFNetworkContract",
+		entries
+	)
+	assert_eq(
+		GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY._summarize(rows),
+		{ "invalid_count": 0, "unverified_count": 2 }
+	)
 
 
 func test_resource_paths_defer_script_type_checks_until_explicit_verification() -> void:

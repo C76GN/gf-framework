@@ -416,6 +416,7 @@ static func get_resource_path_status(
 		and _script_bindings_match(submitted.get("script_bindings"))
 		and FileAccess.get_sha256(resolved.get_slice("::", 0)) == digest
 		and _script_sources_match(submitted.get("script_sha256"))
+		and _compiled_types_match(submitted.get("script_types"))
 	):
 		return submitted
 	return current
@@ -433,7 +434,7 @@ static func get_resource_path_status(
 ## [br]
 ## @return 显式检查后的路径与诊断，不保留资源强引用。
 ## [br]
-## @schema return: 需跨帧复核时，路径状态字典另含 base_type、source_sha256、script_sha256（继承链的源码摘要）和 script_bindings（脚本 UID 到解析路径）。
+## @schema return: 需跨帧复核时，路径状态字典另含 base_type、source_sha256、script_sha256（继承链的源码摘要）、script_types（已核实的直接继承关系）和 script_bindings（脚本 UID 到解析路径）。
 static func validate_submission(
 	path: String,
 	base_type: String,
@@ -453,11 +454,13 @@ static func validate_submission(
 	)
 	var scripts: Dictionary[String, String] = {}
 	var bindings: Dictionary[int, String] = {}
+	var types: Dictionary[String, PackedStringArray] = {}
 	var loaded_state: String = _loaded_type_state(
 		resource,
 		expected,
 		scripts,
-		bindings
+		bindings,
+		types
 	)
 	var address: String = _get_string_option(status, "path")
 	if loaded_state == _STATUS_OK:
@@ -470,11 +473,12 @@ static func validate_submission(
 		loaded_state
 	)
 	# 仅在静态检查不能重现加载结论时复核文件摘要，避免每次刷新都读取整份原生资源。
-	if state != loaded_state:
+	if state != loaded_state and loaded_state != STATUS_UNVERIFIED:
 		result["base_type"] = expected
 		result["source_sha256"] = FileAccess.get_sha256(resolved.get_slice("::", 0))
 		result["script_sha256"] = scripts
 		result["script_bindings"] = bindings
+		result["script_types"] = types
 	return result
 
 
@@ -644,7 +648,8 @@ static func _loaded_type_state(
 	resource: Resource,
 	base_type: String,
 	scripts: Dictionary[String, String],
-	bindings: Dictionary[int, String]
+	bindings: Dictionary[int, String],
+	types: Dictionary[String, PackedStringArray] = {}
 ) -> String:
 	if resource == null:
 		return STATUS_UNVERIFIED
@@ -669,7 +674,11 @@ static func _loaded_type_state(
 			# 只有主资源中的内嵌脚本才能由主文件摘要覆盖。
 			if current.resource_path.get_slice("::", 0) != resource.resource_path.get_slice("::", 0):
 				return STATUS_UNVERIFIED
-		elif current.has_source_code():
+		elif current is GDScript and current.has_source_code():
+			var compiled: GDScript = current
+			if not _confirm_compiled_type(compiled):
+				return STATUS_UNVERIFIED
+			types[current.resource_path] = _type_signature(current)
 			scripts[current.resource_path] = current.source_code.sha256_text()
 			var uid: int = ResourceLoader.get_resource_uid(current.resource_path)
 			if uid != ResourceUID.INVALID_ID:
@@ -690,6 +699,55 @@ static func _loaded_type_state(
 		elif entry.get_slice("::", 2) == script.resource_path:
 			return STATUS_UNVERIFIED
 	return state if _script_bindings_match(bindings) and _script_sources_match(scripts) else STATUS_UNVERIFIED
+
+
+## 显式提交才用独立脚本编译磁盘文本。只比对直接继承关系，逐层验证，避免借用未重载的父类作证。
+## 不重载、实例化或接管编辑器缓存中的脚本。
+## [br]
+## @api private
+static func _confirm_compiled_type(current: GDScript) -> bool:
+	var file: FileAccess = FileAccess.open(current.resource_path, FileAccess.READ)
+	if file == null:
+		return false
+	var source: String = file.get_as_text()
+	if current.source_code != source:
+		return false
+	var witness: GDScript = GDScript.new()
+	witness.set_path_cache(current.resource_path)
+	witness.source_code = source
+	return (
+		witness.reload() == OK
+		and witness.get_base_script() == current.get_base_script()
+		and _type_signature(witness) == _type_signature(current)
+	)
+
+
+## 只保存决定本次类型判断的值，不延长脚本的生命周期。
+## [br]
+## @api private
+static func _type_signature(script: Script) -> PackedStringArray:
+	var parent: Script = script.get_base_script()
+	return PackedStringArray(
+		[
+			String(script.get_global_name()),
+			String(script.get_instance_base_type()),
+			parent.resource_path if parent != null else "",
+		]
+	)
+
+
+## 刷新时只查询仍在缓存中的编译对象。文件不变也可能发生内存重编译。
+## [br]
+## @api private
+static func _compiled_types_match(value: Variant) -> bool:
+	if not value is Dictionary[String, PackedStringArray]:
+		return false
+	var types: Dictionary[String, PackedStringArray] = value
+	for path: String in types:
+		var current: Script = ResourceLoader.get_cached_ref(path) as Script
+		if current != null and _type_signature(current) != types[path]:
+			return false
+	return true
 
 
 ## 即使原文件内容未变，编辑器重扫也可能将 UID 绑定到另一份脚本。
