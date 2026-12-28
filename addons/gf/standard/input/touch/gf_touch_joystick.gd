@@ -258,6 +258,11 @@ var _gesture_binding_active: bool = false
 ## [br]
 var _gesture_generation: int = 0
 
+## 同步输出时可能释放、重新捕获或更新同一手势。较新的方向更新接管后续输出。
+## [br]
+## @api private
+var _direction_revision: int = 0
+
 ## 当前是否正在执行 release，防止重入释放。
 ## [br]
 ## @api private
@@ -525,8 +530,11 @@ func _set_direction(next_direction: Vector2, knob_position: Vector2) -> void:
 	_direction = next_direction
 	_knob_position = knob_position
 	if direction_changed_value:
+		_direction_revision += 1
+		var revision: int = _direction_revision
 		_apply_input_actions(next_direction)
-		direction_changed.emit(next_direction)
+		if revision == _direction_revision:
+			direction_changed.emit(next_direction)
 	queue_redraw()
 
 
@@ -618,8 +626,10 @@ func _emit_joypad_motion(direction: Vector2) -> void:
 
 	var axis_x: JoyAxis = _active_joy_axis_x if _gesture_binding_active else joy_axis_x
 	var axis_y: JoyAxis = _active_joy_axis_y if _gesture_binding_active else joy_axis_y
+	var revision: int = _direction_revision
 	_emit_joypad_axis(axis_x, direction.x)
-	_emit_joypad_axis(axis_y, direction.y)
+	if revision == _direction_revision:
+		_emit_joypad_axis(axis_y, direction.y)
 
 
 ## 用当前手势冻结或实时配置的设备 ID 发出指定手柄轴值。

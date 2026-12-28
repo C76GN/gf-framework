@@ -39,6 +39,22 @@ class ActionBetweenPointers extends Node:
 		get_viewport().push_input(action, true)
 
 
+class HideOnVirtualInput extends Node:
+	var target: GFTouchControl2D
+
+	func _input(event: InputEvent) -> void:
+		if event.device != 8:
+			return
+		if event is InputEventJoypadButton:
+			var button: InputEventJoypadButton = event
+			if button.pressed:
+				target.hide()
+		elif event is InputEventJoypadMotion:
+			var motion: InputEventJoypadMotion = event
+			if motion.axis == JOY_AXIS_LEFT_X and not is_zero_approx(motion.axis_value):
+				target.hide()
+
+
 func before_each() -> void:
 	_cleanup_actions()
 
@@ -1360,6 +1376,92 @@ func test_touch_button_releases_begin_time_action_after_configuration_changes() 
 		Input.is_action_pressed(_TOUCH_BUTTON_NEXT_ACTION),
 		"下一 gesture 的 action 也必须对称释放。"
 	)
+
+
+func test_synchronous_joypad_release_stops_superseded_direction_and_button_signals() -> void:
+	var accumulated: bool = Input.use_accumulated_input
+	Input.use_accumulated_input = false
+	var sink: HideOnVirtualInput = HideOnVirtualInput.new()
+	add_child_autofree(sink)
+	var stick: GFTouchJoystick = GFTouchJoystick.new()
+	stick.deadzone = 0.0
+	stick.radius = 100.0
+	stick.emit_joypad_motion = true
+	stick.joypad_device_id = 8
+	add_child_autofree(stick)
+	var directions: Array[Vector2] = []
+	var _direction: int = stick.direction_changed.connect(
+		func(direction: Vector2) -> void:
+			directions.append(direction)
+	)
+	var button: GFTouchButton = GFTouchButton.new()
+	button.emit_joypad_button = true
+	button.joypad_device_id = 8
+	add_child_autofree(button)
+	var signals: Array[String] = []
+	var _pressed: int = button.button_pressed.connect(
+		func() -> void:
+			signals.append("pressed")
+	)
+	var _released: int = button.button_released.connect(
+		func() -> void:
+			signals.append("released")
+	)
+	await get_tree().process_frame
+	sink.target = stick
+	stick.handle_pointer_input(
+		_make_touch_event(
+			0,
+			true,
+			Vector2(40, 40)
+		)
+	)
+	stick.handle_pointer_input(
+		_make_touch_event(
+			0,
+			false,
+			Vector2(40, 40)
+		)
+	)
+	assert_false(stick.is_touch_active())
+	assert_eq(
+		stick.get_direction(),
+		Vector2.ZERO
+	)
+	assert_eq(
+		directions,
+		[Vector2.ZERO]
+	)
+	assert_eq(
+		Input.get_joy_axis(8, JOY_AXIS_LEFT_X),
+		0.0
+	)
+	assert_eq(
+		Input.get_joy_axis(8, JOY_AXIS_LEFT_Y),
+		0.0
+	)
+	sink.target = button
+	button.handle_pointer_input(
+		_make_touch_event(
+			1,
+			true,
+			Vector2.ZERO
+		)
+	)
+	button.handle_pointer_input(
+		_make_touch_event(
+			1,
+			false,
+			Vector2.ZERO
+		)
+	)
+	assert_false(button.is_pressed())
+	assert_eq(
+		signals,
+		["pressed", "released"]
+	)
+	assert_false(Input.is_joy_button_pressed(8, JOY_BUTTON_A))
+	Input.use_accumulated_input = accumulated
 
 
 func test_touch_button_releases_begin_time_joypad_lane_after_configuration_changes() -> void:

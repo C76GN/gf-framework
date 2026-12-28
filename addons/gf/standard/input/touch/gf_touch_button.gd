@@ -128,6 +128,11 @@ var _mouse: _INPUT_EVENT_TOOLS.MouseCapture
 ## [br]
 var _pressed: bool = false
 
+## 已实际发出的虚拟按下。业务在按下信号内释放时，虚拟手柄无需补发一次抬起。
+## [br]
+## @api private
+var _joypad_pressed: bool = false
+
 ## 当前按压是否已冻结输出绑定配置。
 ## [br]
 ## @api private
@@ -239,7 +244,7 @@ func _handle_pointer_input(event: InputEvent) -> void:
 ## [br]
 ## @api private
 func _can_begin_at(screen_position: Vector2) -> bool:
-	return not _pressed and to_local(_screen_to_global_position(screen_position)).length() <= radius
+	return not _output_binding_active and to_local(_screen_to_global_position(screen_position)).length() <= radius
 
 
 ## 在触点按下命中圆形区域时获取该触点并按下；匹配触点抬起时释放并标记输入已处理。
@@ -311,7 +316,7 @@ func _handle_mouse_motion(event: InputEventMouseMotion) -> void:
 		release()
 
 
-## 忽略重复状态；按下时冻结输出配置，再应用动作和手柄事件、发信号并请求重绘。
+## 先通知按下，再分派可能同步触发释放的虚拟手柄事件。释放完成前不允许复用旧绑定。
 ## [br]
 ## @api private
 ## [br]
@@ -323,12 +328,13 @@ func _set_pressed(next_pressed: bool) -> void:
 		_capture_output_binding()
 	_pressed = next_pressed
 	_apply_input_action(next_pressed)
-	_emit_joypad_button(next_pressed)
-	if not next_pressed:
-		_clear_output_binding()
 	if next_pressed:
 		button_pressed.emit()
+		if _pressed:
+			_emit_joypad_button(true)
 	else:
+		_emit_joypad_button(false)
+		_clear_output_binding()
 		button_released.emit()
 	queue_redraw()
 
@@ -361,9 +367,9 @@ func _apply_input_action(pressed: bool) -> void:
 ## [br]
 func _emit_joypad_button(pressed: bool) -> void:
 	var should_emit: bool = (_active_emit_joypad_button if _output_binding_active else emit_joypad_button)
-	if not should_emit:
+	if not should_emit or _joypad_pressed == pressed:
 		return
-
+	_joypad_pressed = pressed
 	var device_id: int = _active_joypad_device_id if _output_binding_active else joypad_device_id
 	var button: JoyButton = _active_joy_button if _output_binding_active else joy_button
 	_VIRTUAL_INPUT_BRIDGE.emit_joypad_button(

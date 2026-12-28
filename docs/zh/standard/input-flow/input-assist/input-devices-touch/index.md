@@ -20,6 +20,8 @@
 
 `GFPointerGestureUtility` 和 `GFPointerActivityUtility` 默认使用完整流。单输入策略通过模拟副本接纳操作时，手势与活动信号仍使用原始事件和指针身份。按下回调更改追踪开关只影响新按下。只转发模拟指针的项目须整段调用 `handle_input_event(event, true)`。触屏控件手动入口为 `handle_pointer_input(event, true)`，请确保同一操作只有一个分派入口。仅模拟流按现有字段立即处理，不能恢复原始设备和修饰键。
 
+开启虚拟手柄输出时，按钮先发布按下信号。若回调立即释放，未发出的手柄按下不会补发。摇杆输出 X 轴期间如果同步发生释放或方向更新，后续 Y 轴和方向信号由最新状态决定。关闭累积输入也遵循这一规则。
+
 自定义控件继承 `GFTouchControl2D`，在 `_handle_pointer_input(event)` 中执行命中和消费，由底座统一处理 `_input()`。若控件有独立的物理鼠标处理逻辑，则重写 `_accepts_mouse_input()` 返回当前接纳状态。首次按下将完整事件传给 `_try_capture_touch(event)`。移动、释放和取消都先用 `_touch_matches(event)` 校验设备与触点，再更新输出。`_release_touch_capture(event)` 只释放匹配的捕获。控件失焦、隐藏或禁用时，子类在 `release()` 中清理输出并调用无参的 `_release_touch_capture()`。用 `get_active_touch_device()` 和 `get_active_touch_index()` 一起查询来源，先用 `is_touch_active()` 确认捕获有效。
 
 从旧版迁移时，将按编号调用的 `_try_capture_touch_index(index)` 改为传入按下事件，匹配和释放也传入完整触摸或拖动事件。不同设备可以复用相同触点编号。坐标转换继续使用 `_screen_to_global_position()`，消费事件后调用 `_mark_input_as_handled()`。
