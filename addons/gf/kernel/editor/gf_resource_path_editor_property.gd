@@ -669,15 +669,15 @@ static func _loaded_type_state(
 	if script.get_instance_base_type().is_empty():
 		return STATUS_UNVERIFIED
 	var state: String = _STATUS_MISSING_OR_TYPE_MISMATCH
-	for current: Script in GFScriptTypeInspector.get_inheritance_chain(script):
+	var chain: Array[Script] = GFScriptTypeInspector.get_inheritance_chain(script)
+	if not _SCRIPT_IDENTITY.matches_compiled_chain(chain):
+		return STATUS_UNVERIFIED
+	for current: Script in chain:
 		if current.is_built_in():
 			# 只有主资源中的内嵌脚本才能由主文件摘要覆盖。
 			if current.resource_path.get_slice("::", 0) != resource.resource_path.get_slice("::", 0):
 				return STATUS_UNVERIFIED
-		elif current is GDScript and current.has_source_code():
-			var compiled: GDScript = current
-			if not _confirm_compiled_type(compiled):
-				return STATUS_UNVERIFIED
+		elif current.has_source_code():
 			types[current.resource_path] = _type_signature(current)
 			scripts[current.resource_path] = current.source_code.sha256_text()
 			var uid: int = ResourceLoader.get_resource_uid(current.resource_path)
@@ -699,27 +699,6 @@ static func _loaded_type_state(
 		elif entry.get_slice("::", 2) == script.resource_path:
 			return STATUS_UNVERIFIED
 	return state if _script_bindings_match(bindings) and _script_sources_match(scripts) else STATUS_UNVERIFIED
-
-
-## 显式提交才用独立脚本编译磁盘文本。只比对直接继承关系，逐层验证，避免借用未重载的父类作证。
-## 不重载、实例化或接管编辑器缓存中的脚本。
-## [br]
-## @api private
-static func _confirm_compiled_type(current: GDScript) -> bool:
-	var file: FileAccess = FileAccess.open(current.resource_path, FileAccess.READ)
-	if file == null:
-		return false
-	var source: String = file.get_as_text()
-	if current.source_code != source:
-		return false
-	var witness: GDScript = GDScript.new()
-	witness.set_path_cache(current.resource_path)
-	witness.source_code = source
-	return (
-		witness.reload() == OK
-		and witness.get_base_script() == current.get_base_script()
-		and _type_signature(witness) == _type_signature(current)
-	)
 
 
 ## 只保存决定本次类型判断的值，不延长脚本的生命周期。

@@ -3336,6 +3336,54 @@ func test_resource_path_refresh_tracks_script_uid_resolution_for_success_and_mis
 		_remove_path_if_exists(file + ".uid")
 
 
+func test_resource_path_check_does_not_repeat_tool_script_static_initialization() -> void:
+	var path: String = "res://ai_analysis/verify-tool-%d.tres" % Time.get_ticks_usec()
+	var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var leaf: String = path + ".gd"
+	const CODE: String = """@tool
+extends GFNetworkContract
+# class_name IgnoredInComments
+static func _static_init() -> void:
+	Engine.set_meta(&"_gf_path_test_initialized", true)
+"""
+	const KEY: StringName = &"_gf_path_test_initialized"
+	_write_text_file(leaf, CODE)
+	var script: GDScript = ResourceLoader.load(leaf)
+	var held: Resource = Resource.new()
+	held.set_script(script)
+	assert_true(Engine.has_meta(KEY))
+	Engine.remove_meta(KEY)
+	assert_eq(
+		ResourceSaver.save(held, path),
+		OK
+	)
+	for _submission: int in 2:
+		var entry: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+			path,
+			"GFNetworkContract",
+			false
+		)
+		assert_eq(
+			str(entry.state),
+			"ok"
+		)
+		assert_false(Engine.has_meta(KEY))
+		var attached: Script = held.get_script()
+		assert_same(attached, script)
+		assert_same(
+			ResourceLoader.get_cached_ref(leaf),
+			script
+		)
+	if Engine.has_meta(KEY):
+		Engine.remove_meta(KEY)
+	for file: String in [
+		path,
+		leaf,
+		leaf + ".uid",
+	]:
+		_remove_path_if_exists(file)
+
+
 func test_resource_path_verification_tracks_external_scripts_and_unnamed_bases_without_reloading() -> void:
 	for change_parent: bool in [false, true]:
 		var path: String = "res://ai_analysis/path-script-%d.tres" % Time.get_ticks_usec()

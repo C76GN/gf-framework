@@ -68,6 +68,11 @@ static var _path_piece: RegEx = RegEx.create_from_string(r"""\G(?:([^\\]++)|((?:
 ## @api private
 static var _declaration: RegEx = RegEx.create_from_string((r"(?m)(?:^([ \t]*)|\G;\h*)" + _ANNOTATIONS + r"""(?:(?:class_name\h+{id}(?:\h*;\h*|\h+))?extends\h+|class\h+({id})(?:\h+extends\h+|\h*(?=:))|const\h+({id})|((?:static\h+)?(?:func|var|enum|signal|pass)(?!\p{XID_Continue})|@))|""").replace("{id}", _IDENTIFIER) + _SKIP_NON_CODE)
 
+## 复核全局类名时沿用同一套字符串、注释与标识符规则，避免把过期的索引当成文件声明。
+## [br]
+## @api private
+static var _registered_name: RegEx = RegEx.create_from_string(_SKIP_NON_CODE + r"|(?<!\p{XID_Continue})class_name\h+(" + _IDENTIFIER + ")")
+
 ## 注册类与脚本路径只使用编辑器已有的索引。
 ## [br]
 ## @api private
@@ -157,6 +162,42 @@ func resolve_class(
 		visited[current] = true
 		current = _base_of(current)
 	return ""
+
+
+## 逐层核对已加载的直接父类与文件中的继承声明，不创建脚本实例或运行静态初始化器。
+## [br]
+## @api framework_internal
+## [br]
+## @param script: 已加载的外部脚本。调用方另行核对其源码摘要。
+## [br]
+## @return 继承关系、注册类名、脚本路径均能确认时返回 true。
+func matches_compiled_type(script: GDScript) -> bool:
+	var path: String = script.resource_path
+	if script.source_code.length() > _MAX_SCRIPT_BYTES:
+		return false
+	var index: int = _file_root(path)
+	if (
+		index < 0
+		or _scopes[index]._truncated
+		or _scopes[index]._name != String(script.get_global_name())
+	):
+		return false
+	var declaration: RegExMatch = _registered_name.search(script.source_code)
+	var declared: String = declaration.get_string(1) if declaration != null else ""
+	if declared != _scopes[index]._name:
+		return false
+	var base: int = _base_of(index)
+	if base < 0 or _incomplete:
+		return false
+	var resolved: _Scope = _scopes[base]
+	var parent: Script = script.get_base_script()
+	if parent == null:
+		return resolved._path.is_empty() and resolved._name == String(script.get_instance_base_type())
+	return (
+		resolved._outer < 0
+		and not resolved._path.is_empty()
+		and resolved._path == parent.resource_path
+	)
 
 
 # --- 私有/辅助方法 ---
