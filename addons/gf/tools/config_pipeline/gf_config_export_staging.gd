@@ -41,15 +41,38 @@ func _init(job_directory: String) -> void:
 
 # --- 框架内部方法 ---
 
-## 返回此作业的私有进度通道，禁止通过业务字段选择回调更换目录。
+## 只有工作进程的暂存上下文可以写入进度，路径和作业身份不经过业务选项。
 ## [br]
 ## @api framework_internal
 ## [br]
-## @return: 仅供工作进程使用的进度参数。
+## @param table: 正在编译的表。
 ## [br]
-## @schema return: directory 和 job_id。
-func progress() -> Dictionary:
-	return { "directory": _directory, "job_id": _directory.get_file() }
+## @param completed: 已完成的表数。
+## [br]
+## @param total: 本次构建的表数。
+func report_progress(
+	table: StringName,
+	completed: int,
+	total: int
+) -> void:
+	var file: FileAccess = FileAccess.open(
+		_directory.path_join("progress.json"),
+		FileAccess.WRITE
+	)
+	if file == null:
+		return
+	var _stored: bool = file.store_string(
+		JSON.stringify(
+			{
+				"stage": "compile",
+				"job_id": _directory.get_file(),
+				"table": table,
+				"completed": completed,
+				"total": total,
+			}
+		)
+	)
+	file.close()
 
 
 ## 查询宿主写给当前作业的取消请求。

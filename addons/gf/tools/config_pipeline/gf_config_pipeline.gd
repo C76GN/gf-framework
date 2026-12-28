@@ -511,9 +511,9 @@ func resolve_export_consumer(profile: GFConfigPipelineProfile, options: Dictiona
 	var _removed: bool = build.erase("work_budget")
 	consumer["build_options"] = build
 	# 先固定作者组，再为预检和交付复制执行值。同一资源在不同执行副本中的实例编号不参与分组。
-	var semantic_build: Dictionary = build.duplicate(false)
-	_removed = semantic_build.erase("export_progress")
-	var group: String = helper._author_group(semantic_build)
+	if build.has("export_progress"):
+		return { "success": false, "error": "reserved_export_progress" }
+	var group: String = helper._author_group(build)
 	if group.is_empty():
 		return { "success": false, "error": "invalid_export_snapshot" }
 	consumer["author_group"] = group
@@ -2038,6 +2038,12 @@ func _build_database(
 	options: Dictionary,
 	preparing_targets: bool = false
 ) -> Dictionary:
+	if options.has("export_progress"):
+		return _make_profile_failure(
+			&"",
+			"reserved_export_progress",
+			"reserved_export_progress"
+		)
 	var budget: GFConfigWorkBudget = GFConfigWorkBudget.from_options(options)
 	if not budget.admit_value(sources, "pipeline.sources"):
 		return _make_database_work_failure(budget)
@@ -2100,32 +2106,18 @@ func _build_database(
 			continue
 
 		var source: GFConfigPipelineTableSource = source_value
-		var progress: Dictionary = _staging.progress() if _staging != null else GFVariantData.get_option_dictionary(options, "export_progress")
-		if not progress.is_empty():
-			var job_dir: String = GFVariantData.get_option_string(progress, "directory")
-			if FileAccess.file_exists(job_dir.path_join("cancel")):
+		if _staging != null:
+			if _staging.is_cancelled():
 				return {
 					"success": false,
 					"error": "cancelled",
 					"report": report,
 				}
-			var progress_file: FileAccess = FileAccess.open(
-				job_dir.path_join("progress.json"),
-				FileAccess.WRITE
+			_staging.report_progress(
+				source.table_name,
+				table_results.size(),
+				sources.size()
 			)
-			if progress_file != null:
-				var _stored: bool = progress_file.store_string(
-					JSON.stringify(
-						{
-							"stage": "compile",
-							"job_id": progress.get("job_id"),
-							"table": source.table_name,
-							"completed": table_results.size(),
-							"total": sources.size(),
-						}
-					)
-				)
-				progress_file.close()
 		var table_result: Dictionary = _compile_table(
 			source,
 			options,

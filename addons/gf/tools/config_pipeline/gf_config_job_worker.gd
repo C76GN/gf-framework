@@ -24,7 +24,7 @@ func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	if (
 		args.is_empty()
-		or not args[0].begins_with("user://gf-config/jobs/")
+		or not args[0].begins_with(_PROTOCOL.JOBS_ROOT + "/")
 		or args[0].contains("..")
 	):
 		quit(2)

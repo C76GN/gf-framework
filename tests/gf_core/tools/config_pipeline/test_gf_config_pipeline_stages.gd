@@ -1321,6 +1321,84 @@ func test_export_plan_detaches_resource_settings_from_the_project() -> void:
 	)
 
 
+func test_job_progress_never_uses_business_directories_or_overwrites_author_data() -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	_setup_consumer_profile(
+		profile,
+		["client"]
+	)
+	var directory: String = profile.sources[0].source_path.get_basename()
+	var _created: Error = DirAccess.make_dir_recursive_absolute(directory)
+	var table: String = _write_text(
+		directory.path_join("progress.json"),
+		'{"a":{"id":1,"name":"Potion","power":2.5}}'
+	)
+	profile.sources[0].source_path = table
+	var output: String = profile.consumer_targets[0].output_path
+	var options: Dictionary = { "scan_filesystem": false }
+	assert_true(
+		GFVariantData.get_option_bool(
+			pipeline.export_profile(profile, options),
+			"success"
+		)
+	)
+	var source_digest: String = FileAccess.get_sha256(table)
+	var previous: String = FileAccess.get_sha256(output)
+	assert_false(previous.is_empty())
+	profile.build_options["export_progress"] = { "directory": directory, "job_id": "build" }
+	var batch: Array[GFConfigPipelineProfile] = [profile]
+	for dry_run: bool in [true, false]:
+		options["dry_run"] = dry_run
+		for result: Dictionary in [
+			pipeline.export_profile(profile, options),
+			pipeline.export_profiles(batch, options),
+			pipeline.build_profile(profile),
+			pipeline.build_database(profile.sources, profile.build_options),
+		]:
+			assert_false(GFVariantData.get_option_bool(result, "success"))
+			assert_eq(
+				FileAccess.get_sha256(table),
+				source_digest
+			)
+			assert_eq(
+				FileAccess.get_sha256(output),
+				previous
+			)
+	profile.build_options.clear()
+	for root: String in [
+		"user://gf-config",
+		"user://gf-config/jobs",
+		"user://gf-config/jobs/child",
+	]:
+		profile.input_roots = ["user://gf-author", root]
+		assert_false(
+			GFVariantData.get_option_bool(
+				pipeline.export_profile(profile, options),
+				"success"
+			)
+		)
+		profile.input_roots = ["user://gf-author"]
+		profile.generated_root = root
+		profile.consumer_targets[0].output_path = root.path_join(output.get_file())
+		assert_false(
+			GFVariantData.get_option_bool(
+				pipeline.export_profile(profile, options),
+				"success"
+			)
+		)
+		profile.generated_root = "user://gf-output"
+		profile.consumer_targets[0].output_path = output
+	assert_eq(
+		FileAccess.get_sha256(table),
+		source_digest
+	)
+	assert_eq(
+		FileAccess.get_sha256(output),
+		previous
+	)
+
+
 func test_ordered_settings_keep_single_and_joint_exports_equivalent() -> void:
 	const Profile = preload("fixtures/ordered_setting_profile.gd")
 	const Reader = preload("fixtures/project_export_reader.gd")

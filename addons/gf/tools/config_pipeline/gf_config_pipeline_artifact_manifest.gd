@@ -1883,11 +1883,7 @@ func _track_consumer(profile: GFConfigPipelineProfile, consumer: Dictionary) -> 
 	var target: GFConfigPipelineConsumerTarget = consumer.get("target")
 	var build: Dictionary = GFVariantData.get_option_dictionary(consumer, "build_options").duplicate(false)
 	build["strict"] = GFVariantData.get_option_bool(build, "strict")
-	for key: String in [
-		"include_rule_source",
-		"work_limits",
-		"export_progress",
-	]:
+	for key: String in ["include_rule_source", "work_limits",]:
 		var _removed: bool = build.erase(key)
 	return {
 		"consumer_target": target.capture().get("target", {}) if target != null else {},

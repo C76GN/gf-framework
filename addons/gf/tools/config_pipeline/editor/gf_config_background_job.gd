@@ -92,7 +92,7 @@ func _notification(what: int) -> void:
 func start(arguments: PackedStringArray) -> bool:
 	if not directory.is_empty():
 		return false
-	directory = "user://gf-config/jobs/" + Crypto.new().generate_random_bytes(16).hex_encode()
+	directory = _PROTOCOL.JOBS_ROOT + "/" + Crypto.new().generate_random_bytes(16).hex_encode()
 	if DirAccess.make_dir_recursive_absolute(directory) != OK:
 		return false
 	_delivery.prepare(arguments, directory)

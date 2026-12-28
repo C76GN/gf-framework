@@ -5,6 +5,11 @@ extends RefCounted
 
 # --- 私有常量 ---
 
+## 框架保留的作业目录与普通声明共用物理路径检查。
+## [br]
+## @api private
+const _JOB = preload("gf_config_job_protocol.gd")
+
 ## 取实际存储的外部资源，内嵌资源按宿主文件处理。
 ## [br]
 ## @api private
@@ -138,6 +143,11 @@ func admit_dependencies(paths: PackedStringArray) -> String:
 			return "dependency"
 		var file: String = _dependency_path(path)
 		if file.is_empty() or _fs == null:
+			return path
+		if _contains(
+			_absolute(_JOB.JOBS_ROOT),
+			file
+		):
 			return path
 		if _files.has(file):
 			continue
@@ -454,6 +464,8 @@ func _include_declaration(scope: Dictionary, stored: Dictionary) -> String:
 			return value if not value.is_empty() else "input_roots"
 		var _added: bool = roots.append(root)
 		var directory: String = _absolute(root)
+		if _overlaps_jobs(directory):
+			return root
 		if _inputs.has(directory):
 			continue
 		for output: String in _outputs:
@@ -515,6 +527,8 @@ func _authorize_inputs(
 ## @api private
 func _include_output(value: String) -> String:
 	var output: String = _absolute(value)
+	if _overlaps_jobs(output):
+		return value
 	if _outputs.has(output):
 		return ""
 	for input: String in _inputs:
@@ -584,6 +598,14 @@ static func _canonical(path: String) -> bool:
 ## @api private
 static func _absolute(path: String) -> String:
 	return ProjectSettings.globalize_path(path).replace("\\", "/").simplify_path()
+
+
+## 未创建的目录也要预留，避免后台首次运行时改变同一声明的准入结果。
+## [br]
+## @api private
+func _overlaps_jobs(directory: String) -> bool:
+	var jobs: String = _absolute(_JOB.JOBS_ROOT)
+	return _contains(jobs, directory) or _contains(directory, jobs)
 
 
 ## 路径分段比较覆盖尚不存在的目录，已存在目录另按磁盘身份比较各级父目录。

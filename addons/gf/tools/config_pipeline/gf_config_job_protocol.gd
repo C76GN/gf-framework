@@ -5,6 +5,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 框架私有的后台作业树。与作者目录、生成目录及编译依赖互斥。
+## [br]
+## @api framework_internal
+const JOBS_ROOT: String = "user://gf-config/jobs"
+
 ## 进程间终态协议的格式身份。
 ## [br]
 ## @api private
