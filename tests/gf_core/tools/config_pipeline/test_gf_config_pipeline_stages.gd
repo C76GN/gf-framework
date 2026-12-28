@@ -1419,6 +1419,33 @@ func _options_from_manifest(path: String) -> String:
 	return digest
 
 
+func test_author_settings_preserve_order_inside_dictionary_and_array_keys() -> void:
+	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+	var english: Dictionary = { "en": 1, "fr": 2 }
+	var french: Dictionary = { "fr": 2, "en": 1 }
+	for wrapped: bool in [false, true]:
+		var left: Dictionary = {}
+		var right: Dictionary = {}
+		if wrapped:
+			left[[english]] = 1
+			right[[french]] = 1
+		else:
+			left[english] = 1
+			right[french] = 1
+		var first: String = helper._author_group(left)
+		var second: String = helper._author_group(right)
+		assert_false(first.is_empty())
+		assert_false(second.is_empty())
+		assert_ne(first, second)
+		assert_eq(
+			first,
+			helper._author_group(left.duplicate(true))
+		)
+	var invalid: Dictionary = {}
+	invalid[[Resource.new()]] = 1
+	assert_true(helper._author_group(invalid).is_empty())
+
+
 func test_reordering_setting_setter_rejects_snapshot_before_writes() -> void:
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
 	_setup_consumer_profile(

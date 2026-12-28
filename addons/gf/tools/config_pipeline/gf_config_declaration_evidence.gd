@@ -521,7 +521,19 @@ func _container(
 			if key is Object:
 				_items = _MAX_ITEMS + 1
 				return null
-			entries.append(key)
+			var encoded_key: Variant = key
+			if key is Dictionary or key is Array:
+				var previous_links: int = links.size()
+				encoded_key = _container(
+					key,
+					links,
+					depth + 1
+				)
+				# 复合键也可以包含资源，不能将对象身份作为可重建的存储键。
+				if links.size() != previous_links or _items > _MAX_ITEMS:
+					_items = _MAX_ITEMS + 1
+					return null
+			entries.append(encoded_key)
 			entries.append(
 				_container(
 					mapping[key],
