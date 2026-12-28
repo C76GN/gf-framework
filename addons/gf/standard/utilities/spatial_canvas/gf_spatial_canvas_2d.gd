@@ -1958,9 +1958,7 @@ func commit_placement() -> Dictionary:
 		)
 	if not _placement_session_matches(session_id):
 		return _make_placement_report(false, &"placement_changed_during_callback")
-	_placement.clear()
-	if _has_transient_input_state():
-		_reset_transient_input()
+	_end_placement_session(session_id)
 	var report: Dictionary = {
 		"ok": true,
 		"reason": &"committed",
@@ -1996,8 +1994,7 @@ func cancel_placement(reason: StringName = &"cancelled") -> Dictionary:
 		"session_id": GFVariantData.get_option_int(preview, "session_id"),
 		"preview": preview,
 	}
-	_placement.clear()
-	_reset_transient_input()
+	_end_placement_session(GFVariantData.get_option_int(preview, "session_id"))
 	placement_cancelled.emit(report.duplicate(true))
 	_request_overlay_redraw()
 	return report
@@ -3330,6 +3327,9 @@ func _dispatch_input(
 
 	var mouse_motion: InputEventMouseMotion = event as InputEventMouseMotion
 	if mouse_motion != null:
+		# 已结束的拖动在物理松手前仍可能送来移动，不能把它当成新放置的悬停。
+		if mouse_motion.button_mask != 0 and _input_capture_owner == _InputCaptureOwner.NONE:
+			return InputDisposition.IGNORED
 		return _move_mouse_pointer(mouse_motion.position)
 
 	var screen_touch: InputEventScreenTouch = event as InputEventScreenTouch
@@ -3887,6 +3887,21 @@ func _discard_input_capture() -> InputDisposition:
 	var disposition: InputDisposition = _general_disposition()
 	_reset_transient_input()
 	return disposition
+
+
+## 只有按下时绑定到该放置会话的选择捕获随它结束。平移和接管选择的多指手势独立收尾。
+## [br]
+## @api private
+func _end_placement_session(session_id: int) -> void:
+	_placement.clear()
+	if session_id != _selection_session_id or session_id == 0:
+		return
+	_capture_generation += 1
+	var capture: _InputCaptureOwner = _input_capture_owner
+	_reset_selection_capture()
+	_release_input_capture(capture)
+	if capture == _InputCaptureOwner.RAW_TOUCH:
+		_gesture_utility.reset_gesture()
 
 
 ## 清除捕获、平移、选择和手势状态，并重置手势工具。

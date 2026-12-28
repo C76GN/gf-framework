@@ -1796,6 +1796,191 @@ func test_public_input_and_selection_contracts_use_named_enum_types() -> void:
 	)
 
 
+func test_placement_ends_without_interrupting_navigation_or_moving_the_next_preview() -> void:
+	for touch: bool in [false, true]:
+		for commit: bool in [false, true]:
+			for gui: bool in [false, true]:
+				var canvas: GFSpatialCanvas2D = GFSpatialCanvas2D.new()
+				canvas.size = Vector2(200, 200)
+				add_child(canvas)
+				await get_tree().process_frame
+				var shape: Rect2 = Rect2(Vector2.ZERO, Vector2.ONE)
+				var options: Dictionary = { "initial_world_position": Vector2(10, 10) }
+				assert_gt(
+					canvas.begin_placement(
+						&"first",
+						shape,
+						options
+					),
+					0
+				)
+				_send_pan_sample(
+					canvas,
+					touch,
+					gui,
+					0
+				)
+				_send_pan_sample(
+					canvas,
+					touch,
+					gui,
+					1
+				)
+				assert_eq(
+					canvas.get_world_center(),
+					Vector2(-20, 0)
+				)
+				var result: Dictionary = canvas.commit_placement() if commit else canvas.cancel_placement()
+				assert_true(GFVariantData.get_option_bool(result, "ok"))
+				assert_true(
+					GFVariantData.get_option_bool(
+						canvas.get_debug_snapshot(),
+						"input_active"
+					)
+				)
+				assert_gt(
+					canvas.begin_placement(
+						&"second",
+						shape,
+						options
+					),
+					0
+				)
+				_send_pan_sample(
+					canvas,
+					touch,
+					gui,
+					2
+				)
+				_send_pan_sample(
+					canvas,
+					touch,
+					gui,
+					3
+				)
+				assert_eq(
+					canvas.get_world_center(),
+					Vector2(-40, 0)
+				)
+				assert_eq(
+					GFVariantData.get_option_vector2(
+						canvas.get_placement_snapshot(),
+						"world_position"
+					),
+					Vector2(10, 10)
+				)
+				assert_false(
+					GFVariantData.get_option_bool(
+						canvas.get_debug_snapshot(),
+						"input_active"
+					)
+				)
+				canvas.free()
+
+
+func _send_pan_sample(
+	canvas: GFSpatialCanvas2D,
+	touch: bool,
+	gui: bool,
+	sample: int
+) -> void:
+	var point: Vector2 = Vector2(
+		100 + 20 * mini(sample, 2),
+		100
+	)
+	var event: InputEvent
+	if sample == 0 or sample == 3:
+		if touch:
+			event = _touch_event_for_device(
+				1,
+				sample == 0,
+				point,
+				3
+			)
+		else:
+			var mouse: InputEventMouseButton = _mouse_button_for_device(
+				MOUSE_BUTTON_MIDDLE,
+				point,
+				sample == 0,
+				3
+			)
+			mouse.global_position = point
+			event = mouse
+	elif touch:
+		event = _touch_drag_event_for_device(
+			1,
+			point,
+			3
+		)
+	else:
+		var motion: InputEventMouseMotion = InputEventMouseMotion.new()
+		motion.position = point
+		motion.global_position = point
+		motion.relative = Vector2(20, 0)
+		motion.button_mask = MOUSE_BUTTON_MASK_MIDDLE
+		motion.device = 3
+		event = motion
+	if gui:
+		get_viewport().push_input(event, true)
+	else:
+		assert_eq(
+			canvas.handle_input_event(event),
+			GFSpatialCanvas2D.InputDisposition.CONSUMED
+		)
+
+
+func test_old_placement_drag_cannot_move_a_replacement_before_mouse_up() -> void:
+	var canvas: GFSpatialCanvas2D = _make_canvas(Vector2(200, 200))
+	var shape: Rect2 = Rect2(Vector2.ZERO, Vector2.ONE)
+	assert_gt(
+		canvas.begin_placement(&"first", shape),
+		0
+	)
+	var _press: int = canvas.handle_input_event(
+		_mouse_button(
+			MOUSE_BUTTON_LEFT,
+			Vector2(100, 100),
+			true
+		)
+	)
+	var _ended: Dictionary = canvas.cancel_placement()
+	assert_gt(
+		canvas.begin_placement(
+			&"second",
+			shape,
+			{ "initial_world_position": Vector2(10, 10) }
+		),
+		0
+	)
+	var motion: InputEventMouseMotion = InputEventMouseMotion.new()
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	motion.position = Vector2(140, 100)
+	var _move: int = canvas.handle_input_event(motion)
+	var _up: int = canvas.handle_input_event(
+		_mouse_button(
+			MOUSE_BUTTON_LEFT,
+			motion.position,
+			false
+		)
+	)
+	assert_eq(
+		GFVariantData.get_option_vector2(
+			canvas.get_placement_snapshot(),
+			"world_position"
+		),
+		Vector2(10, 10)
+	)
+	motion.button_mask = 0
+	var _hover: int = canvas.handle_input_event(motion)
+	assert_eq(
+		GFVariantData.get_option_vector2(
+			canvas.get_placement_snapshot(),
+			"world_position"
+		),
+		Vector2(40, 0)
+	)
+
+
 func test_active_middle_mouse_gesture_takes_priority_over_placement_motion() -> void:
 	var canvas: GFSpatialCanvas2D = _make_canvas()
 	assert_gt(
