@@ -15,6 +15,11 @@ const _ENCODER = preload("res://addons/gf/standard/foundation/deterministic/gf_c
 ## @api private
 const _MAX_ITEMS: int = 65536
 
+## 编译参数与扩展实例字段共用带类型的容器图复制。
+## [br]
+## @api private
+const _FIELDS = preload("gf_config_compiler_fields.gd")
+
 
 # --- 私有变量 ---
 
@@ -48,6 +53,11 @@ var _declaration: Array[Dictionary] = []
 ## @api private
 var _host: String = ""
 
+## 仅构建参数需要可观察的容器身份。数据库预览继续按原有工作预算遍历。
+## [br]
+## @api private
+var _parameters: _FIELDS
+
 
 # --- Godot 生命周期方法 ---
 
@@ -57,14 +67,39 @@ var _host: String = ""
 func _init(
 	root: Resource,
 	host: String = "",
-	preview_budget: GFConfigWorkBudget = null
+	preview_budget: GFConfigWorkBudget = null,
+	parameters: bool = false
 ) -> void:
+	if parameters:
+		_parameters = _FIELDS.new()
 	_host = host
 	_preview_budget = preview_budget
 	_declaration = _capture(root)
 
 
 # --- 框架内部方法 ---
+
+## 只读与已加载脚本等长的源码，防止替换文件在编译前触发无界扫描。清单在摘要预算内独立复核。
+## [br]
+## @api framework_internal
+static func matches_disk(script: Script) -> bool:
+	var file: FileAccess = FileAccess.open(script.resource_path, FileAccess.READ)
+	if file == null:
+		return false
+	var size: int = file.get_length()
+	var source: PackedByteArray = script.source_code.to_utf8_buffer()
+	if size != source.size() and size != source.size() + 3:
+		return false
+	if size != source.size() and file.get_buffer(3) != PackedByteArray(
+		[
+			0xef,
+			0xbb,
+			0xbf,
+		]
+	):
+		return false
+	return file.get_buffer(source.size()) == source
+
 
 ## Resource.duplicate_deep 只能无参创建内嵌资源。逐层检查脚本构造函数的默认参数。
 ## [br]
@@ -92,19 +127,57 @@ func copy_internal() -> Resource:
 		var script: Script = _nodes[index].get_script()
 		if not can_construct(script):
 			return null
-	var copy: Resource = _nodes[0].duplicate_deep(Resource.DEEP_DUPLICATE_INTERNAL)
+	var copy: Resource = _copy_parameters() if _parameters != null else _nodes[0].duplicate_deep(Resource.DEEP_DUPLICATE_INTERNAL)
 	if copy == null:
 		return null
 	return copy if new(
 		copy,
 		"",
-		_preview_budget
+		_preview_budget,
+		_parameters != null
 	)._matches_copy(
 		_nodes,
 		_ids,
 		_declaration,
 		owned
 	) else null
+
+
+## 冻结参数时只复制其可存储内容。实现对象、依赖和预算由编译会话单独管理。
+## [br]
+## @api framework_internal
+static func parameters_for(settings: Dictionary) -> RefCounted:
+	var holder: Resource = Resource.new()
+	holder.set_meta(&"settings", settings)
+	return new(
+		holder,
+		"",
+		null,
+		true
+	)
+
+
+## 内容摘要供清单跨进程使用。组内另核对本进程脚本和外部对象，不能仅凭同名文件合并。
+## [br]
+## @api framework_internal
+func read_identity() -> PackedInt64Array:
+	var result: PackedInt64Array = []
+	for node: Resource in _nodes:
+		if node is Script or not node.is_built_in():
+			result.append(node.get_instance_id())
+	return result
+
+
+## 类型脚本也是参数的来源。若脚本的源文本与清单将要记录的磁盘文件不符，拒绝本次计划。
+## [br]
+## @api framework_internal
+func mismatched_script() -> String:
+	for node: Resource in _nodes:
+		if node is GDScript and node.resource_path.ends_with(".gd"):
+			var script: GDScript = node
+			if not matches_disk(script):
+				return script.resource_path
+	return ""
 
 
 ## 返回声明中所有资源的宿主文件。内嵌资源归属于其外层文件。
@@ -227,6 +300,47 @@ func hash_profile(dependencies: Array[Dictionary], limits: Dictionary) -> String
 
 
 # --- 私有/辅助方法 ---
+
+## 引擎复制 Resource 图时会拆开重复容器并去掉只读约束。让引擎只复制资源池，
+## 然后按声明重建顶层参数图。资源内部 setter 造成的任何有损变化仍由全图复核拒绝。
+## [br]
+## @api private
+func _copy_parameters() -> Resource:
+	var indices: Array[int] = []
+	_append_children(
+		_declaration[0],
+		indices
+	)
+	var pool: Array[Resource] = []
+	var seen: Dictionary[int, bool] = {}
+	for index: int in indices:
+		if index >= 0 and not seen.has(index):
+			pool.append(_nodes[index])
+			seen[index] = true
+	var replacements: Dictionary = {}
+	if not pool.is_empty():
+		var holder: Resource = Resource.new()
+		holder.set_meta(&"pool", pool)
+		var duplicated: Resource = holder.duplicate_deep(Resource.DEEP_DUPLICATE_INTERNAL)
+		if duplicated == null:
+			return null
+		var copies: Array = GFVariantData.as_array(duplicated.get_meta(&"pool"))
+		if copies.size() != pool.size():
+			return null
+		for i: int in pool.size():
+			replacements[pool[i]] = copies[i]
+	var settings: Dictionary = _nodes[0].get_meta(&"settings")
+	var copy: Resource = Resource.new()
+	copy.set_meta(
+		&"settings",
+		_FIELDS.options(
+			settings,
+			replacements,
+			false
+		)
+	)
+	return copy
+
 
 ## 只沿设置拥有的存储属性遍历。外部文件是引用边界，它自己拥有的内嵌资源仍由该文件管理。
 ## 这里只选择需要分离的节点，内容核验和依赖收集仍检查完整声明图。
@@ -448,12 +562,7 @@ func _capture(root: Resource) -> Array[Dictionary]:
 						if child != null:
 							return []
 						references.append(-1)
-				var element_script: Script = children.get_typed_script()
-				edges[key] = {
-					"class": children.get_typed_class_name(),
-					"script": _id(element_script) if element_script != null else -1,
-					"items": references,
-				}
+				edges[key] = { "type": _array_contract(children), "items": references, }
 			elif value is Dictionary or value is Array:
 				# 普通容器和嵌套资源共用有序表示，快照、构建分组和清单观察同一份内容。
 				var links: Array[int] = []
@@ -467,11 +576,44 @@ func _capture(root: Resource) -> Array[Dictionary]:
 				else:
 					edges[key] = { "items": links, "shape": shape }
 			else:
-				data[key] = value
+				data[key] = [typeof(value), value] if _parameters != null else value
 		nodes.append(node)
 	if _items > _MAX_ITEMS:
 		return []
 	return nodes
+
+
+## 即使没有任何元素，容器类型也决定 Reader 能观察到的构建条件。
+## 类型脚本按实际引用进入同一资源图，宿主及父脚本同时纳入文件依赖。
+## [br]
+## @api private
+func _array_contract(sequence: Array) -> Array:
+	var script: Script = sequence.get_typed_script()
+	return [
+		sequence.get_typed_builtin(),
+		sequence.get_typed_class_name(),
+		_id(script) if script != null else -1,
+		sequence.is_read_only(),
+		_parameters.container_index(sequence) if _parameters != null else -1,
+	]
+
+
+## 字典键和值分别具有独立的原生类型、类和脚本约束。
+## [br]
+## @api private
+func _dictionary_contract(mapping: Dictionary) -> Array:
+	var key: Script = mapping.get_typed_key_script()
+	var value: Script = mapping.get_typed_value_script()
+	return [
+		mapping.get_typed_key_builtin(),
+		mapping.get_typed_key_class_name(),
+		_id(key) if key != null else -1,
+		mapping.get_typed_value_builtin(),
+		mapping.get_typed_value_class_name(),
+		_id(value) if value != null else -1,
+		mapping.is_read_only(),
+		_parameters.container_index(mapping) if _parameters != null else -1,
+	]
 
 
 ## 只展开有界的容器树。用类型标签区分资源边、普通整数和用户数据，资源仍由全图统一编号。
@@ -507,8 +649,7 @@ func _container(
 				break
 		return [
 			TYPE_ARRAY,
-			sequence.get_typed_builtin(),
-			sequence.get_typed_class_name(),
+			_array_contract(sequence),
 			elements,
 		]
 	if value is Dictionary:
@@ -533,7 +674,7 @@ func _container(
 				if links.size() != previous_links or _items > _MAX_ITEMS:
 					_items = _MAX_ITEMS + 1
 					return null
-			entries.append(encoded_key)
+			entries.append([typeof(key), encoded_key] if _parameters != null else encoded_key)
 			entries.append(
 				_container(
 					mapping[key],
@@ -545,12 +686,10 @@ func _container(
 				break
 		return [
 			TYPE_DICTIONARY,
-			mapping.get_typed_key_builtin(),
-			mapping.get_typed_value_builtin(),
-			mapping.get_typed_value_class_name(),
+			_dictionary_contract(mapping),
 			entries,
 		]
-	return value
+	return [typeof(value), value] if _parameters != null else value
 
 
 ## 为已发现的声明资源返回稳定的图内编号。

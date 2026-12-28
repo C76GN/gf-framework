@@ -14,6 +14,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 各阶段只合成自己的参数，不借用其他阶段的可变容器。
+## [br]
+## @api private
+const _FIELDS = preload("gf_config_compiler_fields.gd")
+
 ## 按本次任务和已保存声明隔离作者输入与生成物。
 ## [br]
 ## @api private
@@ -430,7 +435,7 @@ func is_export_preview(
 		or (
 			_should_write_manifest(options, manifest_path)
 			and GFVariantData.get_option_bool(
-				GFVariantData.get_option_dictionary(options, "manifest_options"),
+				_FIELDS.declared_options(options, "manifest_options"),
 				"dry_run"
 			)
 		)
@@ -467,7 +472,7 @@ func resolve_export_consumer(profile: GFConfigPipelineProfile, options: Dictiona
 	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
 	var destination: Dictionary = _EXPORT_PATHS.resolve(
 		profile,
-		GFVariantData.get_option_dictionary(consumer, "options"),
+		_FIELDS.declared_options(consumer, "options"),
 		helper
 	)
 	if not GFVariantData.get_option_bool(destination, "success"):
@@ -513,10 +518,12 @@ func resolve_export_consumer(profile: GFConfigPipelineProfile, options: Dictiona
 	# 先固定作者组，再为预检和交付复制执行值。同一资源在不同执行副本中的实例编号不参与分组。
 	if build.has("export_progress"):
 		return { "success": false, "error": "reserved_export_progress" }
-	var group: String = helper._author_group(build)
+	var references: PackedInt64Array = []
+	var group: String = helper._author_group(build, references)
 	if group.is_empty():
 		return { "success": false, "error": "invalid_export_snapshot" }
 	consumer["author_group"] = group
+	consumer["read_references"] = references
 	consumer["tracked_options"] = helper._track_consumer(profile, consumer)
 	consumer = _copy_settings(consumer)
 	if consumer.is_empty():
@@ -1419,12 +1426,12 @@ func _plan_profile_export(
 ## [br]
 ## @api private
 func _copy_settings(settings: Dictionary) -> Dictionary:
-	var holder: Resource = Resource.new()
-	holder.set_meta(&"settings", settings)
-	var snapshot: Resource = _EVIDENCE.new(holder).copy_internal()
+	var evidence: _EVIDENCE = _EVIDENCE.parameters_for(settings)
+	var snapshot: Resource = evidence.copy_internal()
 	if snapshot == null:
 		return {}
-	return GFVariantData.as_dictionary(snapshot.get_meta(&"settings"))
+	var result: Dictionary = snapshot.get_meta(&"settings")
+	return result.duplicate(false) if result.is_read_only() else result
 
 
 ## 同一任务的预检和交付各自获得独立的选项、投影目标和工作预算。原始输入仍按摘要复核。
@@ -1447,7 +1454,7 @@ func _execute_export_plan(
 	for id: String in frozen:
 		var original: Dictionary = frozen[id]
 		var compiler: GFConfigPipelineArtifactManifest = original.compiler
-		if not compiler._settings_match(GFVariantData.get_option_dictionary(original, "options")):
+		if not compiler._settings_match(_FIELDS.declared_options(original, "options")):
 			return _stale_export(profile)
 		var plan: Dictionary = _copy_settings(original)
 		if plan.is_empty():
@@ -1700,7 +1707,7 @@ func _generate_access_impl(
 			schemas.size(),
 			PackedStringArray([GFDiagnosticMessage.raw_text(ownership_error)])
 		)
-	var generation_options: Dictionary = options.duplicate(true)
+	var generation_options: Dictionary = _FIELDS.options(options)
 	generation_options["overwrite_existing"] = overwrite_existing
 	generation_options["output_path"] = output_path
 	generation_options["label"] = "GFConfigAccessGenerator"
@@ -1903,7 +1910,8 @@ func _make_profile_build_session(
 	)
 	if not budget.is_ok():
 		return { "work_budget": budget }
-	var build_options: Dictionary = profile.make_build_options(options).duplicate(true)
+	# 先保留回调返回的参数图，外层只负责分离预算。计划在校验参数后统一冻结。
+	var build_options: Dictionary = profile.make_build_options(options).duplicate(false)
 	var _limits_removed: bool = build_options.erase("work_limits")
 	build_options["work_budget"] = budget
 	return build_options
@@ -2054,7 +2062,7 @@ func _build_database(
 			&""
 		),
 		GFVariantData.get_option_string(options, "version"),
-		GFVariantData.get_option_dictionary(options, "metadata")
+		_FIELDS.options(_FIELDS.declared_options(options, "metadata"))
 	)
 	var database: GFConfigDatabaseResource = GFConfigDatabaseResource.new()
 	database.database_id = compilation_ir.get_database_id()
@@ -2942,7 +2950,7 @@ func _should_write_manifest(options: Dictionary, manifest_path: String) -> bool:
 ## @api private
 ## [br]
 func _make_manifest_options(options: Dictionary) -> Dictionary:
-	var result: Dictionary = GFVariantData.get_option_dictionary(options, "manifest_options").duplicate(true)
+	var result: Dictionary = _FIELDS.options(_FIELDS.declared_options(options, "manifest_options"))
 	for key: String in PackedStringArray(
 		[
 			"allow_gf_source_output",
@@ -3335,12 +3343,12 @@ func _make_resource_artifact_report(
 	)
 
 
-## 在 options 的 duplicate(true) 结果中设置 GFConfigPipeline 标签和产物 metadata。
+## 在独立的参数图中设置 GFConfigPipeline 标签和产物 metadata。
 ## [br]
 ## @api private
 ## [br]
 func _make_text_artifact_options(options: Dictionary, output_format: StringName) -> Dictionary:
-	var artifact_options: Dictionary = options.duplicate(true)
+	var artifact_options: Dictionary = _FIELDS.options(options)
 	artifact_options["label"] = "GFConfigPipeline"
 	artifact_options["metadata"] = _make_artifact_metadata(options, output_format)
 	return artifact_options
@@ -3351,17 +3359,17 @@ func _make_text_artifact_options(options: Dictionary, output_format: StringName)
 ## @api private
 ## [br]
 func _make_artifact_metadata(options: Dictionary, output_format: StringName) -> Dictionary:
-	var metadata: Dictionary = GFVariantData.get_option_dictionary(options, "artifact_metadata").duplicate(true)
+	var metadata: Dictionary = _FIELDS.options(_FIELDS.declared_options(options, "artifact_metadata"))
 	metadata["format"] = output_format
 	return metadata
 
 
-## 在 options 的 duplicate(true) 结果中将 dry_run 设为 true。
+## 在独立的参数图中将 dry_run 设为 true。
 ## [br]
 ## @api private
 ## [br]
 func _make_dry_run_options(options: Dictionary) -> Dictionary:
-	var result: Dictionary = options.duplicate(true)
+	var result: Dictionary = _FIELDS.options(options)
 	result["dry_run"] = true
 	return result
 
@@ -3540,9 +3548,9 @@ func _export_one(
 		return blocked
 	var database: GFConfigDatabaseResource = _get_database_from_result(build_result)
 	build_result["input_capture"] = input_capture
-	var save_options: Dictionary = GFVariantData.get_option_dictionary(plan, "save_options").duplicate(true)
+	var save_options: Dictionary = _FIELDS.options(_FIELDS.declared_options(plan, "save_options"))
 	var access_output_path: String = plan.access_output_path
-	var access_options: Dictionary = GFVariantData.get_option_dictionary(plan, "access_options").duplicate(true)
+	var access_options: Dictionary = _FIELDS.options(_FIELDS.declared_options(plan, "access_options"))
 	var access_class: String = GFVariantData.get_option_string(plan, "access_class_name")
 	var provider: String = GFVariantData.get_option_string(plan, "access_provider_accessor")
 	var generator: GFConfigAccessGenerator = plan.generator
@@ -4141,8 +4149,8 @@ func _plan_targets(
 		var conflict: Dictionary = _RECOVERY.conflict(paths)
 		if not conflict.is_empty() and not is_export_preview(
 			effective,
-			GFVariantData.get_option_dictionary(consumer, "save_options"),
-			GFVariantData.get_option_dictionary(consumer, "access_options"),
+			_FIELDS.declared_options(consumer, "save_options"),
+			_FIELDS.declared_options(consumer, "access_options"),
 			manifest_path
 		):
 			result.merge(conflict, true)
@@ -4163,7 +4171,7 @@ func _plan_targets(
 		"success": true,
 		"grouped": true,
 		"digest": digest,
-		"options": shared.duplicate(true),
+		"options": _FIELDS.options(shared),
 		"plans": plans,
 	}
 
@@ -4202,7 +4210,12 @@ func _export_targets(
 		var key: String = consumer.author_group
 		var author: Dictionary = {}
 		for group: Dictionary in author_groups:
-			if group.options == key and group.limits == budget.get_report().limits:
+			if (
+				not key.is_empty()
+				and group.options == key
+				and group.references == consumer.read_references
+				and group.limits == budget.get_report().limits
+			):
 				author = group.author
 				build_options = group.build_options
 				break
@@ -4230,6 +4243,7 @@ func _export_targets(
 			author_groups.append(
 				{
 					"options": key,
+					"references": consumer.read_references,
 					"limits": budget.get_report().limits,
 					"author": author,
 					"build_options": build_options,

@@ -21,6 +21,13 @@ func read_source(source: GFConfigPipelineTableSource, options: Dictionary = {}) 
 	var result: Dictionary = super.read_source(source, options)
 	var translation: Resource = options.get("translation")
 	var languages: Array = GFVariantData.get_option_array(options, "languages")
+	if options.has("rows"):
+		var rows: Array = options.rows
+		languages = [
+			{ "fr": 2 },
+		] if rows.get_typed_script() == GFConfigTableSchema else [
+			{ "en": 1 },
+		]
 	if translation != null:
 		languages = GFVariantData.as_array(translation.get_meta("languages"))
 	if not languages.is_empty() and GFVariantData.get_option_bool(result, "success"):

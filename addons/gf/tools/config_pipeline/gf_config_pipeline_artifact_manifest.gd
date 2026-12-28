@@ -82,7 +82,7 @@ const _DIGEST_CHUNK_BYTES: int = 64 * 1024
 ## [br]
 ## @api private
 ## [br]
-const _COMPILER_CONTRACT_VERSION: int = 7
+const _COMPILER_CONTRACT_VERSION: int = 8
 
 ## source receipt 格式标识。
 ## [br]
@@ -106,6 +106,11 @@ const _PLUGIN_CONFIG_PATH: String = "res://addons/gf/plugin.cfg"
 ## [br]
 ## @api private
 const _DECLARATION_EVIDENCE = preload("res://addons/gf/tools/config_pipeline/gf_config_declaration_evidence.gd")
+
+## 清单与执行使用同一张有序参数图。
+## [br]
+## @api private
+const _FIELDS = preload("gf_config_compiler_fields.gd")
 
 ## 独立查询复用发布时的 URI 规范化，但不申请写入权限。
 ## [br]
@@ -377,7 +382,7 @@ func make_manifest(
 		budget_state
 	)
 	var source_entries: Array[Dictionary] = (_get_dictionary_array_value(GFVariantData.get_option_value(receipt_entries_result, "entries")) if GFVariantData.get_option_bool(receipt_entries_result, "available") else _make_source_entries(profile, budget_state))
-	var tracked_options: Dictionary = _make_tracked_options(profile, options) if _plan.is_empty() else GFVariantData.get_option_dictionary(_plan, "tracked_options")
+	var tracked_options: Dictionary = _make_tracked_options(profile, options) if _plan.is_empty() else _FIELDS.declared_options(_plan, "tracked_options")
 	var compiler_fingerprint: Dictionary = _compiled_fingerprint.duplicate(true) if not _compiled_fingerprint.is_empty() else _make_compiler_fingerprint(
 		profile,
 		tracked_options,
@@ -952,8 +957,10 @@ func make_source_receipt_validation_report(
 ## 对实际构建选项取证。普通字典和资源内的字典均按项目可观察到的迭代顺序参与分组。
 ## [br]
 ## @api private
-func _author_group(settings: Dictionary) -> String:
-	return _settings_evidence(settings).hash_profile(
+func _author_group(settings: Dictionary, references: PackedInt64Array = []) -> String:
+	var evidence: _DECLARATION_EVIDENCE = _settings_evidence(settings)
+	references.append_array(evidence.read_identity())
+	return evidence.hash_profile(
 		[],
 		_digest_limits()
 	)
@@ -963,9 +970,7 @@ func _author_group(settings: Dictionary) -> String:
 ## [br]
 ## @api private
 func _settings_evidence(settings: Dictionary) -> _DECLARATION_EVIDENCE:
-	var holder: Resource = Resource.new()
-	holder.set_meta(&"settings", settings)
-	return _DECLARATION_EVIDENCE.new(holder)
+	return _DECLARATION_EVIDENCE.parameters_for(settings)
 
 
 ## 其他目标的项目回调可能已经更新依赖。执行前先核对已固定的选项，避免以陈旧输入启动下一轮。
@@ -995,7 +1000,7 @@ func _capture_settings(
 		return ""
 	if not GFVariantData.get_option_bool(budget, "success"):
 		return ""
-	var evidence: _DECLARATION_EVIDENCE = _settings_evidence(GFVariantData.get_option_dictionary(_plan, "tracked_options"))
+	var evidence: _DECLARATION_EVIDENCE = _settings_evidence(_FIELDS.declared_options(_plan, "tracked_options"))
 	var entries: Array[Dictionary] = _make_profile_resource_entries(
 		"",
 		budget,
@@ -1010,6 +1015,18 @@ func _capture_settings(
 	)
 	if digest.is_empty() or not initial:
 		return digest
+	var stale_script: String = evidence.mismatched_script()
+	if not stale_script.is_empty():
+		_set_digest_budget_failure(
+			budget,
+			"external_setting_mismatch",
+			GFDiagnosticMessage.create(
+				"config_pipeline.a_semantic_dependency_of_the_profile_is_unavailable",
+				"Profile 语义依赖不可用：%s。",
+				[stale_script]
+			)
+		)
+		return ""
 	for resource: Resource in evidence.get_external_resources():
 		var path: String = resource.resource_path
 		var disk: Resource = ResourceLoader.load(
@@ -1881,7 +1898,7 @@ func _make_tracked_options(profile: GFConfigPipelineProfile, options: Dictionary
 ## @api private
 func _track_consumer(profile: GFConfigPipelineProfile, consumer: Dictionary) -> Dictionary:
 	var target: GFConfigPipelineConsumerTarget = consumer.get("target")
-	var build: Dictionary = GFVariantData.get_option_dictionary(consumer, "build_options").duplicate(false)
+	var build: Dictionary = _FIELDS.declared_options(consumer, "build_options").duplicate(false)
 	build["strict"] = GFVariantData.get_option_bool(build, "strict")
 	for key: String in ["include_rule_source", "work_limits",]:
 		var _removed: bool = build.erase(key)

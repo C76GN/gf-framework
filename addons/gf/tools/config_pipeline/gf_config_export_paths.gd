@@ -5,6 +5,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 各阶段只合成自己的参数，不借用其他阶段的可变容器。
+## [br]
+## @api private
+const _FIELDS = preload("gf_config_compiler_fields.gd")
+
 ## 负责单个产物的 URI 准入。
 ## [br]
 ## @api private
@@ -154,10 +159,10 @@ static func resolve(
 ## [br]
 ## @schema return: Dictionary with options, output_path, access_output_path, save_options, access_options and failure.
 static func resolve_products(profile: GFConfigPipelineProfile, options: Dictionary) -> Dictionary:
-	var effective_options: Dictionary = options.duplicate(true)
+	var effective_options: Dictionary = _FIELDS.options(options)
 	var output_path: String = profile.resolve_output_path(options) if profile != null else ""
-	var output_options: Dictionary = profile.make_save_options(options).duplicate(true) if profile != null else {}
-	var access_options: Dictionary = profile.make_access_options(options).duplicate(true) if profile != null else {}
+	var output_options: Dictionary = _FIELDS.options(profile.make_save_options(options)) if profile != null else {}
+	var access_options: Dictionary = _FIELDS.options(profile.make_access_options(options)) if profile != null else {}
 	var failure: Dictionary = {}
 	var output_result: Dictionary = _OUTPUT_PATH_POLICY_SCRIPT.resolve_output_path(
 		output_path,
@@ -312,7 +317,7 @@ static func database_format(output_path: String, options: Dictionary) -> StringN
 ## @api private
 ## [br]
 static func _make_manifest_path_options(options: Dictionary) -> Dictionary:
-	var result: Dictionary = (GFVariantData.get_option_dictionary(options, "manifest_options").duplicate(true))
+	var result: Dictionary = _FIELDS.options(_FIELDS.declared_options(options, "manifest_options"))
 	for key: String in PackedStringArray(["allow_gf_source_output", "allow_parent_output_path",]):
 		if options.has(key) and not result.has(key):
 			result[key] = options[key]
@@ -334,7 +339,7 @@ static func _make_output_path_plan_failure(
 ) -> Dictionary:
 	var message_report: Dictionary = {
 		"success": false,
-		"options": effective_options.duplicate(true),
+		"options": _FIELDS.options(effective_options),
 		"output_path": output_path,
 		"access_output_path": access_output_path,
 		"manifest_path": manifest_path,

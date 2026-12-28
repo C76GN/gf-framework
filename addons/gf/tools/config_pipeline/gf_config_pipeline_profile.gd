@@ -16,6 +16,11 @@ extends Resource
 
 # --- 常量 ---
 
+## 各阶段只合成自己的参数，不借用其他阶段的可变容器。
+## [br]
+## @api private
+const _FIELDS = preload("gf_config_compiler_fields.gd")
+
 ## 允许从 Profile 构建选项顶层覆盖的键名清单。
 ## [br]
 ## @api private
@@ -294,23 +299,23 @@ func resolve_consumer(options: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @schema return: Dictionary，包含合成后的构建选项。
 func make_build_options(overrides: Dictionary = {}) -> Dictionary:
-	var result: Dictionary = build_options.duplicate(true)
+	var result: Dictionary = _FIELDS.options(build_options)
 	if database_id != &"":
 		result["database_id"] = database_id
 	if not version.is_empty():
 		result["version"] = version
 	if not metadata.is_empty():
-		var merged_metadata: Dictionary = GFVariantData.get_option_dictionary(result, "metadata").duplicate(true)
-		var _merge_profile_metadata_result: Dictionary = GFVariantData.merge_dictionary(merged_metadata, metadata)
-		result["metadata"] = merged_metadata
+		var merged_metadata: Dictionary = _FIELDS.options(_FIELDS.declared_options(result, "metadata"))
+		result["metadata"] = _FIELDS.new().overlay(merged_metadata, metadata)
 
-	var _merge_build_options_result: Dictionary = GFVariantData.merge_dictionary(
+	var graph: _FIELDS = _FIELDS.new()
+	result = graph.overlay(
 		result,
-		GFVariantData.get_option_dictionary(overrides, "build_options")
+		_FIELDS.declared_options(overrides, "build_options")
 	)
 	for key: String in _BUILD_OPTION_KEYS:
 		if overrides.has(key):
-			result[key] = GFVariantData.duplicate_graph(overrides[key])
+			result[key] = graph.copy(overrides[key])
 	return result
 
 
@@ -328,12 +333,11 @@ func make_build_options(overrides: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @schema return: Dictionary，包含合成后的保存选项。
 func make_save_options(overrides: Dictionary = {}) -> Dictionary:
-	var result: Dictionary = save_options.duplicate(true)
-	var _merge_save_options_result: Dictionary = GFVariantData.merge_dictionary(
+	var result: Dictionary = _FIELDS.options(save_options)
+	return _FIELDS.new().overlay(
 		result,
-		GFVariantData.get_option_dictionary(overrides, "save_options")
+		_FIELDS.declared_options(overrides, "save_options")
 	)
-	return result
 
 
 ## 合成访问器生成选项。
@@ -350,12 +354,11 @@ func make_save_options(overrides: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @schema return: Dictionary，包含合成后的访问器生成选项。
 func make_access_options(overrides: Dictionary = {}) -> Dictionary:
-	var result: Dictionary = access_options.duplicate(true)
-	var _merge_access_options_result: Dictionary = GFVariantData.merge_dictionary(
+	var result: Dictionary = _FIELDS.options(access_options)
+	return _FIELDS.new().overlay(
 		result,
-		GFVariantData.get_option_dictionary(overrides, "access_options")
+		_FIELDS.declared_options(overrides, "access_options")
 	)
-	return result
 
 
 ## 获取本次导出的输出路径。
@@ -513,7 +516,7 @@ static func _target_options(target: GFConfigPipelineConsumerTarget, options: Dic
 	var effective: Dictionary = options.duplicate()
 	effective["target"] = String(target.target_id)
 	if target.output_format != &"":
-		var save_overrides: Dictionary = GFVariantData.get_option_dictionary(effective, "save_options").duplicate()
+		var save_overrides: Dictionary = _FIELDS.declared_options(effective, "save_options").duplicate()
 		if not save_overrides.has("output_format"):
 			save_overrides["output_format"] = target.output_format
 		effective["save_options"] = save_overrides

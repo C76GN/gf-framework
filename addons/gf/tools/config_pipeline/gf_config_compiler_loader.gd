@@ -173,28 +173,6 @@ func finish() -> void:
 
 # --- 私有/辅助方法 ---
 
-## 只读与已加载脚本等长的源码，防止替换文件在编译前触发无界扫描。清单在摘要预算内独立复核。
-## [br]
-## @api private
-func _matches_disk(script: Script) -> bool:
-	var file: FileAccess = FileAccess.open(script.resource_path, FileAccess.READ)
-	if file == null:
-		return false
-	var size: int = file.get_length()
-	var source: PackedByteArray = script.source_code.to_utf8_buffer()
-	if size != source.size() and size != source.size() + 3:
-		return false
-	if size != source.size() and file.get_buffer(3) != PackedByteArray(
-		[
-			0xef,
-			0xbb,
-			0xbf,
-		]
-	):
-		return false
-	return file.get_buffer(source.size()) == source
-
-
 ## 用脚本自身的路径解析相对依赖，不接管入口脚本的资源缓存。
 ## [br]
 ## @api private
@@ -207,7 +185,7 @@ func _compile(source: GDScript) -> GDScript:
 		source
 	):
 		return null
-	if not _matches_disk(source):
+	if not _EVIDENCE.matches_disk(source):
 		return null
 	var loaded: GDScript = _compile_text(source.resource_path, source.source_code)
 	if loaded == null:
@@ -328,7 +306,7 @@ func _bind_parents(entry: Script, builtin: Script) -> bool:
 			if frame.get("source") == parent.resource_path:
 				return false
 		# 只重新编译与磁盘一致的父类，保留已加载实例的状态，不把磁盘改动写回编辑器。
-		if not _matches_disk(parent):
+		if not _EVIDENCE.matches_disk(parent):
 			return false
 		_sources[parent] = parent.source_code
 		if parent.reload(true) != OK or parent.source_code != _sources[parent]:

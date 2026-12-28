@@ -1415,8 +1415,13 @@ func test_ordered_settings_keep_single_and_joint_exports_equivalent() -> void:
 	for target: GFConfigPipelineConsumerTarget in profile.consumer_targets:
 		target.output_path = _track_path(target.output_path.get_basename() + ".res")
 		var _manifest: String = _track_path(target.output_path + ".manifest.json")
-	for plain: bool in [false, true]:
-		profile.plain_options = plain
+	for mode: String in [
+		"resource",
+		"ordered",
+		"script_type",
+	]:
+		profile.plain_options = mode == "ordered"
+		profile.typed_rows = mode == "script_type"
 		profile.client_french = false
 		var digests: Dictionary = {}
 		for ids: Array in [
@@ -1466,6 +1471,20 @@ func test_ordered_settings_keep_single_and_joint_exports_equivalent() -> void:
 		)
 		assert_true(GFVariantData.get_option_bool(shared, "success"))
 		assert_eq(Reader.reads, 1)
+		if profile.typed_rows:
+			var both: Dictionary = pipeline.export_profile(
+				profile,
+				{
+					"targets": ["server", "client"],
+					"scan_filesystem": false,
+				}
+			)
+			assert_true(GFVariantData.get_option_bool(both, "success"))
+			assert_eq(Reader.reads, 2)
+			_check_ordered_product(
+				profile.consumer_targets[1].output_path,
+				"Pomme"
+			)
 		var path: String = profile.consumer_targets[0].output_path
 		_check_ordered_product(path, "Pomme")
 		assert_ne(
@@ -1495,6 +1514,138 @@ func _options_from_manifest(path: String) -> String:
 	var digest: String = GFVariantData.get_option_string(manifest, "options_digest")
 	assert_false(digest.is_empty())
 	return digest
+
+
+func test_parameter_graph_records_script_types_on_both_sides_and_keeps_shared_read_only_values() -> void:
+	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var by_column: Dictionary[GFConfigTableColumn, GFConfigTableColumn] = {}
+	var by_schema: Dictionary[GFConfigTableSchema, GFConfigTableColumn] = {}
+	var schema_values: Dictionary[GFConfigTableColumn, GFConfigTableSchema] = {}
+	var first: String = helper._author_group(
+		{
+			"nested": [by_column],
+		}
+	)
+	assert_false(first.is_empty())
+	assert_ne(
+		first,
+		helper._author_group(
+			{
+				"nested": [by_schema],
+			}
+		)
+	)
+	assert_ne(
+		first,
+		helper._author_group(
+			{
+				"nested": [schema_values],
+			}
+		)
+	)
+	var rows: Array[GFConfigTableSchema] = []
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.build_options = {
+		"left": rows,
+		"right": [rows, by_schema],
+	}
+	var mutable: String = helper._author_group(profile.build_options)
+	rows.make_read_only()
+	var frozen: String = helper._author_group(profile.build_options)
+	assert_false(frozen.is_empty())
+	assert_ne(frozen, mutable)
+	var other: Array[GFConfigTableSchema] = []
+	other.make_read_only()
+	assert_ne(
+		frozen,
+		helper._author_group(
+			{
+				"left": rows,
+				"right": [other, by_schema],
+			}
+		)
+	)
+	var other_profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	var overrides: Dictionary = {
+		"build_options": profile.build_options,
+		"save_options": profile.build_options,
+		"access_options": profile.build_options,
+	}
+	for layered: Dictionary in [
+		other_profile.make_build_options(overrides),
+		other_profile.make_save_options(overrides),
+		other_profile.make_access_options(overrides),
+	]:
+		assert_eq(
+			frozen,
+			helper._author_group(layered)
+		)
+		assert_not_same(layered.left, rows)
+	var copy: Dictionary = pipeline._copy_settings(profile.make_build_options())
+	assert_false(copy.is_empty())
+	if copy.is_empty():
+		return
+	var left: Array = copy.left
+	var right: Array = copy.right
+	var index: Dictionary = right[1]
+	assert_true(left.is_same_typed(rows))
+	assert_true(index.is_same_typed(by_schema))
+	assert_true(left.is_read_only())
+	assert_same(
+		left,
+		right[0]
+	)
+	assert_not_same(left, rows)
+	assert_eq(
+		frozen,
+		helper._author_group(copy)
+	)
+	var evidence: RefCounted = helper._settings_evidence(copy)
+	var paths: PackedStringArray = evidence.call(&"get_backing_paths")
+	assert_true(paths.has(GFConfigTableColumn.resource_path))
+	assert_true(paths.has(GFConfigTableSchema.resource_path))
+
+
+func test_parameter_snapshot_rejects_a_setter_changing_only_the_element_script() -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	_setup_consumer_profile(
+		profile,
+		["client"]
+	)
+	var destination: String = profile.consumer_targets[0].output_path
+	var options: Dictionary = { "scan_filesystem": false }
+	assert_true(
+		GFVariantData.get_option_bool(
+			pipeline.export_profile(profile, options),
+			"success"
+		)
+	)
+	var previous: String = FileAccess.get_sha256(destination)
+	var source: String = profile.sources[0].source_path
+	var before: String = FileAccess.get_sha256(source)
+	var rows: Array[GFConfigTableColumn] = []
+	var settings := preload("fixtures/retagging_row_settings.gd").new()
+	settings.columns["rows"] = rows
+	profile.build_options["selection"] = settings
+	for dry_run: bool in [true, false]:
+		options["dry_run"] = dry_run
+		var rejected: Dictionary = pipeline.export_profile(profile, options)
+		assert_false(GFVariantData.get_option_bool(rejected, "success"))
+		assert_eq(
+			str(rejected.error),
+			"invalid_export_snapshot"
+		)
+		assert_eq(
+			FileAccess.get_sha256(destination),
+			previous
+		)
+		assert_eq(
+			FileAccess.get_sha256(source),
+			before
+		)
+		assert_same(settings.columns.rows, rows)
 
 
 func test_author_settings_preserve_order_inside_dictionary_and_array_keys() -> void:

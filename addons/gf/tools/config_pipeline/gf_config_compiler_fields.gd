@@ -18,13 +18,93 @@ const _VARIANT_ACCESS = preload("res://addons/gf/kernel/core/gf_variant_access.g
 ## @api private
 var _links: Dictionary[int, Array] = {}
 
+## 每张参数图内的编号，不使用对象 ID 作为可持久化内容。
+## [br]
+## @api private
+var _count: int = 0
+
+## 快照时只有直接引用的 Resource 会换成引擎复制并验证的节点。
+## [br]
+## @api private
+var _resources: Dictionary = {}
+
 
 # --- 框架内部方法 ---
+
+## 按引用读取一个声明层，交给参数图一次性复制。一般选项读取器会逐层深复制。
+## [br]
+## @api framework_internal
+static func declared_options(values: Dictionary, key: String) -> Dictionary:
+	return GFVariantData.as_dictionary(GFVariantData.get_option_value(values, key))
+
+
+## 按一次参数图复制所有字段。外层选项供框架合成，参数内部保持别名和只读约束。
+## [br]
+## @api framework_internal
+static func options(
+	values: Dictionary,
+	resources: Dictionary = {},
+	mutable_root: bool = true
+) -> Dictionary:
+	var graph := new()
+	graph._resources = resources
+	var result: Dictionary = graph.copy(values)
+	return result.duplicate(false) if mutable_root and result.is_read_only() else result
+
+
+## 在同一张图中处理整层覆盖。逐键独立深复制会拆开两个字段共同引用的容器。
+## 只有两侧均为字典的参数才递归合成，其他值由覆盖层完整决定。
+## [br]
+## @api framework_internal
+func overlay(target: Dictionary, layer: Dictionary) -> Dictionary:
+	if layer.is_empty():
+		return target
+	var pairs: Array = _bucket(layer)
+	for pair: Array in pairs:
+		if is_same(
+			pair[0],
+			layer
+		):
+			return pair[1]
+	var result: Dictionary = target.duplicate(false) if target.is_read_only() else target
+	pairs.append([layer, result])
+	for key: Variant in layer:
+		var value: Variant = layer[key]
+		var base: Variant = result.get(key)
+		if base is Dictionary and value is Dictionary:
+			var nested: Dictionary = base
+			var overrides: Dictionary = value
+			result[key] = overlay(nested, overrides)
+		else:
+			result[copy(key)] = copy(value)
+	if target.is_read_only():
+		result.make_read_only()
+	return result
+
+
+## 独立遍历中按首次遇到的顺序编号。值相同的不同容器各有自己的编号。
+## [br]
+## @api framework_internal
+func container_index(value: Variant) -> int:
+	var bucket: Array = _bucket(value)
+	for pair: Array in bucket:
+		if is_same(
+			pair[0],
+			value
+		):
+			return pair[1]
+	var index: int = _count
+	_count += 1
+	bucket.append([value, index])
+	return index
+
 
 ## 以原有的元素类型、键顺序和只读约束构造独立的配置图。
 ## [br]
 ## @api framework_internal
 func copy(value: Variant) -> Variant:
+	if value is Resource:
+		return _resources.get(value, value)
 	if not _is_container(value):
 		return value
 	var pairs: Array = _bucket(value)
