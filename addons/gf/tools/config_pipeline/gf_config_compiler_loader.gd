@@ -10,10 +10,10 @@ extends RefCounted
 ## @api private
 const _EVIDENCE = preload("gf_config_declaration_evidence.gd")
 
-## 复制项目字段中的容器，保留共享关系和外部对象身份。
+## 实例字段的复制与有序图核验。
 ## [br]
 ## @api private
-const _VARIANT_ACCESS = preload("res://addons/gf/kernel/core/gf_variant_access.gd")
+const _FIELDS = preload("gf_config_compiler_fields.gd")
 
 
 # --- 私有变量 ---
@@ -144,7 +144,7 @@ func instantiate(component: RefCounted, builtin: Script) -> RefCounted:
 		{
 			"original": component,
 			"bound": instance,
-			"initial": _VARIANT_ACCESS.duplicate_graph(initial),
+			"initial": _FIELDS.new().copy(initial),
 		}
 	)
 	return instance
@@ -160,10 +160,10 @@ func finish() -> void:
 		var initial: Dictionary = binding.initial
 		for key: StringName in initial:
 			var value: Variant = bound.get(key)
-			if not _matches_field(
+			if not _FIELDS.new().matches(
 				value,
 				initial[key]
-			) and _matches_field(
+			) and _FIELDS.new().matches(
 				original.get(key),
 				initial[key]
 			):
@@ -359,7 +359,7 @@ func _transfer(
 	# 首次还原后允许一次修正，例如预设 setter 将先前设置的字段恢复为默认值。
 	# 不追逐任意 setter 之间的依赖。整组无法稳定还原时，拒绝执行且不登记运行统计。
 	for _attempt: int in 2:
-		var assigned: Dictionary = _VARIANT_ACCESS.duplicate_graph(initial)
+		var assigned: Dictionary = _FIELDS.new().copy(initial)
 		for key: StringName in assigned:
 			if not is_same(
 				target.get(key),
@@ -369,48 +369,13 @@ func _transfer(
 					key,
 					assigned[key]
 				)
-		if _matches_instance(
-			target,
-			assigned,
-			initial
+		var restored: Dictionary = {}
+		for key: StringName in initial:
+			restored[key] = target.get(key)
+		if _FIELDS.new().matches(
+			initial,
+			restored,
+			true
 		):
 			return true
-	return false
-
-
-## 全部赋值结束后再检查每个字段，既核对实例绑定，也核对被 setter 原地修改的容器内容。
-## [br]
-## @api private
-func _matches_instance(
-	target: RefCounted,
-	assigned: Dictionary,
-	initial: Dictionary
-) -> bool:
-	for key: StringName in initial:
-		var value: Variant = target.get(key)
-		if not is_same(
-			value,
-			assigned[key]
-		) or not _matches_field(
-			value,
-			initial[key]
-		):
-			return false
-	return true
-
-
-## 容器独立复制后按内容判断是否变化。对象仍以原始引用为准。
-## [br]
-## @api private
-func _matches_field(value: Variant, expected: Variant) -> bool:
-	if is_same(value, expected):
-		return true
-	if typeof(value) != typeof(expected):
-		return false
-	if (
-		value is Array
-		or value is Dictionary
-		or typeof(value) >= TYPE_PACKED_BYTE_ARRAY
-	):
-		return value == expected
 	return false

@@ -1614,6 +1614,194 @@ func test_export_snapshot_isolates_the_mutable_writer_preview_from_delivery() ->
 	)
 
 
+func test_compiler_binding_preserves_iteration_order_and_accepts_defensive_copies() -> void:
+	const COLUMNS: String = "var columns: Dictionary = {}\n"
+	const COPY: String = """var columns: Dictionary = {}:
+	set(value):
+		columns = value.duplicate(true)
+"""
+	const SORT: String = """var preset: String = "":
+	set(value):
+		preset = value
+		columns.sort()
+"""
+	const WRITER: String = """extends GFConfigPipelineTargetStage
+const Artifact = preload("res://addons/gf/kernel/editor/gf_generated_artifact_report.gd")
+%s
+func get_stage_descriptor() -> Dictionary:
+	var descriptor: Dictionary = super.get_stage_descriptor()
+	descriptor["implementation_variant"] = "ordered"
+	descriptor["configuration_key"] = preset + "/" + ",".join(columns.keys())
+	return descriptor
+func write_custom_format(db: GFConfigDatabaseResource, path: String, _format: StringName, options: Dictionary) -> Dictionary:
+	var row: Dictionary = db.tables[0].records[0]
+	var line: PackedStringArray = []
+	for key: String in columns:
+		line.append(str(row[key]))
+	return Artifact.save_text(path, ",".join(line), options)
+"""
+	for declaration: String in [
+		COPY + SORT,
+		COLUMNS + SORT,
+		SORT + COLUMNS,
+	]:
+		var profile: GFConfigPipelineProfile = _resource_option_profile(".txt")
+		var path: String = _write_text(
+			"user://gf-author/" + GFUuid.generate_v4() + ".gd",
+			WRITER % declaration
+		)
+		var script: GDScript = ResourceLoader.load(path)
+		var writer: GFConfigPipelineTargetStage = script.new()
+		writer.set(&"preset", "client")
+		writer.set(
+			&"columns",
+			{ "name": 1, "id": 1 }
+		)
+		var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
+			null,
+			null,
+			null,
+			writer
+		)
+		var _created: Error = DirAccess.make_dir_recursive_absolute(profile.generated_root)
+		var _old: String = _write_text(profile.output_path, "previous")
+		for preview: bool in [true, false]:
+			var result: Dictionary = pipeline.export_profile(
+				profile,
+				{
+					"dry_run": preview,
+					"scan_filesystem": false,
+					"save_options": { "output_format": &"ordered" },
+				}
+			)
+			assert_true(
+				GFVariantData.get_option_bool(result, "success"),
+				str(result.get("error"))
+			)
+			assert_eq(
+				_read_text(profile.output_path).strip_edges(),
+				"previous" if preview else "Apple,1"
+			)
+			var columns: Dictionary = writer.get("columns")
+			assert_eq(
+				columns.keys(),
+				["name", "id"]
+			)
+
+
+func test_compiler_binding_checks_shared_identity_types_and_caller_isolation_across_fields() -> void:
+	const Fields = preload("res://addons/gf/tools/config_pipeline/gf_config_compiler_fields.gd")
+	var shared: Dictionary[String, int] = { "name": 1, "id": 1 }
+	var other: Dictionary[String, int] = shared.duplicate()
+	var data: PackedInt32Array = [4, 2]
+	var source: Dictionary = {
+		"a": [shared, data],
+		"b": shared,
+		"c": other,
+		"d": data,
+	}
+	var candidate: Dictionary = Fields.new().copy(source)
+	assert_true(
+		Fields.new().matches(
+			source,
+			candidate,
+			true
+		)
+	)
+	var independent: Dictionary = candidate.c
+	candidate.c = candidate.b
+	assert_false(
+		Fields.new().matches(
+			source,
+			candidate,
+			true
+		)
+	)
+	candidate.c = GFVariantData.get_option_dictionary(candidate, "b").duplicate()
+	assert_true(
+		Fields.new().matches(
+			source,
+			candidate,
+			true
+		)
+	)
+	candidate.c = shared
+	assert_false(
+		Fields.new().matches(
+			source,
+			candidate,
+			true
+		)
+	)
+	candidate.c = { "name": 1, "id": 1 }
+	assert_false(
+		Fields.new().matches(
+			source,
+			candidate,
+			true
+		)
+	)
+	candidate.c = independent
+	candidate.b = independent.duplicate()
+	assert_false(
+		Fields.new().matches(
+			source,
+			candidate,
+			true
+		)
+	)
+	candidate.b = candidate.a[0]
+	candidate.d = data.duplicate()
+	assert_false(
+		Fields.new().matches(
+			source,
+			candidate,
+			true
+		)
+	)
+	candidate.d = candidate.a[1]
+	independent.sort()
+	assert_false(
+		Fields.new().matches(
+			source,
+			candidate,
+			true
+		)
+	)
+	assert_eq(
+		other.keys(),
+		["name", "id"]
+	)
+	assert_false(
+		Fields.new().matches(
+			[1],
+			[1.0]
+		)
+	)
+	assert_false(
+		Fields.new().matches(
+			{ "id": 1 },
+			{ &"id": 1 }
+		)
+	)
+	var frozen: Array[String] = ["stable"]
+	frozen.make_read_only()
+	assert_true(
+		Fields.new().matches(
+			frozen,
+			Fields.new().copy(frozen),
+			true
+		)
+	)
+	assert_false(
+		Fields.new().matches(
+			frozen,
+			frozen.duplicate(),
+			true
+		)
+	)
+
+
 func test_compiler_entry_restores_the_complete_configuration_before_observing_writes() -> void:
 	const FIELDS: String = """var fields: String = "all"
 var selected: Array[String] = ["id", "name"]

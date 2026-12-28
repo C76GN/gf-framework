@@ -174,6 +174,7 @@ const _COMPILER_STAGE_DEFINITIONS: Array[Dictionary] = [
 			"res://addons/gf/standard/foundation/deterministic/gf_canonical_encoder.gd",
 			"res://addons/gf/tools/config_pipeline/gf_config_declaration_evidence.gd",
 			"res://addons/gf/tools/config_pipeline/gf_config_compiler_loader.gd",
+			"res://addons/gf/tools/config_pipeline/gf_config_compiler_fields.gd",
 			"res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd",
 		],
 	},
