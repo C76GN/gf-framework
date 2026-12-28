@@ -29,6 +29,12 @@ var _count: int = 0
 var _resources: Dictionary = {}
 
 
+# --- Godot 生命周期方法 ---
+
+func _init(resources: Dictionary = {}) -> void:
+	_resources = resources
+
+
 # --- 框架内部方法 ---
 
 ## 按引用读取一个声明层，交给参数图一次性复制。一般选项读取器会逐层深复制。
@@ -46,9 +52,7 @@ static func options(
 	resources: Dictionary = {},
 	mutable_root: bool = true
 ) -> Dictionary:
-	var graph := new()
-	graph._resources = resources
-	var result: Dictionary = graph.copy(values)
+	var result: Dictionary = new(resources).copy(values)
 	return result.duplicate(false) if mutable_root and result.is_read_only() else result
 
 

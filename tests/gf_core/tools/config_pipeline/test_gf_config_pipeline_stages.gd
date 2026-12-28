@@ -1581,7 +1581,8 @@ func test_parameter_graph_records_script_types_on_both_sides_and_keeps_shared_re
 			frozen,
 			helper._author_group(layered)
 		)
-		assert_not_same(layered.left, rows)
+		var layered_rows: Array = layered.left
+		assert_not_same(layered_rows, rows)
 	var copy: Dictionary = pipeline._copy_settings(profile.make_build_options())
 	assert_false(copy.is_empty())
 	if copy.is_empty():
@@ -1592,10 +1593,8 @@ func test_parameter_graph_records_script_types_on_both_sides_and_keeps_shared_re
 	assert_true(left.is_same_typed(rows))
 	assert_true(index.is_same_typed(by_schema))
 	assert_true(left.is_read_only())
-	assert_same(
-		left,
-		right[0]
-	)
+	var shared_rows: Array = right[0]
+	assert_same(left, shared_rows)
 	assert_not_same(left, rows)
 	assert_eq(
 		frozen,
@@ -1626,7 +1625,8 @@ func test_parameter_snapshot_rejects_a_setter_changing_only_the_element_script()
 	var source: String = profile.sources[0].source_path
 	var before: String = FileAccess.get_sha256(source)
 	var rows: Array[GFConfigTableColumn] = []
-	var settings := preload("fixtures/retagging_row_settings.gd").new()
+	const RowSettings = preload("fixtures/retagging_row_settings.gd")
+	var settings: RowSettings = RowSettings.new()
 	settings.columns["rows"] = rows
 	profile.build_options["selection"] = settings
 	for dry_run: bool in [true, false]:
@@ -1645,7 +1645,8 @@ func test_parameter_snapshot_rejects_a_setter_changing_only_the_element_script()
 			FileAccess.get_sha256(source),
 			before
 		)
-		assert_same(settings.columns.rows, rows)
+		var original: Array = settings.columns.rows
+		assert_same(original, rows)
 
 
 func test_author_settings_preserve_order_inside_dictionary_and_array_keys() -> void:

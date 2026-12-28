@@ -164,7 +164,7 @@ func read_identity() -> PackedInt64Array:
 	var result: PackedInt64Array = []
 	for node: Resource in _nodes:
 		if node is Script or not node.is_built_in():
-			result.append(node.get_instance_id())
+			var _added: bool = result.append(node.get_instance_id())
 	return result
 
 
