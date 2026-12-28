@@ -4013,6 +4013,117 @@ func _dispatch_pointer(event: InputEvent) -> void:
 	await get_tree().process_frame
 
 
+func test_wheel_target_and_immediate_zoom_follow_the_physical_capture_owner() -> void:
+	var canvas: GFSpatialCanvas2D = _make_canvas(Vector2(200, 200))
+	var policy: GFSpatialCanvasInputPolicy = GFSpatialCanvasInputPolicy.new()
+	policy.touch_enabled = false
+	assert_true(canvas.set_input_policy(policy))
+	var point: Vector2 = Vector2(100, 100)
+	for device: int in [0, 7]:
+		var copy: InputEventMouseButton = _mouse_button_for_device(
+			MOUSE_BUTTON_LEFT,
+			point,
+			true,
+			InputEvent.DEVICE_ID_EMULATION
+		)
+		assert_eq(
+			canvas.handle_input_event(copy),
+			GFSpatialCanvas2D.InputDisposition.IGNORED
+		)
+		var touch: InputEventScreenTouch = _touch_event_for_device(
+			0,
+			true,
+			point,
+			device
+		)
+		assert_eq(
+			canvas.handle_input_event(touch),
+			GFSpatialCanvas2D.InputDisposition.CONSUMED
+		)
+		_assert_wheel_owner(
+			canvas,
+			device,
+			false
+		)
+		_assert_wheel_owner(
+			canvas,
+			device + 1,
+			false
+		)
+		touch.pressed = false
+		assert_eq(
+			canvas.handle_input_event(touch),
+			GFSpatialCanvas2D.InputDisposition.CONSUMED
+		)
+		_assert_wheel_owner(
+			canvas,
+			device,
+			true
+		)
+		var mouse: InputEventMouseButton = _mouse_button_for_device(
+			MOUSE_BUTTON_LEFT,
+			point,
+			true,
+			device
+		)
+		assert_eq(
+			canvas.handle_input_event(mouse),
+			GFSpatialCanvas2D.InputDisposition.CONSUMED
+		)
+		_assert_wheel_owner(
+			canvas,
+			device + 1,
+			false
+		)
+		_assert_wheel_owner(
+			canvas,
+			device,
+			true
+		)
+		mouse.pressed = false
+		assert_eq(
+			canvas.handle_input_event(mouse),
+			GFSpatialCanvas2D.InputDisposition.CONSUMED
+		)
+
+
+func _assert_wheel_owner(
+	canvas: GFSpatialCanvas2D,
+	device: int,
+	allowed: bool
+) -> void:
+	var wheel: InputEventMouseButton = _mouse_button_for_device(
+		MOUSE_BUTTON_WHEEL_UP,
+		Vector2(100, 100),
+		true,
+		device
+	)
+	var initial: float = canvas.get_zoom()
+	var result: Dictionary = _resolve_wheel_from_current_view(canvas, wheel)
+	var expected: int = GFSpatialCanvas2D.InputDisposition.CONSUMED if allowed else GFSpatialCanvas2D.InputDisposition.IGNORED
+	assert_eq(
+		GFVariantData.get_option_int(result, "disposition"),
+		expected
+	)
+	assert_eq(
+		canvas.handle_input_event(wheel),
+		expected
+	)
+	var target: Dictionary = GFVariantData.get_option_dictionary(result, "target")
+	assert_eq(
+		target.is_empty(),
+		not allowed
+	)
+	assert_eq(
+		canvas.get_zoom(),
+		GFVariantData.get_option_float(
+			target,
+			"zoom",
+			initial
+		)
+	)
+
+
 func test_mouse_only_canvas_keeps_touch_generated_mouse_but_dual_canvas_uses_physical_mouse() -> void:
 	var canvas: GFSpatialCanvas2D = _make_canvas(Vector2(200, 200))
 	var policy: GFSpatialCanvasInputPolicy = GFSpatialCanvasInputPolicy.new()

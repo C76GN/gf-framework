@@ -3298,17 +3298,10 @@ func _dispatch_input(
 		emulated_only,
 		screen != null
 	)
-	if route == _INPUT_EVENT_TOOLS.PointerStream.Route.SKIP:
+	if route == _INPUT_EVENT_TOOLS.PointerStream.Route.SKIP or _input_capture_conflicts_with_event(event):
 		return InputDisposition.IGNORED
-	if _mouse_touch != null:
-		if _mouse_touch.owns(event):
-			return _handle_mouse_touch(event, screen)
-		if (
-			event is InputEventMouse
-			or event is InputEventScreenTouch
-			or event is InputEventScreenDrag
-		):
-			return InputDisposition.IGNORED
+	if _mouse_touch != null and _mouse_touch.owns(event):
+		return _handle_mouse_touch(event, screen)
 	_ensure_gesture_utility()
 
 	if event.is_canceled():
@@ -3321,9 +3314,6 @@ func _dispatch_input(
 			return disposition
 		if _has_transient_input_state():
 			return _discard_input_capture()
-		return InputDisposition.IGNORED
-
-	if _input_capture_conflicts_with_event(event):
 		return InputDisposition.IGNORED
 
 	var mouse_button: InputEventMouseButton = event as InputEventMouseButton
@@ -3817,6 +3807,15 @@ func _release_input_capture(capture_owner: _InputCaptureOwner) -> void:
 ## @api private
 ## [br]
 func _input_capture_conflicts_with_event(event: InputEvent) -> bool:
+	# 触摸借用左键操作时，物理所有者仍是原始触点。真实鼠标即使设备号相同也不能接管。
+	if _mouse_touch != null:
+		if event is InputEventScreenTouch or event is InputEventScreenDrag:
+			return not _mouse_touch.owns(event)
+		return (
+			event is InputEventMouse
+			or event is InputEventPanGesture
+			or event is InputEventMagnifyGesture
+		)
 	if _input_capture_owner == _InputCaptureOwner.MOUSE:
 		return (
 			(

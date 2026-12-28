@@ -90,6 +90,8 @@ if not canvas.set_input_policy(policy):
 
 ### 滚轮缩放动画
 
+即时滚轮缩放和 `resolve_wheel_zoom_target()` 按同一个物理捕获者判断。只启用鼠标的画布通过模拟左键接纳触摸时，捕获仍属于原始触点。此时即使真实鼠标与触摸设备的编号相同，滚轮也返回 `IGNORED`，不创建动画目标。触点释放或取消后恢复正常路由。
+
 在画布子类中覆盖 `_gui_input()`，即可用 `resolve_wheel_zoom_target(event, source_world_center, source_zoom)` 为滚轮计算动画终点。其他类型的输入可以继续交给 `super._gui_input(event)`。目标计算是只读操作，沿用画布的滚轮轴、修饰键、输入捕获、缩放范围和世界边界。
 
 `event` 使用画布局部坐标。`_gui_input()` 已提供局部事件，从 `_input()` 转发时先调用 `canvas.make_input_local(event)` 并取其中的 `InputEventMouseButton`。用 `get_world_center()` 和 `get_zoom()` 初始化目标，之后每次滚动都以上一次目标为起点。
