@@ -101,6 +101,14 @@ const _DEFAULT_MAX_JSON_OUTPUT_BYTES: int = 64 * 1024 * 1024
 const _ABSOLUTE_MAX_JSON_OUTPUT_BYTES: int = 256 * 1024 * 1024
 
 
+# --- 私有变量 ---
+
+## 当前调用是否要求内置校验器记录规则位置。该标记不参与项目编译选项。
+## [br]
+## @api private
+var _report_rule_source: bool = false
+
+
 # --- 公共方法 ---
 
 ## 项目输出格式的写入入口。内置资源和 JSON 在标准写入器处理。
@@ -291,7 +299,7 @@ func materialize_database(compilation_ir: GFConfigPipelineIR, options: Dictionar
 		true
 	):
 		var validation_options: Dictionary = { "validate_schema": GFVariantData.get_option_bool(options, "validate_schema") }
-		if GFVariantData.get_option_bool(options, "include_rule_source"):
+		if _report_rule_source or GFVariantData.get_option_bool(options, "include_rule_source"):
 			validation_options["include_rule_source"] = true
 		validation_options["__gf_require_resource_source_file"] = true
 		report = database.validate_database(validation_options)

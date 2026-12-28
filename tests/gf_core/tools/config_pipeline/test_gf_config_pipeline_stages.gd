@@ -2886,6 +2886,152 @@ func test_declared_artifact_roles_span_profiles_before_the_first_write() -> void
 	assert_false(FileAccess.file_exists(reserved))
 
 
+func test_job_execution_selects_fields_once_without_host_or_diagnostic_overrides() -> void:
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	const Profile = preload("fixtures/projection_job_profile.gd")
+	var profile: Profile = Profile.new()
+	_setup_consumer_profile(
+		profile,
+		["client", "server"]
+	)
+	var path: String = _track_path(profile.sources[0].source_path + ".tres")
+	profile.trace_path = _track_path(path + ".calls")
+	var client: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
+	client.output_path = _track_path(client.output_path.get_basename() + ".res")
+	var _manifest: String = _track_path(client.output_path + ".manifest.json")
+	assert_eq(
+		ResourceSaver.save(profile, path),
+		OK
+	)
+	var expected: String = ""
+	for selector: String in ["--target", "--targets"]:
+		var args: PackedStringArray = [
+			"--profile",
+			path,
+			"--operation",
+			"export",
+			selector,
+			"client",
+			"--write-manifest",
+		]
+		for background: bool in [false, true]:
+			var _trace: String = _write_text(profile.trace_path, "")
+			var result: Dictionary = {}
+			var pid: int = OS.get_process_id()
+			if background:
+				var job: Job = Job.new()
+				assert_true(job.start(args))
+				var deadline: int = Time.get_ticks_msec() + 60000
+				while result.is_empty() and Time.get_ticks_msec() < deadline:
+					await get_tree().process_frame
+					result = job.poll()
+				pid = job.pid
+			else:
+				result = GFConfigPipelineCommand.new().run(args)
+			assert_true(
+				GFVariantData.get_option_bool(result, "success"),
+				str(result.get("error"))
+			)
+			assert_eq(
+				_read_text(profile.trace_path).split("\n", false),
+				PackedStringArray([str(pid)])
+			)
+			var database: GFConfigDatabaseResource = ResourceLoader.load(
+				client.output_path,
+				"",
+				ResourceLoader.CACHE_MODE_IGNORE_DEEP
+			)
+			assert_not_null(database)
+			if database != null:
+				var record: Dictionary = database.tables[0].records[0]
+				assert_eq(
+					record,
+					{ "id": 1 }
+				)
+			var digest: String = _options_from_manifest(client.output_path)
+			if expected.is_empty():
+				expected = digest
+			assert_eq(digest, expected)
+
+
+func test_job_rejects_manifest_from_a_different_plan_before_installing() -> void:
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	_setup_consumer_profile(
+		profile,
+		["client"]
+	)
+	var path: String = _track_path(profile.sources[0].source_path + ".tres")
+	assert_eq(
+		ResourceSaver.save(profile, path),
+		OK
+	)
+	assert_eq(
+		DirAccess.make_dir_recursive_absolute(profile.generated_root),
+		OK
+	)
+	var output: String = _write_text(
+		profile.consumer_targets[0].output_path,
+		"previous"
+	)
+	var manifest: String = _track_path(output + ".manifest.json")
+	var job: Job = Job.new()
+	assert_true(
+		job.start(
+			[
+				"--profile",
+				path,
+				"--operation",
+				"export",
+				"--target",
+				"client",
+				"--write-manifest",
+			]
+		)
+	)
+	var deadline: int = Time.get_ticks_msec() + 60000
+	while OS.is_process_running(job.pid) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	assert_false(OS.is_process_running(job.pid))
+	var terminal: String = job.directory.path_join("result.json")
+	var raw: String = _read_text(terminal)
+	var result: Dictionary = GFVariantData.as_dictionary(JSON.parse_string(raw))
+	var prepared: Array = GFVariantData.get_option_array(result, "prepared_targets")
+	assert_eq(
+		prepared.size(),
+		1
+	)
+	if prepared.size() == 1:
+		var group: Dictionary = prepared[0]
+		var digest: String = GFVariantData.get_option_string(group, "options_digest")
+		assert_eq(
+			digest.length(),
+			64
+		)
+		# 只替换交接摘要，保留原始 JSON 的整数类型和暂存文件字节。
+		var file: FileAccess = FileAccess.open(terminal, FileAccess.WRITE)
+		assert_true(
+			file.store_string(
+				raw.replace(
+					digest,
+					"different selection".sha256_text()
+				)
+			)
+		)
+		file.close()
+	var report: Dictionary = job.poll()
+	assert_false(GFVariantData.get_option_bool(report, "success"))
+	assert_eq(
+		GFVariantData.get_option_string(report, "error"),
+		"invalid_staged_plan"
+	)
+	assert_eq(
+		_read_text(output),
+		"previous"
+	)
+	assert_false(FileAccess.file_exists(manifest))
+
+
 func test_declared_artifact_roles_protect_unselected_database_in_background_exports() -> void:
 	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()

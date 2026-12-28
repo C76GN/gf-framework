@@ -176,19 +176,35 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 			if declaration == null:
 				return
 			var _added: bool = ids.append(String(declaration.target_id))
+	# 宿主只固定命令和已保存声明授权的目标与路径。使用基础路径规则，不实例化业务投影。
+	var scope: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	scope.generated_root = _profile.generated_root
+	scope.output_path = _profile.output_path
+	scope.access_output_path = _profile.access_output_path
+	scope.save_options = _profile.save_options
+	scope.access_options = _profile.access_options
+	var declared: Dictionary[String, GFConfigPipelineConsumerTarget] = {}
+	for target: GFConfigPipelineConsumerTarget in _profile.consumer_targets:
+		if (
+			target == null
+			or target.target_id == &""
+			or declared.has(String(target.target_id))
+		):
+			return
+		declared[String(target.target_id)] = target
 	for raw: String in ids:
 		var id: String = raw.strip_edges()
-		var selection: Dictionary = _profile.resolve_consumer(
-			_options.merged(
-				{ "target": id },
-				true
-			)
-		)
-		if not GFVariantData.get_option_bool(selection, "success"):
+		var known: bool = declared.is_empty() if id.is_empty() else declared.has(id)
+		if _targets.has(id) or not known:
+			_digest = ""
 			return
+		var authorization: Dictionary = _options if id.is_empty() else GFConfigPipelineProfile._target_options(
+			declared[id],
+			_options
+		)
 		var plan: Dictionary = _EXPORT_PATHS.resolve(
-			_profile,
-			GFVariantData.get_option_dictionary(selection, "options"),
+			scope,
+			authorization,
 			helper
 		)
 		if not GFVariantData.get_option_bool(plan, "success"):
@@ -374,6 +390,11 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 			return _fail(terminal, destination_issue)
 		if files.size() != prior.size():
 			return _fail(terminal, "invalid_staged_outputs")
+		if not _staging.matches_plan(
+			group,
+			_artifact_paths[id]
+		):
+			return _fail(terminal, "invalid_staged_plan")
 		for path: String in prior:
 			if (
 				not files.has(path)

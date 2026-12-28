@@ -127,6 +127,11 @@ const _OUTPUT_PATH_POLICY_SCRIPT = preload("res://addons/gf/tools/config_pipelin
 ## @api private
 var _staging: _STAGING
 
+## 命令报告需要规则位置时，只在校验阶段打开诊断，不将其写入项目选项。
+## [br]
+## @api private
+var _report_rule_source: bool = false
+
 ## 读取配置源并生成 reader 报告的阶段实例。
 ## [br]
 ## @api private
@@ -451,6 +456,8 @@ func resolve_export_consumer(profile: GFConfigPipelineProfile, options: Dictiona
 		return consumer
 	var target: GFConfigPipelineConsumerTarget = consumer.get("target")
 	if target != null:
+		if options.has("target") and target.target_id != GFVariantData.get_option_string_name(options, "target"):
+			return { "success": false, "error": "invalid_consumer_target" }
 		target = target.duplicate_target()
 		if target == null:
 			return { "success": false, "error": "invalid_consumer_target" }
@@ -712,6 +719,7 @@ func _bind_pipeline(profile: GFConfigPipelineProfile, loader: _LOADER) -> GFConf
 	if bound == null:
 		return null
 	bound._staging = _staging
+	bound._report_rule_source = _report_rule_source
 	bound._loader = loader
 	bound._reader_stage = loader.instantiate(_reader_stage, GFConfigPipelineReaderStage) as GFConfigPipelineReaderStage
 	bound._layout_stage = loader.instantiate(_layout_stage, GFConfigPipelineLayoutStage) as GFConfigPipelineLayoutStage
@@ -1347,7 +1355,9 @@ func _plan_profile_export(
 			_DIRECTORIES.diagnostic(conflict_path)
 		)
 	else:
-		plan = resolve_export_consumer(profile, options)
+		var selected: Dictionary = options.duplicate()
+		var _removed: bool = selected.erase("expected_input_digest")
+		plan = resolve_export_consumer(profile, selected)
 	if not GFVariantData.get_option_bool(plan, "success"):
 		var reason: Variant = GFDiagnosticMessage.get_field(plan, "error")
 		var artifact: String = GFVariantData.get_option_string(plan, "artifact")
@@ -1455,7 +1465,6 @@ func _execute_export_plan(
 	if GFVariantData.get_option_bool(job, "grouped"):
 		return _export_targets(
 			profile,
-			options,
 			sessions,
 			admission,
 			digest
@@ -1895,13 +1904,6 @@ func _make_profile_build_session(
 	if not budget.is_ok():
 		return { "work_budget": budget }
 	var build_options: Dictionary = profile.make_build_options(options).duplicate(true)
-	var job_dir: String = GFVariantData.get_option_string(options, "job_directory")
-	if (
-		job_dir.get_base_dir() == "user://gf-config/jobs"
-		and job_dir.get_file().is_valid_hex_number(false)
-		and job_dir.get_file().length() == 32
-	):
-		build_options["export_progress"] = { "directory": job_dir, "job_id": job_dir.get_file() }
 	var _limits_removed: bool = build_options.erase("work_limits")
 	build_options["work_budget"] = budget
 	return build_options
@@ -2098,7 +2100,7 @@ func _build_database(
 			continue
 
 		var source: GFConfigPipelineTableSource = source_value
-		var progress: Dictionary = GFVariantData.get_option_dictionary(options, "export_progress")
+		var progress: Dictionary = _staging.progress() if _staging != null else GFVariantData.get_option_dictionary(options, "export_progress")
 		if not progress.is_empty():
 			var job_dir: String = GFVariantData.get_option_string(progress, "directory")
 			if FileAccess.file_exists(job_dir.path_join("cancel")):
@@ -2231,7 +2233,7 @@ func _build_database(
 			"error": "invalid_author_validation_policy",
 			"report": report,
 		}
-	var target_result: Dictionary = _target_stage.materialize_database(compilation_ir, author_options)
+	var target_result: Dictionary = _materialize_database(compilation_ir, author_options)
 	if (
 		policy == "report"
 		and (
@@ -2257,7 +2259,7 @@ func _build_database(
 			report,
 			GFVariantData.get_option_dictionary(target_result, "report")
 		)
-		target_result = _target_stage.materialize_database(compilation_ir, options)
+		target_result = _materialize_database(compilation_ir, options)
 		if projection is GFConfigPipelineConsumerTarget:
 			var selected: GFConfigPipelineConsumerTarget = projection
 			report_target = selected.target_id
@@ -2601,14 +2603,30 @@ func _compile_table_from_reader_result(
 		)
 		if not budget_failure.is_empty():
 			return budget_failure
-	var compile_result: Dictionary = _validation_stage.compile_table(
+	var stage: GFConfigPipelineValidationStage = _validation_stage
+	var previous: bool = stage._report_rule_source
+	stage._report_rule_source = _report_rule_source
+	var compile_result: Dictionary = stage.compile_table(
 		source,
 		layout_result,
 		options
 	)
+	stage._report_rule_source = previous
 	if not budget.is_ok():
 		return _make_work_failure(source, budget)
 	return compile_result
+
+
+## 限定内置诊断的作用域。项目阶段在同步和后台收到相同的参数，嵌套调用结束后恢复上层设置。
+## [br]
+## @api private
+func _materialize_database(ir: GFConfigPipelineIR, options: Dictionary) -> Dictionary:
+	var stage: GFConfigPipelineTargetStage = _target_stage
+	var previous: bool = stage._report_rule_source
+	stage._report_rule_source = _report_rule_source
+	var result: Dictionary = stage.materialize_database(ir, options)
+	stage._report_rule_source = previous
+	return result
 
 
 ## 对实际解析记录计数，先扣除同批来源共享预算，再进入语义校验；缺省 -1 保持原行为。
@@ -3975,8 +3993,7 @@ func _export_one(
 	if _staging != null:
 		if export_success:
 			export_success = _staging.record_target(
-				GFVariantData.get_option_string(effective_options, "target"),
-				commit_paths,
+				plan,
 				GFVariantData.get_option_string(input_capture, "digest"),
 				_commit_entry(),
 				manifest_helper._compiled_files
@@ -4099,7 +4116,8 @@ func _plan_targets(
 	if shared.has("expected_input_digest") and shared.get("expected_input_digest") != digest:
 		result.error = "stale_authoring_inputs"
 		return result
-	shared["expected_input_digest"] = digest
+	# 输入凭据保存在任务中，批量与单目标的业务解析只看相同的目标参数。
+	_removed = shared.erase("expected_input_digest")
 	var conflict_path: String = admission.admit(profile, captured)
 	if not conflict_path.is_empty():
 		GFDiagnosticMessage.set_field(
@@ -4110,12 +4128,16 @@ func _plan_targets(
 		return result
 	var plans: Dictionary = {}
 	for target_id: String in ids:
-		var selected: Dictionary = _copy_settings(shared)
+		var selected: Dictionary = _copy_settings(
+			shared.merged(
+				{ "target": target_id },
+				true
+			)
+		)
 		if selected.is_empty():
 			result.failed_target = target_id
 			result.error = "invalid_export_snapshot"
 			return result
-		selected["target"] = target_id
 		var consumer: Dictionary = resolve_export_consumer(profile, selected)
 		if not GFVariantData.get_option_bool(consumer, "success"):
 			result.failed_target = target_id
@@ -4159,7 +4181,6 @@ func _plan_targets(
 ## @api private
 func _export_targets(
 	profile: GFConfigPipelineProfile,
-	shared: Dictionary,
 	plans: Dictionary,
 	admission: _ADMISSION,
 	digest: String
@@ -4228,11 +4249,11 @@ func _export_targets(
 			{ "consumer_target": consumer.target },
 			true
 		)
-		if GFVariantData.get_option_string(shared, "job_directory").begins_with("user://gf-config/jobs/") and FileAccess.file_exists(GFVariantData.get_option_string(shared, "job_directory").path_join("cancel")):
+		if _staging != null and _staging.is_cancelled():
 			result.error = "cancelled"
 			result.failed_target = target_id
 			return result
-		var built: Dictionary = _target_stage.materialize_database(ir, projection)
+		var built: Dictionary = _materialize_database(ir, projection)
 		var projected: Dictionary = GFVariantData.get_option_dictionary(built, "report")
 		var report: Dictionary = author_report.duplicate(true)
 		_merge_scoped_report(

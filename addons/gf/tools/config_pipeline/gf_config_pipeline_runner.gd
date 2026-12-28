@@ -55,6 +55,11 @@ const _DIFF_SCRIPT = preload("res://addons/gf/tools/config_pipeline/gf_config_pi
 ## @api private
 var _staging: _STAGING
 
+## 命令报告需要规则位置时，只在校验阶段打开诊断，不将其写入项目选项。
+## [br]
+## @api private
+var _report_rule_source: bool = false
+
 
 # --- Godot 生命周期方法 ---
 
@@ -182,7 +187,7 @@ func build_profile_path(profile_path: String, options: Dictionary = {}) -> Dicti
 		)
 
 	var profile: GFConfigPipelineProfile = _get_profile_from_load_result(load_result)
-	var pipeline: GFConfigPipeline = profile.create_pipeline()
+	var pipeline: GFConfigPipeline = _command_pipeline(profile)
 	var build_result: Dictionary = pipeline.build_profile(profile, options)
 	return _make_build_run_result(
 		profile_path,
@@ -272,8 +277,7 @@ func export_profile_path(profile_path: String, options: Dictionary = {}) -> Dict
 		)
 
 	var profile: GFConfigPipelineProfile = _get_profile_from_load_result(load_result)
-	var pipeline: GFConfigPipeline = profile.create_pipeline()
-	pipeline._staging = _staging
+	var pipeline: GFConfigPipeline = _command_pipeline(profile)
 	var exported: Dictionary = pipeline.export_profile(profile, options)
 	var result: Dictionary = _make_export_run_result(
 		profile_path,
@@ -346,8 +350,8 @@ func diff_profile_path(profile_path: String, options: Dictionary = {}) -> Dictio
 			GFDiagnosticMessage.get_field(captured, "error")
 		)
 		return result
-	var current: Dictionary = profile.create_pipeline().build_profile(profile, options)
-	var baseline: Dictionary = baseline_profile.create_pipeline().build_profile(baseline_profile, options)
+	var current: Dictionary = _command_pipeline(profile).build_profile(profile, options)
+	var baseline: Dictionary = _command_pipeline(baseline_profile).build_profile(baseline_profile, options)
 	if not GFVariantData.get_option_bool(current, "success") or not GFVariantData.get_option_bool(baseline, "success"):
 		GFDiagnosticMessage.set_field(
 			result,
@@ -394,6 +398,16 @@ func diff_profile_path(profile_path: String, options: Dictionary = {}) -> Dictio
 
 
 # --- 私有/辅助方法 ---
+
+## 传输、进度和诊断是命令的执行上下文。Profile 只接收实际业务参数。
+## [br]
+## @api private
+func _command_pipeline(profile: GFConfigPipelineProfile) -> GFConfigPipeline:
+	var pipeline: GFConfigPipeline = profile.create_pipeline()
+	pipeline._staging = _staging
+	pipeline._report_rule_source = _report_rule_source
+	return pipeline
+
 
 ## 仅接受本次成功构建的 sealed IR；从各表实际读取收据补齐来源，不泄漏记录与工作 Resource。
 ## [br]

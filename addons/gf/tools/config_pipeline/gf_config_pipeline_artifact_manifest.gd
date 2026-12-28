@@ -1857,7 +1857,9 @@ func _make_output_entry(
 ## [br]
 ## @api private
 func _make_tracked_options(profile: GFConfigPipelineProfile, options: Dictionary) -> Dictionary:
-	var consumer: Dictionary = profile.resolve_consumer(options).duplicate(false)
+	var selected: Dictionary = options.duplicate()
+	var _removed: bool = selected.erase("expected_input_digest")
+	var consumer: Dictionary = profile.resolve_consumer(selected).duplicate(false)
 	var effective: Dictionary = GFVariantData.get_option_dictionary(
 		consumer,
 		"options",

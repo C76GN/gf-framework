@@ -136,11 +136,8 @@ func run(arguments: PackedStringArray = PackedStringArray(), base_options: Dicti
 	var options: Dictionary = GFVariantData.get_option_dictionary(parse_result, "options").duplicate(true)
 	var include_source: bool = GFVariantData.get_option_bool(options, "report_rule_source")
 	var _removed: bool = options.erase("report_rule_source")
-	if include_source:
-		var build: Dictionary = GFVariantData.get_option_dictionary(options, "build_options").duplicate()
-		build["include_rule_source"] = true
-		options["build_options"] = build
 	var runner: GFConfigPipelineRunner = GFConfigPipelineRunner.new()
+	runner._report_rule_source = include_source
 	runner._staging = _staging
 	var runner_result: Dictionary = _run_operation(
 		runner,

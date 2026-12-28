@@ -245,19 +245,7 @@ func resolve_consumer(options: Dictionary = {}) -> Dictionary:
 			target = declaration.duplicate_target()
 	if target == null:
 		return failure
-	var effective: Dictionary = options.duplicate()
-	effective["target"] = String(selected_id)
-	if target.output_format != &"":
-		var save_overrides: Dictionary = GFVariantData.get_option_dictionary(effective, "save_options").duplicate()
-		if not save_overrides.has("output_format"):
-			save_overrides["output_format"] = target.output_format
-		effective["save_options"] = save_overrides
-	if not effective.has("output_path"):
-		effective["output_path"] = target.output_path
-	if not effective.has("access_output_path"):
-		effective["access_output_path"] = target.access_output_path
-	if not effective.has("access_class_name") and not target.access_class_name.is_empty():
-		effective["access_class_name"] = target.access_class_name
+	var effective: Dictionary = _target_options(target, options)
 	var effective_paths: Dictionary = {}
 	for role: String in ["output_path", "access_output_path"]:
 		if not effective[role] is String:
@@ -517,6 +505,26 @@ func describe() -> Dictionary:
 
 
 # --- 私有/辅助方法 ---
+
+## 只合成声明指定的产物选项。后台宿主也按此规则授权路径，不参与字段投影。
+## [br]
+## @api private
+static func _target_options(target: GFConfigPipelineConsumerTarget, options: Dictionary) -> Dictionary:
+	var effective: Dictionary = options.duplicate()
+	effective["target"] = String(target.target_id)
+	if target.output_format != &"":
+		var save_overrides: Dictionary = GFVariantData.get_option_dictionary(effective, "save_options").duplicate()
+		if not save_overrides.has("output_format"):
+			save_overrides["output_format"] = target.output_format
+		effective["save_options"] = save_overrides
+	if not effective.has("output_path"):
+		effective["output_path"] = target.output_path
+	if not effective.has("access_output_path"):
+		effective["access_output_path"] = target.access_output_path
+	if not effective.has("access_class_name") and not target.access_class_name.is_empty():
+		effective["access_class_name"] = target.access_class_name
+	return effective
+
 
 ## 与 writer 共用路径策略；只读取两项权限，不复制尚未准入的导出数据图。
 ## [br]

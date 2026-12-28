@@ -16,7 +16,7 @@ const _DATABASE_UID = preload("gf_config_resource_uid.gd")
 ## [br]
 ## @api framework_internal
 ## [br]
-## @schema groups: Array[Dictionary]；每项含 id、files（最终路径到 SHA-256）、inputs 、compiler_files 和 commit_script。
+## @schema groups: Array[Dictionary]；每项含 id、artifacts、options_digest、files（最终路径到 SHA-256）、inputs 、compiler_files 和 commit_script。
 var groups: Array[Dictionary] = []
 
 
@@ -40,6 +40,26 @@ func _init(job_directory: String) -> void:
 
 
 # --- 框架内部方法 ---
+
+## 返回此作业的私有进度通道，禁止通过业务字段选择回调更换目录。
+## [br]
+## @api framework_internal
+## [br]
+## @return: 仅供工作进程使用的进度参数。
+## [br]
+## @schema return: directory 和 job_id。
+func progress() -> Dictionary:
+	return { "directory": _directory, "job_id": _directory.get_file() }
+
+
+## 查询宿主写给当前作业的取消请求。
+## [br]
+## @api framework_internal
+## [br]
+## @return: 存在取消标记时返回 true。
+func is_cancelled() -> bool:
+	return FileAccess.file_exists(_directory.path_join("cancel"))
+
 
 ## 为最终路径派生唯一暂存文件，保留基本名及扩展名。
 ## [br]
@@ -111,9 +131,9 @@ func bind_resource_uid(destination: String) -> Error:
 ## [br]
 ## @api framework_internal
 ## [br]
-## @param target: 目标 ID。
+## @param plan: 本次执行的有效目标计划。
 ## [br]
-## @param paths: 生成的最终路径。
+## @schema plan: target、artifacts 与 compiler。
 ## [br]
 ## @param digest: 已验证的作者输入摘要。
 ## [br]
@@ -125,21 +145,27 @@ func bind_resource_uid(destination: String) -> Error:
 ## [br]
 ## @return: 仅在所有文件均有可读摘要时成功。
 func record_target(
-	target: String,
-	paths: PackedStringArray,
+	plan: Dictionary,
 	digest: String,
 	commit_entry: String,
 	compiler_files: Dictionary
 ) -> bool:
+	var target: GFConfigPipelineConsumerTarget = plan.target
+	var compiler: GFConfigPipelineArtifactManifest = plan.compiler
+	var artifacts: Dictionary = plan.artifacts
+	if compiler._settings_digest.is_empty():
+		return false
 	var files: Dictionary = {}
-	for path: String in paths:
+	for path: String in artifacts.values():
 		var hash_value: String = FileAccess.get_sha256(file_for(path))
 		if hash_value.is_empty():
 			return false
 		files[path] = hash_value
 	groups.append(
 		{
-			"id": target,
+			"id": String(target.target_id) if target != null else "",
+			"artifacts": artifacts.duplicate(),
+			"options_digest": compiler._settings_digest,
 			"files": files,
 			"inputs": digest,
 			"commit_script": commit_entry,
@@ -147,3 +173,49 @@ func record_target(
 		}
 	)
 	return true
+
+
+## 宿主核对执行方交回的产物角色和计划摘要。写清单时再将清单中的选项及文件摘要与同一计划绑定。
+## [br]
+## @api framework_internal
+## [br]
+## @param group: 作业交接的目标凭据。
+## [br]
+## @schema group: record_target 写入的 groups 单项。
+## [br]
+## @param artifacts: 宿主按声明授权的落盘路径。
+## [br]
+## @schema artifacts: output_path、可选 access_output_path 和 manifest_path。
+## [br]
+## @return: 所有已声明角色与执行结果相符时返回 true。
+func matches_plan(group: Dictionary, artifacts: Dictionary) -> bool:
+	var digest: String = GFVariantData.get_option_string(group, "options_digest")
+	if (
+		digest.length() != 64
+		or not digest.is_valid_hex_number(false)
+		or group.get("artifacts") != artifacts
+	):
+		return false
+	if not artifacts.has("manifest_path"):
+		return true
+	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+	var loaded: Dictionary = helper.load_manifest(file_for(GFVariantData.get_option_string(artifacts, "manifest_path")))
+	var manifest: Dictionary = GFVariantData.get_option_dictionary(loaded, "manifest")
+	if not GFVariantData.get_option_bool(loaded, "success") or manifest.get("options_digest") != digest:
+		return false
+	var files: Dictionary = GFVariantData.get_option_dictionary(group, "files")
+	var roles: Dictionary = { "database": artifacts.output_path }
+	if artifacts.has("access_output_path"):
+		roles["access"] = artifacts.access_output_path
+	for item: Variant in GFVariantData.get_option_array(manifest, "output_entries"):
+		var entry: Dictionary = GFVariantData.as_dictionary(item)
+		var kind: String = GFVariantData.get_option_string(entry, "kind")
+		var path: String = GFVariantData.get_option_string(entry, "path")
+		if (
+			not roles.has(kind)
+			or roles[kind] != path
+			or files.get(path) != entry.get("sha256")
+		):
+			return false
+		var _removed: bool = roles.erase(kind)
+	return roles.is_empty()

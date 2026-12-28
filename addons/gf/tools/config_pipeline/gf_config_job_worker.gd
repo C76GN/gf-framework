@@ -50,7 +50,7 @@ func _initialize() -> void:
 	else:
 		result = command.run(
 			args,
-			{ "job_directory": directory, "report_rule_source": true, }
+			{ "report_rule_source": true }
 		)
 	var file: FileAccess = FileAccess.open(
 		directory.path_join("result.tmp"),

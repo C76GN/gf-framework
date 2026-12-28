@@ -29,6 +29,14 @@ const STAGE_ID: String = "gf.config.validation.builtin"
 const IMPLEMENTATION_VERSION: int = 8
 
 
+# --- 私有变量 ---
+
+## 当前调用是否要求内置校验器记录规则位置。该标记不参与项目编译选项。
+## [br]
+## @api private
+var _report_rule_source: bool = false
+
+
 # --- 公共方法 ---
 
 ## 把 Layout 结果编译为通过校验的版本化单表 IR。
@@ -558,7 +566,7 @@ func _validate_table_source(
 		validation_options,
 		GFVariantData.get_option_dictionary(options, "parse_options")
 	)
-	if GFVariantData.get_option_bool(options, "include_rule_source"):
+	if _report_rule_source or GFVariantData.get_option_bool(options, "include_rule_source"):
 		validation_options["include_rule_source"] = true
 	if not source.source_path.is_empty():
 		validation_options["source"] = source.source_path
