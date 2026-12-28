@@ -299,18 +299,20 @@ func resolve_consumer(options: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @schema return: Dictionary，包含合成后的构建选项。
 func make_build_options(overrides: Dictionary = {}) -> Dictionary:
-	var result: Dictionary = _FIELDS.options(build_options)
+	var defaults: Dictionary = build_options
+	var profile_layer: Dictionary = {}
 	if database_id != &"":
-		result["database_id"] = database_id
+		profile_layer["database_id"] = database_id
 	if not version.is_empty():
-		result["version"] = version
+		profile_layer["version"] = version
 	if not metadata.is_empty():
-		var merged_metadata: Dictionary = _FIELDS.options(_FIELDS.declared_options(result, "metadata"))
-		result["metadata"] = _FIELDS.new().overlay(merged_metadata, metadata)
+		profile_layer["metadata"] = metadata
+	if not profile_layer.is_empty():
+		defaults = _FIELDS.new().overlay(defaults, profile_layer)
 
 	var graph: _FIELDS = _FIELDS.new()
-	result = graph.overlay(
-		result,
+	var result: Dictionary = graph.overlay(
+		defaults,
 		_FIELDS.declared_options(overrides, "build_options")
 	)
 	for key: String in _BUILD_OPTION_KEYS:
@@ -333,9 +335,8 @@ func make_build_options(overrides: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @schema return: Dictionary，包含合成后的保存选项。
 func make_save_options(overrides: Dictionary = {}) -> Dictionary:
-	var result: Dictionary = _FIELDS.options(save_options)
 	return _FIELDS.new().overlay(
-		result,
+		save_options,
 		_FIELDS.declared_options(overrides, "save_options")
 	)
 
@@ -354,9 +355,8 @@ func make_save_options(overrides: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @schema return: Dictionary，包含合成后的访问器生成选项。
 func make_access_options(overrides: Dictionary = {}) -> Dictionary:
-	var result: Dictionary = _FIELDS.options(access_options)
 	return _FIELDS.new().overlay(
-		result,
+		access_options,
 		_FIELDS.declared_options(overrides, "access_options")
 	)
 

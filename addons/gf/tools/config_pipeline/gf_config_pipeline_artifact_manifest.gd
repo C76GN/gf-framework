@@ -82,7 +82,7 @@ const _DIGEST_CHUNK_BYTES: int = 64 * 1024
 ## [br]
 ## @api private
 ## [br]
-const _COMPILER_CONTRACT_VERSION: int = 8
+const _COMPILER_CONTRACT_VERSION: int = 9
 
 ## source receipt 格式标识。
 ## [br]
@@ -825,7 +825,7 @@ func save_manifest(
 				GFVariantData.get_option_string(manifest, "profile_path")
 			)
 		)
-	var artifact_options: Dictionary = options.duplicate(true)
+	var artifact_options: Dictionary = options.duplicate(false)
 	artifact_options["label"] = "GFConfigPipelineArtifactManifest"
 	artifact_options["generator_id"] = "gf.tool.config_pipeline"
 	artifact_options["source_id"] = GFVariantData.get_option_string(manifest, "profile_path")
@@ -1877,7 +1877,7 @@ func _make_tracked_options(profile: GFConfigPipelineProfile, options: Dictionary
 	var selected: Dictionary = options.duplicate()
 	var _removed: bool = selected.erase("expected_input_digest")
 	var consumer: Dictionary = profile.resolve_consumer(selected).duplicate(false)
-	var effective: Dictionary = GFVariantData.get_option_dictionary(
+	var effective: Dictionary = _FIELDS.declared_options(
 		consumer,
 		"options",
 		options
@@ -1939,7 +1939,7 @@ func _options_digest(settings: Dictionary, budget: Dictionary) -> String:
 ## [br]
 ## @api private
 func _make_semantic_options(options: Dictionary) -> Dictionary:
-	var result: Dictionary = options.duplicate(true)
+	var result: Dictionary = options.duplicate(false)
 	var ignored_keys: PackedStringArray = PackedStringArray(
 		[
 			"cache_mode",

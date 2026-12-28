@@ -111,7 +111,8 @@ func file_for(destination: String) -> String:
 ## [br]
 ## @schema return: allowed_roots 仅含此产物的暂存目录，不含 expected_previous_sha256。
 func write_options(destination: String, options: Dictionary) -> Dictionary:
-	var staged: Dictionary = options.duplicate(true)
+	# 只替换文件系统约束。业务参数已经属于本次执行，与同步写入传递同一份图。
+	var staged: Dictionary = options.duplicate(false)
 	staged["allowed_roots"] = PackedStringArray([file_for(destination).get_base_dir()])
 	var _removed: bool = staged.erase("expected_previous_sha256")
 	return staged

@@ -576,7 +576,7 @@ func _capture(root: Resource) -> Array[Dictionary]:
 				else:
 					edges[key] = { "items": links, "shape": shape }
 			else:
-				data[key] = [typeof(value), value] if _parameters != null else value
+				data[key] = _leaf(value)
 		nodes.append(node)
 	if _items > _MAX_ITEMS:
 		return []
@@ -674,7 +674,9 @@ func _container(
 				if links.size() != previous_links or _items > _MAX_ITEMS:
 					_items = _MAX_ITEMS + 1
 					return null
-			entries.append([typeof(key), encoded_key] if _parameters != null else encoded_key)
+			else:
+				encoded_key = _leaf(key)
+			entries.append(encoded_key)
 			entries.append(
 				_container(
 					mapping[key],
@@ -689,7 +691,22 @@ func _container(
 			_dictionary_contract(mapping),
 			entries,
 		]
-	return [typeof(value), value] if _parameters != null else value
+	return _leaf(value)
+
+
+## 叶值也可能是引用容器。所有层级和字典键沿用与复制相同的容器分类及编号域。
+## [br]
+## @api private
+func _leaf(value: Variant) -> Variant:
+	if _parameters == null:
+		return value
+	if _FIELDS.is_container(value):
+		return [
+			typeof(value),
+			_parameters.container_index(value),
+			value,
+		]
+	return [typeof(value), value]
 
 
 ## 为已发现的声明资源返回稳定的图内编号。

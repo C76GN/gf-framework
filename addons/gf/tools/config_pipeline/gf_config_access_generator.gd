@@ -537,7 +537,7 @@ func save_source_with_report(
 	source: String,
 	options: Dictionary = {}
 ) -> Dictionary:
-	var save_options: Dictionary = options.duplicate(true)
+	var save_options: Dictionary = options.duplicate(false)
 	save_options["label"] = "GFConfigAccessGenerator"
 	if not GFVariantData.get_option_bool(options, "dry_run") and not preload("gf_config_export_recovery.gd").find([output_path]).is_empty():
 		return _GENERATED_ARTIFACT_REPORT_SCRIPT.make_report(
@@ -857,7 +857,7 @@ func _get_legacy_error_code(report: Dictionary) -> Error:
 ## @api private
 ## [br]
 func _merge_generation_save_options(options: Dictionary, overwrite_existing: bool) -> Dictionary:
-	var save_options: Dictionary = options.duplicate(true)
+	var save_options: Dictionary = options.duplicate(false)
 	save_options["overwrite_existing"] = overwrite_existing
 	return save_options
 

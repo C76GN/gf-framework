@@ -14,6 +14,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 与导出计划共用参数合成规则。
+## [br]
+## @api private
+const _FIELDS = preload("res://addons/gf/tools/config_pipeline/gf_config_compiler_fields.gd")
+
 ## Validation 阶段的稳定实现标识。
 ## [br]
 ## @api public
@@ -561,11 +566,7 @@ func _validate_table_source(
 		report_builder.finalize_report(report)
 		return report
 
-	var validation_options: Dictionary = source.parse_options.duplicate(true)
-	var _merge_result: Dictionary = GFVariantData.merge_dictionary(
-		validation_options,
-		GFVariantData.get_option_dictionary(options, "parse_options")
-	)
+	var validation_options: Dictionary = _FIELDS.parse_settings(source.parse_options, options)
 	if _report_rule_source or GFVariantData.get_option_bool(options, "include_rule_source"):
 		validation_options["include_rule_source"] = true
 	if not source.source_path.is_empty():

@@ -1419,7 +1419,9 @@ func test_ordered_settings_keep_single_and_joint_exports_equivalent() -> void:
 		"resource",
 		"ordered",
 		"script_type",
+		"packed_alias",
 	]:
+		profile.packed_columns = mode == "packed_alias"
 		profile.plain_options = mode == "ordered"
 		profile.typed_rows = mode == "script_type"
 		profile.client_french = false
@@ -1514,6 +1516,256 @@ func _options_from_manifest(path: String) -> String:
 	var digest: String = GFVariantData.get_option_string(manifest, "options_digest")
 	assert_false(digest.is_empty())
 	return digest
+
+
+func test_parameter_composition_keeps_defaults_local_and_preserves_actual_sharing() -> void:
+	const Fields = preload("res://addons/gf/tools/config_pipeline/gf_config_compiler_fields.gd")
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	var english: Dictionary = { "language": "en" }
+	var french: Dictionary = { "language": "fr" }
+	var defaults: Dictionary = {
+		"a": english,
+		"b": french,
+		"c": english,
+		"d": english,
+	}
+	var labels: Array[String] = ["id", "name"]
+	labels.make_read_only()
+	var common: Dictionary = { "enabled": true, "labels": labels }
+	profile.build_options = defaults
+	profile.save_options = defaults
+	profile.access_options = defaults
+	for patch: Dictionary in [
+		{
+			"a": common,
+			"b": common,
+			"c": common,
+			"raw": common,
+		},
+		{
+			"raw": common,
+			"c": common,
+			"b": common,
+			"a": common,
+		},
+	]:
+		var options: Dictionary = {
+			"build_options": patch,
+			"save_options": patch,
+			"access_options": patch,
+			"parse_options": patch,
+		}
+		for actual: Dictionary in [
+			profile.make_build_options(options),
+			profile.make_save_options(options),
+			profile.make_access_options(options),
+			Fields.parse_settings(defaults, options),
+		]:
+			var first_language: String = actual.a.language
+			var second_language: String = actual.b.language
+			var unchanged: Dictionary = actual.d
+			var raw: Dictionary = actual.raw
+			assert_eq(first_language, "en")
+			assert_eq(second_language, "fr")
+			assert_eq(unchanged, english)
+			assert_eq(raw, common)
+			assert_true(is_same(actual.a, actual.c))
+			assert_false(is_same(actual.a, actual.d))
+			assert_true(is_same(actual.a.labels, actual.b.labels))
+			var copied: Array = actual.raw.labels
+			assert_true(is_same(copied, actual.a.labels))
+			assert_true(copied.is_same_typed(labels))
+			assert_true(copied.is_read_only())
+			assert_false(is_same(copied, labels))
+	assert_eq(
+		english,
+		{ "language": "en" }
+	)
+	assert_eq(
+		french,
+		{ "language": "fr" }
+	)
+	assert_false(common.has("language"))
+
+
+func test_parameter_composition_redirects_back_edges_to_the_correct_field() -> void:
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	var shared: Dictionary = { "power": 1 }
+	shared["self"] = shared
+	profile.build_options = { "a": shared, "b": shared }
+	var merged: Dictionary = profile.make_build_options(
+		{
+			"build_options": {
+				"a": { "power": 2 },
+			},
+		}
+	)
+	var first: Dictionary = merged.a
+	var second: Dictionary = merged.b
+	assert_eq(
+		GFVariantData.get_option_int(first, "power"),
+		2
+	)
+	assert_eq(
+		GFVariantData.get_option_int(second, "power"),
+		1
+	)
+	assert_true(is_same(first, first.self))
+	assert_true(is_same(second, second.self))
+	assert_false(is_same(first, second))
+	first.clear()
+	second.clear()
+	shared.clear()
+
+
+func test_parameter_graph_includes_packed_identity_for_every_supported_element_type() -> void:
+	const Fields = preload("res://addons/gf/tools/config_pipeline/gf_config_compiler_fields.gd")
+	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+	for value: Variant in [
+		PackedByteArray([1]),
+		PackedInt32Array([1]),
+		PackedInt64Array([1]),
+		PackedFloat32Array([1.0]),
+		PackedFloat64Array([1.0]),
+		PackedStringArray(["id"]),
+		PackedColorArray([Color.RED]),
+		PackedVector2Array([Vector2.ONE]),
+		PackedVector3Array([Vector3.ONE]),
+		PackedVector4Array([Vector4.ONE]),
+	]:
+		var shared: Dictionary = {
+			"left": value,
+			"right": [value],
+		}
+		var snapshot: Dictionary = Fields.options(shared)
+		var digest: String = helper._author_group(shared)
+		assert_false(digest.is_empty())
+		assert_true(
+			Fields.new().matches(
+				shared,
+				snapshot,
+				true
+			)
+		)
+		assert_eq(
+			helper._author_group(snapshot),
+			digest
+		)
+		snapshot.right = [Fields.new().copy(value)]
+		assert_false(Fields.new().matches(shared, snapshot))
+		assert_ne(
+			helper._author_group(snapshot),
+			digest
+		)
+
+
+func test_parameter_copy_limits_candidates_for_large_uniform_rule_sets() -> void:
+	const Fields = preload("res://addons/gf/tools/config_pipeline/gf_config_compiler_fields.gd")
+	for count: int in [
+		256,
+		512,
+		1024,
+		2048,
+	]:
+		var rows: Array[Dictionary] = []
+		for index: int in count:
+			rows.append({ "weight": 1, "id": index })
+		rows.append(rows[0].duplicate())
+		rows.append(rows[0])
+		var graph: Fields = Fields.new()
+		var copied: Array = graph.copy(rows)
+		assert_eq(copied, rows)
+		assert_false(
+			is_same(
+				copied[0],
+				copied[count]
+			)
+		)
+		assert_true(
+			is_same(
+				copied[0],
+				copied[count + 1]
+			)
+		)
+		# 各桶内不同节点的候选对数不依赖机器速度。相同内容仍需精确核验身份。
+		var candidates: int = 0
+		for entries: Array in graph._links.values():
+			candidates += entries.size() * (entries.size() - 1)
+		assert_lt(
+			candidates,
+			count * 2
+		)
+
+
+func test_parameter_graph_survives_synchronous_and_worker_delivery_and_manifest_recalculation() -> void:
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	const Profile = preload("fixtures/parameter_job_profile.gd")
+	var profile: Profile = Profile.new()
+	_setup_consumer_profile(profile, [])
+	profile.default_consumer_target = &""
+	var path: String = _track_path(profile.sources[0].source_path + ".tres")
+	profile.output_path = _track_path(profile.generated_root.path_join(path.get_file() + ".txt"))
+	profile.save_options = { "output_format": &"columns" }
+	var _manifest: String = _track_path(profile.output_path + ".manifest.json")
+	assert_eq(
+		ResourceSaver.save(profile, path),
+		OK
+	)
+	var args: PackedStringArray = [
+		"--profile",
+		path,
+		"--operation",
+		"export",
+		"--write-manifest",
+	]
+	var expected: String = ""
+	for background: bool in [
+		false,
+		true,
+		false,
+	]:
+		var result: Dictionary = {}
+		if background:
+			var job: Job = Job.new()
+			assert_true(job.start(args))
+			var deadline: int = Time.get_ticks_msec() + 60000
+			while result.is_empty() and Time.get_ticks_msec() < deadline:
+				await get_tree().process_frame
+				result = job.poll()
+		else:
+			result = GFConfigPipelineCommand.new().run(args)
+		assert_true(
+			GFVariantData.get_option_bool(result, "success"),
+			str(result.get("error"))
+		)
+		assert_eq(
+			FileAccess.get_file_as_string(profile.output_path).strip_edges(),
+			"id,name"
+		)
+		var digest: String = _options_from_manifest(profile.output_path)
+		if expected.is_empty():
+			expected = digest
+		assert_eq(digest, expected)
+
+	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+	var values: Array[int] = [1]
+	values.make_read_only()
+	var options: Dictionary = {
+		"build_options": { "left": values, "right": values },
+		"scan_filesystem": false,
+		"write_manifest": true,
+	}
+	var direct: Dictionary = profile.create_pipeline().export_profile(profile, options)
+	assert_true(GFVariantData.get_option_bool(direct, "success"))
+	var query: Dictionary = helper.make_manifest(
+		"",
+		profile,
+		options
+	)
+	assert_eq(
+		GFVariantData.get_option_string(query, "options_digest"),
+		_options_from_manifest(profile.output_path)
+	)
 
 
 func test_parameter_graph_records_script_types_on_both_sides_and_keeps_shared_read_only_values() -> void:

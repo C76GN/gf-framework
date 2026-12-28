@@ -1417,7 +1417,7 @@ func _plan_profile_export(
 		"success": true,
 		"grouped": false,
 		"digest": digest,
-		"options": options.duplicate(true),
+		"options": _FIELDS.options(options),
 		"plans": { "": plan },
 	}
 
@@ -1707,7 +1707,7 @@ func _generate_access_impl(
 			schemas.size(),
 			PackedStringArray([GFDiagnosticMessage.raw_text(ownership_error)])
 		)
-	var generation_options: Dictionary = _FIELDS.options(options)
+	var generation_options: Dictionary = options.duplicate(false)
 	generation_options["overwrite_existing"] = overwrite_existing
 	generation_options["output_path"] = output_path
 	generation_options["label"] = "GFConfigAccessGenerator"
@@ -3364,12 +3364,12 @@ func _make_artifact_metadata(options: Dictionary, output_format: StringName) -> 
 	return metadata
 
 
-## 在独立的参数图中将 dry_run 设为 true。
+## 预检已经拥有独立的执行快照，仅在外层设置运行标志。
 ## [br]
 ## @api private
 ## [br]
 func _make_dry_run_options(options: Dictionary) -> Dictionary:
-	var result: Dictionary = _FIELDS.options(options)
+	var result: Dictionary = options.duplicate(false)
 	result["dry_run"] = true
 	return result
 
@@ -3548,9 +3548,10 @@ func _export_one(
 		return blocked
 	var database: GFConfigDatabaseResource = _get_database_from_result(build_result)
 	build_result["input_capture"] = input_capture
-	var save_options: Dictionary = _FIELDS.options(_FIELDS.declared_options(plan, "save_options"))
+	# 整项计划已取得独立执行快照。运行设置只写外层，不重新分别复制嵌套参数。
+	var save_options: Dictionary = _FIELDS.declared_options(plan, "save_options").duplicate(false)
 	var access_output_path: String = plan.access_output_path
-	var access_options: Dictionary = _FIELDS.options(_FIELDS.declared_options(plan, "access_options"))
+	var access_options: Dictionary = _FIELDS.declared_options(plan, "access_options").duplicate(false)
 	var access_class: String = GFVariantData.get_option_string(plan, "access_class_name")
 	var provider: String = GFVariantData.get_option_string(plan, "access_provider_accessor")
 	var generator: GFConfigAccessGenerator = plan.generator
@@ -3648,7 +3649,7 @@ func _export_one(
 	var save_preflight_result: Dictionary = save_database(
 		preview_database,
 		output_path,
-		_make_dry_run_options(GFVariantData.get_option_dictionary(preflight, "save"))
+		_make_dry_run_options(_FIELDS.declared_options(preflight, "save"))
 	)
 	if publication_budget != null:
 		build_result["budget_report"] = publication_budget.get_report()
@@ -3677,7 +3678,7 @@ func _export_one(
 			access_output_path,
 			access_class,
 			provider,
-			_make_dry_run_options(GFVariantData.get_option_dictionary(preflight, "access")),
+			_make_dry_run_options(_FIELDS.declared_options(preflight, "access")),
 			generator
 		)
 		if not GFVariantData.get_option_bool(

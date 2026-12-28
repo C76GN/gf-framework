@@ -6,6 +6,11 @@ extends VBoxContainer
 
 # --- 常量 ---
 
+## 与导出计划共用参数合成规则。
+## [br]
+## @api private
+const _FIELDS = preload("res://addons/gf/tools/config_pipeline/gf_config_compiler_fields.gd")
+
 ## 页面草稿、文件保存和恢复报告的持有者；重建 UI 时保留同一会话。
 ## [br]
 ## @api private
@@ -1296,13 +1301,9 @@ func _start_preview() -> void:
 			"error"
 		)
 		return
-	var effective_parse: Dictionary = source.parse_options.duplicate(true)
-	var _merged: Dictionary = GFVariantData.merge_dictionary(
-		effective_parse,
-		GFVariantData.get_option_dictionary(
-			_session.get_profile().make_build_options(),
-			"parse_options"
-		)
+	var effective_parse: Dictionary = _FIELDS.parse_settings(
+		source.parse_options,
+		_session.get_profile().make_build_options()
 	)
 	# 只传 JSON 纯值。禁止共享 Resource/Callable 进入解析 worker。
 	if not _is_pure_value(effective_parse, 0):
@@ -1557,13 +1558,9 @@ func _run_saved() -> void:
 		_execute_saved()
 		return
 	var sources: Array[Dictionary] = []
-	var common_parse: Dictionary = GFVariantData.get_option_dictionary(
-		profile.make_build_options(),
-		"parse_options"
-	)
+	var settings: Dictionary = profile.make_build_options()
 	for source: GFConfigPipelineTableSource in profile.sources:
-		var effective_parse: Dictionary = source.parse_options.duplicate(true)
-		var _merged: Dictionary = GFVariantData.merge_dictionary(effective_parse, common_parse)
+		var effective_parse: Dictionary = _FIELDS.parse_settings(source.parse_options, settings)
 		if not _is_pure_value(effective_parse, 0):
 			_report.text = GFEditorText.text("config_pipeline.the_workbench_preflight_supports_plain_data_parser_options")
 			return

@@ -21,6 +21,14 @@ func read_source(source: GFConfigPipelineTableSource, options: Dictionary = {}) 
 	var result: Dictionary = super.read_source(source, options)
 	var translation: Resource = options.get("translation")
 	var languages: Array = GFVariantData.get_option_array(options, "languages")
+	if options.has("base_columns"):
+		var base: PackedStringArray = options.base_columns
+		var alternate: PackedStringArray = options.variant_columns
+		languages = [
+			{ "en": 1 },
+		] if is_same(base, alternate) else [
+			{ "fr": 2 },
+		]
 	if options.has("rows"):
 		var rows: Array = options.rows
 		languages = [

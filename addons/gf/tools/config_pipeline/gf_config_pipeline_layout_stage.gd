@@ -14,6 +14,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 与导出计划共用参数合成规则。
+## [br]
+## @api private
+const _FIELDS = preload("res://addons/gf/tools/config_pipeline/gf_config_compiler_fields.gd")
+
 ## Layout 阶段的稳定实现标识。
 ## [br]
 ## @api public
@@ -214,8 +219,7 @@ func decode_source(
 			GFVariantData.get_option_dictionary(read_result, "context")
 		)
 
-	var parse_options: Dictionary = source.parse_options.duplicate(true)
-	var _merge_result: Dictionary = GFVariantData.merge_dictionary(parse_options, overrides)
+	var parse_options: Dictionary = _FIELDS.parse_settings(source.parse_options, options)
 	if GFVariantData.get_option_bool(options, "strict") and not parse_options.has("strict_row_width"):
 		parse_options["strict_row_width"] = true
 	if parse_options.has("layout") and not parse_options["layout"] is Dictionary:
