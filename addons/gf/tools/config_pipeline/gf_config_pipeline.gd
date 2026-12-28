@@ -2316,12 +2316,50 @@ func _compile_table(
 	return compile_result
 
 
+## 交接实际入口，避免同文件的两个内部提交阶段被误判为同一实现。
+## [br]
+## @api private
+func _commit_entry() -> String:
+	var script: Script = _commit_stage.get_script()
+	return _loader.entry_name(script) if _loader != null else script.resource_path
+
+
+## 后台任务只在工作进程生成产物。宿主在同一加载边界中独立绑定真正接管文件事务的提交阶段。
+## [br]
+## @api private
+func _delivery_commit(profile: GFConfigPipelineProfile) -> Dictionary:
+	var resolver: _LOADER = _LOADER.new()
+	var owners: Array[Script] = _script_owners(profile)
+	var _source: Dictionary = _describe_stage(
+		_commit_stage.get_stage_descriptor(),
+		_commit_stage,
+		GFConfigPipelineCommitStage,
+		owners,
+		resolver
+	)
+	var stage: GFConfigPipelineCommitStage = resolver.instantiate(_commit_stage, GFConfigPipelineCommitStage) as GFConfigPipelineCommitStage
+	if stage == null:
+		return {}
+	var result: Dictionary = _describe_stage(
+		stage.get_stage_descriptor(),
+		stage,
+		GFConfigPipelineCommitStage,
+		owners,
+		resolver
+	)
+	if GFVariantData.get_option_bool(result, "unresolved_script_host") or GFVariantData.get_option_bool(result, "invalid_inputs"):
+		return {}
+	return {
+		"owner": stage,
+		"entry": result.implementation_entry,
+		"hosts": result.script_hosts,
+	}
+
+
 ## 仅将当前任务与流水线的实际脚本链用作可能的内部类宿主。
 ## [br]
 ## @api private
-func _collect_stage_descriptors(profile: GFConfigPipelineProfile, resolver: _LOADER = null) -> Array[Dictionary]:
-	if resolver == null:
-		resolver = _loader if _loader != null else _LOADER.new()
+func _script_owners(profile: GFConfigPipelineProfile) -> Array[Script]:
 	var owners: Array[Script] = []
 	for component: Object in [profile, self]:
 		var owner: Script = component.get_script() if component != null else null
@@ -2329,6 +2367,16 @@ func _collect_stage_descriptors(profile: GFConfigPipelineProfile, resolver: _LOA
 			if owner is GDScript and not owner.resource_path.is_empty():
 				owners.append(owner)
 			owner = owner.get_base_script()
+	return owners
+
+
+## 按阶段顺序记录编译来源、实现和声明。
+## [br]
+## @api private
+func _collect_stage_descriptors(profile: GFConfigPipelineProfile, resolver: _LOADER = null) -> Array[Dictionary]:
+	if resolver == null:
+		resolver = _loader if _loader != null else _LOADER.new()
+	var owners: Array[Script] = _script_owners(profile)
 	var descriptors: Array[Dictionary] = [
 		_describe_stage(
 			_reader_stage.get_stage_descriptor(),
@@ -3883,7 +3931,7 @@ func _export_one(
 				GFVariantData.get_option_string(effective_options, "target"),
 				commit_paths,
 				GFVariantData.get_option_string(input_capture, "digest"),
-				_commit_stage,
+				_commit_entry(),
 				manifest_helper._compiled_files
 			)
 			if not export_success:

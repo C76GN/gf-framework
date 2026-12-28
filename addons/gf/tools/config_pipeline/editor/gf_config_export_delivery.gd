@@ -48,6 +48,11 @@ var input_receipt: Dictionary = {}
 
 # --- 私有变量 ---
 
+## 与工作进程交接时核验实际入口和宿主编译版本。
+## [br]
+## @api private
+var _commit_binding: Dictionary = {}
+
 ## 各产物在最终路径上声明的写入约束。
 ## [br]
 ## @api private
@@ -132,7 +137,13 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 		return
 	var profile_script: Script = _profile.get_script()
 	if not Engine.is_editor_hint() or profile_script.is_tool():
-		owner = _profile.create_pipeline()._commit_stage
+		var pipeline: GFConfigPipeline = _profile.create_pipeline()
+		if pipeline == null:
+			return
+		_commit_binding = pipeline._delivery_commit(_profile)
+		owner = _commit_binding.get("owner")
+		if owner == null:
+			return
 	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
 	var captured: Dictionary = helper.capture_inputs(_profile, _options)
 	var admission: _ADMISSION = _ADMISSION.new()
@@ -343,6 +354,11 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 		var compiler_files: Dictionary = GFVariantData.get_option_dictionary(group, "compiler_files")
 		if not GFConfigPipelineArtifactManifest.new()._files_match(compiler_files, _options):
 			return _fail(terminal, "compiler_changed_during_export")
+		if not _resolve_owner(
+			GFVariantData.get_option_string(group, "commit_script"),
+			compiler_files
+		):
+			return _fail(terminal, "editor_commit_stage_unavailable")
 		var conflict_reason: String = admission.admit_compiler(compiler_files)
 		if not conflict_reason.is_empty():
 			return _fail(terminal, conflict_reason)
@@ -384,8 +400,6 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 	for value: Variant in groups:
 		var group: Dictionary = GFVariantData.as_dictionary(value)
 		var id: String = GFVariantData.get_option_string(group, "id")
-		if not _resolve_owner(GFVariantData.get_option_string(group, "commit_script")):
-			return _fail(terminal, "editor_commit_stage_unavailable")
 		var report: Dictionary = runner if _single else deliveries.get(id, {})
 		var receipt: Dictionary = _install(
 			report,
@@ -462,21 +476,25 @@ func _request_resource_scan() -> void:
 ## 仅允许实际声明的提交阶段接管宿主事务。
 ## [br]
 ## @api private
-func _resolve_owner(expected: String) -> bool:
+func _resolve_owner(expected: String, compiler_files: Dictionary) -> bool:
+	var builtin: Script = GFConfigPipelineCommitStage
 	if owner == null:
-		if expected == "res://addons/gf/tools/config_pipeline/gf_config_pipeline_commit_stage.gd":
-			owner = GFConfigPipelineCommitStage.new()
-		else:
+		if expected != builtin.resource_path:
 			return false
+		owner = GFConfigPipelineCommitStage.new()
 	var implementation: Script = owner.get_script()
-	return (
-		implementation.resource_path == expected
-		and (
-			not Engine.is_editor_hint()
-			or expected == "res://addons/gf/tools/config_pipeline/gf_config_pipeline_commit_stage.gd"
-			or implementation.is_tool()
-		)
-	)
+	if implementation == GFConfigPipelineCommitStage:
+		return expected == builtin.resource_path
+	if expected.is_empty() or expected != _commit_binding.get("entry"):
+		return false
+	if Engine.is_editor_hint() and not implementation.is_tool():
+		return false
+	var hosts: Dictionary = GFVariantData.get_option_dictionary(_commit_binding, "hosts")
+	for path: String in hosts:
+		var digests: Array = hosts[path]
+		if not digests.has(compiler_files.get(path)):
+			return false
+	return not hosts.is_empty()
 
 
 ## 在快照与终结之间复制并核实暂存产物，失败时恢复同一目标。

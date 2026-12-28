@@ -2,7 +2,7 @@
 extends GFConfigPipelineReaderStage
 
 # 不同编译会话有各自的脚本静态状态，通过独立观察者统计真实调用次数。
-const Observer = preload("project_reader_observer.gd")
+const Observer = preload("project_export_observer.gd")
 static var reads: int:
 	get:
 		return Observer.reads

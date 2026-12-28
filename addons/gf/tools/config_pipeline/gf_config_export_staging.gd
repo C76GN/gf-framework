@@ -117,7 +117,7 @@ func bind_resource_uid(destination: String) -> Error:
 ## [br]
 ## @param digest: 已验证的作者输入摘要。
 ## [br]
-## @param stage: 项目选择的提交阶段。
+## @param commit_entry: 工作进程核实的提交阶段入口，包含宿主文件和内部类路径。
 ## [br]
 ## @param compiler_files: 生成时核验的实现及依赖文件摘要。
 ## [br]
@@ -128,7 +128,7 @@ func record_target(
 	target: String,
 	paths: PackedStringArray,
 	digest: String,
-	stage: GFConfigPipelineCommitStage,
+	commit_entry: String,
 	compiler_files: Dictionary
 ) -> bool:
 	var files: Dictionary = {}
@@ -137,13 +137,12 @@ func record_target(
 		if hash_value.is_empty():
 			return false
 		files[path] = hash_value
-	var implementation: Script = stage.get_script()
 	groups.append(
 		{
 			"id": target,
 			"files": files,
 			"inputs": digest,
-			"commit_script": implementation.resource_path,
+			"commit_script": commit_entry,
 			"compiler_files": compiler_files,
 		}
 	)

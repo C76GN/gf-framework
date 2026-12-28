@@ -164,7 +164,7 @@ func get_stage_descriptor() -> Dictionary:
 
 跨文件继承时请声明定义该类的源码。例如，读取器继承 `extends "res://tools/handler.gd".Inner` 时，将 `res://tools/handler.gd` 加入 `required_implementation_dependencies`。阶段和生成器通过 `get_stage_descriptor()` 声明，流水线通过 `get_implementation_descriptor()` 声明。可以同时列出多个宿主和模板。
 
-GF 用 Godot 重新编译宿主并核对两份常量表中的实际类对象。转引其他文件的常量仍指向原对象，不能代替真实宿主。注释、多行字符串和排版不参与判定。编译指纹中的 `implementation_entry` 记录脚本路径及内部类成员路径。请继续用 `implementation_variant` 和 `configuration_key` 声明业务变体与配置。
+确认内部类时，GF 用 Godot 对同一份宿主文本做两次独立编译，将缓存入口与两份常量表中的类对象核对。转引其他文件的常量仍指向同一对象，不能代替真实宿主。请避免在脚本静态初始化中写文件或执行其他有副作用的操作。注释、多行字符串和排版不参与判定。编译指纹中的 `implementation_entry` 记录脚本路径及内部类成员路径。请继续用 `implementation_variant` 和 `configuration_key` 声明业务变体与配置。
 
 ### 自动导表如何执行项目扩展
 
@@ -180,7 +180,7 @@ GF 用 Godot 重新编译宿主并核对两份常量表中的实际类对象。�
 
 CLI 和工作台子进程在启动游戏 Autoload 之前移除本进程内的自动加载设置，项目文件保持原样。工作进程使用 Profile 声明的读取器、规则、写入器及生成器。自定义 writer 要写入传入的暂存路径；需要把最终路径编码进产物时，从 options 的 `logical_output_path` 读取。代码生成器的 `get_artifact_marker(output_path)` 和正文生成选项 `output_path` 都使用规范化后的最终交付路径。该标记用于追溯生成来源。
 
-工作进程生成暂存文件并记录目标和字节摘要。工作台宿主复核项目声明、作者输入、目标旧文件和暂存字节，然后逐目标提交。预览是对当次输入的独立检查，不写文件。预览后改表，下一次导出将重新检查当时的输入。需要绑定审核版本的项目可显式传入 `expected_input_digest` 或 `--expected-input-digest`。输入凭据覆盖 Godot Resource 默认值的原生存储属性。改变这些属性会使旧凭据失效，无法完整编码时不会签发凭据。规则缺少可复用的校验证据时仍会实际执行校验。单次作业从读取到交付期间仍会核对输入一致性。
+工作进程生成暂存文件并记录目标、字节摘要和提交阶段入口。宿主独立绑定提交阶段，在首次写入前逐目标核对宿主文件摘要和完整内部类路径。同一个文件中的两个提交类也不能互相替换。工作台宿主复核项目声明、作者输入、目标旧文件和暂存字节，然后逐目标提交。预览是对当次输入的独立检查，不写文件。预览后改表，下一次导出将重新检查当时的输入。需要绑定审核版本的项目可显式传入 `expected_input_digest` 或 `--expected-input-digest`。输入凭据覆盖 Godot Resource 默认值的原生存储属性。改变这些属性会使旧凭据失效，无法完整编码时不会签发凭据。规则缺少可复用的校验证据时仍会实际执行校验。单次作业从读取到交付期间仍会核对输入一致性。
 
 顶层 `dry_run`、Profile 的保存或访问器预检选项、启用清单的预检选项均会使相应目标仅执行预检。后台结果中的 `targets[id].dry_run` 对应各目标的实际模式，全部目标预检时顶层 `dry_run` 为真。
 

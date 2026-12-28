@@ -1665,6 +1665,46 @@ func write_custom_format(_db: GFConfigDatabaseResource, path: String, _format: S
 	)
 
 
+func test_compiler_entry_rejects_an_old_definition_replaced_by_a_same_name_alias() -> void:
+	const SOURCE: String = """extends RefCounted
+class Reader extends GFConfigPipelineReaderStage:
+	func get_stage_descriptor() -> Dictionary:
+		var descriptor: Dictionary = super.get_stage_descriptor()
+		descriptor["implementation_path"] = "%s"
+		return descriptor
+"""
+	var prefix: String = "user://gf-author/" + GFUuid.generate_v4()
+	var path: String = prefix + ".gd"
+	var _definition: String = _write_text(
+		path,
+		SOURCE % path
+	)
+	var other: String = _write_text(
+		prefix + "-other.gd",
+		SOURCE % path
+	)
+	var host: GDScript = ResourceLoader.load(path)
+	var entry: GDScript = host.get_script_constant_map()[&"Reader"]
+	var reader: GFConfigPipelineReaderStage = entry.new()
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(reader)
+	var profile: GFConfigPipelineProfile = _resource_option_profile(".json")
+	var initial: Dictionary = pipeline.export_profile(profile)
+	assert_true(GFVariantData.get_option_bool(initial, "success"))
+	var previous: String = FileAccess.get_sha256(profile.output_path)
+	var alias: String = 'extends RefCounted\nconst Reader = preload("%s").Reader\n' % other
+	var _updated: String = _write_text(path, alias)
+	host.source_code = alias
+	for preview: bool in [true, false]:
+		_assert_resource_option_rejected(
+			pipeline.export_profile(
+				profile,
+				{ "dry_run": preview }
+			),
+			profile.output_path,
+			previous
+		)
+
+
 func test_compiler_entry_uses_actual_inner_classes_even_with_alias_text_in_comments() -> void:
 	const SOURCE: String = """extends RefCounted
 # const Reader = preload("res://unrelated.gd")
@@ -2976,6 +3016,57 @@ func test_compiler_template_change_during_generation_rolls_back_before_next_cli_
 		FileAccess.get_file_as_string(target.access_output_path),
 		generated
 	)
+
+
+func test_host_binds_the_same_internal_commit_entry_and_source_as_the_worker() -> void:
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	const Host = preload("fixtures/compiler_host_profile.gd")
+	var profile: GFConfigPipelineProfile = Host.new()
+	_setup_consumer_profile(
+		profile,
+		["client"]
+	)
+	var output: String = profile.consumer_targets[0].output_path
+	var path: String = _track_path("user://" + output.get_file() + ".profile.tres")
+	assert_eq(
+		ResourceSaver.save(profile, path),
+		OK
+	)
+	var job: Job = Job.new()
+	assert_true(
+		job.start(
+			[
+				"--profile",
+				path,
+				"--operation",
+				"export",
+				"--targets",
+				"client",
+			]
+		)
+	)
+	var entry: String = Host.resource_path + "::Commit"
+	var files: Dictionary = { Host.resource_path: FileAccess.get_sha256(Host.resource_path), }
+	var base: Script = GFConfigPipelineCommitStage
+	files[base.resource_path] = FileAccess.get_sha256(base.resource_path)
+	assert_true(job._delivery._resolve_owner(entry, files))
+	assert_false(
+		job._delivery._resolve_owner(
+			Host.resource_path + "::Reader",
+			files
+		)
+	)
+	files[Host.resource_path] = "other-source"
+	assert_false(job._delivery._resolve_owner(entry, files))
+	var deadline: int = Time.get_ticks_msec() + 30000
+	while OS.is_process_running(job.pid) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	var result: Dictionary = job.poll()
+	assert_true(
+		GFVariantData.get_option_bool(result, "success"),
+		str(result.get("error"))
+	)
+	assert_true(FileAccess.file_exists(output))
 
 
 func test_host_rechecks_worker_compiler_files_before_installing_staged_outputs() -> void:

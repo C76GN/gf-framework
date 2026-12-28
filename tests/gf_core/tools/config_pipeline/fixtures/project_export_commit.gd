@@ -2,9 +2,24 @@
 extends GFConfigPipelineCommitStage
 
 
-static var obstruct_destination: String = ""
-static var fail_next_cleanup: bool = false
-static var last_completion_pid: int = 0
+const Observer = preload("project_export_observer.gd")
+static var obstruct_destination: String:
+	get:
+		return Observer.obstruct_destination
+	set(value):
+		Observer.obstruct_destination = value
+
+static var fail_next_cleanup: bool:
+	get:
+		return Observer.fail_next_cleanup
+	set(value):
+		Observer.fail_next_cleanup = value
+
+static var last_completion_pid: int:
+	get:
+		return Observer.last_completion_pid
+	set(value):
+		Observer.last_completion_pid = value
 var folder: String = ""
 
 

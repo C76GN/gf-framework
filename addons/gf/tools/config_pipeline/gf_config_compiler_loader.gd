@@ -13,7 +13,7 @@ const _EVIDENCE = preload("gf_config_declaration_evidence.gd")
 
 # --- 私有变量 ---
 
-## 同一任务内每个宿主只编译一次。
+## 同一任务内每个宿主只生成一份执行入口。
 ## [br]
 ## @api private
 var _compiled: Dictionary[Script, GDScript] = {}
@@ -68,7 +68,17 @@ func resolve_host(inner: Script, candidates: Array[Script]) -> Script:
 			)
 		):
 			var host: GDScript = owner
-			var _loaded: GDScript = _compile(host)
+			var loaded: GDScript = _compile(host)
+			if loaded != null:
+				# 缓存可能是旧声明，当前文本已改成同名转引。用同一份编译输入独立确认归属。
+				var witness: GDScript = _compile_text(host.resource_path, loaded.source_code)
+				if witness != null:
+					_index(
+						host,
+						host,
+						loaded,
+						witness
+					)
 		var resolved: Script = _hosts.get(inner)
 		if resolved == null:
 			continue
@@ -194,21 +204,24 @@ func _compile(source: GDScript) -> GDScript:
 		return null
 	if not _matches_disk(source):
 		return null
-	var loaded: GDScript = GDScript.new()
-	loaded.set_path_cache(source.resource_path)
-	loaded.source_code = source.source_code
-	if loaded.reload() != OK:
+	var loaded: GDScript = _compile_text(source.resource_path, source.source_code)
+	if loaded == null:
 		return null
 	_compiled[source] = loaded
 	_sources[loaded] = loaded.source_code
 	_sources[source] = loaded.source_code
 	_entries[source] = loaded
-	_index(
-		source,
-		source,
-		loaded
-	)
 	return loaded
+
+
+## 同一文本在不同编译单元中定义独立的内部类，共用的外部引用仍指向同一对象。
+## [br]
+## @api private
+func _compile_text(path: String, text: String) -> GDScript:
+	var script: GDScript = GDScript.new()
+	script.set_path_cache(path)
+	script.source_code = text
+	return script if script.reload() == OK else null
 
 
 ## 只沿匿名类走访，外部脚本必须单独提供来源。
@@ -242,17 +255,25 @@ func _contains(
 func _index(
 	owner: Script,
 	cached: Script,
-	loaded: Script
+	loaded: Script,
+	witness: Script
 ) -> void:
 	var original: Dictionary = cached.get_script_constant_map()
 	var compiled: Dictionary = loaded.get_script_constant_map()
+	var verified: Dictionary = witness.get_script_constant_map()
 	for key: StringName in original:
-		if not original[key] is Script or not compiled.get(key) is Script:
+		if (
+			not original[key] is Script
+			or not compiled.get(key) is Script
+			or not verified.get(key) is Script
+		):
 			continue
 		var before: Script = original[key]
 		var after: Script = compiled[key]
+		var confirmed: Script = verified[key]
 		if (
 			before == after
+			or after == confirmed
 			or _entries.has(before)
 			or not before.resource_path.is_empty()
 			or not after.resource_path.is_empty()
@@ -267,7 +288,8 @@ func _index(
 		_index(
 			owner,
 			before,
-			after
+			after,
+			confirmed
 		)
 
 
