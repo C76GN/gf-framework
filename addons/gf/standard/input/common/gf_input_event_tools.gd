@@ -480,6 +480,11 @@ class PointerStream extends RefCounted:
 		_offer = Route.DIRECT
 
 
+	## 只读查询和实际路由共用来源规则。查询不能取走按下配对候选。
+	static func accepts_pointer_source(event: InputEvent, emulated_only: bool) -> bool:
+		return (event.device == InputEvent.DEVICE_ID_EMULATION) == emulated_only
+
+
 	## 完整流按窗口与下一条指针事件中的原始按下分派。视口级入口还可以排除位置不符的残缺流。
 	## 不用局部坐标或等待时长推断身份，不在副本到达时命中、消费或执行回调。
 	func route(
@@ -500,11 +505,11 @@ class PointerStream extends RefCounted:
 		# 动作、按键或虚拟手柄可同步插入副本与原始按下之间。只有下一条指针事件能取走候选。
 		var offered: Route = _offer
 		reset()
-		var emulated: bool = event.device == InputEvent.DEVICE_ID_EMULATION
+		var accepts: bool = accepts_pointer_source(event, emulated_only)
 		if emulated_only:
-			return Route.DIRECT if emulated else Route.SKIP
+			return Route.DIRECT if accepts else Route.SKIP
 		var window: int = (event as InputEventFromWindow).window_id
-		if emulated:
+		if not accepts:
 			if _left_press(event):
 				_offer = Route.TOUCH_AS_MOUSE
 				_position = (event as InputEventMouseButton).position

@@ -4312,6 +4312,165 @@ func _dispatch_pointer(event: InputEvent) -> void:
 	await get_tree().process_frame
 
 
+func test_wheel_query_and_dispatch_agree_on_complete_and_emulated_only_streams() -> void:
+	for emulated_only: bool in [false, true]:
+		for device: int in [4, InputEvent.DEVICE_ID_EMULATION]:
+			for screen: bool in [false, true]:
+				var canvas: GFSpatialCanvas2D = _make_canvas(Vector2(200, 200))
+				var wheel: InputEventMouseButton = _mouse_button_for_device(
+					MOUSE_BUTTON_WHEEL_UP,
+					Vector2(110, 100),
+					true,
+					device
+				)
+				var allowed: bool = (device == InputEvent.DEVICE_ID_EMULATION) == emulated_only
+				var expected: int = GFSpatialCanvas2D.InputDisposition.CONSUMED if allowed else GFSpatialCanvas2D.InputDisposition.IGNORED
+				var decision: Dictionary = canvas.resolve_wheel_zoom_target(
+					wheel,
+					Vector2.ZERO,
+					1.0,
+					emulated_only
+				)
+				assert_eq(
+					GFVariantData.get_option_int(decision, "disposition"),
+					expected
+				)
+				assert_eq(
+					GFVariantData.get_option_dictionary(decision, "target").is_empty(),
+					not allowed
+				)
+				assert_eq(
+					canvas.get_zoom(),
+					1.0
+				)
+				var result: int = canvas.handle_screen_input_event(wheel, emulated_only) if screen else canvas.handle_input_event(wheel, emulated_only)
+				assert_eq(result, expected)
+				assert_almost_eq(
+					canvas.get_zoom(),
+					1.1 if allowed else 1.0,
+					0.0001
+				)
+
+
+func test_wheel_propagation_survives_capture_release_inside_view_changed() -> void:
+	for consume: bool in [true, false]:
+		for gui: bool in [false, true]:
+			var parent: GFSpatialCanvas2D = _make_canvas(Vector2(220, 220))
+			var canvas: GFSpatialCanvas2D = GFSpatialCanvas2D.new()
+			parent.add_child(canvas)
+			canvas.size = Vector2(200, 200)
+			var policy: GFSpatialCanvasInputPolicy = canvas.get_input_policy()
+			policy.consume_wheel_events = consume
+			assert_true(canvas.set_input_policy(policy))
+			await get_tree().process_frame
+			var _session: int = canvas.begin_placement(
+				&"tower",
+				Rect2(
+					0,
+					0,
+					10,
+					10
+				)
+			)
+			var point: Vector2 = Vector2(110, 100)
+			var press: InputEventMouseButton = _mouse_button_for_device(
+				MOUSE_BUTTON_LEFT,
+				point,
+				true,
+				4
+			)
+			press.button_mask = MOUSE_BUTTON_MASK_LEFT
+			if gui:
+				get_viewport().push_input(press, true)
+			else:
+				var _pressed: int = canvas.handle_input_event(press)
+			assert_true(
+				GFVariantData.get_option_bool(
+					canvas.get_debug_snapshot(),
+					"input_active"
+				)
+			)
+			policy.consume_wheel_events = not consume
+			assert_true(canvas.set_input_policy(policy))
+			var wheel: InputEventMouseButton = _mouse_button_for_device(
+				MOUSE_BUTTON_WHEEL_UP,
+				point,
+				true,
+				4
+			)
+			wheel.button_mask = MOUSE_BUTTON_MASK_LEFT
+			var decision: Dictionary = _resolve_wheel_from_current_view(canvas, wheel)
+			var expected: int = GFSpatialCanvas2D.InputDisposition.CONSUMED if consume else GFSpatialCanvas2D.InputDisposition.HANDLED
+			assert_eq(
+				GFVariantData.get_option_int(decision, "disposition"),
+				expected
+			)
+			var _connected: int = canvas.view_changed.connect(
+				func(_view: Dictionary) -> void:
+					var _cancelled: Dictionary = canvas.cancel_placement(),
+				CONNECT_ONE_SHOT
+			)
+			if gui:
+				get_viewport().push_input(wheel, true)
+				assert_almost_eq(
+					parent.get_zoom(),
+					1.0 if consume else 1.1,
+					0.0001
+				)
+				get_viewport().push_input(
+					_mouse_button_for_device(
+						MOUSE_BUTTON_LEFT,
+						point,
+						false,
+						4
+					),
+					true
+				)
+			else:
+				assert_eq(
+					canvas.handle_input_event(wheel),
+					expected
+				)
+			assert_false(canvas.has_active_placement())
+			assert_almost_eq(
+				canvas.get_zoom(),
+				1.1,
+				0.0001
+			)
+			assert_ne(
+				GFVariantData.get_option_int(
+					_resolve_wheel_from_current_view(canvas, wheel),
+					"disposition"
+				),
+				expected
+			)
+			parent.hide()
+
+
+func test_system_pan_keeps_consumption_decided_before_view_callback() -> void:
+	var canvas: GFSpatialCanvas2D = _make_canvas()
+	var policy: GFSpatialCanvasInputPolicy = canvas.get_input_policy()
+	policy.consume_handled_events = true
+	assert_true(canvas.set_input_policy(policy))
+	var _connected: int = canvas.view_changed.connect(
+		func(_view: Dictionary) -> void:
+			policy.consume_handled_events = false
+			var _updated: bool = canvas.set_input_policy(policy),
+		CONNECT_ONE_SHOT
+	)
+	var pan: InputEventPanGesture = InputEventPanGesture.new()
+	pan.position = Vector2(100, 100)
+	pan.delta = Vector2(10, 0)
+	assert_eq(
+		canvas.handle_input_event(pan),
+		GFSpatialCanvas2D.InputDisposition.CONSUMED
+	)
+	assert_eq(
+		canvas.handle_input_event(pan),
+		GFSpatialCanvas2D.InputDisposition.HANDLED
+	)
+
+
 func test_wheel_target_and_immediate_zoom_follow_the_physical_capture_owner() -> void:
 	var canvas: GFSpatialCanvas2D = _make_canvas(Vector2(200, 200))
 	var policy: GFSpatialCanvasInputPolicy = GFSpatialCanvasInputPolicy.new()

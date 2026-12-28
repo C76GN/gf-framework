@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "54fbd4ad0fff06d15c76cfb4ceb01bfdce79569b15e4f03af03701d5bff5a3b6",
+  "source_digest": "049c6c8528420ca439f6bde32b860c2de29dd20e56ff64d9c36681094cd406fc",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -87781,7 +87781,7 @@
         {
           "kind": "func",
           "name": "resolve_wheel_zoom_target",
-          "signature": "func resolve_wheel_zoom_target( event: InputEventMouseButton, source_world_center: Vector2, source_zoom: float ) -> Dictionary",
+          "signature": "func resolve_wheel_zoom_target( event: InputEventMouseButton, source_world_center: Vector2, source_zoom: float, emulated_only: bool = false ) -> Dictionary",
           "summary": "从显式起始视图计算滚轮缩放目标。使用当前画布尺寸、输入策略、缩放范围和世界边界。",
           "visibility": "public"
         },

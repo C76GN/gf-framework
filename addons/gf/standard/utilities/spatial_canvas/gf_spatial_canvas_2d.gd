@@ -864,19 +864,23 @@ func zoom_at(canvas_position: Vector2, factor: float) -> bool:
 ## [br]
 ## @param source_zoom: 起始视图的有限正缩放值。
 ## [br]
+## @param emulated_only: 与 [method handle_input_event] 使用相同的输入流。仅转发模拟事件时设为 true。
+## [br]
 ## @return 滚轮路由结果与可交给 [method set_view] 的目标。
 ## [br]
 ## @schema return: Dictionary，包含 disposition: InputDisposition 和 target: Dictionary。IGNORED 时 target 为空，否则 target 包含 world_center: Vector2 和 zoom: float。
 func resolve_wheel_zoom_target(
 	event: InputEventMouseButton,
 	source_world_center: Vector2,
-	source_zoom: float
+	source_zoom: float,
+	emulated_only: bool = false
 ) -> Dictionary:
 	var result: Dictionary = { "disposition": InputDisposition.IGNORED, "target": {} }
 	if (
 		not _input_enabled
 		or event == null
 		or event.is_canceled()
+		or not _INPUT_EVENT_TOOLS.PointerStream.accepts_pointer_source(event, emulated_only)
 		or _input_capture_conflicts_with_event(event)
 	):
 		return result
@@ -3247,11 +3251,24 @@ func _move_mouse_pointer(point: Vector2) -> InputDisposition:
 ## [br]
 ## @api private
 ## [br]
-func _handle_wheel_input(event: InputEventMouseButton) -> InputDisposition:
-	var factor: float = _wheel_zoom_multiplier(event)
-	if factor <= 0.0 or not zoom_at(event.position, factor):
+func _handle_wheel_input(event: InputEventMouseButton, emulated_only: bool) -> InputDisposition:
+	var decision: Dictionary = resolve_wheel_zoom_target(
+		event,
+		_world_center,
+		_zoom,
+		emulated_only
+	)
+	var disposition: InputDisposition = decision.disposition
+	if disposition == InputDisposition.IGNORED:
+		return disposition
+	# set_view 会同步发送 view_changed。回调可以释放捕获或切换策略，不能重新决定本次传播。
+	var target: Dictionary = decision.target
+	if not set_view(
+		GFVariantData.get_option_vector2(target, "world_center"),
+		GFVariantData.get_option_float(target, "zoom")
+	):
 		return InputDisposition.IGNORED
-	return _wheel_disposition()
+	return disposition
 
 
 ## 计算输入策略允许的滚轮倍率，拒绝路由或非法事件返回零。
@@ -3319,7 +3336,7 @@ func _dispatch_input(
 	var mouse_button: InputEventMouseButton = event as InputEventMouseButton
 	if mouse_button != null:
 		if _is_mouse_wheel_button(mouse_button.button_index):
-			return _handle_wheel_input(mouse_button)
+			return _handle_wheel_input(mouse_button, emulated_only)
 		return _handle_mouse_button_input(
 			mouse_button,
 			route == _INPUT_EVENT_TOOLS.PointerStream.Route.MOUSE_AS_TOUCH
@@ -3483,8 +3500,9 @@ func _handle_system_gesture_input(event: InputEvent) -> InputDisposition:
 			or magnify_gesture.factor <= 0.0
 		):
 			return InputDisposition.IGNORED
+	var disposition: InputDisposition = _general_disposition()
 	if _gesture_utility.handle_input_event(event):
-		return _general_disposition()
+		return disposition
 	return InputDisposition.IGNORED
 
 
