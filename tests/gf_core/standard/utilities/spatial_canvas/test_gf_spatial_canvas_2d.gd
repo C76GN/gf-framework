@@ -3466,6 +3466,7 @@ func test_complete_stream_never_captures_or_consumes_a_copy() -> void:
 
 
 class ScreenRoute extends Node:
+	var inject_after: int = 0
 	var target: GFSpatialCanvas2D
 	var manual: bool
 	var activity: GFPointerActivityUtility = GFPointerActivityUtility.new()
@@ -3477,6 +3478,19 @@ class ScreenRoute extends Node:
 			and not event is InputEventScreenDrag
 		):
 			return
+		if (
+			inject_after > 0
+			and (
+				event is InputEventScreenTouch
+				or event is InputEventScreenDrag
+			)
+		):
+			inject_after -= 1
+			if inject_after == 0:
+				var nested: InputEventAction = InputEventAction.new()
+				nested.action = &"ui_accept"
+				nested.pressed = true
+				get_viewport().push_input(nested, true)
 		var _accepted: bool = activity.handle_input_event(event)
 		if manual:
 			var _used: int = target.handle_screen_input_event(event)
@@ -3844,13 +3858,42 @@ func test_real_and_forwarded_presses_keep_the_original_viewport_coordinates() ->
 	Input.emulate_mouse_from_touch = old_mouse
 
 
+func test_gui_keeps_the_outer_pointer_during_nested_viewport_dispatch() -> void:
+	var original: bool = Input.is_emulating_mouse_from_touch()
+	for emulate: bool in [false, true]:
+		Input.emulate_mouse_from_touch = emulate
+		for step: int in [
+			1,
+			2,
+			3,
+			4,
+		]:
+			await _exercise_touch_route(
+				false,
+				"replay",
+				false,
+				true,
+				step
+			)
+		await _exercise_touch_route(
+			false,
+			"new_endpoint",
+			false,
+			true,
+			4
+		)
+	Input.emulate_mouse_from_touch = original
+
+
 func _exercise_touch_route(
 	manual: bool,
 	scenario: String,
 	mouse_only: bool,
-	transform_first: bool = false
+	transform_first: bool = false,
+	inject_after: int = 0
 ) -> void:
 	var route: ScreenRoute = ScreenRoute.new()
+	route.inject_after = inject_after
 	route.manual = manual
 	route.target = GFSpatialCanvas2D.new()
 	route.target.size = Vector2(200, 200)

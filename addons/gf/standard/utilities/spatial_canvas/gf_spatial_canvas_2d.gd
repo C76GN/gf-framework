@@ -3736,7 +3736,6 @@ func _wheel_button_matches_axis(button: MouseButton) -> bool:
 ## @api private
 func _set_gui_pointer_watch(enabled: bool) -> void:
 	if _pointer_watch != null:
-		_pointer_watch.original = null
 		_pointer_watch.set_process_input(_input_enabled)
 		_pointer_watch.set_process_unhandled_input(enabled)
 
@@ -4360,39 +4359,56 @@ func _on_focus_exited() -> void:
 
 # --- 内部类型 ---
 
+## 4.8 将原事件的元数据传递到 GUI 局部副本。只持有弱引用，避免事件自身形成引用环。
+## 每次实际分派独立记录哪些画布还没有收到此事件，嵌套 push_input 不会覆盖外层记录。
+## [br]
+## @api private
+class _GuiDispatch extends RefCounted:
+	var origin: WeakRef
+	var pending: Dictionary[int, bool] = {}
+
+
 ## GUI 的焦点可能被同编号触点或模拟鼠标释放。只补收归属本画布且未抵达 GUI 的事件。
 ## [br]
 ## @api private
 class _GuiPointerWatch extends Node:
+	const _DISPATCH: StringName = &"_gf_spatial_canvas_dispatch"
 	var canvas: GFSpatialCanvas2D
-	var original: InputEvent
 
 
 	func _input(event: InputEvent) -> void:
-		# 在 Control 做局部变换之前保留原事件，避免旋转或缩放后反算屏幕坐标。
-		original = event if (
-			event is InputEventScreenTouch
-			or event is InputEventScreenDrag
-			or event is InputEventMouse
-		) else null
+		if (
+			not event is InputEventScreenTouch
+			and not event is InputEventScreenDrag
+			and not event is InputEventMouse
+		):
+			return
+		var dispatch: _GuiDispatch = _dispatch_for(event)
+		if dispatch == null or dispatch.origin.get_ref() != event:
+			dispatch = _GuiDispatch.new()
+			dispatch.origin = weakref(event)
+			event.set_meta(_DISPATCH, dispatch)
+		dispatch.pending[get_instance_id()] = true
+
+
+	func _dispatch_for(event: InputEvent) -> _GuiDispatch:
+		if not event.has_meta(_DISPATCH):
+			return null
+		var metadata: Variant = event.get_meta(_DISPATCH)
+		return metadata if metadata is _GuiDispatch else null
 
 
 	func take_original(local: InputEvent) -> InputEvent:
-		var current: InputEvent = original
-		original = null
-		if (
-			current == null
-			or current.device != local.device
-			or current.get_class() != local.get_class()
-		):
+		var dispatch: _GuiDispatch = _dispatch_for(local)
+		if dispatch == null or not dispatch.pending.erase(get_instance_id()):
 			return null
-		return current
+		var original: Variant = dispatch.origin.get_ref()
+		return original if original is InputEvent else null
 
 
 	func _unhandled_input(event: InputEvent) -> void:
-		if original != event or not canvas._owns_pointer(event):
+		if take_original(event) != event or not canvas._owns_pointer(event):
 			return
-		original = null
 		var viewport: Viewport = get_viewport()
 		var disposition: InputDisposition = canvas.handle_screen_input_event(event)
 		if disposition == InputDisposition.CONSUMED and is_instance_valid(viewport):
