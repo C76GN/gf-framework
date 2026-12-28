@@ -20,6 +20,25 @@ class JoypadEventRecorder extends Node:
 			events.append(event.duplicate())
 
 
+class ActionBetweenPointers extends Node:
+	var after_copy: bool
+	var sent: bool
+
+	func _input(event: InputEvent) -> void:
+		if sent:
+			return
+		if after_copy:
+			if not event is InputEventScreenTouch or event.device != InputEvent.DEVICE_ID_EMULATION:
+				return
+		elif not event is InputEventMouseButton or event.device == InputEvent.DEVICE_ID_EMULATION:
+			return
+		sent = true
+		var action: InputEventAction = InputEventAction.new()
+		action.action = &"ui_accept"
+		action.pressed = true
+		get_viewport().push_input(action, true)
+
+
 func before_each() -> void:
 	_cleanup_actions()
 
@@ -367,6 +386,76 @@ func test_touch_button_and_joystick_consume_emulated_pair_over_mouse_canvas() ->
 		canvas.free()
 	Input.emulate_touch_from_mouse = old_touch
 	Input.emulate_mouse_from_touch = old_mouse
+
+
+func test_unrelated_action_between_emulation_and_press_preserves_front_button() -> void:
+	var old_mouse: bool = Input.is_emulating_mouse_from_touch()
+	var old_touch: bool = Input.is_emulating_touch_from_mouse()
+	var accumulated: bool = Input.use_accumulated_input
+	Input.emulate_touch_from_mouse = true
+	for buffered: bool in [false, true]:
+		Input.use_accumulated_input = buffered
+		for both: bool in [false, true]:
+			Input.emulate_mouse_from_touch = both
+			for after_copy: bool in [false, true]:
+				await _exercise_action_between_pointers(after_copy)
+	Input.use_accumulated_input = accumulated
+	Input.emulate_mouse_from_touch = old_mouse
+	Input.emulate_touch_from_mouse = old_touch
+
+
+func _exercise_action_between_pointers(after_copy: bool) -> void:
+	var canvas: GFSpatialCanvas2D = GFSpatialCanvas2D.new()
+	canvas.size = Vector2(300, 300)
+	add_child(canvas)
+	assert_gt(
+		canvas.begin_placement(
+			&"tower",
+			Rect2(
+				0,
+				0,
+				2,
+				2
+			)
+		),
+		0
+	)
+	var events: Array[String] = []
+	var _commit: int = canvas.placement_committed.connect(
+		func(_report: Dictionary) -> void:
+			events.append("commit")
+	)
+	var _history: int = canvas.history_operation_requested.connect(
+		func(_operation: Dictionary) -> void:
+			events.append("history")
+	)
+	var listener: ActionBetweenPointers = ActionBetweenPointers.new()
+	listener.after_copy = after_copy
+	var front: GFTouchButton = GFTouchButton.new()
+	front.position = Vector2(100, 100)
+	var _press: int = front.button_pressed.connect(
+		func() -> void:
+			events.append("button")
+	)
+	if after_copy:
+		add_child(listener)
+	add_child(front)
+	if not after_copy:
+		add_child(listener)
+	await get_tree().process_frame
+	for down: bool in [true, false]:
+		var event: InputEventMouseButton = _make_mouse_button_event(down, front.position)
+		event.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+		await _dispatch_pointer(event)
+	assert_true(listener.sent)
+	assert_eq(
+		events,
+		["button"]
+	)
+	assert_false(front.is_pressed())
+	listener.free()
+	front.free()
+	canvas.free()
 
 
 func test_nested_input_does_not_reopen_a_consumed_pointer_press() -> void:

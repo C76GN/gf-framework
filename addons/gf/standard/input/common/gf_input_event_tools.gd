@@ -480,7 +480,7 @@ class PointerStream extends RefCounted:
 		_offer = Route.DIRECT
 
 
-	## 完整流按窗口与相邻的原始按下分派。视口级入口还可以排除位置不符的残缺流。
+	## 完整流按窗口与下一条指针事件中的原始按下分派。视口级入口还可以排除位置不符的残缺流。
 	## 不用局部坐标或等待时长推断身份，不在副本到达时命中、消费或执行回调。
 	func route(
 		event: InputEvent,
@@ -491,14 +491,15 @@ class PointerStream extends RefCounted:
 	) -> Route:
 		if event == null:
 			return Route.SKIP
-		var offered: Route = _offer
-		reset()
 		if (
 			not event is InputEventMouse
 			and not event is InputEventScreenTouch
 			and not event is InputEventScreenDrag
 		):
 			return Route.SKIP if emulated_only else Route.DIRECT
+		# 动作、按键或虚拟手柄可同步插入副本与原始按下之间。只有下一条指针事件能取走候选。
+		var offered: Route = _offer
+		reset()
 		var emulated: bool = event.device == InputEvent.DEVICE_ID_EMULATION
 		if emulated_only:
 			return Route.DIRECT if emulated else Route.SKIP
