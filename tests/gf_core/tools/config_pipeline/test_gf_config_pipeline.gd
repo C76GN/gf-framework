@@ -16,6 +16,7 @@ const _TEST_GF_CONFIG_PIPELINE_UNIT: Array[StringName] = [
 	&"UntrackedAccess",
 ]
 
+const _HOST_PATH: String = "res://tests/gf_core/tools/config_pipeline/test_gf_config_pipeline.gd"
 const GF_TRANSIENT_GDSCRIPT_TEST_SUPPORT = preload("res://tests/gf_core/support/gf_transient_gdscript_test_support.gd")
 const GF_BOUNDED_ZIP_SUPPORT_SCRIPT = preload("res://addons/gf/extensions/archive/runtime/gf_bounded_zip_support.gd")
 const GF_CONFIG_PIPELINE_COMMAND_SCRIPT = preload("res://addons/gf/tools/config_pipeline/gf_config_pipeline_command.gd")
@@ -12225,6 +12226,7 @@ class _CountWriter extends GFConfigPipelineTargetStage:
 
 	func get_stage_descriptor() -> Dictionary:
 		var descriptor: Dictionary = super.get_stage_descriptor()
+		descriptor["implementation_path"] = _HOST_PATH
 		descriptor["implementation_variant"] = "test_count"
 		descriptor["configuration_key"] = ""
 		return descriptor
@@ -12324,6 +12326,12 @@ class _BudgetCountingValidationStage extends GFConfigPipelineValidationStage:
 
 
 class _ArrayCellLayoutStage extends GFConfigPipelineLayoutStage:
+	func get_stage_descriptor() -> Dictionary:
+		var descriptor: Dictionary = super.get_stage_descriptor()
+		descriptor["implementation_path"] = _HOST_PATH
+		return descriptor
+
+
 	func decode_source(
 		source: GFConfigPipelineTableSource,
 		read_result: Dictionary,
@@ -12352,7 +12360,12 @@ class _ArrayCellLayoutStage extends GFConfigPipelineLayoutStage:
 		return result
 
 
-class _ObstructManifestPipeline extends GFConfigPipeline:
+class _HostPipeline extends GFConfigPipeline:
+	func get_implementation_descriptor() -> Dictionary:
+		return { "implementation_path": _HOST_PATH }
+
+
+class _ObstructManifestPipeline extends _HostPipeline:
 	var parent_file: String = ""
 	var database_file: String = ""
 	var saw_both_outputs: bool = false
@@ -12379,7 +12392,7 @@ class _ObstructManifestPipeline extends GFConfigPipeline:
 		return result
 
 
-class _FailingAccessCommitPipeline extends GFConfigPipeline:
+class _FailingAccessCommitPipeline extends _HostPipeline:
 	var actual_scan_filesystem: bool = true
 
 	func generate_access(
@@ -12411,7 +12424,7 @@ class _FailingAccessCommitPipeline extends GFConfigPipeline:
 		}
 
 
-class _ScanCountingPipeline extends GFConfigPipeline:
+class _ScanCountingPipeline extends _HostPipeline:
 	var scan_call_count: int = 0
 
 	func _scan_filesystem_if_needed(scan_filesystem: bool) -> void:
@@ -12419,7 +12432,14 @@ class _ScanCountingPipeline extends GFConfigPipeline:
 			scan_call_count += 1
 
 
-class _RecoveryReportingCommitStage extends GFConfigPipelineCommitStage:
+class _HostCommitStage extends GFConfigPipelineCommitStage:
+	func get_stage_descriptor() -> Dictionary:
+		var descriptor: Dictionary = super.get_stage_descriptor()
+		descriptor["implementation_path"] = _HOST_PATH
+		return descriptor
+
+
+class _RecoveryReportingCommitStage extends _HostCommitStage:
 	var cleanup_failed: bool = false
 
 
@@ -12448,7 +12468,7 @@ class _RecoveryReportingCommitStage extends GFConfigPipelineCommitStage:
 		}
 
 
-class _BeginRecoveryReportingCommitStage extends GFConfigPipelineCommitStage:
+class _BeginRecoveryReportingCommitStage extends _HostCommitStage:
 	func begin(_paths: PackedStringArray, _options: Dictionary = {}) -> Dictionary:
 		var recovery_transaction: Dictionary = {
 			"ok": true,
@@ -13753,7 +13773,7 @@ class UntrackedAccess extends GFConfigAccessGenerator:
 
 	func get_stage_descriptor() -> Dictionary:
 		return {
-			"implementation_path": "res://tests/gf_core/tools/config_pipeline/test_gf_config_pipeline.gd",
+			"implementation_path": _HOST_PATH,
 			"required_implementation_dependencies": [template_path],
 		}
 
@@ -13783,7 +13803,7 @@ class UntrackedAccess extends GFConfigAccessGenerator:
 
 	func evidence(variant_id: String) -> Dictionary:
 		return {
-			"implementation_path": "res://tests/gf_core/tools/config_pipeline/test_gf_config_pipeline.gd",
+			"implementation_path": _HOST_PATH,
 			"implementation_version": 1,
 			"implementation_variant": variant_id,
 			"configuration_key": setting,
@@ -14007,3 +14027,199 @@ func _check_generator_host(mode: StringName, overlap: bool = false) -> void:
 			FileAccess.get_file_as_string(profile.access_output_path),
 			"# old accessor"
 		)
+
+
+func test_compiler_host_confirms_the_profiles_own_classes_and_rejects_unrelated_instances() -> void:
+	const OWNER = preload("fixtures/compiler_host_profile.gd")
+	var profile: GFConfigPipelineProfile = _stage_host_task(OWNER.new())
+	var pipeline: GFConfigPipeline = profile.create_pipeline()
+	var descriptors: Array[Dictionary] = pipeline._collect_stage_descriptors(profile)
+	descriptors.append(
+		GFVariantData.get_option_dictionary(
+			descriptors[3],
+			"pipeline"
+		)
+	)
+	descriptors.append(
+		GFVariantData.get_option_dictionary(
+			descriptors[3],
+			"access_generator"
+		)
+	)
+	for stage: Dictionary in descriptors:
+		assert_false(GFVariantData.get_option_bool(stage, "source_declared"))
+		assert_false(GFVariantData.get_option_bool(stage, "unresolved_script_host"))
+		assert_has(
+			GFVariantData.get_option_packed_string_array(stage, "required_implementation_dependencies"),
+			OWNER.resource_path
+		)
+	var saved: Dictionary = pipeline.export_profile(profile)
+	assert_true(
+		GFVariantData.get_option_bool(saved, "success"),
+		str(saved.get("error"))
+	)
+	var unrelated: GFConfigPipelineProfile = _stage_host_task(GFConfigPipelineProfile.new())
+	var stages: Array[GFConfigPipeline] = [
+		OWNER.ProjectPipeline.new(),
+		GFConfigPipeline.new().configure_stages(OWNER.Reader.new()),
+		GFConfigPipeline.new().configure_stages(
+			null,
+			OWNER.Layout.new()
+		),
+		GFConfigPipeline.new().configure_stages(
+			null,
+			null,
+			OWNER.Validation.new()
+		),
+		GFConfigPipeline.new().configure_stages(
+			null,
+			null,
+			null,
+			OWNER.Target.new()
+		),
+		GFConfigPipeline.new().configure_stages(
+			null,
+			null,
+			null,
+			null,
+			OWNER.Commit.new()
+		),
+		GFConfigPipeline.new().configure_stages(
+			null,
+			null,
+			null,
+			null,
+			null,
+			OWNER.Generator.new()
+		),
+	]
+	for stage: GFConfigPipeline in stages:
+		var rejected: Dictionary = stage.export_profile(
+			unrelated,
+			{ "dry_run": true }
+		)
+		assert_false(GFVariantData.get_option_bool(rejected, "success"))
+		assert_string_contains(
+			GFVariantData.get_option_string(rejected, "error"),
+			"required_implementation_dependencies"
+		)
+	unrelated.access_output_path = ""
+	var no_accessor: Dictionary = stages[-1].export_profile(unrelated)
+	assert_true(
+		GFVariantData.get_option_bool(no_accessor, "success"),
+		str(no_accessor.get("error"))
+	)
+
+
+func test_compiler_host_rejects_an_imported_alias_even_with_a_sample_class_in_a_string() -> void:
+	const OWNER = preload("fixtures/compiler_host_profile.gd")
+	var path: String = _write_text(
+		"user://gf-author/alias-" + GFUuid.generate_v4() + ".gd",
+		'extends GFConfigPipelineProfile\nconst Reader = preload("%s").Reader\nconst HELP = "\nclass Reader extends GFConfigPipelineReaderStage:\n    pass\n"\n' % OWNER.resource_path
+	)
+	var script: GDScript = ResourceLoader.load(path)
+	var instance: GFConfigPipelineProfile = script.new()
+	var profile: GFConfigPipelineProfile = _stage_host_task(instance)
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(OWNER.Reader.new())
+	for preview: bool in [true, false]:
+		var rejected: Dictionary = pipeline.export_profile(
+			profile,
+			{ "dry_run": preview }
+		)
+		assert_false(GFVariantData.get_option_bool(rejected, "success"))
+		assert_string_contains(
+			GFVariantData.get_option_string(rejected, "error"),
+			"required_implementation_dependencies"
+		)
+	assert_false(FileAccess.file_exists(profile.output_path))
+
+
+func test_compiler_host_rejects_unloaded_edits_and_pins_explicit_reader_dependencies() -> void:
+	const DRIFT = preload("fixtures/compiler_generator_drift.gd")
+	const HOST: String = "extends RefCounted\nclass Reader extends GFConfigPipelineReaderStage:\n\tpass\n"
+	const CHILD: String = """extends "%s".Reader
+func get_stage_descriptor() -> Dictionary:
+	var result: Dictionary = super.get_stage_descriptor()
+	result["required_implementation_dependencies"] = %s
+	return result
+"""
+	for mode: String in [
+		"missing",
+		"overlap",
+		"stale",
+		"changed",
+	]:
+		var profile: GFConfigPipelineProfile = _stage_host_task(GFConfigPipelineProfile.new())
+		var stem: String = "user://gf-author/" + GFUuid.generate_v4()
+		var host: String = _write_text(
+			profile.access_output_path if mode == "overlap" else stem + "-host.gd",
+			HOST
+		)
+		var child: String = _write_text(
+			stem + "-reader.gd",
+			CHILD
+			% [
+				host,
+				JSON.stringify([] if mode == "missing" else [host]),
+			]
+		)
+		var reader: GDScript = ResourceLoader.load(child)
+		var stage: GFConfigPipelineReaderStage = reader.new()
+		var commit: DRIFT = DRIFT.new()
+		commit.host_path = host
+		var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
+			stage,
+			null,
+			null,
+			null,
+			commit
+		)
+		if mode == "stale":
+			var _updated: String = _write_text(
+				host,
+				HOST + "# changed on disk\n"
+			)
+		if mode != "overlap":
+			profile.access_output_path = ""
+		var before: String = FileAccess.get_sha256(host)
+		var preview: Dictionary = pipeline.export_profile(
+			profile,
+			{ "dry_run": true }
+		)
+		assert_eq(
+			GFVariantData.get_option_bool(preview, "success"),
+			mode == "changed",
+			mode
+		)
+		var result: Dictionary = pipeline.export_profile(profile)
+		assert_false(
+			GFVariantData.get_option_bool(result, "success"),
+			mode
+		)
+		assert_eq(
+			FileAccess.get_sha256(host) == before,
+			mode != "changed",
+			mode
+		)
+		if mode == "changed":
+			assert_string_contains(
+				GFVariantData.get_option_string(result, "error"),
+				"compiler_changed_during_export"
+			)
+		assert_false(
+			FileAccess.file_exists(profile.output_path),
+			mode
+		)
+
+
+func _stage_host_task(profile: GFConfigPipelineProfile) -> GFConfigPipelineProfile:
+	profile.input_roots = ["user://gf-author"]
+	profile.generated_root = "user://gf-output"
+	var stem: String = profile.generated_root.path_join(GFUuid.generate_v4())
+	profile.output_path = _track_path(stem + ".json")
+	profile.access_output_path = _track_path(stem + ".gd")
+	profile.access_class_name = "TestCompilerHost"
+	var source: GFConfigPipelineTableSource = _make_work_budget_source("items", "id,name,power\n7,Sword,3\n")
+	source.schema = _make_item_schema()
+	profile.sources = [source]
+	return profile

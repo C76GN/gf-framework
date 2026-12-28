@@ -307,6 +307,11 @@ var _compiled_fingerprint: Dictionary = {}
 ## @api private
 var _compiled_files: Dictionary = {}
 
+## 选项内的资源图在本轮编译开始时的存储内容。执行副本不持有分组或文件授权。
+## [br]
+## @api private
+var _settings_digest: String = ""
+
 ## 固定编译证据已消耗的扫描预算，随同清单其他字段计量。
 ## [br]
 ## @api private
@@ -370,12 +375,8 @@ func make_manifest(
 		options,
 		budget_state
 	)
-	var output_entries: Array[Dictionary] = _make_output_entries(
-		profile,
-		options,
-		budget_state
-	)
 	var tracked_options: Dictionary = _make_tracked_options(profile, options) if _plan.is_empty() else GFVariantData.get_option_dictionary(_plan, "tracked_options")
+	var output_entries: Array[Dictionary] = _make_output_entries(tracked_options, budget_state)
 	var manifest: Dictionary = {
 		"format": FORMAT,
 		"format_version": FORMAT_VERSION,
@@ -389,7 +390,7 @@ func make_manifest(
 		),
 		"input_digest": _semantic_digest(source_entries, budget_state),
 		"output_digest": _semantic_digest(output_entries, budget_state),
-		"options_digest": _semantic_digest(tracked_options, budget_state),
+		"options_digest": _options_digest(tracked_options, budget_state),
 		"compiler_digest": _manifest_fields_digest(compiler_fingerprint, budget_state),
 		"compiler_fingerprint": compiler_fingerprint,
 		"profile_entries": profile_entries,
@@ -941,6 +942,107 @@ func make_source_receipt_validation_report(
 
 # --- 私有/辅助方法 ---
 
+## 仅使用本次构建的有效值建立分组。资源以存储字段、共享关系和来源区分，普通选项沿用原值比较。
+## [br]
+## @api private
+func _author_group(settings: Dictionary) -> Dictionary:
+	var evidence: _DECLARATION_EVIDENCE = _settings_evidence(settings)
+	if not evidence.needs_graph():
+		return { "settings": settings }
+	return {
+		"digest": evidence.hash_profile(
+			[],
+			_digest_limits()
+		),
+	}
+
+
+## 通过临时存储字段将普通选项纳入和 Profile 相同的有界资源遍历，不改变调用方对象。
+## [br]
+## @api private
+func _settings_evidence(settings: Dictionary) -> _DECLARATION_EVIDENCE:
+	var holder: Resource = Resource.new()
+	holder.set_meta(&"settings", settings)
+	return _DECLARATION_EVIDENCE.new(holder)
+
+
+## 其他目标的项目回调可能已经更新依赖。执行前先核对已固定的选项，避免以陈旧输入启动下一轮。
+## [br]
+## @api private
+func _settings_match(options: Dictionary) -> bool:
+	if _settings_digest.is_empty():
+		return true
+	var budget: Dictionary = _make_digest_budget_state(options)
+	var current: String = _capture_settings(
+		budget,
+		{},
+		false
+	)
+	return current == _settings_digest and GFVariantData.get_option_bool(budget, "success")
+
+
+## 固定外部设置的输入文件和实际存储值。首次额外独立加载，对照内存和磁盘；交付时复核两侧的原始凭据。
+## [br]
+## @api private
+func _capture_settings(
+	budget: Dictionary,
+	files: Dictionary,
+	initial: bool
+) -> String:
+	if not initial and _settings_digest.is_empty():
+		return ""
+	if not GFVariantData.get_option_bool(budget, "success"):
+		return ""
+	var evidence: _DECLARATION_EVIDENCE = _settings_evidence(GFVariantData.get_option_dictionary(_plan, "tracked_options"))
+	if not evidence.needs_graph():
+		return ""
+	var entries: Array[Dictionary] = _make_profile_resource_entries(
+		"",
+		budget,
+		evidence
+	)
+	for entry: Dictionary in entries:
+		files[entry.path] = entry.sha256
+	var digest: String = _profile_digest(
+		evidence,
+		entries,
+		budget
+	)
+	if digest.is_empty() or not initial:
+		return digest
+	for resource: Resource in evidence.get_external_resources():
+		var path: String = resource.resource_path
+		var disk: Resource = ResourceLoader.load(
+			path,
+			"",
+			ResourceLoader.CACHE_MODE_IGNORE_DEEP
+		)
+		var expected: String = _DECLARATION_EVIDENCE.new(resource).hash_profile(
+			[],
+			_digest_limits()
+		)
+		if (
+			disk == null
+			or is_same(disk, resource)
+			or expected.is_empty()
+			or _DECLARATION_EVIDENCE.new(disk).hash_profile(
+				[],
+				_digest_limits()
+			) != expected
+		):
+			_set_digest_budget_failure(
+				budget,
+				"external_setting_mismatch",
+				GFDiagnosticMessage.create(
+					"config_pipeline.a_semantic_dependency_of_the_profile_is_unavailable",
+					"Profile 语义依赖不可用：%s。",
+					[path]
+				)
+			)
+			return ""
+	return digest
+
+
 ## 在读取首张作者表之前固定当前实例实际使用的编译输入。
 ## [br]
 ## @api private
@@ -949,7 +1051,7 @@ func _pin_compiler(
 	profile: GFConfigPipelineProfile,
 	options: Dictionary
 ) -> Dictionary:
-	configure_compiler_stages(pipeline.get_stage_descriptors())
+	configure_compiler_stages(pipeline._collect_stage_descriptors(profile))
 	_compiled_budget = _make_digest_budget_state(options)
 	_compiled_files = {}
 	_compiled_fingerprint = _make_compiler_fingerprint(
@@ -957,6 +1059,11 @@ func _pin_compiler(
 		options,
 		_compiled_budget,
 		_compiled_files
+	)
+	_settings_digest = _capture_settings(
+		_compiled_budget,
+		_compiled_files,
+		true
 	)
 	return _make_digest_scan_report(_compiled_budget)
 
@@ -969,7 +1076,7 @@ func _compiler_matches(
 	profile: GFConfigPipelineProfile,
 	options: Dictionary
 ) -> bool:
-	configure_compiler_stages(pipeline.get_stage_descriptors())
+	configure_compiler_stages(pipeline._collect_stage_descriptors(profile))
 	var budget: Dictionary = _make_digest_budget_state(options)
 	var files: Dictionary = {}
 	var current: Dictionary = _make_compiler_fingerprint(
@@ -978,9 +1085,18 @@ func _compiler_matches(
 		budget,
 		files
 	)
+	var settings: String = _capture_settings(
+		budget,
+		files,
+		false
+	)
 	if not GFVariantData.get_option_bool(budget, "success"):
 		return false
-	return files == _compiled_files and current == _compiled_fingerprint
+	return (
+		settings == _settings_digest
+		and files == _compiled_files
+		and current == _compiled_fingerprint
+	)
 
 
 ## 宿主按同一份读取预算复核暂存产物依赖的实际文件。
@@ -1164,8 +1280,17 @@ func _configured_implementation(definition: Dictionary, identity: Dictionary) ->
 	required.append_array(GFVariantData.get_option_packed_string_array(identity, "required_implementation_dependencies"))
 	stage["implementation_dependencies"] = dependencies
 	stage["required_implementation_dependencies"] = required
-	stage["invalid_inputs"] = GFVariantData.get_option_bool(identity, "invalid_inputs")
+	_copy_script_evidence(stage, identity)
 	return stage
+
+
+## 保留已启用组件的来源状态和宿主凭据，与可复用的身份声明分开处理。
+## [br]
+## @api private
+func _copy_script_evidence(stage: Dictionary, identity: Dictionary) -> void:
+	stage["invalid_inputs"] = GFVariantData.get_option_bool(identity, "invalid_inputs")
+	stage["unresolved_script_host"] = GFVariantData.get_option_bool(identity, "unresolved_script_host")
+	stage["script_hosts"] = GFVariantData.get_option_dictionary(identity, "script_hosts")
 
 
 ## 汇集契约、框架和 Godot 版本及阶段文件摘要；自定义阶段数量须匹配流水线，生成访问器时另纳入访问器阶段，失败仍返回可诊断的部分指纹。
@@ -1182,7 +1307,7 @@ func _make_compiler_fingerprint(
 	var use_builtin_stages: bool = stage_descriptors.is_empty()
 	if use_builtin_stages:
 		var pipeline: GFConfigPipeline = profile.create_pipeline() if profile != null else GFConfigPipeline.new()
-		stage_descriptors = pipeline.get_stage_descriptors()
+		stage_descriptors = pipeline._collect_stage_descriptors(profile)
 	var valid_stage_descriptors: bool = true
 	if stage_descriptors.size() != _PIPELINE_STAGE_IDS.size():
 		_set_digest_budget_failure(
@@ -1208,7 +1333,7 @@ func _make_compiler_fingerprint(
 				"implementation_dependencies": GFVariantData.get_option_packed_string_array(descriptor, "implementation_dependencies"),
 			}
 			stage["source_declared"] = GFVariantData.get_option_bool(descriptor, "source_declared")
-			stage["invalid_inputs"] = GFVariantData.get_option_bool(descriptor, "invalid_inputs")
+			_copy_script_evidence(stage, descriptor)
 			stage["required_implementation_dependencies"] = GFVariantData.get_option_packed_string_array(descriptor, "required_implementation_dependencies")
 			for field: String in ["implementation_variant", "configuration_key"]:
 				if descriptor.get(field) is String:
@@ -1227,12 +1352,6 @@ func _make_compiler_fingerprint(
 		for definition: Dictionary in _ACCESS_COMPILER_STAGE_DEFINITIONS:
 			if definition.id == "config_access_generator" and valid_stage_descriptors:
 				var generator: Dictionary = GFVariantData.get_option_dictionary(target, "access_generator")
-				if GFVariantData.get_option_bool(generator, "unresolved_script_host"):
-					_set_digest_budget_failure(
-						budget_state,
-						"compiler_generator_host_unresolved",
-						GFDiagnosticMessage.create("config_pipeline.compiler_generator_host_unresolved", "无法核实访问器生成器的内部类来源。请在 implementation_path 中声明生成器宿主，并在 required_implementation_dependencies 中列出内部父类的宿主脚本。")
-					)
 				stage_definitions.append(_configured_implementation(definition, generator))
 			else:
 				stage_definitions.append(definition)
@@ -1244,6 +1363,17 @@ func _make_compiler_fingerprint(
 			"success",
 			true
 		) or not _reserve_digest_entry(budget_state):
+			break
+		if GFVariantData.get_option_bool(definition, "unresolved_script_host"):
+			_set_digest_budget_failure(
+				budget_state,
+				"compiler_script_host_unresolved",
+				GFDiagnosticMessage.create(
+					"config_pipeline.compiler_script_host_unresolved",
+					"无法核实编译阶段 %s 的内部类来源。请在 implementation_path 中声明实现宿主，并在 required_implementation_dependencies 中列出内部父类的宿主脚本。",
+					[GFVariantData.get_option_string(definition, "id")]
+				)
+			)
 			break
 		var stage_path: String = GFVariantData.get_option_string(definition, "path")
 		if (GFVariantData.get_option_bool(definition, "invalid_inputs") or not _valid_compiler_path(stage_path)):
@@ -1312,6 +1442,20 @@ func _make_compiler_fingerprint(
 			budget_state,
 			files
 		)
+		var hosts: Dictionary = GFVariantData.get_option_dictionary(definition, "script_hosts")
+		for path: String in hosts:
+			var digests: Array = GFVariantData.as_array(hosts[path])
+			if not digests.has(files.get(path)):
+				_set_digest_budget_failure(
+					budget_state,
+					"compiler_script_host_changed",
+					GFDiagnosticMessage.create(
+						"config_pipeline.compiler_script_host_changed",
+						"已加载的内部类宿主与磁盘文件不一致，请重新加载脚本后重试：%s。",
+						[path]
+					)
+				)
+				break
 		for dependency: Dictionary in stage_entry.implementation_dependencies:
 			if not GFVariantData.get_option_bool(dependency, "exists"):
 				stage_entry["source_declared"] = false
@@ -1647,13 +1791,9 @@ func _make_source_entries(profile: GFConfigPipelineProfile, budget_state: Dictio
 ## 按数据库、访问器顺序收集非空输出路径摘要；共享预算失败后不再收集后续访问器输出。
 ## [br]
 ## @api private
-func _make_output_entries(
-	profile: GFConfigPipelineProfile,
-	options: Dictionary,
-	budget_state: Dictionary
-) -> Array[Dictionary]:
+func _make_output_entries(settings: Dictionary, budget_state: Dictionary) -> Array[Dictionary]:
 	var entries: Array[Dictionary] = []
-	var output_path: String = profile.resolve_output_path(options) if _plan.is_empty() else GFVariantData.get_option_string(_plan, "output_path")
+	var output_path: String = GFVariantData.get_option_string(settings, "output_path")
 	if not output_path.is_empty() and _reserve_digest_entry(budget_state):
 		entries.append(
 			_make_output_entry(
@@ -1663,7 +1803,7 @@ func _make_output_entries(
 			)
 		)
 
-	var access_output_path: String = profile.resolve_access_output_path(options) if _plan.is_empty() else GFVariantData.get_option_string(_plan, "access_output_path")
+	var access_output_path: String = GFVariantData.get_option_string(settings, "access_output_path")
 	if (
 		not access_output_path.is_empty()
 		and GFVariantData.get_option_bool(
@@ -1712,30 +1852,70 @@ func _make_output_entry(
 ## [br]
 ## @api private
 func _make_tracked_options(profile: GFConfigPipelineProfile, options: Dictionary) -> Dictionary:
-	var semantic_options: Dictionary = _make_semantic_options(options)
-	var build_options: Dictionary = profile.make_build_options(semantic_options)
-	# 严格模式会改变表格解析；按 Profile 和调用方最终选用的策略计算摘要。
-	build_options["strict"] = GFVariantData.get_option_bool(build_options, "strict")
-	# 校验提示的来源仅供编辑器选词，工作台与 CLI 应共享同一份产物摘要。
-	var _removed_rule_source: bool = build_options.erase("include_rule_source")
+	var semantic: Dictionary = _make_semantic_options(options)
+	var consumer: Dictionary = profile.resolve_consumer(semantic)
+	var effective: Dictionary = GFVariantData.get_option_dictionary(
+		consumer,
+		"options",
+		semantic
+	)
+	consumer = consumer.duplicate(false)
+	consumer["output_path"] = profile.resolve_output_path(effective)
+	consumer["access_output_path"] = profile.resolve_access_output_path(effective)
+	consumer["access_class_name"] = profile.resolve_access_class_name(effective)
+	consumer["access_provider_accessor"] = profile.resolve_access_provider_accessor(effective)
+	consumer["build_options"] = profile.make_build_options(effective)
+	consumer["save_options"] = profile.make_save_options(effective)
+	consumer["access_options"] = profile.make_access_options(effective)
+	return _track_consumer(profile, consumer)
+
+
+## 独立查询和已冻结的计划共用同一种选项投影。实际交付只读取解析结果，不重新执行项目回调。
+## [br]
+## @api private
+func _track_consumer(profile: GFConfigPipelineProfile, consumer: Dictionary) -> Dictionary:
+	var target: GFConfigPipelineConsumerTarget = consumer.get("target")
+	var build: Dictionary = GFVariantData.get_option_dictionary(consumer, "build_options").duplicate(false)
+	build["strict"] = GFVariantData.get_option_bool(build, "strict")
+	for key: String in [
+		"include_rule_source",
+		"work_limits",
+		"export_progress",
+	]:
+		var _removed: bool = build.erase(key)
 	return {
-		"consumer_target": String(
-			GFVariantData.get_option_string_name(
-				semantic_options,
-				"target",
-				profile.default_consumer_target
-			)
-		),
+		"consumer_target": target.capture().get("target", {}) if target != null else {},
 		"input_roots": Array(profile.input_roots),
 		"generated_root": profile.generated_root,
-		"output_path": profile.resolve_output_path(semantic_options),
-		"access_output_path": profile.resolve_access_output_path(semantic_options),
-		"access_class_name": profile.resolve_access_class_name(semantic_options),
-		"access_provider_accessor": profile.resolve_access_provider_accessor(semantic_options),
-		"build_options": build_options,
-		"save_options": profile.make_save_options(semantic_options),
-		"access_options": profile.make_access_options(semantic_options),
+		"output_path": consumer.output_path,
+		"access_output_path": consumer.access_output_path,
+		"access_class_name": consumer.access_class_name,
+		"access_provider_accessor": consumer.access_provider_accessor,
+		"build_options": build,
+		"save_options": consumer.save_options,
+		"access_options": consumer.access_options,
 	}
+
+
+## 清单和独立 freshness 查询按相同规则读取可选的资源图。
+## [br]
+## @api private
+func _options_digest(settings: Dictionary, budget: Dictionary) -> String:
+	if not _settings_digest.is_empty():
+		return _settings_digest
+	var evidence: _DECLARATION_EVIDENCE = _settings_evidence(settings)
+	if not evidence.needs_graph():
+		return _semantic_digest(settings, budget)
+	var entries: Array[Dictionary] = _make_profile_resource_entries(
+		"",
+		budget,
+		evidence
+	)
+	return _profile_digest(
+		evidence,
+		entries,
+		budget
+	)
 
 
 ## 复制选项并删除明确列出的缓存、展示、运行开关和 manifest 管理字段；其余未知键也保留在语义投影中。

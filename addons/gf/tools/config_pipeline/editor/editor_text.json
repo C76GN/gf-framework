@@ -219,15 +219,20 @@
     "zh_CN": "编译来源收据表名与 Profile 不一致：%s。",
     "source": "编译来源收据表名与 Profile 不一致：%s。"
   },
-  "config_pipeline.compiler_generator_host_unresolved": {
-    "en": "Cannot verify the source of an access generator's inner class. Set implementation_path to the generator's host script and list the host scripts of inner base classes in required_implementation_dependencies.",
-    "zh_CN": "无法核实访问器生成器的内部类来源。请在 implementation_path 中声明生成器宿主，并在 required_implementation_dependencies 中列出内部父类的宿主脚本。",
-    "source": "无法核实访问器生成器的内部类来源。请在 implementation_path 中声明生成器宿主，并在 required_implementation_dependencies 中列出内部父类的宿主脚本。"
-  },
   "config_pipeline.compiler_implementation_dependencies_must_use_res_or_user": {
     "en": "Compiler implementation dependencies must use res:// or user://: %s.",
     "zh_CN": "编译器实现依赖必须使用 res:// 或 user://：%s。",
     "source": "编译器实现依赖必须使用 res:// 或 user://：%s。"
+  },
+  "config_pipeline.compiler_script_host_changed": {
+    "en": "The loaded inner class host differs from the file on disk. Reload the script and try again: %s.",
+    "zh_CN": "已加载的内部类宿主与磁盘文件不一致，请重新加载脚本后重试：%s。",
+    "source": "已加载的内部类宿主与磁盘文件不一致，请重新加载脚本后重试：%s。"
+  },
+  "config_pipeline.compiler_script_host_unresolved": {
+    "en": "Cannot verify the source of an inner class for compiler stage %s. Set implementation_path to the host script and list the host scripts of inner base classes in required_implementation_dependencies.",
+    "zh_CN": "无法核实编译阶段 %s 的内部类来源。请在 implementation_path 中声明实现宿主，并在 required_implementation_dependencies 中列出内部父类的宿主脚本。",
+    "source": "无法核实编译阶段 %s 的内部类来源。请在 implementation_path 中声明实现宿主，并在 required_implementation_dependencies 中列出内部父类的宿主脚本。"
   },
   "config_pipeline.configuration_accessor": {
     "en": "Configuration accessor",

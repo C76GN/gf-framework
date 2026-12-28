@@ -72,6 +72,28 @@ func get_backing_paths() -> PackedStringArray:
 	return result
 
 
+## 判定选项容器是否需要资源图编码。空声明表示超限，也必须拒绝将它按普通值处理。
+## [br]
+## @api framework_internal
+## [br]
+## @return: 只有外层载体且完整时返回 false。
+func needs_graph() -> bool:
+	return _declaration.size() != 1
+
+
+## 获取参与本轮计算的实际外部资源。内嵌节点的内容计入宿主，脚本作为文件依赖单独核验。
+## [br]
+## @api framework_internal
+## [br]
+## @return: 只供导出计划核对内存与磁盘的存储字段。
+func get_external_resources() -> Array[Resource]:
+	var result: Array[Resource] = []
+	for node: Resource in _nodes:
+		if not node.is_built_in() and not node is Script:
+			result.append(node)
+	return result
+
+
 ## 收集扩展字段引用的原表。已存在编译收据的主表不再重复计费。
 ## [br]
 ## @api framework_internal
@@ -304,11 +326,8 @@ func _capture(root: Resource) -> Array[Dictionary]:
 			if value is Resource:
 				var child: Resource = value
 				edges[key] = _id(child)
-			elif value is Array:
+			elif value is Array and GFVariantData.as_array(value).get_typed_builtin() == TYPE_OBJECT:
 				var children: Array = value
-				if children.get_typed_builtin() != TYPE_OBJECT:
-					data[key] = children
-					continue
 				_items += children.size()
 				if _items > _MAX_ITEMS:
 					break
@@ -327,12 +346,85 @@ func _capture(root: Resource) -> Array[Dictionary]:
 					"script": _id(element_script) if element_script != null else -1,
 					"items": references,
 				}
+			elif value is Dictionary or value is Array:
+				# 扩展设置可以把资源放在任意层容器中。保留纯值声明原来的规范编码。
+				var links: Array[int] = []
+				var shape: Variant = _container(
+					value,
+					links,
+					0
+				)
+				if links.is_empty():
+					data[key] = value
+				else:
+					edges[key] = { "items": links, "shape": shape }
 			else:
 				data[key] = value
 		nodes.append(node)
 	if _items > _MAX_ITEMS:
 		return []
 	return nodes
+
+
+## 只展开有界的容器树。用类型标签区分资源边、普通整数和用户数据，资源仍由全图统一编号。
+## [br]
+## @api private
+func _container(
+	value: Variant,
+	links: Array[int],
+	depth: int
+) -> Variant:
+	_items += 1
+	if depth > 64 or _items > _MAX_ITEMS:
+		_items = _MAX_ITEMS + 1
+		return null
+	if value is Resource:
+		var resource: Resource = value
+		var index: int = _id(resource)
+		links.append(index)
+		return [TYPE_OBJECT, index]
+	if value is Array:
+		var sequence: Array = value
+		var elements: Array = []
+		for item: Variant in sequence:
+			elements.append(
+				_container(
+					item,
+					links,
+					depth + 1
+				)
+			)
+			if _items > _MAX_ITEMS:
+				break
+		return [
+			TYPE_ARRAY,
+			sequence.get_typed_builtin(),
+			sequence.get_typed_class_name(),
+			elements,
+		]
+	if value is Dictionary:
+		var mapping: Dictionary = value
+		var entries: Dictionary = {}
+		for key: Variant in mapping:
+			# 字典的资源键按对象身份查找，无法在独立回读中重建。
+			if key is Object:
+				_items = _MAX_ITEMS + 1
+				return null
+			entries[key] = _container(
+				mapping[key],
+				links,
+				depth + 1
+			)
+			if _items > _MAX_ITEMS:
+				break
+		return [
+			TYPE_DICTIONARY,
+			mapping.get_typed_key_builtin(),
+			mapping.get_typed_value_builtin(),
+			mapping.get_typed_value_class_name(),
+			entries,
+		]
+	return value
 
 
 ## 为已发现的声明资源返回稳定的图内编号。

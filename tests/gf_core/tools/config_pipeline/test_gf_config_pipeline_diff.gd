@@ -1120,6 +1120,11 @@ func _write(path: String, content: String) -> void:
 class StampedPipeline extends GFConfigPipeline:
 	var stamp: String = "A"
 
+	# 明确源码范围，但不提供实现版本和配置键，继续覆盖不可复用的实现。
+	func get_implementation_descriptor() -> Dictionary:
+		return { "implementation_path": "res://tests/gf_core/tools/config_pipeline/test_gf_config_pipeline_diff.gd" }
+
+
 	func save_database(
 		database: GFConfigDatabaseResource,
 		output_path: String,

@@ -1257,6 +1257,214 @@ func test_export_plan_detaches_resource_settings_from_the_project() -> void:
 	)
 
 
+func test_resource_build_settings_share_reads_and_work_only_within_one_author_group() -> void:
+	const Profile = preload("fixtures/resource_setting_profile.gd")
+	const Reader = preload("fixtures/project_export_reader.gd")
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(Reader.new())
+	var setting: Gradient = Gradient.new()
+	setting.set_color(0, Color.RED)
+	for targets: Array in [
+		["client", "server"],
+		["server", "client"],
+	]:
+		for separate: bool in [false, true]:
+			var profile: Profile = Profile.new()
+			_setup_consumer_profile(
+				profile,
+				["client", "server"]
+			)
+			if separate:
+				profile.server_setting = Gradient.new()
+				profile.server_setting.set_color(0, Color.BLUE)
+			for target: GFConfigPipelineConsumerTarget in profile.consumer_targets:
+				target.output_path = _track_path(target.output_path.get_basename() + ".tres")
+			for limit: int in [1550, 9999]:
+				Reader.reads = 0
+				var report: Dictionary = pipeline.export_profile(
+					profile,
+					{
+						"targets": targets,
+						"scan_filesystem": false,
+						"build_options": { "project_setting": setting },
+						"work_limits": { "max_work_units": limit },
+					}
+				)
+				var expected: bool = separate or limit == 9999
+				assert_eq(
+					Reader.reads,
+					2 if separate else 1
+				)
+				assert_eq(
+					GFVariantData.get_option_bool(report, "success"),
+					expected,
+					str(report.get("error"))
+				)
+				if not expected:
+					assert_eq(
+						GFVariantData.get_option_string(report, "failed_target"),
+						str(targets[1])
+					)
+				for target: GFConfigPipelineConsumerTarget in profile.consumer_targets:
+					# 逐目标交付，只约束失败目标不得产生新文件。
+					if not expected and String(target.target_id) != targets[1]:
+						continue
+					assert_eq(
+						FileAccess.file_exists(target.output_path),
+						expected
+					)
+
+
+func test_resource_metadata_keeps_external_references_and_embeds_explicit_copies() -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	for extension: String in [".tres", ".res"]:
+		var profile: GFConfigPipelineProfile = _resource_option_profile(extension)
+		var path: String = _save_palette(Color.RED)
+		var palette: Gradient = ResourceLoader.load(path)
+		var snapshot: Gradient = palette.duplicate() as Gradient
+		assert_true(snapshot.resource_path.is_empty())
+		var metadata: Dictionary = { "live": palette, "snapshot": snapshot }
+		var options: Dictionary = { "scan_filesystem": false }
+		var manifest_path: String = ""
+		if extension == ".tres":
+			options["metadata"] = metadata
+		else:
+			profile.metadata = metadata
+			options["write_manifest"] = true
+			manifest_path = _track_path(profile.output_path + ".manifest.json")
+		var report: Dictionary = pipeline.export_profile(profile, options)
+		assert_true(
+			GFVariantData.get_option_bool(report, "success"),
+			str(report.get("error"))
+		)
+		if not GFVariantData.get_option_bool(report, "success"):
+			continue
+		if not manifest_path.is_empty():
+			var loaded: Dictionary = GFConfigPipelineArtifactManifest.new().load_manifest(manifest_path)
+			assert_true(
+				GFVariantData.get_option_bool(loaded, "success"),
+				str(loaded.get("error"))
+			)
+			var queried: Dictionary = GFConfigPipelineArtifactManifest.new().make_manifest(
+				"",
+				profile,
+				options
+			)
+			assert_false(GFVariantData.get_option_string(queried, "options_digest").is_empty())
+			var published: Dictionary = GFVariantData.get_option_dictionary(loaded, "manifest")
+			assert_eq(
+				GFVariantData.get_option_string(queried, "options_digest"),
+				GFVariantData.get_option_string(published, "options_digest")
+			)
+		var _changed: String = _save_palette(Color.BLUE, path)
+		snapshot.set_color(0, Color.GREEN)
+		var database: GFConfigDatabaseResource = ResourceLoader.load(
+			profile.output_path,
+			"",
+			ResourceLoader.CACHE_MODE_IGNORE_DEEP
+		)
+		assert_not_null(database)
+		if database == null:
+			continue
+		var live: Gradient = database.metadata.live
+		var embedded: Gradient = database.metadata.snapshot
+		assert_eq(live.resource_path, path)
+		assert_eq(
+			live.get_color(0),
+			Color.BLUE
+		)
+		assert_true(embedded.is_built_in())
+		assert_eq(
+			embedded.get_color(0),
+			Color.RED
+		)
+		assert_eq(
+			palette.get_color(0),
+			Color.RED
+		)
+
+
+func test_resource_metadata_rejects_unsaved_edits_before_replacing_a_database() -> void:
+	var profile: GFConfigPipelineProfile = _resource_option_profile(".tres")
+	var palette: Gradient = ResourceLoader.load(_save_palette(Color.RED))
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var options: Dictionary = {
+		"scan_filesystem": false,
+		"metadata": { "palette": palette },
+	}
+	var initial: Dictionary = pipeline.export_profile(profile, options)
+	assert_true(
+		GFVariantData.get_option_bool(initial, "success"),
+		str(initial.get("error"))
+	)
+	var previous: String = FileAccess.get_sha256(profile.output_path)
+	palette.set_color(0, Color.BLUE)
+	for preview: bool in [true, false]:
+		options["dry_run"] = preview
+		_assert_resource_option_rejected(
+			pipeline.export_profile(profile, options),
+			profile.output_path,
+			previous
+		)
+		assert_eq(
+			palette.get_color(0),
+			Color.BLUE
+		)
+
+
+func test_resource_writer_sees_the_dependency_and_rejects_changes_after_preview() -> void:
+	const Writer = preload("fixtures/resource_setting_writer.gd")
+	var profile: GFConfigPipelineProfile = _resource_option_profile(".txt")
+	var writer: Writer = Writer.new()
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
+		null,
+		null,
+		null,
+		writer
+	)
+	var path: String = _save_palette(Color.RED)
+	var options: Dictionary = {
+		"scan_filesystem": false,
+		"save_options": { "output_format": &"palette", "project_setting": ResourceLoader.load(path), },
+	}
+	var report: Dictionary = pipeline.export_profile(profile, options)
+	assert_true(
+		GFVariantData.get_option_bool(report, "success"),
+		str(report.get("error"))
+	)
+	assert_eq(
+		writer.paths,
+		[path, path]
+	)
+	assert_eq(
+		_read_text(profile.output_path),
+		"palette=" + path + "\n"
+	)
+	var previous: String = FileAccess.get_sha256(profile.output_path)
+	for change_disk: bool in [true, false]:
+		var next_path: String = _save_palette(Color.RED)
+		var palette: Gradient = ResourceLoader.load(next_path)
+		options.save_options.project_setting = palette
+		writer.paths.clear()
+		writer.after_preview = func() -> void:
+			if change_disk:
+				# 仅字节变化，读取后属性仍然相同。
+				var _changed: String = _write_text(
+					next_path,
+					_read_text(next_path) + "\n"
+				)
+			else:
+				palette.set_color(0, Color.BLUE)
+		_assert_resource_option_rejected(
+			pipeline.export_profile(profile, options),
+			profile.output_path,
+			previous
+		)
+		assert_eq(
+			writer.paths,
+			[next_path]
+		)
+
+
 func test_batch_preview_and_delivery_start_with_separate_work_budgets() -> void:
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
 	_setup_consumer_profile(
@@ -2750,6 +2958,50 @@ func test_in_memory_profile_retains_null_declarations_and_rejects_current_schema
 		var _removed: Variant = slots.pop_back()
 
 
+func _resource_option_profile(extension: String) -> GFConfigPipelineProfile:
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	var prefix: String = "resource-" + GFUuid.generate_v4()
+	profile.input_roots = ["user://gf-author"]
+	profile.generated_root = "user://gf-output"
+	profile.output_path = _track_path("user://gf-output/" + prefix + extension)
+	var path: String = _write_text(
+		"user://gf-author/" + prefix + ".csv",
+		"id,name,power\n1,Apple,3\n"
+	)
+	profile.sources = [
+		_make_source(
+			path,
+			_make_item_schema()
+		),
+	]
+	return profile
+
+
+func _save_palette(color: Color, path: String = "") -> String:
+	if path.is_empty():
+		path = _track_path("user://gf-author/" + GFUuid.generate_v4() + ".tres")
+	var palette: Gradient = Gradient.new()
+	palette.set_color(0, color)
+	assert_eq(
+		ResourceSaver.save(palette, path),
+		OK
+	)
+	return path
+
+
+func _assert_resource_option_rejected(
+	result: Dictionary,
+	path: String,
+	previous: String
+) -> void:
+	assert_false(GFVariantData.get_option_bool(result, "success"))
+	assert_false(GFVariantData.get_option_string(result, "error").is_empty())
+	assert_eq(
+		FileAccess.get_sha256(path),
+		previous
+	)
+
+
 func _setup_consumer_profile(profile: GFConfigPipelineProfile, ids: Array) -> void:
 	profile.input_roots = ["user://gf-author"]
 	profile.generated_root = "user://gf-output"
@@ -2920,6 +3172,12 @@ class DependencyReaderStage extends GFConfigPipelineReaderStage:
 
 
 class ProjectPathCommit extends GFConfigPipelineCommitStage:
+	func get_stage_descriptor() -> Dictionary:
+		var descriptor: Dictionary = super.get_stage_descriptor()
+		descriptor["implementation_path"] = "res://tests/gf_core/tools/config_pipeline/test_gf_config_pipeline_stages.gd"
+		return descriptor
+
+
 	func get_path_error(_paths: PackedStringArray, _options: Dictionary) -> String:
 		return ""
 

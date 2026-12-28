@@ -236,6 +236,12 @@ func _resource(
 	var stored_script: Script = actual.get_script()
 	if source.get_class() != actual.get_class() or not _same_script(source_script, stored_script):
 		return _mismatch(path)
+	# 根数据库由暂存路径加载；子资源必须保持内嵌语义或仍指向同一份外部文件。
+	if _reading_back and depth > 0:
+		if source.is_built_in() != actual.is_built_in():
+			return _mismatch(path)
+		if not source.is_built_in() and source.resource_path != actual.resource_path:
+			return _mismatch(path)
 	if source is GFConfigTableResource:
 		var table: GFConfigTableResource = source
 		path += "(%s)" % table.get_table_key()

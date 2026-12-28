@@ -214,44 +214,7 @@ func configure_stages(
 ## [br]
 ## @schema return: Array[Dictionary]，每项包含 stage_id、implementation_version、implementation_path、implementation_dependencies、required_implementation_dependencies 和阶段契约字段。
 func get_stage_descriptors() -> Array[Dictionary]:
-	var descriptors: Array[Dictionary] = [
-		_describe_stage(
-			_reader_stage.get_stage_descriptor(),
-			_reader_stage,
-			GFConfigPipelineReaderStage
-		),
-		_describe_stage(
-			_layout_stage.get_stage_descriptor(),
-			_layout_stage,
-			GFConfigPipelineLayoutStage
-		),
-		_describe_stage(
-			_validation_stage.get_stage_descriptor(),
-			_validation_stage,
-			GFConfigPipelineValidationStage
-		),
-		_describe_stage(
-			_target_stage.get_stage_descriptor(),
-			_target_stage,
-			GFConfigPipelineTargetStage
-		),
-		_describe_stage(
-			_commit_stage.get_stage_descriptor(),
-			_commit_stage,
-			GFConfigPipelineCommitStage
-		),
-	]
-	var target: Dictionary = descriptors[3]
-	target["pipeline"] = _describe_implementation(
-		self,
-		get_implementation_descriptor(),
-		&"get_implementation_descriptor"
-	)
-	target["access_generator"] = _describe_implementation(
-		_access_generator,
-		_access_generator.get_stage_descriptor()
-	)
-	return descriptors
+	return _collect_stage_descriptors(null)
 
 
 ## 声明实际流水线的源码、实现变体和影响产物的实例设置，供本次交付核验。
@@ -514,20 +477,12 @@ func resolve_export_consumer(profile: GFConfigPipelineProfile, options: Dictiona
 	# 项目扩展可能保留调用参数。只把独立的设置值交给计划，各轮单独创建预算。
 	var _removed: bool = build.erase("work_budget")
 	consumer["build_options"] = build
-	# duplicate(true) 仍会共享扩展选项中的 Resource。只隔离数据，保留流水线与生成器的实例身份。
-	consumer = consumer.duplicate_deep(Resource.DEEP_DUPLICATE_ALL)
-	var semantic_build: Dictionary = GFVariantData.get_option_dictionary(consumer, "build_options").duplicate(false)
+	# 先固定作者组，再为预检和交付复制执行值。同一资源在不同执行副本中的实例编号不参与分组。
+	var semantic_build: Dictionary = build.duplicate(false)
 	_removed = semantic_build.erase("export_progress")
-	consumer["tracked_options"] = {
-		"consumer_target": target.capture().get("target", {}) if target != null else {},
-		"output_path": consumer.output_path,
-		"access_output_path": path,
-		"access_class_name": class_name_value,
-		"access_provider_accessor": provider,
-		"build_options": semantic_build.duplicate(true),
-		"save_options": GFVariantData.get_option_dictionary(consumer, "save_options").duplicate(true),
-		"access_options": GFVariantData.get_option_dictionary(consumer, "access_options").duplicate(true),
-	}
+	consumer["author_group"] = helper._author_group(semantic_build)
+	consumer["tracked_options"] = helper._track_consumer(profile, consumer)
+	consumer = _copy_settings(consumer)
 	helper._plan = {
 		"output_path": consumer.output_path,
 		"access_output_path": path,
@@ -591,7 +546,7 @@ func export_profiles(profiles: Array[GFConfigPipelineProfile], options: Dictiona
 				_DIRECTORIES.diagnostic(conflict)
 			)
 			return report
-		var overrides: Dictionary = options.duplicate_deep(Resource.DEEP_DUPLICATE_ALL)
+		var overrides: Dictionary = _copy_settings(options)
 		overrides["expected_input_digest"] = digest
 		jobs.append({ "profile": profile, "options": overrides, })
 	# 先固定全部目标及其编译依赖。预检是执行模式，不改变运行时交给项目解析的参数。
@@ -1333,6 +1288,16 @@ func _plan_profile_export(
 	}
 
 
+## 通过资源存储字段复制整张图。直接对 Dictionary 调用 duplicate_deep 会把顶层外部资源也复制成无路径的内嵌资源。
+## [br]
+## @api private
+func _copy_settings(settings: Dictionary) -> Dictionary:
+	var holder: Resource = Resource.new()
+	holder.set_meta(&"settings", settings)
+	var snapshot: Resource = holder.duplicate_deep(Resource.DEEP_DUPLICATE_INTERNAL)
+	return GFVariantData.as_dictionary(snapshot.get_meta(&"settings"))
+
+
 ## 同一任务的预检和交付各自获得独立的选项、投影目标和工作预算。原始输入仍按摘要复核。
 ## [br]
 ## @api private
@@ -1351,7 +1316,11 @@ func _execute_export_plan(
 	var frozen: Dictionary = job.plans
 	var sessions: Dictionary[String, Dictionary] = {}
 	for id: String in frozen:
-		var plan: Dictionary = GFVariantData.as_dictionary(frozen[id]).duplicate_deep(Resource.DEEP_DUPLICATE_ALL)
+		var original: Dictionary = frozen[id]
+		var compiler: GFConfigPipelineArtifactManifest = original.compiler
+		if not compiler._settings_match(GFVariantData.get_option_dictionary(original, "options")):
+			return _stale_export(profile)
+		var plan: Dictionary = _copy_settings(original)
 		var build: Dictionary = plan.build_options
 		var effective: Dictionary = plan.options
 		build["work_budget"] = _admit_profile_options(
@@ -2229,13 +2198,72 @@ func _compile_table(
 	return compile_result
 
 
+## 仅将当前任务与流水线的实际脚本链用作可能的内部类宿主。
+## [br]
+## @api private
+func _collect_stage_descriptors(profile: GFConfigPipelineProfile) -> Array[Dictionary]:
+	var owners: Array[Script] = []
+	for component: Object in [profile, self]:
+		var owner: Script = component.get_script() if component != null else null
+		while owner != null:
+			if owner is GDScript and not owner.resource_path.is_empty():
+				owners.append(owner)
+			owner = owner.get_base_script()
+	var descriptors: Array[Dictionary] = [
+		_describe_stage(
+			_reader_stage.get_stage_descriptor(),
+			_reader_stage,
+			GFConfigPipelineReaderStage,
+			owners
+		),
+		_describe_stage(
+			_layout_stage.get_stage_descriptor(),
+			_layout_stage,
+			GFConfigPipelineLayoutStage,
+			owners
+		),
+		_describe_stage(
+			_validation_stage.get_stage_descriptor(),
+			_validation_stage,
+			GFConfigPipelineValidationStage,
+			owners
+		),
+		_describe_stage(
+			_target_stage.get_stage_descriptor(),
+			_target_stage,
+			GFConfigPipelineTargetStage,
+			owners
+		),
+		_describe_stage(
+			_commit_stage.get_stage_descriptor(),
+			_commit_stage,
+			GFConfigPipelineCommitStage,
+			owners
+		),
+	]
+	var target: Dictionary = descriptors[3]
+	target["pipeline"] = _describe_implementation(
+		self,
+		get_implementation_descriptor(),
+		owners,
+		&"get_implementation_descriptor"
+	)
+	target["access_generator"] = _describe_implementation(
+		_access_generator,
+		_access_generator.get_stage_descriptor(),
+		owners
+	)
+	return descriptors
+
+
 ## 保留阶段契约与已知来源。记录能核对的具体实现和配置。
 ## [br]
 ## @api private
 func _describe_stage(
 	descriptor: Dictionary,
 	stage: RefCounted,
-	builtin: Script
+	builtin: Script,
+	owners: Array[Script]
 ) -> Dictionary:
 	var result: Dictionary = descriptor.duplicate(true)
 	var script: Script = stage.get_script()
@@ -2247,7 +2275,11 @@ func _describe_stage(
 		result["configuration_key"] = ""
 		result["required_implementation_dependencies"] = result.get("implementation_dependencies", [])
 	result.merge(
-		_describe_implementation(stage, result),
+		_describe_implementation(
+			stage,
+			result,
+			owners
+		),
 		true
 	)
 	return result
@@ -2259,6 +2291,7 @@ func _describe_stage(
 func _describe_implementation(
 	component: RefCounted,
 	descriptor: Dictionary,
+	owners: Array[Script],
 	identity_method: StringName = &"get_stage_descriptor"
 ) -> Dictionary:
 	var concrete: Script = component.get_script()
@@ -2300,24 +2333,41 @@ func _describe_implementation(
 					var _added_required: bool = required.append(path)
 		script = script.get_base_script()
 
+	var evidence: Dictionary = {}
+	if not embedded.is_empty():
+		var hosts: PackedStringArray = GFVariantData.get_option_packed_string_array(descriptor, "required_implementation_dependencies").duplicate()
+		if embedded.has(concrete) and not str(source).is_empty():
+			var _added_host: bool = hosts.append(primary)
+		_record_declared_script_hosts(
+			embedded,
+			hosts,
+			concrete,
+			evidence
+		)
+		for owner: Script in owners:
+			if embedded.is_empty():
+				break
+			_record_local_script_hosts(
+				embedded,
+				owner,
+				evidence
+			)
+		for path: String in evidence:
+			if path != primary and not dependencies.has(path):
+				var _added_dependency: bool = dependencies.append(path)
+			if path != primary and not required.has(path):
+				var _added_required: bool = required.append(path)
 	var result: Dictionary = {
 		"implementation_path": primary,
 		"implementation_dependencies": dependencies,
 		"required_implementation_dependencies": required,
 		"source_declared": false,
 	}
+	if not evidence.is_empty():
+		result["script_hosts"] = evidence
 	if not embedded.is_empty():
-		var hosts: PackedStringArray = GFVariantData.get_option_packed_string_array(descriptor, "required_implementation_dependencies").duplicate()
-		# 独立子类的常量可能只是别名。仅当生成器自身是内部类时，主文件才是它声明的宿主。
-		if embedded.has(concrete) and not str(source).is_empty():
-			var _added_host: bool = hosts.append(primary)
-		if not _has_declared_script_hosts(
-			embedded,
-			hosts,
-			concrete
-		):
-			result["unresolved_script_host"] = true
-			return result
+		result["unresolved_script_host"] = true
+		return result
 	var variant_id: Variant = descriptor.get("implementation_variant")
 	var version: Variant = descriptor.get("implementation_version")
 	var config: Variant = descriptor.get("configuration_key")
@@ -2342,36 +2392,97 @@ func _describe_implementation(
 	return result
 
 
-## 核对声明的宿主持有实际内部类。常量表不区分别名和定义，作者须明确列出定义文件。
+## 显式声明的宿主需持有实际内部类对象；路径相同或依赖文件存在都不足以确认。
 ## [br]
 ## @api private
-func _has_declared_script_hosts(
+func _record_declared_script_hosts(
 	unresolved: Dictionary[Script, bool],
 	hosts: PackedStringArray,
-	concrete: Script
-) -> bool:
-	var pending: Array[Script] = []
+	concrete: Script,
+	evidence: Dictionary
+) -> void:
 	for path: String in hosts:
 		var host: Resource = ResourceLoader.get_cached_ref(path)
-		if host is Script and host != concrete:
-			pending.append(host)
-	var visited: Dictionary[Script, bool] = {}
-	while not pending.is_empty():
-		var owner: Script = pending.pop_back()
-		if visited.has(owner):
+		if not host is Script or host == concrete:
 			continue
-		visited[owner] = true
-		for value: Variant in owner.get_script_constant_map().values():
-			if not value is Script:
+		var script: Script = host
+		if not script.has_source_code():
+			continue
+		var pending: Array[Script] = [script]
+		var visited: Dictionary[Script, bool] = {}
+		while not pending.is_empty():
+			var owner: Script = pending.pop_back()
+			if visited.has(owner):
 				continue
-			var inner: Script = value
-			if not inner.resource_path.is_empty():
-				continue
+			visited[owner] = true
+			var constants: Dictionary = owner.get_script_constant_map()
+			for key: StringName in constants:
+				var value: Variant = constants[key]
+				if not value is Script:
+					continue
+				var inner: Script = value
+				if not inner.resource_path.is_empty() or _may_be_constant_alias(script, key):
+					continue
+				if unresolved.erase(inner):
+					_record_script_host(evidence, script)
+					if unresolved.is_empty():
+						return
+				pending.append(inner)
+
+
+## 常量映射也可能把其他脚本的内部类作为同名成员公开。即使字符串中含有示例声明，也不能用转引作证。
+## [br]
+## @api private
+func _may_be_constant_alias(owner: Script, key: StringName) -> bool:
+	var source: String = owner.source_code
+	if not owner is GDScript or not String(key).is_valid_identifier():
+		return true
+	if not source.contains("const"):
+		return false
+	var alias: RegEx = RegEx.create_from_string("const[\\s\\\\]+" + String(key) + "\\b")
+	return alias.search(source) != null
+
+
+## 同一文件的顶层类可以复用当前宿主。常量表也包含转引别名，故须在已加载源码中确认直接声明。
+## 不解释嵌套语法、跨行字符串或转引关系。无法确定时交由扩展显式声明。
+## [br]
+## @api private
+func _record_local_script_hosts(
+	unresolved: Dictionary[Script, bool],
+	owner: Script,
+	evidence: Dictionary
+) -> void:
+	var constants: Dictionary = owner.get_script_constant_map()
+	for key: StringName in constants:
+		var value: Variant = constants[key]
+		if not value is Script:
+			continue
+		var inner: Script = value
+		if not unresolved.has(inner) or _may_be_constant_alias(owner, key):
+			continue
+		var source: String = owner.source_code
+		if (
+			source.contains('"""')
+			or source.contains("'''")
+			or source.contains("\\\n")
+			or source.contains("\\\r\n")
+		):
+			return
+		var declaration: String = "\nclass " + str(key)
+		if source.contains(declaration + ":") or source.contains(declaration + " extends "):
 			var _matched: bool = unresolved.erase(inner)
-			if unresolved.is_empty():
-				return true
-			pending.append(inner)
-	return false
+			_record_script_host(evidence, owner)
+
+
+## 交付时用已有文件摘要核对实际加载的宿主。Godot 读取源码时会跳过文件头的 UTF-8 BOM。
+## [br]
+## @api private
+func _record_script_host(evidence: Dictionary, owner: Script) -> void:
+	var path: String = owner.resource_path.get_slice("::", 0)
+	if evidence.has(path):
+		return
+	var source: String = owner.source_code
+	evidence[path] = [source.sha256_text(), ("\ufeff" + source).sha256_text()]
 
 
 ## 依次执行布局解码和表校验，由各阶段解释前一阶段失败；来源收据由读取调用方统一附加。
@@ -3848,7 +3959,7 @@ func _plan_targets(
 		return result
 	var plans: Dictionary = {}
 	for target_id: String in ids:
-		var selected: Dictionary = shared.duplicate_deep(Resource.DEEP_DUPLICATE_ALL)
+		var selected: Dictionary = _copy_settings(shared)
 		selected["target"] = target_id
 		var consumer: Dictionary = resolve_export_consumer(profile, selected)
 		if not GFVariantData.get_option_bool(consumer, "success"):
@@ -3920,7 +4031,7 @@ func _export_targets(
 			result.report = rejected.report
 			result.failed_target = target_id
 			return result
-		var key: Dictionary = consumer.tracked_options.build_options
+		var key: Dictionary = consumer.author_group
 		var author: Dictionary = {}
 		for group: Dictionary in author_groups:
 			if group.options == key and group.limits == budget.get_report().limits:
