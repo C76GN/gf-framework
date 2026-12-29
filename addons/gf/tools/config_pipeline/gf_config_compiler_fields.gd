@@ -42,11 +42,6 @@ var _compositions: Dictionary[int, Array] = {}
 ## @api private
 var _ancestors: Array[Array] = []
 
-## 每张参数图内的编号，不使用对象 ID 作为可持久化内容。
-## [br]
-## @api private
-var _count: int = 0
-
 ## 快照时只有直接引用的 Resource 会换成引擎复制并验证的节点。
 ## [br]
 ## @api private
@@ -199,23 +194,6 @@ static func stored_fields(resource: Resource) -> Array[StringName]:
 			continue
 		result.append(key)
 	return result
-
-
-## 独立遍历中按首次遇到的顺序编号。值相同的不同容器各有自己的编号。
-## [br]
-## @api framework_internal
-func container_index(value: Variant) -> int:
-	var bucket: Array = _bucket(value)
-	for pair: Array in bucket:
-		if is_same(
-			pair[0],
-			value
-		):
-			return pair[1]
-	var index: int = _count
-	_count += 1
-	bucket.append([value, index])
-	return index
 
 
 ## 以原有的元素类型、键顺序和只读约束构造独立的配置图。
@@ -386,7 +364,7 @@ func _collect_resources(value: Variant, visited: Dictionary[int, Array]) -> void
 		return
 	if not is_container(value):
 		return
-	var key: int = _fingerprint(value)
+	var key: int = fingerprint(value)
 	if not visited.has(key):
 		visited[key] = []
 	var pairs: Array = visited[key]
@@ -420,7 +398,7 @@ func _compose(layers: Array[Dictionary]) -> Dictionary:
 		return copy(defaults)
 	var samples: Array[int] = []
 	for layer: Dictionary in layers:
-		samples.append(_fingerprint(layer))
+		samples.append(fingerprint(layer))
 	var bucket: int = hash(samples)
 	if not _compositions.has(bucket):
 		_compositions[bucket] = []
@@ -533,8 +511,8 @@ static func _accepts(
 ## 有界取样同时考虑字典键和标量值。容器只取类型，避免递归哈希和环。
 ## 分桶仅缩小候选，不参与保存的摘要或等价判断。
 ## [br]
-## @api private
-static func _fingerprint(value: Variant) -> int:
+## @api framework_internal
+static func fingerprint(value: Variant) -> int:
 	var sample: Array = [typeof(value), len(value)]
 	if value is Dictionary:
 		var mapping: Dictionary = value
@@ -556,7 +534,7 @@ static func _fingerprint(value: Variant) -> int:
 ## [br]
 ## @api private
 func _bucket(value: Variant) -> Array:
-	var key: int = _fingerprint(value)
+	var key: int = fingerprint(value)
 	if not _links.has(key):
 		_links[key] = []
 	return _links[key]

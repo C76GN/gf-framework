@@ -82,7 +82,7 @@ const _DIGEST_CHUNK_BYTES: int = 64 * 1024
 ## [br]
 ## @api private
 ## [br]
-const _COMPILER_CONTRACT_VERSION: int = 11
+const _COMPILER_CONTRACT_VERSION: int = 12
 
 ## source receipt 格式标识。
 ## [br]
@@ -964,13 +964,16 @@ func make_source_receipt_validation_report(
 ## 对实际构建选项取证。普通字典和资源内的字典均按项目可观察到的迭代顺序参与分组。
 ## [br]
 ## @api private
-func _author_group(settings: Dictionary, references: PackedInt64Array = []) -> String:
+func _author_group(settings: Dictionary, delivery: Dictionary = {}) -> _AuthorGroup:
 	var evidence: _DECLARATION_EVIDENCE = _settings_evidence(settings)
-	references.append_array(evidence.read_identity())
-	return evidence.hash_profile(
+	var group: _AuthorGroup = _AuthorGroup.new()
+	group.digest = evidence.hash_profile(
 		[],
 		_digest_limits()
 	)
+	group.references = evidence.read_identity()
+	group.shareable = delivery.is_empty() or evidence.can_separate(delivery)
+	return group
 
 
 ## 通过临时存储字段将普通选项纳入和 Profile 相同的有界资源遍历，不改变调用方对象。
@@ -1911,7 +1914,11 @@ func _track_consumer(profile: GFConfigPipelineProfile, consumer: Dictionary) -> 
 	var target: GFConfigPipelineConsumerTarget = consumer.get("target")
 	var build: Dictionary = _FIELDS.envelope(_FIELDS.declared_options(consumer, "build_options"))
 	build["strict"] = GFVariantData.get_option_bool(build, "strict")
-	for key: String in ["include_rule_source", "work_limits",]:
+	for key: String in [
+		"consumer_target",
+		"include_rule_source",
+		"work_limits",
+	]:
 		var _removed: bool = build.erase(key)
 	return {
 		"consumer_target": target.capture().get("target", {}) if target != null else {},
@@ -2836,3 +2843,14 @@ func _packed_to_array(values: PackedStringArray) -> Array:
 	for value: String in values:
 		result.append(value)
 	return result
+
+
+# --- 内部类 ---
+
+## 只有内容、来源和独立性都成立时，任务才能共用作者构建结果。
+## [br]
+## @api private
+class _AuthorGroup extends RefCounted:
+	var digest: String
+	var references: PackedInt64Array
+	var shareable: bool

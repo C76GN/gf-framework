@@ -339,14 +339,12 @@ func _transfer(
 	for _attempt: int in 2:
 		var assigned: Dictionary = _FIELDS.new().copy(initial)
 		for key: StringName in assigned:
-			if not is_same(
-				target.get(key),
-				assigned[key]
-			):
-				target.set(
-					key,
-					assigned[key]
-				)
+			# 容器恢复要求同一引用。标量必须与恢复后的签名核验使用相同的无损相等关系。
+			var value: Variant = assigned[key]
+			var current: Variant = target.get(key)
+			var unchanged: bool = is_same(current, value) if _FIELDS.is_container(value) else _FIELDS.same_leaf(current, value)
+			if not unchanged:
+				target.set(key, value)
 		var restored: Dictionary = {}
 		for key: StringName in initial:
 			restored[key] = target.get(key)

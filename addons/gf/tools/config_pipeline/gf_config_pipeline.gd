@@ -385,7 +385,11 @@ func build_database(sources: Array, options: Dictionary = {}) -> Dictionary:
 	var budget: GFConfigWorkBudget = GFConfigWorkBudget.from_options(session_options)
 	if not budget.is_ok():
 		return _make_database_work_failure(budget)
-	return _build_database(sources, session_options)
+	return _build_database(
+		sources,
+		session_options,
+		options.get("consumer_target")
+	)
 
 
 ## 从导表 Profile 构建配置数据库资源。
@@ -526,16 +530,14 @@ func resolve_export_consumer(profile: GFConfigPipelineProfile, options: Dictiona
 	# 先固定作者组，再为预检和交付复制执行值。同一资源在不同执行副本中的实例编号不参与分组。
 	if build.has("export_progress"):
 		return { "success": false, "error": "reserved_export_progress" }
-	var references: PackedInt64Array = []
-	var group: String = helper._author_group(build, references)
-	if group.is_empty():
+	var group: GFConfigPipelineArtifactManifest._AuthorGroup = helper._author_group(
+		build,
+		{ "save": consumer.save_options, "access": consumer.access_options }
+	)
+	if group.digest.is_empty():
 		return { "success": false, "error": "invalid_export_snapshot" }
-	if not references.is_empty():
-		var delivery: _EVIDENCE = _EVIDENCE.parameters_for({ "save": consumer.save_options, "access": consumer.access_options })
-		if delivery.shares_owned_resource(references):
-			group = ""
-	consumer["author_group"] = group
-	consumer["read_references"] = references
+	consumer["author_group"] = group.digest if group.shareable else ""
+	consumer["read_references"] = group.references
 	consumer["tracked_options"] = helper._track_consumer(profile, consumer)
 	consumer = _copy_settings(consumer)
 	if consumer.is_empty():
@@ -1829,10 +1831,29 @@ func _make_build_session(options: Dictionary) -> Dictionary:
 		budget = GFConfigWorkBudget.from_options({ "work_budget": null })
 	if not budget.admit_value(options, "pipeline.options"):
 		return { "work_budget": budget }
-	var session_options: Dictionary = _FIELDS.envelope(options)
+	return _author_session(options, budget)
+
+
+## 读取、布局和作者校验只接收声明的作者参数。消费目标独立传递，只在最终投影时提供给目标阶段。
+## [br]
+## @api private
+static func _author_session(options: Dictionary, budget: GFConfigWorkBudget) -> Dictionary:
+	var session_options: Dictionary = _stage_options(options)
 	var _limits_removed: bool = session_options.erase("work_limits")
 	session_options["work_budget"] = budget
 	return session_options
+
+
+## 投影由调用方传入。项目阶段即使写回同名选项，也不能改变下一次物化的目标。
+## [br]
+## @api private
+static func _stage_options(settings: Dictionary, projection: Variant = null) -> Dictionary:
+	var options: Dictionary = _FIELDS.envelope(settings)
+	if projection == null:
+		var _target_removed: bool = options.erase("consumer_target")
+	else:
+		options["consumer_target"] = projection
+	return options
 
 
 ## 按 UTF-8 码点宽度分块计算文本大小；只检查输入容量，后续解析器负责实际扣除输入额度。
@@ -1904,9 +1925,16 @@ func _build_profile(
 			"invalid_option_composition",
 			build_options.error
 		)
-	build_options["consumer_target"] = consumer.get("target")
 	var budget: GFConfigWorkBudget = GFConfigWorkBudget.from_options(build_options)
-	var build_result: Dictionary = (_build_database(profile.sources, build_options) if budget.is_ok() else _make_database_work_failure(budget))
+	var build_result: Dictionary = (
+		_build_database(
+			profile.sources,
+			build_options,
+			consumer.get("target")
+		)
+		if budget.is_ok()
+		else _make_database_work_failure(budget)
+	)
 	build_result["profile_id"] = profile_id
 	build_result["output_path"] = profile.resolve_output_path(effective)
 	build_result["consumer_target"] = GFVariantData.get_option_string(effective, "target")
@@ -1932,10 +1960,7 @@ func _make_profile_build_session(
 	var resolved: Dictionary = profile.make_build_options(options)
 	if _FIELDS.failed(resolved):
 		return resolved
-	var build_options: Dictionary = _FIELDS.envelope(resolved)
-	var _limits_removed: bool = build_options.erase("work_limits")
-	build_options["work_budget"] = budget
-	return build_options
+	return _author_session(resolved, budget)
 
 
 ## 在执行项目回调或复制声明前检查整个输入选项的工作预算。
@@ -2065,6 +2090,7 @@ func _make_database_work_failure(budget: GFConfigWorkBudget) -> Dictionary:
 func _build_database(
 	sources: Array,
 	options: Dictionary,
+	projection: Variant,
 	preparing_targets: bool = false
 ) -> Dictionary:
 	if options.has("export_progress"):
@@ -2244,17 +2270,14 @@ func _build_database(
 			{}
 		)
 		all_tables_succeeded = false
-	var author_options: Dictionary = _FIELDS.envelope(options)
-	var projection: Variant = author_options.get("consumer_target")
-	var _removed: bool = author_options.erase("consumer_target")
-	var policy: Variant = author_options.get("author_validation_policy", "block")
+	var policy: Variant = options.get("author_validation_policy", "block")
 	if policy not in ["block", "report"]:
 		return {
 			"success": false,
 			"error": "invalid_author_validation_policy",
 			"report": report,
 		}
-	var target_result: Dictionary = _materialize_database(compilation_ir, author_options)
+	var target_result: Dictionary = _materialize_database(compilation_ir, options)
 	if (
 		policy == "report"
 		and (
@@ -2280,7 +2303,11 @@ func _build_database(
 			report,
 			GFVariantData.get_option_dictionary(target_result, "report")
 		)
-		target_result = _materialize_database(compilation_ir, options)
+		target_result = _materialize_database(
+			compilation_ir,
+			options,
+			projection
+		)
 		if projection is GFConfigPipelineConsumerTarget:
 			var selected: GFConfigPipelineConsumerTarget = projection
 			report_target = selected.target_id
@@ -2641,7 +2668,12 @@ func _compile_table_from_reader_result(
 ## 限定内置诊断的作用域。项目阶段在同步和后台收到相同的参数，嵌套调用结束后恢复上层设置。
 ## [br]
 ## @api private
-func _materialize_database(ir: GFConfigPipelineIR, options: Dictionary) -> Dictionary:
+func _materialize_database(
+	ir: GFConfigPipelineIR,
+	author_options: Dictionary,
+	projection: Variant = null
+) -> Dictionary:
+	var options: Dictionary = _stage_options(author_options, projection)
 	var stage: GFConfigPipelineTargetStage = _target_stage
 	var previous: bool = stage._report_rule_source
 	stage._report_rule_source = _report_rule_source
@@ -3522,7 +3554,6 @@ func _export_one(
 	var build_options: Dictionary = plan.build_options
 	var build_result: Dictionary = prepared
 	if prepared.is_empty():
-		build_options["consumer_target"] = plan.target
 		var budget: GFConfigWorkBudget = GFConfigWorkBudget.from_options(build_options)
 		if profile.sources.is_empty():
 			build_result = _make_profile_failure(
@@ -3531,7 +3562,15 @@ func _export_one(
 				GFDiagnosticMessage.create("config_pipeline.the_table_import_profile_has_no_table_sources", "导表 Profile 没有配置表来源。")
 			)
 		else:
-			build_result = _build_database(profile.sources, build_options) if budget.is_ok() else _make_database_work_failure(budget)
+			build_result = (
+				_build_database(
+					profile.sources,
+					build_options,
+					plan.target
+				)
+				if budget.is_ok()
+				else _make_database_work_failure(budget)
+			)
 		build_result["profile_id"] = profile.profile_id
 		build_result["output_path"] = plan.output_path
 		build_result["consumer_target"] = GFVariantData.get_option_string(effective_options, "target")
@@ -4238,6 +4277,7 @@ func _export_targets(
 			author = _build_database(
 				profile.sources,
 				build_options,
+				null,
 				true
 			)
 			var shared_report: Dictionary = GFVariantData.get_option_dictionary(author, "report")
@@ -4266,15 +4306,15 @@ func _export_targets(
 			)
 		var ir: GFConfigPipelineIR = author.get("author_ir")
 		var author_report: Dictionary = GFVariantData.get_option_dictionary(author, "report")
-		var projection: Dictionary = build_options.merged(
-			{ "consumer_target": consumer.target },
-			true
-		)
 		if _staging != null and _staging.is_cancelled():
 			result.error = "cancelled"
 			result.failed_target = target_id
 			return result
-		var built: Dictionary = _materialize_database(ir, projection)
+		var built: Dictionary = _materialize_database(
+			ir,
+			build_options,
+			consumer.target
+		)
 		var projected: Dictionary = GFVariantData.get_option_dictionary(built, "report")
 		var report: Dictionary = author_report.duplicate(true)
 		_merge_scoped_report(
@@ -4294,7 +4334,7 @@ func _export_targets(
 		built["output_path"] = consumer.output_path
 		built["table_results"] = GFVariantData.get_option_array(author, "table_results")
 		# 交付必须沿用本次投影实际消耗的作者组预算，不能回到目标解析时创建的独立会话。
-		consumer["build_options"] = projection
+		consumer["build_options"] = build_options
 		var effective: Dictionary = consumer.options
 		var capture: Dictionary = helper.capture_inputs(profile, effective)
 		if not GFVariantData.get_option_bool(capture, "success") or capture.get("digest") != digest:

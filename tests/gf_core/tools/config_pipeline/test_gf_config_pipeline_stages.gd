@@ -1813,7 +1813,7 @@ func test_parameter_evidence_preserves_zero_sign_without_changing_public_canonic
 					{ "direction": value },
 				],
 			}
-			var current: String = helper._author_group(settings)
+			var current: String = helper._author_group(settings).digest
 			var canonical: String = GFDeterministicVariantSerializer.sha256(
 				value,
 				{ "allow_floats": true }
@@ -2069,6 +2069,198 @@ func test_setting_graph_uses_one_preview_copy_for_database_and_writer() -> void:
 			palette.get_color(0),
 			Color.RED
 		)
+
+
+func test_author_boundary_keeps_shared_columns_for_each_projection_and_writer_preview() -> void:
+	const Reader = preload("fixtures/project_export_reader.gd")
+	const Stages = preload("fixtures/author_setting_stages.gd")
+	var writer: Stages.ColumnWriter = Stages.ColumnWriter.new()
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
+		Reader.new(),
+		null,
+		null,
+		writer
+	)
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	_setup_consumer_profile(
+		profile,
+		["client", "server"]
+	)
+	for target: GFConfigPipelineConsumerTarget in profile.consumer_targets:
+		target.output_path = _track_path(target.output_path.get_basename() + ".txt")
+		var _manifest: String = _track_path(target.output_path + ".manifest.json")
+	var labels: Array[String] = ["id", "target_name"]
+	for packed: bool in [false, true]:
+		var columns: Variant = labels
+		if packed:
+			columns = PackedStringArray(labels)
+		var source: Resource = Resource.new()
+		source.set_meta(&"columns", columns)
+		profile.metadata = { "source": source }
+		for shared: bool in [true, false]:
+			var dest: Resource = Resource.new()
+			var other: Variant = columns
+			if not shared:
+				other = labels.duplicate()
+				if packed:
+					other = PackedStringArray(labels)
+			dest.set_meta(&"columns", other)
+			profile.save_options = { "output_format": &"columns", "dest": dest }
+			var digests: Dictionary = {}
+			for ids: Array in [
+				["client"],
+				["server"],
+				["client", "server"],
+				["server", "client"],
+			]:
+				var options: Dictionary = { "write_manifest": true, "scan_filesystem": false }
+				if ids.size() == 1:
+					options["target"] = ids[0]
+				else:
+					options["targets"] = ids
+				writer.observed.clear()
+				Reader.reads = 0
+				var result: Dictionary = pipeline.export_profile(profile, options)
+				assert_true(
+					GFVariantData.get_option_bool(result, "success"),
+					str(result.get("error"))
+				)
+				assert_eq(
+					Reader.reads,
+					ids.size() if shared else 1
+				)
+				assert_eq(
+					writer.observed.size(),
+					2 * ids.size()
+				)
+				for observed: bool in writer.observed:
+					assert_eq(observed, shared)
+				for target: GFConfigPipelineConsumerTarget in profile.consumer_targets:
+					var target_name: String = String(target.target_id)
+					if not ids.has(target_name):
+						continue
+					assert_eq(
+						_read_text(target.output_path),
+						"ref" if shared else "inline"
+					)
+					var digest: String = _options_from_manifest(target.output_path)
+					if ids.size() == 1:
+						digests[target_name] = digest
+					else:
+						assert_eq(
+							digest,
+							GFVariantData.get_option_string(digests, target_name)
+						)
+
+
+func test_author_boundary_recomputes_manifest_from_saved_inline_and_external_resources() -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var options: Dictionary = { "write_manifest": true, "scan_filesystem": false }
+	for ext: String in [".tres", ".res"]:
+		for mode: String in [
+			"metadata",
+			"build",
+			"external",
+		]:
+			var profile: GFConfigPipelineProfile = _resource_option_profile(".res")
+			var _manifest: String = _track_path(profile.output_path + ".manifest.json")
+			var path: String = _track_path(profile.sources[0].source_path.get_basename() + ext)
+			var palette: Gradient = Gradient.new()
+			if mode == "external":
+				palette = ResourceLoader.load(
+					_save_palette(
+						Color.RED,
+						_track_path(path.get_basename() + "-palette" + ext)
+					)
+				)
+			if mode == "build":
+				profile.build_options = { "palette": palette }
+			else:
+				profile.metadata = { "palette": palette }
+			assert_eq(
+				ResourceSaver.save(profile, path),
+				OK
+			)
+			var saved: GFConfigPipelineProfile = ResourceLoader.load(path)
+			var result: Dictionary = pipeline.export_profile(saved, options)
+			assert_true(
+				GFVariantData.get_option_bool(result, "success"),
+				str(result.get("error"))
+			)
+			var digest: String = _options_from_manifest(profile.output_path)
+			var cold: GFConfigPipelineProfile = ResourceLoader.load(
+				path,
+				"",
+				ResourceLoader.CACHE_MODE_IGNORE_DEEP
+			)
+			for source: GFConfigPipelineProfile in [saved, cold]:
+				var query: Dictionary = GFConfigPipelineArtifactManifest.new().make_manifest(
+					path,
+					source,
+					options
+				)
+				assert_true(
+					GFVariantData.get_option_bool(
+						GFVariantData.get_option_dictionary(query, "scan_report"),
+						"success"
+					)
+				)
+				assert_eq(
+					digest,
+					GFVariantData.get_option_string(query, "options_digest")
+				)
+			var setting: Gradient = cold.build_options.palette if mode == "build" else cold.metadata.palette
+			setting.set_color(0, Color.BLUE)
+			var changed: Dictionary = GFConfigPipelineArtifactManifest.new().make_manifest(
+				path,
+				cold,
+				options
+			)
+			assert_ne(
+				digest,
+				GFVariantData.get_option_string(changed, "options_digest")
+			)
+
+
+func test_author_boundary_restores_reader_signed_zero_before_export() -> void:
+	const Stages = preload("fixtures/author_setting_stages.gd")
+	var profile: GFConfigPipelineProfile = _resource_option_profile(".res")
+	var _csv: String = _write_text(
+		profile.sources[0].source_path,
+		"id,en,fr\n1,Apple,Pomme\n"
+	)
+	for mode: String in [
+		"default",
+		"scalar",
+		"vector",
+		"nonzero",
+	]:
+		var reader: Stages.SignedReader = Stages.SignedReader.new()
+		if mode == "scalar":
+			reader.elevation = -0.0
+		elif mode == "vector":
+			reader.heading = Vector2(-1.0, -0.0)
+		elif mode == "nonzero":
+			reader.elevation = -0.125
+		var expected: String = "Apple" if mode == "default" else "Pomme"
+		var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(reader)
+		var built: Dictionary = pipeline.build_profile(profile)
+		assert_true(GFVariantData.get_option_bool(built, "success"))
+		var database: GFConfigDatabaseResource = built.database
+		var record: Dictionary = database.tables[0].records[0]
+		assert_eq(
+			GFVariantData.get_option_string(record, "name"),
+			expected
+		)
+		var result: Dictionary = pipeline.export_profile(
+			profile,
+			{ "scan_filesystem": false }
+		)
+		assert_true(
+			GFVariantData.get_option_bool(result, "success"),
+			str(result.get("error"))
+		)
+		_check_ordered_product(profile.output_path, expected)
 
 
 func test_setting_graph_only_reuses_proven_author_sources() -> void:
@@ -2356,7 +2548,7 @@ func test_parameter_graph_includes_packed_identity_for_every_supported_element_t
 			"right": [value],
 		}
 		var snapshot: Dictionary = Fields.options(shared)
-		var digest: String = helper._author_group(shared)
+		var digest: String = helper._author_group(shared).digest
 		assert_false(digest.is_empty())
 		assert_true(
 			Fields.new().matches(
@@ -2366,13 +2558,13 @@ func test_parameter_graph_includes_packed_identity_for_every_supported_element_t
 			)
 		)
 		assert_eq(
-			helper._author_group(snapshot),
+			helper._author_group(snapshot).digest,
 			digest
 		)
 		snapshot.right = [Fields.new().copy(value)]
 		assert_false(Fields.new().matches(shared, snapshot))
 		assert_ne(
-			helper._author_group(snapshot),
+			helper._author_group(snapshot).digest,
 			digest
 		)
 
@@ -2496,7 +2688,7 @@ func test_parameter_graph_records_script_types_on_both_sides_and_keeps_shared_re
 		{
 			"nested": [by_column],
 		}
-	)
+	).digest
 	assert_false(first.is_empty())
 	assert_ne(
 		first,
@@ -2504,7 +2696,7 @@ func test_parameter_graph_records_script_types_on_both_sides_and_keeps_shared_re
 			{
 				"nested": [by_schema],
 			}
-		)
+		).digest
 	)
 	assert_ne(
 		first,
@@ -2512,7 +2704,7 @@ func test_parameter_graph_records_script_types_on_both_sides_and_keeps_shared_re
 			{
 				"nested": [schema_values],
 			}
-		)
+		).digest
 	)
 	var rows: Array[GFConfigTableSchema] = []
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
@@ -2520,9 +2712,9 @@ func test_parameter_graph_records_script_types_on_both_sides_and_keeps_shared_re
 		"left": rows,
 		"right": [rows, by_schema],
 	}
-	var mutable: String = helper._author_group(profile.build_options)
+	var mutable: String = helper._author_group(profile.build_options).digest
 	rows.make_read_only()
-	var frozen: String = helper._author_group(profile.build_options)
+	var frozen: String = helper._author_group(profile.build_options).digest
 	assert_false(frozen.is_empty())
 	assert_ne(frozen, mutable)
 	var other: Array[GFConfigTableSchema] = []
@@ -2534,7 +2726,7 @@ func test_parameter_graph_records_script_types_on_both_sides_and_keeps_shared_re
 				"left": rows,
 				"right": [other, by_schema],
 			}
-		)
+		).digest
 	)
 	var other_profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
 	var overrides: Dictionary = {
@@ -2549,7 +2741,7 @@ func test_parameter_graph_records_script_types_on_both_sides_and_keeps_shared_re
 	]:
 		assert_eq(
 			frozen,
-			helper._author_group(layered)
+			helper._author_group(layered).digest
 		)
 		var layered_rows: Array = layered.left
 		assert_not_same(layered_rows, rows)
@@ -2568,7 +2760,7 @@ func test_parameter_graph_records_script_types_on_both_sides_and_keeps_shared_re
 	assert_not_same(left, rows)
 	assert_eq(
 		frozen,
-		helper._author_group(copy)
+		helper._author_group(copy).digest
 	)
 	var evidence: RefCounted = helper._settings_evidence(copy)
 	var paths: PackedStringArray = evidence.call(&"get_backing_paths")
@@ -2632,18 +2824,18 @@ func test_author_settings_preserve_order_inside_dictionary_and_array_keys() -> v
 		else:
 			left[english] = 1
 			right[french] = 1
-		var first: String = helper._author_group(left)
-		var second: String = helper._author_group(right)
+		var first: String = helper._author_group(left).digest
+		var second: String = helper._author_group(right).digest
 		assert_false(first.is_empty())
 		assert_false(second.is_empty())
 		assert_ne(first, second)
 		assert_eq(
 			first,
-			helper._author_group(left.duplicate(true))
+			helper._author_group(left.duplicate(true)).digest
 		)
 	var invalid: Dictionary = {}
 	invalid[[Resource.new()]] = 1
-	assert_true(helper._author_group(invalid).is_empty())
+	assert_true(helper._author_group(invalid).digest.is_empty())
 
 
 func test_reordering_setting_setter_rejects_snapshot_before_writes() -> void:
@@ -3131,6 +3323,7 @@ func test_export_snapshot_isolates_the_mutable_writer_preview_from_delivery() ->
 		writer
 	)
 	var profile: GFConfigPipelineProfile = _resource_option_profile(".txt")
+	var _manifest: String = _track_path(profile.output_path + ".manifest.json")
 	var palette: Gradient = Gradient.new()
 	palette.set_color(0, Color.RED)
 	palette.set_color(1, Color.BLUE)
@@ -3539,6 +3732,7 @@ func write_custom_format(_db: GFConfigDatabaseResource, path: String, _format: S
 	return Artifact.save_text(path, version(), options)
 """
 	var profile: GFConfigPipelineProfile = _resource_option_profile(".txt")
+	var _manifest: String = _track_path(profile.output_path + ".manifest.json")
 	var path: String = _write_text(
 		"user://gf-author/" + GFUuid.generate_v4() + ".gd",
 		SOURCE

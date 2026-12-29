@@ -2,6 +2,19 @@
 extends GutTest
 
 
+var _reader_files: Array[String] = []
+
+
+func after_each() -> void:
+	for path: String in _reader_files:
+		if FileAccess.file_exists(path):
+			assert_eq(
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(path)),
+				OK
+			)
+	_reader_files.clear()
+
+
 func test_empty_tables_still_require_authorized_reference_closure() -> void:
 	var items: GFConfigTableSchema = _schema(
 		&"items",
@@ -415,6 +428,135 @@ func test_target_output_aliases_and_cross_role_collisions_fail() -> void:
 			"success"
 		)
 	)
+
+
+func test_author_reader_gets_explicit_settings_while_projection_applies_to_all_selectors() -> void:
+	var profile: GFConfigPipelineProfile = _language_profile()
+	var pipeline: GFConfigPipeline = profile.create_pipeline()
+	var client: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
+	var direct: Dictionary = { "consumer_target": client, "language": "fr" }
+	_check_projection(
+		pipeline.build_database(profile.sources, direct),
+		"Pomme"
+	)
+	assert_true(is_same(direct.consumer_target, client))
+	_check_projection(
+		pipeline.build_profile(profile),
+		"Apple"
+	)
+	_check_projection(
+		pipeline.build_profile(
+			profile,
+			{ "target": "server" }
+		),
+		"Pomme"
+	)
+	for options: Dictionary in [
+		{ "target": "client" },
+		{
+			"targets": ["client"],
+		},
+		{
+			"targets": ["server", "client"],
+		},
+		{
+			"targets": ["client", "server"],
+		},
+	]:
+		options["scan_filesystem"] = false
+		var result: Dictionary = pipeline.export_profile(profile, options)
+		assert_true(
+			GFVariantData.get_option_bool(result, "success"),
+			str(result.get("error"))
+		)
+		_check_language_file(client.output_path, "Apple")
+		if GFVariantData.get_option_array(options, "targets").size() == 2:
+			_check_language_file(
+				profile.consumer_targets[1].output_path,
+				"Pomme"
+			)
+
+
+func _language_profile() -> GFConfigPipelineProfile:
+	const Profile = preload("fixtures/consumer_reader_profile.gd")
+	var profile: GFConfigPipelineProfile = Profile.new()
+	profile.input_roots = ["user://gf-author"]
+	profile.generated_root = "user://gf-output"
+	var _author_dir: Error = DirAccess.make_dir_recursive_absolute(profile.input_roots[0])
+	var prefix: String = "consumer-reader-" + GFUuid.generate_v4()
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"items"
+	source.source_path = profile.input_roots[0].path_join(prefix + ".csv")
+	_reader_files.append(source.source_path)
+	var file: FileAccess = FileAccess.open(source.source_path, FileAccess.WRITE)
+	assert_true(file.store_string("id,en,fr\n1,Apple,Pomme\n"))
+	file.close()
+	source.schema = _schema(
+		&"items",
+		[
+			"id",
+			"name",
+			"secret",
+		]
+	)
+	source.schema.columns[1].value_type = GFConfigTableColumn.ValueType.STRING
+	source.schema.coerce_values = true
+	profile.sources = [source]
+	profile.default_consumer_target = &"client"
+	for id: String in ["client", "server"]:
+		var target: GFConfigPipelineConsumerTarget = _target()
+		target.target_id = StringName(id)
+		target.output_path = profile.generated_root.path_join(prefix + id + ".res")
+		target.visible_fields = {
+			"items": ["id", "name"],
+		}
+		_reader_files.append(target.output_path)
+		profile.consumer_targets.append(target)
+	return profile
+
+
+func _check_projection(result: Dictionary, expected_name: String) -> void:
+	assert_true(
+		GFVariantData.get_option_bool(result, "success"),
+		str(result.get("error"))
+	)
+	var author: GFConfigPipelineIR = result.get("author_ir")
+	var database: GFConfigDatabaseResource = result.get("database")
+	assert_not_null(author)
+	assert_not_null(database)
+	if author != null and database != null:
+		assert_eq(
+			author.get_table(&"items").get_records(),
+			[
+				{
+					"id": 1,
+					"name": expected_name,
+					"secret": 99,
+				},
+			]
+		)
+		assert_eq(
+			database.get_table_resource(&"items").records,
+			[
+				{ "id": 1, "name": expected_name },
+			]
+		)
+
+
+func _check_language_file(path: String, expected_name: String) -> void:
+	var database: GFConfigDatabaseResource = ResourceLoader.load(
+		path,
+		"",
+		ResourceLoader.CACHE_MODE_IGNORE_DEEP
+	) as GFConfigDatabaseResource
+	assert_not_null(database)
+	if database != null:
+		assert_eq(
+			database.get_table_resource(&"items").records,
+			[
+				{ "id": 1, "name": expected_name },
+			]
+		)
 
 
 func _schema(table: StringName, names: PackedStringArray) -> GFConfigTableSchema:

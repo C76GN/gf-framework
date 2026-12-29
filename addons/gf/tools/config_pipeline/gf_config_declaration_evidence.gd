@@ -56,7 +56,7 @@ var _host: String = ""
 ## 仅构建参数需要可观察的容器身份。数据库预览继续按原有工作预算遍历。
 ## [br]
 ## @api private
-var _parameters: _FIELDS
+var _parameters: _ContainerIndex
 
 
 # --- Godot 生命周期方法 ---
@@ -71,10 +71,15 @@ func _init(
 	parameters: bool = false
 ) -> void:
 	if parameters:
-		_parameters = _FIELDS.new()
+		_parameters = _ContainerIndex.new()
 	_host = host
 	_preview_budget = preview_budget
 	_declaration = _capture(root)
+	# 参数快照拥有的内嵌节点按图中位置标识。宿主局部路径随复制消失，不能充当文件依赖。
+	# Profile 的来源凭据及外部资源仍保留真正的磁盘路径。
+	if parameters and not _declaration.is_empty():
+		for index: int in _snapshot_nodes():
+			_declaration[index]["origin"] = ""
 
 
 # --- 框架内部方法 ---
@@ -171,19 +176,20 @@ func read_identity() -> PackedInt64Array:
 	return result
 
 
-## 各目标独立复制交付参数。若写入端引用了作者图内的同一内嵌资源，复用其他目标的图会割断这条边。
+## 交付副本必须能独立于作者图存在。使用取证时已经枚举的全部节点，不能只检查直接引用。
 ## [br]
 ## @api framework_internal
-func shares_owned_resource(references: PackedInt64Array) -> bool:
-	if _declaration.is_empty():
-		return true
-	var identities: Dictionary[int, bool] = {}
-	for identifier: int in references:
-		identities[identifier] = true
-	for index: int in _snapshot_nodes():
-		if index > 0 and identities.has(_nodes[index].get_instance_id()):
-			return true
-	return false
+func can_separate(settings: Dictionary) -> bool:
+	if _declaration.is_empty() or _parameters == null:
+		return false
+	var holder: Resource = Resource.new()
+	holder.set_meta(&"settings", settings)
+	return new(
+		holder,
+		"",
+		null,
+		true
+	)._is_disjoint(_parameters, _ids)
 
 
 ## 类型脚本也是参数的来源。若脚本的源文本与清单将要记录的磁盘文件不符，拒绝本次计划。
@@ -319,6 +325,18 @@ func hash_profile(dependencies: Array[Dictionary], limits: Dictionary) -> String
 
 # --- 私有/辅助方法 ---
 
+## 交付图中的内嵌资源及所有容器都不能指回作者图。
+## [br]
+## @api private
+func _is_disjoint(containers: _ContainerIndex, resources: Dictionary) -> bool:
+	if _declaration.is_empty() or _parameters.intersects(containers):
+		return false
+	for index: int in _snapshot_nodes():
+		if resources.has(_nodes[index]):
+			return false
+	return true
+
+
 ## 引擎复制 Resource 图时会拆开重复容器并去掉只读约束。让引擎只复制资源池，
 ## 然后统一重建资源字段和外层参数图。资源内部 setter 造成的任何有损变化仍由全图复核拒绝。
 ## [br]
@@ -419,7 +437,7 @@ func _matches_copy(
 			or original.get_script() != candidate.get_script()
 		):
 			return false
-		elif original.resource_path != candidate.resource_path:
+		elif _parameters == null and original.resource_path != candidate.resource_path:
 			# 独立副本不继承内嵌资源在原宿主中的局部编号。
 			_declaration[index]["origin"] = original.resource_path
 	return _same_declaration(_declaration, expected)
@@ -779,3 +797,44 @@ func _id(resource: Resource) -> int:
 		_ids[resource] = _nodes.size()
 		_nodes.append(resource)
 	return GFVariantData.get_option_int(_ids, resource)
+
+
+# --- 内部类 ---
+
+## 参数取证和跨阶段隔离检查共用这张表。编号只取决于遍历顺序，哈希只负责定位候选。
+## [br]
+## @api framework_internal
+class _ContainerIndex extends RefCounted:
+	var _buckets: Dictionary[int, Array] = {}
+	var _count: int = 0
+
+
+	func container_index(value: Variant) -> int:
+		var key: int = _FIELDS.fingerprint(value)
+		if not _buckets.has(key):
+			_buckets[key] = []
+		var bucket: Array = _buckets[key]
+		for pair: Array in bucket:
+			if is_same(
+				pair[0],
+				value
+			):
+				return pair[1]
+		var index: int = _count
+		_count += 1
+		bucket.append([value, index])
+		return index
+
+
+	func intersects(other: _ContainerIndex) -> bool:
+		for key: int in _buckets:
+			if not other._buckets.has(key):
+				continue
+			for left: Array in _buckets[key]:
+				for right: Array in other._buckets[key]:
+					if is_same(
+						left[0],
+						right[0]
+					):
+						return true
+		return false
