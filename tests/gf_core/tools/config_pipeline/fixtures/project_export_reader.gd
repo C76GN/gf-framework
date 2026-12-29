@@ -44,7 +44,24 @@ func read_source(source: GFConfigPipelineTableSource, options: Dictionary = {}) 
 			{ "en": 1 },
 		]
 	if translation != null:
-		languages = GFVariantData.as_array(translation.get_meta("languages"))
+		if translation.has_meta(&"columns"):
+			var base: Array = translation.get_meta(&"columns")
+			var columns: Array = options.get(
+				"columns",
+				translation.get_meta(&"alternate", [])
+			)
+			languages = [
+				{ "en": 1 },
+			] if is_same(base, columns) else [
+				{ "fr": 2 },
+			]
+		elif translation.has_meta(&"languages"):
+			languages = GFVariantData.as_array(translation.get_meta("languages"))
+		else:
+			var first: StringName = translation.get_meta_list()[0]
+			languages = [
+				{ String(first): translation.get_meta(first) },
+			]
 	if not languages.is_empty() and GFVariantData.get_option_bool(result, "success"):
 		var order: Dictionary = languages[0]
 		var lines: PackedStringArray = GFVariantData.get_option_string(result, "text").split("\n")

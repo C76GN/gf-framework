@@ -1835,6 +1835,278 @@ func test_parameter_evidence_preserves_zero_sign_without_changing_public_canonic
 			public_digest = canonical
 
 
+func test_setting_graph_rejects_external_alias_drift_even_when_all_values_match() -> void:
+	const Reader = preload("fixtures/project_export_reader.gd")
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(Reader.new())
+	var profile: GFConfigPipelineProfile = _resource_option_profile(".res")
+	var _csv: String = _write_text(
+		profile.sources[0].source_path,
+		"id,en,fr\n1,Apple,Pomme\n"
+	)
+	var _manifest: String = _track_path(profile.output_path + ".manifest.json")
+	var options: Dictionary = { "write_manifest": true, "scan_filesystem": false }
+	for ext: String in [".tres", ".res"]:
+		var path: String = _track_path(profile.sources[0].source_path.get_basename() + ext)
+		var labels: Array[String] = ["en", "fr"]
+		var initial: Resource = Resource.new()
+		initial.set_meta(&"columns", labels)
+		initial.set_meta(
+			&"alternate",
+			labels.duplicate()
+		)
+		assert_eq(
+			ResourceSaver.save(initial, path),
+			OK
+		)
+		var stored: Resource = ResourceLoader.load(
+			path,
+			"",
+			ResourceLoader.CACHE_MODE_IGNORE_DEEP
+		)
+		profile.build_options = { "translation": stored }
+		assert_true(
+			GFVariantData.get_option_bool(
+				pipeline.export_profile(profile, options),
+				"success"
+			)
+		)
+		_check_ordered_product(profile.output_path, "Pomme")
+		var previous: String = FileAccess.get_sha256(profile.output_path)
+		var previous_manifest: String = FileAccess.get_sha256(_manifest)
+		stored.set_meta(
+			&"alternate",
+			stored.get_meta(&"columns")
+		)
+		for dry: bool in [true, false]:
+			options.dry_run = dry
+			var failed: Dictionary = pipeline.export_profile(profile, options)
+			_assert_resource_option_rejected(
+				failed,
+				profile.output_path,
+				previous
+			)
+			assert_eq(
+				FileAccess.get_sha256(_manifest),
+				previous_manifest
+			)
+			assert_true(
+				is_same(
+					stored.get_meta(&"columns"),
+					stored.get_meta(&"alternate")
+				)
+			)
+		profile.build_options.translation = ResourceLoader.load(
+			path,
+			"",
+			ResourceLoader.CACHE_MODE_IGNORE_DEEP
+		)
+		assert_true(
+			GFVariantData.get_option_bool(
+				pipeline.export_profile(profile, options),
+				"success"
+			)
+		)
+		_check_ordered_product(profile.output_path, "Pomme")
+
+
+func test_setting_graph_preserves_aliases_across_resource_fields_and_layers() -> void:
+	const Reader = preload("fixtures/project_export_reader.gd")
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(Reader.new())
+	var profile: GFConfigPipelineProfile = _resource_option_profile(".res")
+	var _csv: String = _write_text(
+		profile.sources[0].source_path,
+		"id,en,fr\n1,Apple,Pomme\n"
+	)
+	var _manifest: String = _track_path(profile.output_path + ".manifest.json")
+	var labels: Array[String] = ["en", "fr"]
+	var translation: Resource = Resource.new()
+	translation.set_meta(&"columns", labels)
+	var digest: String = ""
+	for shared: bool in [true, false]:
+		var columns: Array[String] = labels if shared else labels.duplicate()
+		for mode: String in [
+			"first",
+			"last",
+			"override",
+		]:
+			var options: Dictionary = { "write_manifest": true, "scan_filesystem": false }
+			if mode == "override":
+				profile.build_options = { "translation": translation }
+				options.build_options = { "columns": columns }
+			elif mode == "first":
+				profile.build_options = { "translation": translation, "columns": columns }
+			else:
+				profile.build_options = { "columns": columns, "translation": translation }
+			var composed: Dictionary = profile.make_build_options(options)
+			var item: Resource = composed.translation
+			assert_eq(
+				is_same(
+					item.get_meta(&"columns"),
+					composed.columns
+				),
+				shared
+			)
+			var snapshot: Dictionary = pipeline._copy_settings(composed)
+			var frozen: Resource = snapshot.translation
+			assert_ne(frozen, translation)
+			assert_false(
+				is_same(
+					frozen.get_meta(&"columns"),
+					labels
+				)
+			)
+			assert_eq(
+				is_same(
+					frozen.get_meta(&"columns"),
+					snapshot.columns
+				),
+				shared
+			)
+			var result: Dictionary = pipeline.export_profile(profile, options)
+			assert_true(
+				GFVariantData.get_option_bool(result, "success"),
+				str(result.get("error"))
+			)
+			_check_ordered_product(
+				profile.output_path,
+				"Apple" if shared else "Pomme"
+			)
+			if mode == "first":
+				var next: String = _options_from_manifest(profile.output_path)
+				assert_ne(digest, next)
+				digest = next
+	labels.make_read_only()
+	var nested: Resource = Resource.new()
+	nested.set_meta(&"preference", translation)
+	nested.set_meta(
+		&"other",
+		[labels]
+	)
+	var copy: Dictionary = pipeline._copy_settings({ "root": nested, "columns": labels })
+	var root: Resource = copy.root
+	var child: Resource = root.get_meta(&"preference")
+	var rows: Array = root.get_meta(&"other")
+	var copied: Array = copy.columns
+	assert_true(
+		is_same(
+			copied,
+			child.get_meta(&"columns")
+		)
+	)
+	assert_true(
+		is_same(
+			copied,
+			rows[0]
+		)
+	)
+	assert_true(copied.is_read_only())
+	assert_false(is_same(copied, labels))
+
+
+func test_setting_graph_uses_one_preview_copy_for_database_and_writer() -> void:
+	const Writer = preload("fixtures/resource_setting_writer.gd")
+	for shared: bool in [true, false]:
+		var writer: Writer = Writer.new()
+		var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
+			null,
+			null,
+			null,
+			writer
+		)
+		var profile: GFConfigPipelineProfile = _resource_option_profile(".txt")
+		var palette: Gradient = Gradient.new()
+		palette.set_color(0, Color.RED)
+		profile.metadata = { "palette": palette }
+		profile.save_options = {
+			"output_format": &"palette",
+			"compare_palette": true,
+			"project_setting": palette if shared else palette.duplicate(true),
+		}
+		assert_eq(
+			DirAccess.make_dir_recursive_absolute(profile.generated_root),
+			OK
+		)
+		var _old: String = _write_text(profile.output_path, "inline=ff0000")
+		for dry: bool in [true, false]:
+			var result: Dictionary = pipeline.export_profile(
+				profile,
+				{ "dry_run": dry, "scan_filesystem": false }
+			)
+			assert_true(
+				GFVariantData.get_option_bool(result, "success"),
+				str(result.get("error"))
+			)
+			var saved: Dictionary = result.save_result
+			assert_eq(
+				GFVariantData.get_option_bool(saved, "changed"),
+				shared
+			)
+			assert_eq(
+				GFVariantData.get_option_bool(saved, "written"),
+				shared and not dry
+			)
+			assert_eq(
+				_read_text(profile.output_path),
+				"ref=palette" if shared and not dry else "inline=ff0000"
+			)
+		assert_eq(
+			writer.aliases,
+			[
+				shared,
+				shared,
+				shared,
+			]
+		)
+		assert_eq(
+			writer.indexed,
+			[
+				true,
+				true,
+				true,
+			]
+		)
+		assert_eq(
+			palette.get_color(0),
+			Color.RED
+		)
+
+
+func test_setting_graph_only_reuses_proven_author_sources() -> void:
+	const Profile = preload("fixtures/resource_setting_profile.gd")
+	const Reader = preload("fixtures/project_export_reader.gd")
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(Reader.new())
+	var profile: Profile = Profile.new()
+	_setup_consumer_profile(
+		profile,
+		["client", "server"]
+	)
+	var setting: Gradient = Gradient.new()
+	profile.build_options = { "project_setting": setting }
+	for mode: String in [
+		"same",
+		"distinct",
+		"delivery",
+	]:
+		profile.server_setting = Gradient.new() if mode == "distinct" else setting
+		profile.save_options = { "linked": setting } if mode == "delivery" else {}
+		Reader.reads = 0
+		var report: Dictionary = pipeline.export_profile(
+			profile,
+			{
+				"targets": ["client", "server"],
+				"scan_filesystem": false,
+			}
+		)
+		assert_true(
+			GFVariantData.get_option_bool(report, "success"),
+			str(report.get("error"))
+		)
+		assert_eq(
+			Reader.reads,
+			1 if mode == "same" else 2
+		)
+
+
 func test_ordered_settings_keep_single_and_joint_exports_equivalent() -> void:
 	const Profile = preload("fixtures/ordered_setting_profile.gd")
 	const Reader = preload("fixtures/project_export_reader.gd")
@@ -1857,7 +2129,9 @@ func test_ordered_settings_keep_single_and_joint_exports_equivalent() -> void:
 		"script_type",
 		"packed_alias",
 		"signed_zero",
+		"metadata_order",
 	]:
+		profile.metadata_order = mode == "metadata_order"
 		profile.signed_direction = mode == "signed_zero"
 		profile.packed_columns = mode == "packed_alias"
 		profile.plain_options = mode == "ordered"
@@ -1910,7 +2184,13 @@ func test_ordered_settings_keep_single_and_joint_exports_equivalent() -> void:
 			{ "write_manifest": true, "scan_filesystem": false }
 		)
 		assert_true(GFVariantData.get_option_bool(shared, "success"))
-		assert_eq(Reader.reads, 1)
+		# 这两种模式由 Profile 为各目标分别创建 Resource。没有共享来源时按目标读取。
+		var independent: bool = mode in ["resource", "metadata_order"]
+		assert_eq(
+			Reader.reads,
+			2 if independent else 1,
+			mode
+		)
 		if profile.typed_rows:
 			var both: Dictionary = pipeline.export_profile(
 				profile,

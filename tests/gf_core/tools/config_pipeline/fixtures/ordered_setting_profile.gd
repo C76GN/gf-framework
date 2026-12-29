@@ -7,6 +7,7 @@ var plain_options: bool
 var typed_rows: bool
 var packed_columns: bool
 var signed_direction: bool
+var metadata_order: bool
 
 
 func make_build_options(overrides: Dictionary = {}) -> Dictionary:
@@ -37,9 +38,16 @@ func make_build_options(overrides: Dictionary = {}) -> Dictionary:
 		settings["languages"] = [columns]
 	else:
 		var translation: Resource = Resource.new()
-		translation.set_meta(
-			"languages",
-			[columns]
-		)
+		if metadata_order:
+			for language: String in columns:
+				translation.set_meta(
+					language,
+					columns[language]
+				)
+		else:
+			translation.set_meta(
+				"languages",
+				[columns]
+			)
 		settings["translation"] = translation
 	return settings

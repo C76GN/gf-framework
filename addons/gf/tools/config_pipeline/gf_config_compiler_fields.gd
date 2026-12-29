@@ -153,10 +153,14 @@ func overlay(
 	for extra: Dictionary in [profile_layer, layer]:
 		if not extra.is_empty():
 			layers.append(extra)
+	# 合成时保留 Resource 引用，先登记随它借用的存储容器。声明顺序不决定哪个字段持有副本。
+	var seen: Dictionary[int, Array] = {}
+	_collect_resources(layers, seen)
+	_collect_resources(replacements, seen)
 	var result: Dictionary = _compose(layers)
 	if not _failure.is_empty():
 		return _failure
-	if result.is_read_only():
+	if result.is_read_only() or is_same(result, defaults):
 		result = result.duplicate(false)
 	for key: Variant in replacements:
 		if not _assign(
@@ -165,6 +169,35 @@ func overlay(
 			copy(replacements[key])
 		):
 			return _INVALID_OPTIONS
+	return result
+
+
+## 借用资源时它的存储字段也必须留在原图中，不能只复制另一条路径下的同一容器。
+## [br]
+## @api framework_internal
+func retain_resource(resource: Resource) -> void:
+	if _resources.has(resource) or resource is Script:
+		return
+	_resources[resource] = resource
+	for key: StringName in stored_fields(resource):
+		_collect_resources(
+			resource.get(key),
+			_links
+		)
+
+
+## 采集、借用和重建资源属性时使用相同的字段集合和顺序。
+## [br]
+## @api framework_internal
+static func stored_fields(resource: Resource) -> Array[StringName]:
+	var result: Array[StringName] = []
+	for property: Dictionary in resource.get_property_list():
+		if not (GFVariantData.get_option_int(property, "usage") & PROPERTY_USAGE_STORAGE):
+			continue
+		var key: StringName = GFVariantData.get_option_string_name(property, "name")
+		if resource is GDScript and key == &"script/source":
+			continue
+		result.append(key)
 	return result
 
 
@@ -342,6 +375,41 @@ static func same_leaf(left: Variant, right: Variant) -> bool:
 
 
 # --- 私有/辅助方法 ---
+
+## 先登记后下降。普通字段只查找资源；进入借用资源后，把其所有存储容器都绑定到原对象。
+## [br]
+## @api private
+func _collect_resources(value: Variant, visited: Dictionary[int, Array]) -> void:
+	if value is Resource:
+		var resource: Resource = value
+		retain_resource(resource)
+		return
+	if not is_container(value):
+		return
+	var key: int = _fingerprint(value)
+	if not visited.has(key):
+		visited[key] = []
+	var pairs: Array = visited[key]
+	for pair: Array in pairs:
+		if is_same(
+			pair[0],
+			value
+		):
+			return
+	pairs.append([value, value])
+	if value is Array:
+		var items: Array = value
+		for item: Variant in items:
+			_collect_resources(item, visited)
+	elif value is Dictionary:
+		var fields: Dictionary = value
+		for name: Variant in fields:
+			_collect_resources(name, visited)
+			_collect_resources(
+				fields[name],
+				visited
+			)
+
 
 ## 先按各层声明确定每个字段的最终来源，再复制到同一张图。中间层不创建执行副本。
 ## [br]

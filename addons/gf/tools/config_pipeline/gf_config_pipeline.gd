@@ -530,6 +530,10 @@ func resolve_export_consumer(profile: GFConfigPipelineProfile, options: Dictiona
 	var group: String = helper._author_group(build, references)
 	if group.is_empty():
 		return { "success": false, "error": "invalid_export_snapshot" }
+	if not references.is_empty():
+		var delivery: _EVIDENCE = _EVIDENCE.parameters_for({ "save": consumer.save_options, "access": consumer.access_options })
+		if delivery.shares_owned_resource(references):
+			group = ""
 	consumer["author_group"] = group
 	consumer["read_references"] = references
 	consumer["tracked_options"] = helper._track_consumer(profile, consumer)
@@ -1433,8 +1437,8 @@ func _plan_profile_export(
 ## 通过资源存储字段复制整张图。直接对 Dictionary 调用 duplicate_deep 会把顶层外部资源也复制成无路径的内嵌资源。
 ## [br]
 ## @api private
-func _copy_settings(settings: Dictionary) -> Dictionary:
-	var evidence: _EVIDENCE = _EVIDENCE.parameters_for(settings)
+func _copy_settings(settings: Dictionary, budget: GFConfigWorkBudget = null) -> Dictionary:
+	var evidence: _EVIDENCE = _EVIDENCE.parameters_for(settings, budget)
 	var snapshot: Resource = evidence.copy_internal()
 	if snapshot == null:
 		return {}
@@ -3620,12 +3624,7 @@ func _export_one(
 			{},
 			GFVariantData.get_option_dictionary(conflict, "transaction_result")
 		)
-	var publication_budget: GFConfigWorkBudget = null
-	if _EXPORT_PATHS.database_format(output_path, save_options) == _OUTPUT_FORMAT_RESOURCE:
-		publication_budget = GFConfigWorkBudget.from_options(build_options)
-		save_options["work_budget"] = publication_budget
-	# 项目写入器和访问器允许修改本轮参数。预检不能触碰交付阶段将读取的资源。
-	var preflight: Dictionary = _copy_settings({ "save": save_options, "access": access_options })
+	var inputs: Dictionary = { "save": save_options, "access": access_options }
 	var preview_database: GFConfigDatabaseResource = database
 	var custom_access: bool = not access_output_path.is_empty() and generator.get_script() != GFConfigAccessGenerator
 	var custom_preview: bool = (
@@ -3633,14 +3632,13 @@ func _export_one(
 		or _target_stage.get_script() != GFConfigPipelineTargetStage
 		or custom_access
 	)
-	if custom_preview and not preflight.is_empty():
-		var snapshot_budget: GFConfigWorkBudget = GFConfigWorkBudget.from_options(build_options)
-		var evidence: _EVIDENCE = _EVIDENCE.new(
-			database,
-			"",
-			snapshot_budget
-		)
-		preview_database = evidence.copy_internal() as GFConfigDatabaseResource
+	var snapshot_budget: GFConfigWorkBudget
+	if custom_preview:
+		snapshot_budget = GFConfigWorkBudget.from_options(build_options)
+		inputs["database"] = database
+	var preflight: Dictionary = _copy_settings(inputs, snapshot_budget)
+	if custom_preview:
+		preview_database = preflight.get("database")
 		build_result["budget_report"] = snapshot_budget.get_report()
 		if not snapshot_budget.is_ok():
 			var failure: Dictionary = _make_database_work_failure(snapshot_budget)
@@ -3663,10 +3661,17 @@ func _export_one(
 			output_path,
 			"invalid_export_snapshot"
 		)
+	# 运行预算属于会话，在构造联合副本之后注入，避免把它当作可持久化的参数。
+	var preview_save: Dictionary = _make_dry_run_options(_FIELDS.declared_options(preflight, "save"))
+	var publication_budget: GFConfigWorkBudget
+	if _EXPORT_PATHS.database_format(output_path, save_options) == _OUTPUT_FORMAT_RESOURCE:
+		publication_budget = GFConfigWorkBudget.from_options(build_options)
+		save_options["work_budget"] = publication_budget
+		preview_save["work_budget"] = publication_budget
 	var save_preflight_result: Dictionary = save_database(
 		preview_database,
 		output_path,
-		_make_dry_run_options(_FIELDS.declared_options(preflight, "save"))
+		preview_save
 	)
 	if publication_budget != null:
 		build_result["budget_report"] = publication_budget.get_report()

@@ -127,7 +127,7 @@ func copy_internal() -> Resource:
 		var script: Script = _nodes[index].get_script()
 		if not can_construct(script):
 			return null
-	var copy: Resource = _copy_parameters() if _parameters != null else _nodes[0].duplicate_deep(Resource.DEEP_DUPLICATE_INTERNAL)
+	var copy: Resource = _copy_parameters(owned) if _parameters != null else _nodes[0].duplicate_deep(Resource.DEEP_DUPLICATE_INTERNAL)
 	if copy == null:
 		return null
 	return copy if new(
@@ -146,26 +146,44 @@ func copy_internal() -> Resource:
 ## 冻结参数时只复制其可存储内容。实现对象、依赖和预算由编译会话单独管理。
 ## [br]
 ## @api framework_internal
-static func parameters_for(settings: Dictionary) -> RefCounted:
+static func parameters_for(settings: Dictionary, budget: GFConfigWorkBudget = null) -> RefCounted:
 	var holder: Resource = Resource.new()
 	holder.set_meta(&"settings", settings)
 	return new(
 		holder,
 		"",
-		null,
+		budget,
 		true
 	)
 
 
-## 内容摘要供清单跨进程使用。组内另核对本进程脚本和外部对象，不能仅凭同名文件合并。
+## 在复制执行计划之前核对实际声明来源。独立创建的资源不能仅凭同一摘要证明可合批。
 ## [br]
 ## @api framework_internal
 func read_identity() -> PackedInt64Array:
 	var result: PackedInt64Array = []
-	for node: Resource in _nodes:
-		if node is Script or not node.is_built_in():
-			var _added: bool = result.append(node.get_instance_id())
+	# 首个节点只是临时的参数包装，不代表项目声明。
+	for index: int in range(
+		1,
+		_nodes.size()
+	):
+		var _added: bool = result.append(_nodes[index].get_instance_id())
 	return result
+
+
+## 各目标独立复制交付参数。若写入端引用了作者图内的同一内嵌资源，复用其他目标的图会割断这条边。
+## [br]
+## @api framework_internal
+func shares_owned_resource(references: PackedInt64Array) -> bool:
+	if _declaration.is_empty():
+		return true
+	var identities: Dictionary[int, bool] = {}
+	for identifier: int in references:
+		identities[identifier] = true
+	for index: int in _snapshot_nodes():
+		if index > 0 and identities.has(_nodes[index].get_instance_id()):
+			return true
+	return false
 
 
 ## 类型脚本也是参数的来源。若脚本的源文本与清单将要记录的磁盘文件不符，拒绝本次计划。
@@ -302,22 +320,21 @@ func hash_profile(dependencies: Array[Dictionary], limits: Dictionary) -> String
 # --- 私有/辅助方法 ---
 
 ## 引擎复制 Resource 图时会拆开重复容器并去掉只读约束。让引擎只复制资源池，
-## 然后按声明重建顶层参数图。资源内部 setter 造成的任何有损变化仍由全图复核拒绝。
+## 然后统一重建资源字段和外层参数图。资源内部 setter 造成的任何有损变化仍由全图复核拒绝。
 ## [br]
 ## @api private
-func _copy_parameters() -> Resource:
-	var indices: Array[int] = []
-	_append_children(
-		_declaration[0],
-		indices
-	)
+func _copy_parameters(owned: Dictionary[int, bool]) -> Resource:
 	var pool: Array[Resource] = []
-	var seen: Dictionary[int, bool] = {}
-	for index: int in indices:
-		if index >= 0 and not seen.has(index):
-			pool.append(_nodes[index])
-			seen[index] = true
 	var replacements: Dictionary = {}
+	var graph: _FIELDS = _FIELDS.new(replacements)
+	for index: int in range(
+		1,
+		_nodes.size()
+	):
+		if owned.has(index):
+			pool.append(_nodes[index])
+		else:
+			graph.retain_resource(_nodes[index])
 	if not pool.is_empty():
 		var holder: Resource = Resource.new()
 		holder.set_meta(&"pool", pool)
@@ -328,16 +345,29 @@ func _copy_parameters() -> Resource:
 		if copies.size() != pool.size():
 			return null
 		for i: int in pool.size():
-			replacements[pool[i]] = copies[i]
+			var target: Resource = copies[i]
+			if (
+				target == null
+				or _ids.has(target)
+				or replacements.has(pool[i])
+			):
+				return null
+			replacements[pool[i]] = target
+		# 引擎负责创建资源对象。存储容器必须使用同一张映射重建，尤其是记录及其索引。
+		for source: Resource in pool:
+			var target: Resource = replacements[source]
+			for key: StringName in _FIELDS.stored_fields(source):
+				var value: Variant = source.get(key)
+				if _FIELDS.is_container(value):
+					target.set(
+						key,
+						graph.copy(value)
+					)
 	var settings: Dictionary = _nodes[0].get_meta(&"settings")
 	var copy: Resource = Resource.new()
 	copy.set_meta(
 		&"settings",
-		_FIELDS.options(
-			settings,
-			replacements,
-			false
-		)
+		graph.copy(settings)
 	)
 	return copy
 
@@ -561,17 +591,16 @@ func _capture(root: Resource) -> Array[Dictionary]:
 			var base: Script = script.get_base_script()
 			if base != null:
 				node["base_script"] = _id(base)
-		for prop: Dictionary in resource.get_property_list():
-			var usage: int = GFVariantData.get_option_int(prop, "usage")
-			if not (usage & PROPERTY_USAGE_STORAGE):
-				continue
+		# 仅作为本次编译可观察到的顺序证据。目录与 Profile 探测仍按字段名读取。
+		var stored: Array[StringName] = _FIELDS.stored_fields(resource)
+		if _parameters != null:
+			node["storage_order"] = stored
+			node["metadata_order"] = resource.get_meta_list()
+		for key: StringName in stored:
 			if _preview_budget == null:
 				_items += 1
 				if _items > _MAX_ITEMS:
 					return []
-			var key: StringName = GFVariantData.get_option_string_name(prop, "name")
-			if resource is GDScript and key == &"script/source":
-				continue
 			var value: Variant = resource.get(key)
 			# 复制前和副本核验时各准入一次。admit_value 已覆盖整棵容器树、字典键、深度和载荷。
 			# Resource 是引用边，每个不同的对象只在出队时展开其存储字段。

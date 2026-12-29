@@ -6,6 +6,8 @@ var paths: Array[String] = []
 var colors: Array[Color] = []
 var names: Array[String] = []
 var after_preview: Callable
+var aliases: Array[bool] = []
+var indexed: Array[bool] = []
 
 
 func write_custom_format(
@@ -16,6 +18,21 @@ func write_custom_format(
 ) -> Dictionary:
 	var palette: Gradient = options.project_setting
 	paths.append(palette.resource_path)
+	if options.has("compare_palette"):
+		var cached: bool = is_same(database.metadata.palette, palette)
+		aliases.append(cached)
+		var table: GFConfigTableResource = database.tables[0]
+		indexed.append(
+			is_same(
+				table.records[0],
+				table.records_by_id[1]
+			)
+		)
+		return Artifact.save_text(
+			output_path,
+			"ref=palette" if cached else "inline=ff0000",
+			options
+		)
 	if GFVariantData.get_option_bool(options, "reverse"):
 		colors.append(palette.get_color(0))
 		var row: Dictionary = database.tables[0].records[0]

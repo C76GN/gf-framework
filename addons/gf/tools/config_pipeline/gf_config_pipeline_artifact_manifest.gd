@@ -82,7 +82,7 @@ const _DIGEST_CHUNK_BYTES: int = 64 * 1024
 ## [br]
 ## @api private
 ## [br]
-const _COMPILER_CONTRACT_VERSION: int = 10
+const _COMPILER_CONTRACT_VERSION: int = 11
 
 ## source receipt 格式标识。
 ## [br]
@@ -1041,7 +1041,7 @@ func _capture_settings(
 			"",
 			ResourceLoader.CACHE_MODE_IGNORE_DEEP
 		)
-		var expected: String = _DECLARATION_EVIDENCE.new(resource).hash_profile(
+		var expected: String = _settings_evidence({ "resource": resource }).hash_profile(
 			[],
 			_digest_limits()
 		)
@@ -1049,7 +1049,7 @@ func _capture_settings(
 			disk == null
 			or is_same(disk, resource)
 			or expected.is_empty()
-			or _DECLARATION_EVIDENCE.new(disk).hash_profile(
+			or _settings_evidence({ "resource": disk }).hash_profile(
 				[],
 				_digest_limits()
 			) != expected
