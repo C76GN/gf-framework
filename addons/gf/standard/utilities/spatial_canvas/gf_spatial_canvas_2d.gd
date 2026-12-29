@@ -607,6 +607,11 @@ var _stream: _INPUT_EVENT_TOOLS.PointerStream = _INPUT_EVENT_TOOLS.PointerStream
 ## @api private
 var _pointer_watch: _GuiPointerWatch
 
+## 若首按只有 GUI 局部位置，后续视口样本都用首按时的同一个变换比较，避免正反变换损失精度。
+## [br]
+## @api private
+var _touch_frame: Transform2D = Transform2D.IDENTITY
+
 
 # --- Godot 生命周期方法 ---
 
@@ -624,6 +629,7 @@ func _ready() -> void:
 			false,
 			Node.INTERNAL_MODE_BACK
 		)
+	_pointer_watch.listen(_input_enabled)
 	_set_gui_pointer_watch(false)
 	_ensure_gesture_utility()
 	if not focus_exited.is_connected(_on_focus_exited):
@@ -651,22 +657,13 @@ func _notification(what: int) -> void:
 
 func _gui_input(event: InputEvent) -> void:
 	var viewport: Viewport = get_viewport()
-	var screen: InputEvent
-	if _pointer_watch != null:
-		screen = _pointer_watch.original_for(event)
-	var disposition: InputDisposition = _dispatch_input(
-		event,
-		screen,
-		false
-	)
+	var disposition: InputDisposition = _dispatch_local_input(event, false)
 	if disposition == InputDisposition.IGNORED:
 		return
 	if not is_inside_tree() or get_viewport() != viewport:
 		if disposition == InputDisposition.CONSUMED and is_instance_valid(viewport):
 			viewport.set_input_as_handled()
 		return
-	if _owns_pointer(event):
-		_set_gui_pointer_watch(true)
 	if disposition == InputDisposition.CONSUMED:
 		accept_event()
 
@@ -2083,11 +2080,7 @@ func get_input_policy() -> GFSpatialCanvasInputPolicy:
 ## [br]
 ## @return [enum InputDisposition] 值。
 func handle_input_event(event: InputEvent, emulated_only: bool = false) -> InputDisposition:
-	return _dispatch_input(
-		event,
-		null,
-		emulated_only
-	)
+	return _dispatch_local_input(event, emulated_only)
 
 
 ## 处理一个使用 Viewport 屏幕坐标的输入事件。
@@ -2141,7 +2134,7 @@ func cancel_input_capture() -> void:
 func set_input_enabled(enabled: bool) -> void:
 	_input_enabled = enabled
 	if _pointer_watch != null:
-		_pointer_watch.set_process_input(enabled)
+		_pointer_watch.listen(enabled)
 	if not enabled:
 		_reset_transient_input()
 
@@ -3299,6 +3292,25 @@ func _wheel_zoom_multiplier(event: InputEventMouseButton) -> float:
 	return factor
 
 
+## GUI 默认处理和子类局部转发共用坐标来源与漏投补收，只有默认处理会消费 GUI 事件。
+## [br]
+## @api private
+func _dispatch_local_input(event: InputEvent, emulated_only: bool) -> InputDisposition:
+	var screen: InputEvent = _pointer_watch.original_for(event) if _pointer_watch != null else null
+	var disposition: InputDisposition = _dispatch_input(
+		event,
+		screen,
+		emulated_only
+	)
+	if (
+		screen != null
+		and disposition != InputDisposition.IGNORED
+		and _owns_pointer(event)
+	):
+		_set_gui_pointer_watch(true)
+	return disposition
+
+
 ## 局部坐标用于交互和预览，屏幕入口额外携带变换前的事件以识别长按重发。
 ## [br]
 ## @api private
@@ -3318,6 +3330,12 @@ func _dispatch_input(
 	)
 	if route == _INPUT_EVENT_TOOLS.PointerStream.Route.SKIP or _input_capture_conflicts_with_event(event):
 		return InputDisposition.IGNORED
+	var touch_sample: bool = event is InputEventScreenTouch or event is InputEventScreenDrag
+	if screen != null and touch_sample:
+		if _input_capture_owner == _InputCaptureOwner.NONE:
+			_touch_frame = get_global_transform_with_canvas().affine_inverse() if screen == event else Transform2D.IDENTITY
+		if screen != event and _touch_frame != Transform2D.IDENTITY:
+			screen = screen.xformed_by(_touch_frame)
 	if _mouse_touch != null and _mouse_touch.owns(event):
 		return _handle_mouse_touch(event, screen)
 	_ensure_gesture_utility()
@@ -3758,8 +3776,9 @@ func _wheel_button_matches_axis(button: MouseButton) -> bool:
 ## @api private
 func _set_gui_pointer_watch(enabled: bool) -> void:
 	if _pointer_watch != null:
-		_pointer_watch.set_process_input(_input_enabled)
-		_pointer_watch.set_process_unhandled_input(enabled)
+		_pointer_watch.recover = enabled
+		if not enabled:
+			_pointer_watch.reset()
 
 
 ## 选择与平移按钮和动作都禁用时仍允许模拟触摸。
@@ -4396,74 +4415,111 @@ func _on_focus_exited() -> void:
 
 # --- 内部类型 ---
 
-## 4.8 将原事件的元数据传递到 GUI 局部副本。只持有弱引用，避免事件自身形成引用环。
-## 每次实际分派独立记录哪些画布还没有收到此事件，嵌套 push_input 不会覆盖外层记录。
-## [br]
-## @api private
-class _GuiDispatch extends RefCounted:
-	var origin: WeakRef
-	var delivered: Dictionary[int, bool] = {}
-
-
-## GUI 的焦点可能被同编号触点或模拟鼠标释放。只补收归属本画布且未抵达 GUI 的事件。
+## 输入资源也可能被其他模块复制、持久化。仅在当前画布记录视口阶段、GUI 送达和漏投。
 ## [br]
 ## @api private
 class _GuiPointerWatch extends Node:
-	const _DISPATCH: StringName = &"_gf_spatial_canvas_dispatch"
 	var canvas: GFSpatialCanvas2D
+	var recover: bool = false
+	# 输入对象可在同一轮被重复投递，更新其最近一次分派的捕获代次。
+	var _pending: Dictionary[InputEvent, int] = {}
+	var _delivered: Dictionary[InputEvent, InputEvent] = {}
+	var _cleanup_queued: bool = false
+
+
+	# 观察起止阶段与是否补投是独立的。首按之前也应收到嵌套事件的未处理回调。
+	func listen(enabled: bool) -> void:
+		set_process_input(enabled)
+		set_process_unhandled_input(enabled)
 
 
 	func _input(event: InputEvent) -> void:
-		if (
-			not event is InputEventScreenTouch
-			and not event is InputEventScreenDrag
-			and not event is InputEventMouse
-		):
+		if not _tracks(event):
 			return
-		var dispatch: _GuiDispatch = _dispatch_for(event)
-		if dispatch == null or dispatch.origin.get_ref() != event:
-			dispatch = _GuiDispatch.new()
-			dispatch.origin = weakref(event)
-			event.set_meta(_DISPATCH, dispatch)
-		dispatch.delivered[get_instance_id()] = false
+		_queue_cleanup()
+		var _previous: bool = _pending.erase(event)
+		_pending[event] = canvas._capture_generation
 
 
-	func _dispatch_for(event: InputEvent) -> _GuiDispatch:
-		if not event.has_meta(_DISPATCH):
-			return null
-		var metadata: Variant = event.get_meta(_DISPATCH)
-		return metadata if metadata is _GuiDispatch else null
+	# 原始按下用于指针选路。移动和释放只对已有捕获有意义。
+	func _tracks(event: InputEvent) -> bool:
+		if event is InputEventMouseButton or event is InputEventScreenTouch:
+			return event.is_pressed() or canvas._owns_pointer(event)
+		if event is InputEventScreenDrag or event is InputEventMouseMotion:
+			return canvas._owns_pointer(event)
+		return false
 
 
-	# Control 的信号与虚方法各自投递。子类可自行转发或忽略，是否调用父类不代表送达。
+	# Control 先发信号再调用虚方法。子类可以转发或忽略，不要求调用 super 或消费事件。
 	func mark_delivered(local: InputEvent) -> void:
-		var dispatch: _GuiDispatch = _dispatch_for(local)
-		if dispatch != null and dispatch.delivered.has(get_instance_id()):
-			dispatch.delivered[get_instance_id()] = true
+		if not canvas._input_enabled or not _tracks(local):
+			return
+		_queue_cleanup()
+		var ordered: Array = _pending.keys()
+		for index: int in range(
+			ordered.size() - 1,
+			-1,
+			-1
+		):
+			var original: InputEvent = ordered[index]
+			if _same_pointer(original, local):
+				var _received: bool = _pending.erase(original)
+				_delivered[local] = original
+				return
+		# 其他 _input 回调可能刚启用画布。此时局部事件是唯一来源，首按直接保留它的坐标系。
+		_delivered[local] = local
+
+
+	func _same_pointer(original: InputEvent, local: InputEvent) -> bool:
+		if original.device != local.device or original.get_class() != local.get_class():
+			return false
+		if original.is_pressed() != local.is_pressed() or original.is_canceled() != local.is_canceled():
+			return false
+		if original is InputEventScreenTouch:
+			var source: InputEventScreenTouch = original
+			var touch: InputEventScreenTouch = local as InputEventScreenTouch
+			return source.index == touch.index and source.long_press == touch.long_press
+		if original is InputEventScreenDrag:
+			return (original as InputEventScreenDrag).index == (local as InputEventScreenDrag).index
+		if original is InputEventMouseButton:
+			return (original as InputEventMouseButton).button_index == (local as InputEventMouseButton).button_index
+		return true
 
 
 	func original_for(local: InputEvent) -> InputEvent:
-		var dispatch: _GuiDispatch = _dispatch_for(local)
-		if dispatch == null or not dispatch.delivered.has(get_instance_id()):
-			return null
-		var original: Variant = dispatch.origin.get_ref()
-		return original if original is InputEvent else null
+		return _delivered.get(local)
 
 
 	func _unhandled_input(event: InputEvent) -> void:
-		var dispatch: _GuiDispatch = _dispatch_for(event)
+		if not _pending.has(event):
+			return
+		var generation: int = _pending[event]
+		var _removed: bool = _pending.erase(event)
+		# 首按前也要结束未命中 GUI 的分派，避免嵌套事件在恢复外层时被错用。
 		if (
-			dispatch == null
-			or dispatch.delivered.get(
-				get_instance_id(),
-				true
-			)
-			or dispatch.origin.get_ref() != event
+			not recover
+			or generation != canvas._capture_generation
 			or not canvas._owns_pointer(event)
 		):
 			return
-		mark_delivered(event)
 		var viewport: Viewport = get_viewport()
 		var disposition: InputDisposition = canvas.handle_screen_input_event(event)
 		if disposition == InputDisposition.CONSUMED and is_instance_valid(viewport):
 			viewport.set_input_as_handled()
+
+
+	# 已消费的事件不会进入未处理阶段。统一在本轮同步分派结束后释放临时引用。
+	func _queue_cleanup() -> void:
+		if not _cleanup_queued:
+			_cleanup_queued = true
+			_clear.call_deferred()
+
+
+	func _clear() -> void:
+		_cleanup_queued = false
+		reset()
+
+
+	func reset() -> void:
+		_pending.clear()
+		_delivered.clear()

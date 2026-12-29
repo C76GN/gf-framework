@@ -3138,6 +3138,104 @@ func test_resource_path_refresh_uses_current_native_type_even_with_a_stale_cache
 		_remove_path_if_exists(path)
 
 
+func test_resource_path_refresh_preserves_explicit_load_failure_until_source_changes() -> void:
+	var path: String = "res://ai_analysis/level-%d.gfsceneprobe" % Time.get_ticks_usec()
+	var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	_write_text_file(path, "partial")
+	var id: int = ResourceUID.create_id()
+	ResourceUID.add_id(id, path)
+	var uid: String = ResourceUID.id_to_text(id)
+	var loader: SceneLoaderProbe = SceneLoaderProbe.new()
+	ResourceLoader.add_resource_format_loader(loader, true)
+	var addresses: PackedStringArray = [path, uid]
+	var submitted: Dictionary[String, Dictionary] = {}
+	for address: String in addresses:
+		var initial: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(address, "PackedScene")
+		assert_true(GFVariantData.get_option_bool(initial, "valid"))
+		assert_eq(
+			loader.attempts,
+			submitted.size()
+		)
+		var entry: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+			address,
+			"PackedScene",
+			false
+		)
+		assert_engine_error("Failed loading resource")
+		assert_engine_error("Error loading resource")
+		assert_eq(
+			str(entry.state),
+			"unverified_type"
+		)
+		assert_eq(
+			str(entry.path),
+			address
+		)
+		submitted[address] = entry
+	for _refresh: int in 2:
+		var rows: Array[Dictionary] = GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY._collect_statuses(
+			addresses,
+			"PackedScene",
+			submitted
+		)
+		assert_eq(
+			GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY._summarize(rows),
+			{ "invalid_count": 0, "unverified_count": 2 }
+		)
+		for address: String in addresses:
+			var status: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(
+				address,
+				"PackedScene",
+				submitted[address]
+			)
+			assert_eq(
+				str(status.state),
+				"unverified_type"
+			)
+			assert_false(GFVariantData.get_option_bool(status, "valid"))
+			submitted[address] = status
+		await get_tree().process_frame
+	# 相同字节下只有 UID 改指向，先前的失败也不能沿用。
+	var other: String = path + ".gfsceneprobe"
+	_write_text_file(other, "partial")
+	ResourceUID.set_id(id, other)
+	var redirected: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(
+		uid,
+		"PackedScene",
+		submitted[uid]
+	)
+	assert_eq(
+		str(redirected.resolved_path),
+		other
+	)
+	assert_true(GFVariantData.get_option_bool(redirected, "valid"))
+	ResourceUID.set_id(id, path)
+	_remove_path_if_exists(other)
+	assert_eq(loader.attempts, 2)
+	_write_text_file(path, "complete")
+	var repaired: Array[Dictionary] = GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY._collect_statuses(
+		addresses,
+		"PackedScene",
+		submitted
+	)
+	assert_eq(
+		GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY._summarize(repaired),
+		{ "invalid_count": 0, "unverified_count": 0 }
+	)
+	assert_eq(loader.attempts, 2)
+	for address: String in addresses:
+		var verified: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+			address,
+			"PackedScene",
+			false
+		)
+		assert_true(GFVariantData.get_option_bool(verified, "valid"))
+	assert_eq(loader.attempts, 4)
+	ResourceLoader.remove_resource_format_loader(loader)
+	ResourceUID.remove_id(id)
+	_remove_path_if_exists(path)
+
+
 func test_resource_path_generic_hint_allows_specialized_loaders_with_or_without_cache() -> void:
 	var kind: String = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_base_type_for_hint(GF_RESOURCE_PATH_HINT.RESOURCE_PATH, "")
 	assert_eq(kind, "Resource")
@@ -6121,6 +6219,35 @@ func _as_label(value: Variant) -> Label:
 
 
 # --- 辅助类型 ---
+
+# 文件头始终可识别。用可计数的加载器模拟正文损坏，刷新不应重试加载。
+class SceneLoaderProbe extends ResourceFormatLoader:
+	var attempts: int = 0
+
+
+	func _get_recognized_extensions() -> PackedStringArray:
+		return PackedStringArray(["gfsceneprobe"])
+
+
+	func _handles_type(type: StringName) -> bool:
+		return type == &"PackedScene"
+
+
+	func _get_resource_type(path: String) -> String:
+		return "PackedScene" if path.ends_with(".gfsceneprobe") else ""
+
+
+	func _load(
+		path: String,
+		_original_path: String,
+		_use_sub_threads: bool,
+		_cache_mode: int
+	) -> Variant:
+		attempts += 1
+		if FileAccess.get_file_as_string(path) != "complete":
+			return ERR_FILE_CORRUPT
+		return PackedScene.new()
+
 
 class DraftPageProbe:
 	extends Control

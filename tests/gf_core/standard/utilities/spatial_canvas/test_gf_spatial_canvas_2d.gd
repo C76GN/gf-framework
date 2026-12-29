@@ -3223,6 +3223,9 @@ class RoutingCanvas extends GFSpatialCanvas2D:
 		elif event is InputEventMouseButton or event is InputEventScreenTouch:
 			arrivals.append("down" if event.is_pressed() else "up")
 			if not event.is_pressed():
+				if mode == "forward_up":
+					var _handled: int = handle_input_event(event)
+					return
 				if mode == "skip":
 					return
 				if mode == "consume":
@@ -3369,6 +3372,288 @@ func _exercise_gui_delivery(mouse: bool, mode: String) -> void:
 	)
 	parent.free()
 	await get_tree().process_frame
+
+
+class EnableOnPress extends Node:
+	var canvas: GFSpatialCanvas2D
+	var nested: InputEventScreenTouch
+
+
+	func _input(event: InputEvent) -> void:
+		if event is InputEventScreenTouch and event.is_pressed():
+			canvas.set_input_enabled(true)
+			if nested != null:
+				var outside: InputEventScreenTouch = nested
+				nested = null
+				get_viewport().push_input(outside, true)
+
+
+func test_gui_late_enable_and_partial_forwarding_keep_one_touch_frame() -> void:
+	var mouse_copy: bool = Input.is_emulating_mouse_from_touch()
+	var touch_copy: bool = Input.is_emulating_touch_from_mouse()
+	Input.emulate_mouse_from_touch = false
+	Input.emulate_touch_from_mouse = false
+	for mode: String in [
+		"late",
+		"forward",
+		"forward_up",
+		"late_transform",
+		"late_nested",
+		"late_nested_long",
+	]:
+		for fresh: bool in [false, true]:
+			await _exercise_gui_replay(mode, fresh)
+	Input.emulate_mouse_from_touch = mouse_copy
+	Input.emulate_touch_from_mouse = touch_copy
+
+
+func _exercise_gui_replay(mode: String, fresh: bool) -> void:
+	var opener: EnableOnPress = EnableOnPress.new()
+	add_child(opener)
+	var canvas: GFSpatialCanvas2D
+	if mode.begins_with("late"):
+		canvas = GFSpatialCanvas2D.new()
+		canvas.set_input_enabled(false)
+	else:
+		var custom: RoutingCanvas = RoutingCanvas.new()
+		custom.mode = mode
+		canvas = custom
+	opener.canvas = canvas
+	canvas.size = Vector2(200, 200)
+	add_child(canvas)
+	var policy: GFSpatialCanvasInputPolicy = canvas.get_input_policy()
+	policy.touch_primary_behavior = GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.SELECT
+	policy.consume_handled_events = false
+	assert_true(canvas.set_input_policy(policy))
+	var previews: Array[Vector2] = []
+	var history: Array[Vector2] = []
+	var _preview: int = canvas.placement_preview_changed.connect(
+		func(op: Dictionary) -> void:
+			previews.append(GFVariantData.get_option_vector2(op, "world_position"))
+	)
+	var _history: int = canvas.history_operation_requested.connect(
+		func(op: Dictionary) -> void:
+			history.append(GFVariantData.get_option_vector2(op, "world_position"))
+	)
+	assert_gt(
+		canvas.begin_placement(
+			&"tower",
+			Rect2(
+				0,
+				0,
+				1,
+				1
+			)
+		),
+		0
+	)
+	if mode == "late_transform":
+		canvas.position = Vector2(11.41, 2.8)
+		canvas.scale = Vector2(1.15, 1.217)
+		canvas.rotation = 0.084
+		var _moved: int = canvas.placement_preview_changed.connect(
+			func(_op: Dictionary) -> void:
+				canvas.position.x = 15.17
+				canvas.rotation = 0.11,
+			CONNECT_ONE_SHOT
+		)
+	await get_tree().process_frame
+	var start: Vector2 = Vector2(100, 100)
+	var end: Vector2 = Vector2(130, 100) if fresh else start
+	var viewport: Viewport = canvas.get_viewport()
+	var picking: bool = viewport.physics_object_picking
+	if mode.begins_with("late_nested"):
+		# 嵌套的画布外事件未被消费，外层按下仍会送达 GUI。
+		viewport.physics_object_picking = false
+		opener.nested = _touch_event(
+			3,
+			true,
+			Vector2(500, 100)
+		)
+		opener.nested.long_press = mode == "late_nested_long"
+	await _dispatch_pointer(
+		_touch_event(
+			3,
+			true,
+			start
+		)
+	)
+	viewport.physics_object_picking = picking
+	await _dispatch_pointer(
+		_touch_drag_event(
+			3,
+			Vector2(116, 100)
+		)
+	)
+	var preview: Vector2 = GFVariantData.get_option_vector2(
+		canvas.get_placement_snapshot(),
+		"world_position"
+	)
+	var repeated: InputEventScreenTouch = _touch_event(
+		3,
+		true,
+		start
+	)
+	repeated.long_press = true
+	await _dispatch_pointer(repeated)
+	var up: InputEventScreenTouch = _touch_event(
+		3,
+		false,
+		end
+	)
+	up.long_press = true
+	await _dispatch_pointer(up)
+	var expected: Vector2 = canvas.canvas_to_world(canvas.get_global_transform_with_canvas().affine_inverse() * end) if fresh else preview
+	assert_eq(
+		history,
+		[expected],
+		mode
+	)
+	assert_eq(
+		previews.size(),
+		3 if fresh else 2,
+		mode
+	)
+	if mode != "late_transform":
+		assert_eq(
+			preview,
+			Vector2(16, 0),
+			mode
+		)
+	canvas.free()
+	opener.free()
+	await get_tree().process_frame
+
+
+func test_gui_reusing_an_input_object_cannot_resubmit_an_ignored_release() -> void:
+	var canvas: RoutingCanvas = RoutingCanvas.new()
+	canvas.mode = "skip"
+	canvas.size = Vector2(200, 200)
+	add_child_autofree(canvas)
+	var policy: GFSpatialCanvasInputPolicy = canvas.get_input_policy()
+	policy.touch_primary_behavior = GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.SELECT
+	policy.consume_handled_events = false
+	assert_true(canvas.set_input_policy(policy))
+	assert_gt(
+		canvas.begin_placement(
+			&"tower",
+			Rect2(
+				0,
+				0,
+				1,
+				1
+			)
+		),
+		0
+	)
+	await get_tree().process_frame
+	var viewport: Viewport = canvas.get_viewport()
+	# 第一次按下在画布外，随后在同一帧重用事件对象作为画布内手势的释放。
+	var reused: InputEventScreenTouch = _touch_event(
+		3,
+		true,
+		Vector2(300, 100)
+	)
+	viewport.push_input(reused, true)
+	viewport.push_input(
+		_touch_event(
+			3,
+			true,
+			Vector2(100, 100)
+		),
+		true
+	)
+	reused.pressed = false
+	reused.position = Vector2(120, 100)
+	viewport.push_input(reused, true)
+	assert_eq(
+		canvas.arrivals,
+		["down", "up"]
+	)
+	assert_true(canvas.has_active_placement())
+	canvas.cancel_input_capture()
+
+
+func test_gui_dispatch_keeps_rebound_input_resources_free_of_watcher_state() -> void:
+	var detector: GFInputDetector = GFInputDetector.new()
+	add_child_autofree(detector)
+	var canvas: GFSpatialCanvas2D = _make_canvas(Vector2(100, 100))
+	var binding: GFInputBinding = GFInputBinding.new()
+	var _connected: int = detector.detection_finished.connect(
+		func(result: GFInputDetectionResult) -> void:
+			if result.is_success():
+				binding.input_event = result.input_event
+	)
+	var mapping: GFInputMapping = GFInputMapping.new()
+	mapping.action = GFInputAction.new()
+	mapping.action.action_id = &"jump"
+	mapping.bindings = [binding]
+	var context: GFInputContext = GFInputContext.new()
+	context.context_id = &"gameplay"
+	context.mappings = [mapping]
+	var viewport: Viewport = canvas.get_viewport()
+	for visible_canvas: bool in [true, false]:
+		canvas.visible = visible_canvas
+		await get_tree().process_frame
+		binding.input_event = null
+		detector.begin_detection()
+		var point: Vector2 = Vector2(220, 330)
+		var press: InputEventMouseButton = _mouse_button(
+			MOUSE_BUTTON_LEFT,
+			point,
+			true
+		)
+		press.button_mask = MOUSE_BUTTON_MASK_LEFT
+		press.set_meta(&"caller", "keep")
+		viewport.push_input(press, true)
+		assert_eq(
+			press.get_meta_list(),
+			[&"caller"]
+		)
+		assert_eq(
+			str(press.get_meta(&"caller")),
+			"keep"
+		)
+		assert_not_null(binding.input_event)
+		if binding.input_event != null:
+			for extension: String in ["tres", "res"]:
+				var path: String = (
+					"user://gf_canvas_binding_%d.%s"
+					% [Time.get_ticks_usec(), extension]
+				)
+				assert_eq(
+					ResourceSaver.save(context, path),
+					OK
+				)
+				var loaded: GFInputContext = ResourceLoader.load(
+					path,
+					"",
+					ResourceLoader.CACHE_MODE_IGNORE_DEEP
+				) as GFInputContext
+				assert_not_null(loaded)
+				if loaded != null:
+					var button: InputEventMouseButton = loaded.mappings[0].bindings[0].input_event as InputEventMouseButton
+					assert_eq(button.button_index, MOUSE_BUTTON_LEFT)
+					assert_eq(
+						button.get_meta_list(),
+						[&"caller"]
+					)
+					assert_eq(
+						str(button.get_meta(&"caller")),
+						"keep"
+					)
+				assert_eq(
+					DirAccess.remove_absolute(ProjectSettings.globalize_path(path)),
+					OK
+				)
+		viewport.push_input(
+			_mouse_button(
+				MOUSE_BUTTON_LEFT,
+				point,
+				false
+			),
+			true
+		)
 
 
 func test_canvas_reuses_one_gui_pointer_listener_across_tree_reentry() -> void:

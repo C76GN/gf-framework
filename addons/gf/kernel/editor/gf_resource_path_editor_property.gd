@@ -570,8 +570,8 @@ static func _validate_address(
 		resolved,
 		loaded_state
 	)
-	# 仅在静态检查不能重现加载结论时复核文件摘要，避免每次刷新都读取整份原生资源。
-	if state != loaded_state and loaded_state != STATUS_UNVERIFIED:
+	# 只记录静态检查无法重现的结论。文件头能识别类型时，正文加载失败仍须保留待核实状态。
+	if state != loaded_state:
 		result["base_type"] = expected
 		result["source_sha256"] = FileAccess.get_sha256(resolved.get_slice("::", 0))
 		result["script_sha256"] = scripts
