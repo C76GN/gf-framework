@@ -38,7 +38,7 @@ var _nodes: Array[Resource] = []
 ## @api private
 var _items: int = 0
 
-## 数据库预检沿用本轮作者构建组预算。空值表示按固定的作者声明上限取证。
+## 数据库预检沿用当前目标的编译预算。空值表示按固定的作者声明上限取证。
 ## [br]
 ## @api private
 var _preview_budget: GFConfigWorkBudget
@@ -116,21 +116,40 @@ static func can_construct(script: Script) -> bool:
 	return true
 
 
+## 封存和发放元数据时隔离可写资源和容器。外部资源只保留文件引用语义，不借用缓存对象。
+## [br]
+## @api framework_internal
+static func copy_metadata(values: Dictionary) -> Dictionary:
+	if values.is_empty() or _FIELDS.failed(values):
+		return values.duplicate(false) if values.is_empty() else values
+	var snapshot: Resource = new(
+		_settings_root(values),
+		"",
+		null,
+		true
+	).copy_internal(true)
+	if snapshot == null:
+		return _FIELDS._INVALID_OPTIONS
+	var metadata: Dictionary = snapshot.get_meta(&"settings")
+	return metadata.duplicate(false) if metadata.is_read_only() else metadata
+
+
 ## 复制前检查脚本构造要求，复制后核对全部存储字段、脚本、共享边和外部资源身份。
 ## 引擎复制失败可能仍返回 Resource，因此不能直接把返回值当作预检依据。
 ## [br]
 ## @api framework_internal
 ## [br]
+## @param isolate_files: 给生成器的可写视图也必须隔离外部文件持有的值。
 ## @return 通过核验的独立载体，无法无损复制时返回 null。
-func copy_internal() -> Resource:
+func copy_internal(isolate_files: bool = false) -> Resource:
 	if _declaration.is_empty():
 		return null
-	var owned: Dictionary[int, bool] = _snapshot_nodes()
+	var owned: Dictionary[int, bool] = _snapshot_nodes(isolate_files)
 	for index: int in owned:
 		var script: Script = _nodes[index].get_script()
 		if not can_construct(script):
 			return null
-	var copy: Resource = _copy_parameters(owned)
+	var copy: Resource = _copy_parameters(owned, isolate_files)
 	if copy == null:
 		return null
 	return copy if new(
@@ -177,34 +196,6 @@ static func parameters_for(settings: Dictionary, budget: GFConfigWorkBudget = nu
 		budget,
 		true
 	)
-
-
-## 在复制执行计划之前核对实际声明来源。独立创建的资源不能仅凭同一摘要证明可合批。
-## [br]
-## @api framework_internal
-func read_identity() -> PackedInt64Array:
-	var result: PackedInt64Array = []
-	# 首个节点只是临时的参数包装，不代表项目声明。
-	for index: int in range(
-		1,
-		_nodes.size()
-	):
-		var _added: bool = result.append(_nodes[index].get_instance_id())
-	return result
-
-
-## 交付副本必须能独立于作者图存在。使用取证时已经枚举的全部节点，不能只检查直接引用。
-## [br]
-## @api framework_internal
-func can_separate(settings: Dictionary) -> bool:
-	if _declaration.is_empty():
-		return false
-	return new(
-		_settings_root(settings),
-		"",
-		null,
-		true
-	)._is_disjoint(_containers, _ids)
 
 
 ## 类型脚本也是参数的来源。若脚本的源文本与清单将要记录的磁盘文件不符，拒绝本次计划。
@@ -362,23 +353,11 @@ static func _scalar_fields(entry: Dictionary) -> Dictionary:
 	return values
 
 
-## 交付图中的内嵌资源及所有容器都不能指回作者图。
-## [br]
-## @api private
-func _is_disjoint(containers: _ContainerIndex, resources: Dictionary) -> bool:
-	if _declaration.is_empty() or _containers.intersects(containers):
-		return false
-	for index: int in _snapshot_nodes():
-		if resources.has(_nodes[index]):
-			return false
-	return true
-
-
 ## 引擎复制 Resource 图时会拆开重复容器并去掉只读约束。让引擎只复制资源池，
 ## 然后统一重建资源字段和外层参数图。资源内部 setter 造成的任何有损变化仍由全图复核拒绝。
 ## [br]
 ## @api private
-func _copy_parameters(owned: Dictionary[int, bool]) -> Resource:
+func _copy_parameters(owned: Dictionary[int, bool], isolate_files: bool) -> Resource:
 	var pool: Array[Resource] = []
 	var replacements: Dictionary = {}
 	var graph: _FIELDS = _FIELDS.new(replacements)
@@ -393,7 +372,7 @@ func _copy_parameters(owned: Dictionary[int, bool]) -> Resource:
 	if not pool.is_empty():
 		var holder: Resource = Resource.new()
 		holder.set_meta(&"pool", pool)
-		var duplicated: Resource = holder.duplicate_deep(Resource.DEEP_DUPLICATE_INTERNAL)
+		var duplicated: Resource = holder.duplicate_deep(Resource.DEEP_DUPLICATE_ALL if isolate_files else Resource.DEEP_DUPLICATE_INTERNAL)
 		if duplicated == null:
 			return null
 		var copies: Array = GFVariantData.as_array(duplicated.get_meta(&"pool"))
@@ -407,6 +386,9 @@ func _copy_parameters(owned: Dictionary[int, bool]) -> Resource:
 				or replacements.has(pool[i])
 			):
 				return null
+			if not pool[i].is_built_in():
+				# 保留交付时的外部引用，但不向缓存注册副本或夺取原资源路径。
+				target.set_path_cache(pool[i].resource_path)
 			replacements[pool[i]] = target
 		# 引擎负责创建资源对象。存储容器必须使用同一张映射重建，尤其是记录及其索引。
 		for source: Resource in pool:
@@ -427,11 +409,11 @@ func _copy_parameters(owned: Dictionary[int, bool]) -> Resource:
 	return copy
 
 
-## 只沿设置拥有的存储属性遍历。外部文件是引用边界，它自己拥有的内嵌资源仍由该文件管理。
+## 参数沿外部文件边界停止，生成器可写视图跨过该边界。两者均只引用脚本。
 ## 这里只选择需要分离的节点，内容核验和依赖收集仍检查完整声明图。
 ## [br]
 ## @api private
-func _snapshot_nodes() -> Dictionary[int, bool]:
+func _snapshot_nodes(isolate_files: bool = false) -> Dictionary[int, bool]:
 	var owned: Dictionary[int, bool] = {}
 	var indices: Array[int] = [0]
 	var cursor: int = 0
@@ -441,7 +423,9 @@ func _snapshot_nodes() -> Dictionary[int, bool]:
 		if index < 0 or owned.has(index):
 			continue
 		var node: Resource = _nodes[index]
-		if node is Script or not node.is_built_in():
+		if node is Script:
+			continue
+		if not isolate_files and not node.is_built_in():
 			continue
 		owned[index] = true
 		_append_children(
@@ -451,7 +435,7 @@ func _snapshot_nodes() -> Dictionary[int, bool]:
 	return owned
 
 
-## 核对原图和执行图中每条边的语义。外部子图沿用原对象，设置拥有的节点必须完全分离。
+## 核对原图和执行图中每条边的语义。借用边必须沿用原对象，拥有的节点必须完全分离且保留文件来源。
 ## [br]
 ## @api private
 func _matches_copy(
@@ -473,7 +457,11 @@ func _matches_copy(
 			borrowed.retain_resource(original)
 		elif (
 			identifiers.has(candidate)
-			or not candidate.is_built_in()
+			or original.is_built_in() != candidate.is_built_in()
+			or (
+				not original.is_built_in()
+				and original.resource_path != candidate.resource_path
+			)
 			or original.get_script() != candidate.get_script()
 		):
 			return false

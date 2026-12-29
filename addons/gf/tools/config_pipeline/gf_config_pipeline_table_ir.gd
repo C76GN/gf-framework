@@ -14,6 +14,16 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 单表元数据和数据库元数据使用同一快照边界。
+## [br]
+## @api private
+const _EVIDENCE = preload("gf_config_declaration_evidence.gd")
+
+## 校验元数据快照是否完整。
+## [br]
+## @api private
+const _FIELDS = preload("gf_config_compiler_fields.gd")
+
 ## 单表 IR 的稳定格式标识。
 ## [br]
 ## @api public
@@ -131,7 +141,7 @@ static func create(
 	table_ir._schema_copy_failed = schema != null and table_ir._schema == null
 	table_ir._source_map = source_map.duplicate(true)
 	table_ir._declarations = _index_declarations(table_ir._source_map)
-	table_ir._metadata = metadata.duplicate(true)
+	table_ir._metadata = _EVIDENCE.copy_metadata(metadata)
 	return table_ir
 
 
@@ -145,6 +155,8 @@ static func create(
 ## [br]
 ## @schema return: Dictionary，包含 success、error_code、error_kind 和 error。
 func validate_contract() -> Dictionary:
+	if _FIELDS.failed(_metadata):
+		return _make_contract_failure("invalid_ir_metadata", "invalid_ir_metadata")
 	if _schema_copy_failed:
 		return _make_contract_failure(
 			"schema_copy_failed",
@@ -325,7 +337,7 @@ func get_declaration_location(field: StringName = &"") -> Dictionary:
 ## [br]
 ## @schema return: Dictionary，保存来源摘要和调用方附加元数据。
 func get_metadata() -> Dictionary:
-	return _metadata.duplicate(true)
+	return _EVIDENCE.copy_metadata(_metadata)
 
 
 ## 创建内容等价且不共享可变状态的 IR。
@@ -368,7 +380,7 @@ func describe() -> Dictionary:
 		"record_count": _records.size(),
 		"schema": _schema.describe() if _schema != null else {},
 		"source_map": _source_map.duplicate(true),
-		"metadata": _metadata.duplicate(true),
+		"metadata": get_metadata(),
 	}
 
 

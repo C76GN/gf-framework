@@ -37,6 +37,8 @@ func resolve_consumer(options: Dictionary = {}) -> Dictionary:
 
 
 class Validation extends GFConfigPipelineValidationStage:
+	const GF_CONFIG_SOURCE_KEYS: bool = true
+
 	func compile_table(
 		source: GFConfigPipelineTableSource,
 		layout_result: Dictionary,

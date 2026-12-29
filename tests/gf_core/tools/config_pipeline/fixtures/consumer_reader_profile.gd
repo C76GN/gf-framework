@@ -14,6 +14,8 @@ func create_pipeline() -> GFConfigPipeline:
 
 
 class Reader extends GFConfigPipelineReaderStage:
+	const GF_CONFIG_SOURCE_KEYS: bool = true
+
 	func get_stage_descriptor() -> Dictionary:
 		var descriptor: Dictionary = super.get_stage_descriptor()
 		descriptor["implementation_variant"] = "explicit_language_reader"

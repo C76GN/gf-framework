@@ -5,6 +5,7 @@ const HELPER: String = "res://addons/gf/kernel/core/gf_file_operations.gd"
 
 
 class DriftReader extends GFConfigPipelineReaderStage:
+	const GF_CONFIG_SOURCE_KEYS: bool = true
 	var change_helper: bool = false
 	var changed: bool = false
 

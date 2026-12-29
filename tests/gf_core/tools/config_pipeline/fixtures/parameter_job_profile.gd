@@ -41,7 +41,9 @@ class Target extends GFConfigPipelineTargetStage:
 		var expected: Array[String] = ["id", "name"]
 		if (
 			not left.is_read_only()
-			or not is_same(left, right)
+			or left != right
+			or not right.is_read_only()
+			or not right.is_same_typed(expected)
 			or not left.is_same_typed(expected)
 			or left != expected
 		):

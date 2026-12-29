@@ -7,14 +7,20 @@ class ProjectPipeline extends GFConfigPipeline:
 
 
 class Reader extends GFConfigPipelineReaderStage:
+	const GF_CONFIG_SOURCE_KEYS: bool = true
+
 	pass
 
 
 class Layout extends GFConfigPipelineLayoutStage:
+	const GF_CONFIG_SOURCE_KEYS: bool = true
+
 	pass
 
 
 class Validation extends GFConfigPipelineValidationStage:
+	const GF_CONFIG_SOURCE_KEYS: bool = true
+
 	pass
 
 

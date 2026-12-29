@@ -77,13 +77,13 @@ Windows / Godot 4.7.2 的一次本地整数表测量中，10×100×20 的 Valida
 
 `export_profile()` 的顶层结果保留 Commit Stage 的完整 `transaction_result`，并镜像 `recovery_required` / `recovery_action` / `recovery_transaction`。只要回滚或快照清理尚未终结，导出就不会报告成功；调用方必须按稳定恢复动作修复介质或权限条件，并在同一宿主调用 `GFConfigPipeline.recover_export(recovery_transaction)`，由持有事务的阶段重试对应动作，不能重新执行整条导表流水线来覆盖未完成事务。批量导出会强制 database、access script 与 manifest constituent 使用 `scan_filesystem = false`，避免事务尚未终结时产生未纳入回滚的 `.gd.uid`；只有完整 `complete()` 成功后才按顶层 `scan_filesystem` 执行一次编辑器扫描。写入 manifest 的导出还会在事务完成前重新检查所有来源：任一当前文件与编译 `source_receipt` 不同，`source_validation_report.stable` 就为 `false`，整批 database、access script 与 manifest 会一起回滚。
 
-`GFConfigPipelineTableIR` 与 `GFConfigPipelineIR` 都带稳定 `FORMAT` / `FORMAT_VERSION`。Table IR 创建时会深拷贝记录、schema、来源映射和元数据，读取接口始终返回可变载荷的副本；数据库 IR 对重复表名 fail closed，并且只有 `seal()` 成功后才能交给 Target，封存后继续注册表会失败。数据库 IR 返回的表数组容器也是副本，元素则是已封装可变载荷的 Table IR。这个所有权和生命周期边界保证自定义 Target、并行预览或后续缓存不会通过共享 `Dictionary` / `Resource` 引用反向污染编译结果。
+`GFConfigPipelineTableIR` 与 `GFConfigPipelineIR` 都带稳定 `FORMAT` / `FORMAT_VERSION`。Table IR 创建时会深拷贝记录、schema、来源映射和元数据，读取接口始终返回可变载荷的副本；数据库 IR 对重复表名 fail closed，并且只有 `seal()` 成功后才能交给 Target，封存后继续注册表会失败。数据库 IR 返回的表数组容器也是副本，元素则是已封装可变载荷的 Table IR。每个业务目标独立编译。可修改的元数据和内嵌资源由副本持有，外部资源按只读引用使用。
 
 项目或独立工具插件确实需要替换来源或目标时，可以继承对应 Stage，并通过 `configure_stages()` 注入。自定义阶段必须保持内置输入输出契约，只替换稳定机制；远程表服务、业务字段解释、分端裁剪、热更新签名和发布审批仍应留在项目流水线。`get_stage_descriptors()` 会按实际执行顺序返回阶段 ID、实现版本、实现路径、`implementation_dependencies` 和契约，可用于诊断、编译指纹与工具展示。具名脚本会自动提供 `implementation_path`；必需文件列入 `required_implementation_dependencies`，其他输入列入 `implementation_dependencies`。详见[导出目标与生成器](config-pipeline-targets.md)。项目阶段可在具体脚本中覆盖 `get_stage_descriptor()`，提供区分实现的 `implementation_variant` 和稳定表示所有影响产物设置的 `configuration_key`（无设置时显式填空字符串）。自动导表为项目扩展重新编译入口。请提供无参构造函数，通过实例字段传递配置，并为内部类声明宿主。详见[扩展的执行条件](config-pipeline-targets.md#自动导表如何执行项目扩展)。每次导出都会执行校验与生成。
 
 ## 构建工作预算
 
-`build_table()`、`build_table_from_text()` 和 `build_database()` 在每次顶层构建创建新的 `GFConfigWorkBudget`。构建一组表时，全部来源共享累计预算；单表成功不会为下一张表重置额度。Profile 的 `build_options.work_limits` 或构建调用的 `work_limits` 可覆盖[配置工作预算](../../standard/utilities/io/config-remote-outbox/config-provider/validation-importer/json-csv-import.md#工作预算与批次)。顶层构建不接受外部 `work_budget`；句柄只在阶段间传递，避免独立构建意外共用历史计数。
+`build_table()`、`build_table_from_text()` 和 `build_database()` 在每次顶层构建创建新的 `GFConfigWorkBudget`。在一个目标内，全部来源共享累计预算，单表成功不会为下一张表重置额度。多个目标各自建立预算。Profile 的 `build_options.work_limits` 或构建调用的 `work_limits` 可覆盖[配置工作预算](../../standard/utilities/io/config-remote-outbox/config-provider/validation-importer/json-csv-import.md#工作预算与批次)。顶层构建不接受外部 `work_budget`；句柄只在阶段间传递，避免独立构建意外共用历史计数。
 
 Profile 选项沿用 `make_build_options()` 的覆盖规则：本次 `build_options.work_limits` 按字段合并 Profile 中的同名限额；直接传入的 `work_limits` 优先级最高，整体替换合成后的限额字典，缺省字段重新采用框架默认值。每层显式提供的非法限额都会被拒绝。单独 `build_profile()` 只准入构建需要的选项；`export_profile()` 才会在复制前准入 `save_options` 和 `access_options`，并与该次构建共享累计额度。
 
@@ -206,7 +206,7 @@ godot --headless --path . -s res://addons/gf/tools/config_pipeline/gf_config_pip
 
 常用参数包括：
 
-- `--operation export --targets client,server` 从同一份作者数据生成两端产物。使用 `--target client` 可单独生成客户端文件，`--dry-run` 预检本次输出。固定 ID 的历史、同步、重启和回滚由项目管理。[多目标导出与项目扩展](config-pipeline-targets.md)
+- `--operation export --targets client,server` 分别读取、校验和生成两端产物。使用 `--target client` 可单独生成客户端文件，`--dry-run` 预检本次输出。固定 ID 的历史、同步、重启和回滚由项目管理。[多目标导出与项目扩展](config-pipeline-targets.md)
 - `--output <URI>`：以 `res://` 或 `user://` URI 覆盖 Profile 的 `output_path`。
 - `--access-output <URI>`、`--class-name <name>`、`--provider-accessor <expr>`：以 resource URI 覆盖访问器输出，并覆盖生成配置。
 - `--dry-run`：执行构建和产物预检，但不写入数据库或访问器文件。

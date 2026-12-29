@@ -22,6 +22,7 @@ func make_build_options(overrides: Dictionary = {}) -> Dictionary:
 		return settings
 	if packed_columns:
 		var names: PackedStringArray = ["id", "name"]
+		settings["language"] = "fr" if french else "en"
 		settings["base_columns"] = names
 		settings["variant_columns"] = names.duplicate() if french else names
 		return settings

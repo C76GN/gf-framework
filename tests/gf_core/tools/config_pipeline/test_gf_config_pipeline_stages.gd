@@ -40,6 +40,346 @@ func after_each() -> void:
 
 # --- 测试 ---
 
+func test_target_context_isolates_writable_external_metadata_without_replacing_the_file_reference() -> void:
+	var path: String = _track_path("user://gf-author/labels.tres")
+	var source: Resource = Resource.new()
+	source.set_meta(
+		&"labels",
+		["common"]
+	)
+	assert_eq(
+		ResourceSaver.save(source, path),
+		OK
+	)
+	var live: Resource = ResourceLoader.load(path)
+	var labels: Array = live.get_meta(&"labels")
+	var ir: GFConfigPipelineIR = GFConfigPipelineIR.create(
+		&"db",
+		"",
+		{ "labels": labels, "holder": live }
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			ir.seal(),
+			"success"
+		)
+	)
+	var view: Dictionary = ir.get_metadata()
+	var holder: Resource = view.holder
+	var editable: Array = view.labels
+	assert_false(is_same(holder, live))
+	assert_eq(holder.resource_path, path)
+	assert_true(
+		is_same(
+			editable,
+			holder.get_meta(&"labels")
+		)
+	)
+	editable.append("client")
+	assert_eq(
+		labels,
+		["common"]
+	)
+	var sealed: Array = ir.get_metadata().labels
+	assert_eq(
+		sealed,
+		["common"]
+	)
+	assert_true(
+		is_same(
+			ResourceLoader.get_cached_ref(path),
+			live
+		)
+	)
+
+
+func test_target_context_isolates_sealed_metadata_from_every_writable_view() -> void:
+	var labels: Array = ["common"]
+	var holder: Resource = Resource.new()
+	holder.set_meta(&"labels", labels)
+	var metadata: Dictionary = { "labels": labels, "holder": holder }
+	var ir: GFConfigPipelineIR = GFConfigPipelineIR.create(
+		&"db",
+		"",
+		metadata
+	)
+	var table: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+		&"items",
+		"res://items.csv",
+		&"csv",
+		[],
+		null,
+		{},
+		metadata
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			ir.add_table(table),
+			"success"
+		)
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			ir.seal(),
+			"success"
+		)
+	)
+	for copy: Dictionary in [
+		ir.get_metadata(),
+		ir.describe().metadata,
+		ir.duplicate_ir().get_metadata(),
+		table.get_metadata(),
+		table.describe().metadata,
+		table.duplicate_ir().get_metadata(),
+	]:
+		var owned: Resource = copy.holder
+		assert_false(is_same(holder, owned))
+		assert_true(
+			is_same(
+				copy.labels,
+				owned.get_meta(&"labels")
+			)
+		)
+		var writable: Array = copy.labels
+		writable.append("extra")
+		assert_eq(
+			labels,
+			["common"]
+		)
+		assert_eq(
+			GFVariantData.get_option_array(
+				ir.get_metadata(),
+				"labels"
+			),
+			["common"]
+		)
+		assert_eq(
+			GFVariantData.get_option_array(
+				table.get_metadata(),
+				"labels"
+			),
+			["common"]
+		)
+
+
+func test_target_context_reads_once_per_target_and_cold_products_never_inherit_sibling_labels() -> void:
+	const Stages = preload("fixtures/author_setting_stages.gd")
+	const Observer = preload("fixtures/project_export_observer.gd")
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	_setup_consumer_profile(
+		profile,
+		["client", "server"]
+	)
+	var source: GFConfigPipelineTableSource = profile.sources[0]
+	source.metadata = { "key": "fruit" }
+	var _csv: String = _write_text(source.source_path, "id,en,fr\n1,Apple,Pomme\n")
+	for shared: bool in [true, false]:
+		var labels: Array = ["common"]
+		var holder: Resource = Resource.new()
+		holder.set_meta(
+			&"labels",
+			labels if shared else labels.duplicate()
+		)
+		profile.metadata = { "labels": labels, "holder": holder }
+		for ids: Array in [
+			["server"],
+			["client", "server"],
+			["server", "client"],
+		]:
+			var reader: Stages.KeyReader = Stages.KeyReader.new()
+			reader.languages = { "fruit": "en" }
+			var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
+				reader,
+				null,
+				null,
+				Stages.LabelTarget.new()
+			)
+			Observer.reads = 0
+			var options: Dictionary = {
+				"targets": ids,
+				"scan_filesystem": false,
+				"database_id": &"foods",
+			}
+			var result: Dictionary = pipeline.export_profile(profile, options)
+			assert_true(
+				GFVariantData.get_option_bool(result, "success"),
+				str(result.get("error"))
+			)
+			assert_eq(
+				Observer.reads,
+				ids.size()
+			)
+			var report: Dictionary = result.report
+			assert_eq(
+				GFVariantData.get_option_int(report, "row_count"),
+				ids.size()
+			)
+			assert_eq(
+				GFVariantData.get_option_string(report, "table_name"),
+				"foods"
+			)
+			assert_eq(
+				labels,
+				["common"]
+			)
+			for target: GFConfigPipelineConsumerTarget in profile.consumer_targets:
+				var id: String = String(target.target_id)
+				if ids.has(id):
+					var disk: Dictionary = JSON.parse_string(_read_text(target.output_path))
+					var stored: Array = disk.metadata.labels
+					assert_eq(
+						stored,
+						["common", id]
+					)
+					assert_eq(
+						str(disk.tables[0].records[0].name),
+						"Apple"
+					)
+
+
+func test_target_context_requires_explicit_keys_and_accepts_saved_language_rules() -> void:
+	const Stages = preload("fixtures/author_setting_stages.gd")
+	var profile: GFConfigPipelineProfile = _resource_option_profile(".res")
+	var source: GFConfigPipelineTableSource = profile.sources[0]
+	source.metadata = { "key": "fruit" }
+	var _csv: String = _write_text(source.source_path, "id,en,fr\n1,Apple,Pomme\n")
+	profile.build_options = {
+		"languages": { "fruit": "en" },
+	}
+	var saved: String = _track_path(source.source_path + ".profile.tres")
+	assert_eq(
+		ResourceSaver.save(profile, saved),
+		OK
+	)
+	var cold: GFConfigPipelineProfile = ResourceLoader.load(
+		saved,
+		"",
+		ResourceLoader.CACHE_MODE_IGNORE_DEEP
+	)
+	for declaration: GFConfigPipelineProfile in [profile, cold]:
+		for language: String in ["en", "fr"]:
+			var expected: String = "Apple" if language == "en" else "Pomme"
+			var options: Dictionary = { "scan_filesystem": false }
+			if language == "fr":
+				options["build_options"] = {
+					"languages": { "fruit": "fr" },
+				}
+			for phase: String in [
+				"build",
+				"preview",
+				"export",
+			]:
+				var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(Stages.KeyReader.new())
+				options["dry_run"] = phase == "preview"
+				var result: Dictionary = pipeline.build_profile(declaration, options) if phase == "build" else pipeline.export_profile(declaration, options)
+				_assert_first_name(result, expected)
+			_check_ordered_product(profile.output_path, expected)
+		var previous: String = FileAccess.get_sha256(profile.output_path)
+		var legacy: Stages.LegacyReader = Stages.LegacyReader.new()
+		legacy.english_sources = [declaration.sources[0]]
+		var old: GFConfigPipeline = GFConfigPipeline.new().configure_stages(legacy)
+		for result: Dictionary in [
+			old.build_profile(declaration),
+			old.export_profile(
+				declaration,
+				{ "dry_run": true }
+			),
+			old.export_profile(declaration),
+		]:
+			_assert_resource_option_rejected(
+				result,
+				profile.output_path,
+				previous
+			)
+			assert_string_contains(
+				str(result.error),
+				"source_key_migration_required"
+			)
+
+
+func test_target_context_preserves_batch_preview_manifest_and_skips_a_second_read() -> void:
+	const Observer = preload("fixtures/project_export_observer.gd")
+	var profile: GFConfigPipelineProfile = preload("fixtures/project_export_profile.gd").new()
+	_setup_consumer_profile(
+		profile,
+		["client"]
+	)
+	var options: Dictionary = {
+		"target": "client",
+		"write_manifest": true,
+		"scan_filesystem": false,
+	}
+	var path: String = profile.consumer_targets[0].output_path
+	var _manifest: String = _track_path(path + ".manifest.json")
+	for role: String in [
+		"save_options",
+		"access_options",
+		"manifest_options",
+	]:
+		var settings: Dictionary = options.duplicate()
+		settings[role] = { "dry_run": true }
+		Observer.reads = 0
+		var batch: Array[GFConfigPipelineProfile] = [profile]
+		var result: Dictionary = GFConfigPipeline.new().export_profiles(batch, settings)
+		assert_true(
+			GFVariantData.get_option_bool(result, "success"),
+			str(result.get("error"))
+		)
+		assert_eq(Observer.reads, 1)
+		var item: Dictionary = result.results[0]
+		assert_true(GFVariantData.get_option_bool(item, "dry_run"))
+		var manifest: Dictionary = item.manifest
+		var saved: Dictionary = item.manifest_result
+		assert_false(GFVariantData.get_option_string(manifest, "options_digest").is_empty())
+		assert_true(GFVariantData.get_option_bool(saved, "success"))
+		assert_false(FileAccess.file_exists(path))
+		assert_false(FileAccess.file_exists(_manifest))
+
+
+func test_target_context_checks_original_typed_patch_key_before_merge() -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var profile: GFConfigPipelineProfile = _resource_option_profile(".json")
+	for populated: bool in [true, false]:
+		var labels: Dictionary[String, String] = {}
+		if populated:
+			labels["lang"] = "en"
+		profile.metadata = { "labels": labels }
+		assert_eq(
+			DirAccess.make_dir_recursive_absolute(profile.generated_root),
+			OK
+		)
+		var _old: String = _write_text(profile.output_path, "old")
+		var previous: String = FileAccess.get_sha256(profile.output_path)
+		var options: Dictionary = {
+			"build_options": {
+				"metadata": {
+					"labels": { &"lang": "fr" },
+				},
+			},
+			"scan_filesystem": false,
+		}
+		_assert_resource_option_rejected(
+			pipeline.build_profile(profile, options),
+			profile.output_path,
+			previous
+		)
+		for dry: bool in [true, false]:
+			options.dry_run = dry
+			_assert_resource_option_rejected(
+				pipeline.export_profile(profile, options),
+				profile.output_path,
+				previous
+			)
+		options.build_options.metadata.labels = { "lang": "fr" }
+		var result: Dictionary = pipeline.export_profile(profile, options)
+		assert_true(GFVariantData.get_option_bool(result, "success"))
+		var disk: Dictionary = JSON.parse_string(_read_text(profile.output_path))
+		assert_eq(
+			str(disk.metadata.labels.lang),
+			"fr"
+		)
+
+
 func test_pipeline_ir_has_versioned_contract_and_rejects_duplicate_tables() -> void:
 	var table_ir: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
 		&"items",
@@ -1691,7 +2031,7 @@ func test_parameter_graph_keeps_identity_across_declaration_layers_and_target_se
 		for shared: bool in [true, false]:
 			var options: Dictionary = {
 				"target": "client",
-				"build_options": { "variant_columns": names if shared else names.duplicate() },
+				"build_options": { "variant_columns": names if shared else names.duplicate(), "language": "en" if shared else "fr", },
 				"write_manifest": true,
 				"scan_filesystem": false,
 			}
@@ -1728,7 +2068,7 @@ func test_parameter_graph_keeps_identity_across_declaration_layers_and_target_se
 			Reader.reads = 0
 			var result: Dictionary = pipeline.export_profiles(batch, options)
 			assert_true(GFVariantData.get_option_bool(result, "success"))
-			# 批次预检与交付各执行一次，每次两个目标共用同一作者构建。
+			# 预检和交付共用各自的结果，两个目标各读一次。
 			assert_eq(Reader.reads, 2)
 			for target: GFConfigPipelineConsumerTarget in profile.consumer_targets:
 				_check_ordered_product(target.output_path, expected)
@@ -1814,7 +2154,7 @@ func test_parameter_evidence_preserves_zero_sign_without_changing_public_canonic
 					{ "direction": value },
 				],
 			}
-			var current: String = helper._author_group(settings).digest
+			var current: String = _parameter_digest(helper, settings)
 			var canonical: String = GFDeterministicVariantSerializer.sha256(
 				value,
 				{ "allow_floats": true }
@@ -1938,6 +2278,7 @@ func test_setting_graph_preserves_aliases_across_resource_fields_and_layers() ->
 				profile.build_options = { "translation": translation, "columns": columns }
 			else:
 				profile.build_options = { "columns": columns, "translation": translation }
+			profile.build_options["language"] = "en" if shared else "fr"
 			var composed: Dictionary = profile.make_build_options(options)
 			var item: Resource = composed.translation
 			assert_eq(
@@ -2017,10 +2358,11 @@ func test_setting_graph_uses_one_preview_copy_for_database_and_writer() -> void:
 		var profile: GFConfigPipelineProfile = _resource_option_profile(".txt")
 		var palette: Gradient = Gradient.new()
 		palette.set_color(0, Color.RED)
-		profile.metadata = { "palette": palette }
+		profile.metadata = { "palette": palette, "palette_key": "default" }
 		profile.save_options = {
 			"output_format": &"palette",
 			"compare_palette": true,
+			"palette_key": "default" if shared else "custom",
 			"project_setting": palette if shared else palette.duplicate(true),
 		}
 		assert_eq(
@@ -2097,7 +2439,7 @@ func test_author_boundary_keeps_shared_columns_for_each_projection_and_writer_pr
 			columns = PackedStringArray(labels)
 		var source: Resource = Resource.new()
 		source.set_meta(&"columns", columns)
-		profile.metadata = { "source": source }
+		profile.metadata = { "source": source, "column_key": "main" }
 		for shared: bool in [true, false]:
 			var dest: Resource = Resource.new()
 			var other: Variant = columns
@@ -2107,7 +2449,7 @@ func test_author_boundary_keeps_shared_columns_for_each_projection_and_writer_pr
 					other = PackedStringArray(labels)
 			dest.set_meta(&"columns", other)
 			for wrapped: bool in [false, true]:
-				profile.save_options = { "output_format": &"columns" }
+				profile.save_options = { "output_format": &"columns", "column_key": "main" if shared else "local", }
 				if wrapped:
 					profile.save_options["dest"] = dest
 				else:
@@ -2115,7 +2457,6 @@ func test_author_boundary_keeps_shared_columns_for_each_projection_and_writer_pr
 				_check_author_column_output(
 					profile,
 					pipeline,
-					writer,
 					shared
 				)
 
@@ -2123,7 +2464,6 @@ func test_author_boundary_keeps_shared_columns_for_each_projection_and_writer_pr
 func _check_author_column_output(
 	profile: GFConfigPipelineProfile,
 	pipeline: GFConfigPipeline,
-	writer: GFConfigPipelineTargetStage,
 	shared: bool
 ) -> void:
 	const Reader = preload("fixtures/project_export_reader.gd")
@@ -2139,7 +2479,8 @@ func _check_author_column_output(
 			options["target"] = ids[0]
 		else:
 			options["targets"] = ids
-		var observed_actions: Array = writer.get("observed")
+		const Observer = preload("fixtures/project_export_observer.gd")
+		var observed_actions: Array = Observer.column_writes
 		observed_actions.clear()
 		Reader.reads = 0
 		var result: Dictionary = pipeline.export_profile(profile, options)
@@ -2149,9 +2490,8 @@ func _check_author_column_output(
 		)
 		assert_eq(
 			Reader.reads,
-			ids.size() if shared else 1
+			ids.size()
 		)
-		observed_actions = writer.get("observed")
 		assert_eq(
 			observed_actions.size(),
 			2 * ids.size()
@@ -2191,6 +2531,7 @@ func test_author_boundary_restores_reader_resources_and_direct_columns_together(
 		var previous: String = ""
 		for shared: bool in [true, false]:
 			var reader: Stages.ColumnReader = Stages.ColumnReader.new()
+			reader.language = "en" if shared else "fr"
 			reader.translation = translation
 			reader.columns = columns if shared else VariantAccess.duplicate_graph(columns)
 			var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(reader)
@@ -2255,6 +2596,7 @@ func test_author_boundary_rejects_stale_source_order_and_aliases_before_writes()
 			source.set_meta(&"fr", 2)
 		else:
 			source.metadata = { "base": columns, "columns": columns }
+		source.metadata["language"] = "en"
 		var before: Dictionary = helper.capture_inputs(profile)
 		assert_true(GFVariantData.get_option_bool(before, "success"))
 		var options: Dictionary = {
@@ -2292,6 +2634,12 @@ func test_author_boundary_rejects_stale_source_order_and_aliases_before_writes()
 				previous
 			)
 		options["expected_input_digest"] = after.digest
+		_assert_first_name(
+			pipeline.export_profile(profile, options),
+			"Apple"
+		)
+		source.metadata.language = "fr"
+		options["expected_input_digest"] = helper.capture_inputs(profile).digest
 		_assert_first_name(
 			pipeline.export_profile(profile, options),
 			"Pomme"
@@ -2455,7 +2803,7 @@ func test_author_boundary_restores_reader_signed_zero_before_export() -> void:
 		_check_ordered_product(profile.output_path, expected)
 
 
-func test_setting_graph_only_reuses_proven_author_sources() -> void:
+func test_each_target_reads_independently_even_with_equal_parameters() -> void:
 	const Profile = preload("fixtures/resource_setting_profile.gd")
 	const Reader = preload("fixtures/project_export_reader.gd")
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(Reader.new())
@@ -2485,10 +2833,7 @@ func test_setting_graph_only_reuses_proven_author_sources() -> void:
 			GFVariantData.get_option_bool(report, "success"),
 			str(report.get("error"))
 		)
-		assert_eq(
-			Reader.reads,
-			1 if mode == "same" else 2
-		)
+		assert_eq(Reader.reads, 2)
 
 
 func test_ordered_settings_keep_single_and_joint_exports_equivalent() -> void:
@@ -2568,11 +2913,9 @@ func test_ordered_settings_keep_single_and_joint_exports_equivalent() -> void:
 			{ "write_manifest": true, "scan_filesystem": false }
 		)
 		assert_true(GFVariantData.get_option_bool(shared, "success"))
-		# 这两种模式由 Profile 为各目标分别创建 Resource。没有共享来源时按目标读取。
-		var independent: bool = mode in ["resource", "metadata_order"]
 		assert_eq(
 			Reader.reads,
-			2 if independent else 1,
+			2,
 			mode
 		)
 		if profile.typed_rows:
@@ -2584,7 +2927,7 @@ func test_ordered_settings_keep_single_and_joint_exports_equivalent() -> void:
 				}
 			)
 			assert_true(GFVariantData.get_option_bool(both, "success"))
-			assert_eq(Reader.reads, 2)
+			assert_eq(Reader.reads, 4)
 			_check_ordered_product(
 				profile.consumer_targets[1].output_path,
 				"Pomme"
@@ -2740,7 +3083,7 @@ func test_parameter_graph_includes_packed_identity_for_every_supported_element_t
 			"right": [value],
 		}
 		var snapshot: Dictionary = Fields.options(shared)
-		var digest: String = helper._author_group(shared).digest
+		var digest: String = _parameter_digest(helper, shared)
 		assert_false(digest.is_empty())
 		assert_true(
 			Fields.new().matches(
@@ -2750,13 +3093,13 @@ func test_parameter_graph_includes_packed_identity_for_every_supported_element_t
 			)
 		)
 		assert_eq(
-			helper._author_group(snapshot).digest,
+			_parameter_digest(helper, snapshot),
 			digest
 		)
 		snapshot.right = [Fields.new().copy(value)]
 		assert_false(Fields.new().matches(shared, snapshot))
 		assert_ne(
-			helper._author_group(snapshot).digest,
+			_parameter_digest(helper, snapshot),
 			digest
 		)
 
@@ -2870,33 +3213,43 @@ func test_parameter_graph_survives_synchronous_and_worker_delivery_and_manifest_
 	)
 
 
+func _parameter_digest(helper: GFConfigPipelineArtifactManifest, settings: Dictionary) -> String:
+	return helper._settings_evidence(settings).hash_profile(
+		[],
+		helper._digest_limits()
+	)
+
+
 func test_parameter_graph_records_script_types_on_both_sides_and_keeps_shared_read_only_values() -> void:
 	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	var by_column: Dictionary[GFConfigTableColumn, GFConfigTableColumn] = {}
 	var by_schema: Dictionary[GFConfigTableSchema, GFConfigTableColumn] = {}
 	var schema_values: Dictionary[GFConfigTableColumn, GFConfigTableSchema] = {}
-	var first: String = helper._author_group(
+	var first: String = _parameter_digest(
+		helper,
 		{
 			"nested": [by_column],
 		}
-	).digest
+	)
 	assert_false(first.is_empty())
 	assert_ne(
 		first,
-		helper._author_group(
+		_parameter_digest(
+			helper,
 			{
 				"nested": [by_schema],
 			}
-		).digest
+		)
 	)
 	assert_ne(
 		first,
-		helper._author_group(
+		_parameter_digest(
+			helper,
 			{
 				"nested": [schema_values],
 			}
-		).digest
+		)
 	)
 	var rows: Array[GFConfigTableSchema] = []
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
@@ -2904,21 +3257,22 @@ func test_parameter_graph_records_script_types_on_both_sides_and_keeps_shared_re
 		"left": rows,
 		"right": [rows, by_schema],
 	}
-	var mutable: String = helper._author_group(profile.build_options).digest
+	var mutable: String = _parameter_digest(helper, profile.build_options)
 	rows.make_read_only()
-	var frozen: String = helper._author_group(profile.build_options).digest
+	var frozen: String = _parameter_digest(helper, profile.build_options)
 	assert_false(frozen.is_empty())
 	assert_ne(frozen, mutable)
 	var other: Array[GFConfigTableSchema] = []
 	other.make_read_only()
 	assert_ne(
 		frozen,
-		helper._author_group(
+		_parameter_digest(
+			helper,
 			{
 				"left": rows,
 				"right": [other, by_schema],
 			}
-		).digest
+		)
 	)
 	var other_profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
 	var overrides: Dictionary = {
@@ -2933,7 +3287,7 @@ func test_parameter_graph_records_script_types_on_both_sides_and_keeps_shared_re
 	]:
 		assert_eq(
 			frozen,
-			helper._author_group(layered).digest
+			_parameter_digest(helper, layered)
 		)
 		var layered_rows: Array = layered.left
 		assert_not_same(layered_rows, rows)
@@ -2952,7 +3306,7 @@ func test_parameter_graph_records_script_types_on_both_sides_and_keeps_shared_re
 	assert_not_same(left, rows)
 	assert_eq(
 		frozen,
-		helper._author_group(copy).digest
+		_parameter_digest(helper, copy)
 	)
 	var evidence: RefCounted = helper._settings_evidence(copy)
 	var paths: PackedStringArray = evidence.call(&"get_backing_paths")
@@ -3016,18 +3370,21 @@ func test_author_settings_preserve_order_inside_dictionary_and_array_keys() -> v
 		else:
 			left[english] = 1
 			right[french] = 1
-		var first: String = helper._author_group(left).digest
-		var second: String = helper._author_group(right).digest
+		var first: String = _parameter_digest(helper, left)
+		var second: String = _parameter_digest(helper, right)
 		assert_false(first.is_empty())
 		assert_false(second.is_empty())
 		assert_ne(first, second)
 		assert_eq(
 			first,
-			helper._author_group(left.duplicate(true)).digest
+			_parameter_digest(
+				helper,
+				left.duplicate(true)
+			)
 		)
 	var invalid: Dictionary = {}
 	invalid[[Resource.new()]] = 1
-	assert_true(helper._author_group(invalid).digest.is_empty())
+	assert_true(_parameter_digest(helper, invalid).is_empty())
 
 
 func test_reordering_setting_setter_rejects_snapshot_before_writes() -> void:
@@ -3074,7 +3431,7 @@ func test_reordering_setting_setter_rejects_snapshot_before_writes() -> void:
 		)
 
 
-func test_resource_build_settings_share_reads_and_work_only_within_one_author_group() -> void:
+func test_resource_build_settings_use_independent_target_limits() -> void:
 	const Profile = preload("fixtures/resource_setting_profile.gd")
 	const Reader = preload("fixtures/project_export_reader.gd")
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(Reader.new())
@@ -3106,28 +3463,17 @@ func test_resource_build_settings_share_reads_and_work_only_within_one_author_gr
 						"work_limits": { "max_work_units": limit },
 					}
 				)
-				var expected: bool = separate or limit == 9999
-				assert_eq(
-					Reader.reads,
-					2 if separate else 1
-				)
-				assert_eq(
+				assert_eq(Reader.reads, 2)
+				assert_true(
 					GFVariantData.get_option_bool(report, "success"),
-					expected,
 					str(report.get("error"))
 				)
-				if not expected:
-					assert_eq(
-						GFVariantData.get_option_string(report, "failed_target"),
-						str(targets[1])
-					)
 				for target: GFConfigPipelineConsumerTarget in profile.consumer_targets:
-					# 逐目标交付，只约束失败目标不得产生新文件。
-					if not expected and String(target.target_id) != targets[1]:
-						continue
-					assert_eq(
-						FileAccess.file_exists(target.output_path),
-						expected
+					assert_true(FileAccess.file_exists(target.output_path))
+					var usage: Dictionary = report.targets[target.target_id].budget_report.usage
+					assert_gt(
+						GFVariantData.get_option_int(usage, "input_bytes"),
+						0
 					)
 
 
@@ -3360,7 +3706,7 @@ func test_preview_snapshot_of_large_database_uses_the_work_budget_instead_of_the
 	)
 
 
-func test_preview_snapshot_shares_the_exact_author_group_limit_in_either_target_order() -> void:
+func test_preview_snapshot_uses_exact_per_target_limit_in_either_order() -> void:
 	const Profile = preload("fixtures/resource_setting_profile.gd")
 	var profile: Profile = Profile.new()
 	_setup_consumer_profile(
@@ -3388,7 +3734,7 @@ func test_preview_snapshot_shares_the_exact_author_group_limit_in_either_target_
 			continue
 		var first: Dictionary = preview.targets[ids[0]].budget_report.usage
 		var last: Dictionary = preview.targets[ids[1]].budget_report.usage
-		assert_gt(
+		assert_eq(
 			GFVariantData.get_option_int(last, "work_units"),
 			GFVariantData.get_option_int(first, "work_units")
 		)
@@ -3408,7 +3754,7 @@ func test_preview_snapshot_shares_the_exact_author_group_limit_in_either_target_
 		assert_false(GFVariantData.get_option_bool(rejected, "success"))
 		assert_eq(
 			str(rejected.get("failed_target")),
-			str(ids[1])
+			str(ids[0])
 		)
 		assert_string_contains(
 			str(rejected.get("error")),
@@ -3418,7 +3764,7 @@ func test_preview_snapshot_shares_the_exact_author_group_limit_in_either_target_
 			str(rejected.get("error")),
 			"max_work_units=%d" % (limit - 1)
 		)
-		var budget: Dictionary = rejected.targets[ids[1]].budget_report
+		var budget: Dictionary = rejected.targets[ids[0]].budget_report
 		assert_eq(
 			str(budget.context),
 			"pipeline.preview_snapshot"
@@ -3427,6 +3773,7 @@ func test_preview_snapshot_shares_the_exact_author_group_limit_in_either_target_
 			str(budget.error_kind),
 			"config_work_limit_exceeded"
 		)
+		options.work_limits.max_work_units = 100000
 		profile.server_setting = Gradient.new()
 		var separate: Dictionary = pipeline.export_profile(profile, options)
 		assert_true(
@@ -4029,6 +4376,8 @@ func write_custom_format(_db: GFConfigDatabaseResource, path: String, _format: S
 func test_compiler_entry_rejects_an_old_definition_replaced_by_a_same_name_alias() -> void:
 	const SOURCE: String = """extends RefCounted
 class Reader extends GFConfigPipelineReaderStage:
+	const GF_CONFIG_SOURCE_KEYS: bool = true
+
 	func get_stage_descriptor() -> Dictionary:
 		var descriptor: Dictionary = super.get_stage_descriptor()
 		descriptor["implementation_path"] = "%s"
@@ -4071,6 +4420,8 @@ func test_compiler_entry_uses_actual_inner_classes_even_with_alias_text_in_comme
 # const Reader = preload("res://unrelated.gd")
 class Group:
 	class Reader extends GFConfigPipelineReaderStage:
+		const GF_CONFIG_SOURCE_KEYS: bool = true
+
 		func get_stage_descriptor() -> Dictionary:
 			var descriptor: Dictionary = super.get_stage_descriptor()
 			descriptor["implementation_path"] = "%s"
@@ -5152,7 +5503,7 @@ func test_cross_profile_export_preserves_individual_validation_and_factory_ident
 	)
 
 
-func test_batch_reports_each_evaluated_target_and_counts_author_issues_once() -> void:
+func test_batch_scopes_independent_author_and_consumer_issues_by_target() -> void:
 	var profile: GFConfigPipelineProfile = preload("fixtures/target_warning_profile.gd").new()
 	_setup_consumer_profile(
 		profile,
@@ -5184,7 +5535,7 @@ func test_batch_reports_each_evaluated_target_and_counts_author_issues_once() ->
 		)
 		assert_eq(
 			GFVariantData.get_option_int(report, "warning_count"),
-			ids.size() + 1 - errors
+			ids.size() * 2 - errors
 		)
 		var scopes: Array[String] = []
 		for issue: Dictionary in GFVariantData.get_option_array(report, "issues"):
@@ -5195,8 +5546,9 @@ func test_batch_reports_each_evaluated_target_and_counts_author_issues_once() ->
 					"shared"
 				) + "/" + GFVariantData.get_option_string(issue, "kind") + "/" + GFVariantData.get_option_string(issue, "severity")
 			)
-		var expected: Array[String] = ["shared/author_name/warning", "client/consumer_name/warning"]
+		var expected: Array[String] = ["client/author_name/warning", "client/consumer_name/warning"]
 		if ids.size() == 2:
+			expected.append("server/author_name/warning")
 			expected.append("server/consumer_name/" + ("error" if errors > 0 else "warning"))
 		assert_eq(scopes, expected)
 
@@ -6103,6 +6455,7 @@ func _track_path(path: String) -> String:
 # --- 内部类 ---
 
 class CustomReaderStage extends GFConfigPipelineReaderStage:
+	const GF_CONFIG_SOURCE_KEYS: bool = true
 	const CUSTOM_STAGE_ID: String = "test.config.reader"
 
 	func get_stage_descriptor() -> Dictionary:
@@ -6114,6 +6467,7 @@ class CustomReaderStage extends GFConfigPipelineReaderStage:
 
 
 class DependencyReaderStage extends GFConfigPipelineReaderStage:
+	const GF_CONFIG_SOURCE_KEYS: bool = true
 	const CUSTOM_STAGE_ID: String = "test.config.reader.dependency"
 	var dependency_path: String = ""
 

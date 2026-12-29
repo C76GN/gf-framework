@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipelineIR" path="addons/gf/tools/config_pipeline/gf_config_pipeline_ir.gd" module="tools" extends="RefCounted" classDigest="8266fbc55b383f63f53e6ff4f2040fc647a8f6e5f4445acd4c337ebcd3358855">
+<class name="GFConfigPipelineIR" path="addons/gf/tools/config_pipeline/gf_config_pipeline_ir.gd" module="tools" extends="RefCounted" classDigest="8400c80eb95fdf7c83f7bb522f026bacf0058cf9e60e5b39bbcbdc55c2693665">
 	<description>GFConfigPipelineIR: Config Pipeline 的版本化数据库中间表示。
 聚合已经通过单表语义校验的 GFConfigPipelineTableIR，并作为 Target 阶段的唯一输入。
-IR 不持有导出路径或文件事务策略，确保同一编译结果可以交给多个目标实现。</description>
+IR 不持有导出路径或文件事务策略，只服务当前目标的投影和生成。</description>
 	<tags>
 		<tag name="api">public</tag>
 		<tag name="category">tool_api</tag>

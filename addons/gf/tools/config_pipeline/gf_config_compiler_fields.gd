@@ -446,6 +446,12 @@ func _compose(layers: Array[Dictionary]) -> Dictionary:
 	_ancestors.append(binding)
 	var fields: Dictionary = {}
 	for layer: Dictionary in layers:
+		# Dictionary 合并时同名 String 和 StringName 会复用旧键。先校验每一层原始键。
+		for key: Variant in layer:
+			if not _accepts_key(defaults, key):
+				_failure = _INVALID_OPTIONS
+				_ancestors.remove_at(_ancestors.size() - 1)
+				return _failure
 		fields.merge(layer, true)
 	for field: Variant in fields:
 		var value: Variant = fields[field]
@@ -490,6 +496,18 @@ static func _same_layers(left: Array[Dictionary], right: Array[Dictionary]) -> b
 	return true
 
 
+## 合并前和最终赋值使用同一键类型判据。
+## [br]
+## @api private
+static func _accepts_key(target: Dictionary, key: Variant) -> bool:
+	return not target.is_typed() or _accepts(
+		key,
+		target.get_typed_key_builtin(),
+		target.get_typed_key_class_name(),
+		target.get_typed_key_script()
+	)
+
+
 ## Godot 的类型赋值错误会中止当前函数，调用方却可能拿到空字典。先验证两侧，禁止隐式转换。
 ## [br]
 ## @api private
@@ -499,12 +517,7 @@ func _assign(
 	value: Variant
 ) -> bool:
 	if target.is_typed():
-		if not _accepts(
-			key,
-			target.get_typed_key_builtin(),
-			target.get_typed_key_class_name(),
-			target.get_typed_key_script()
-		):
+		if not _accepts_key(target, key):
 			return false
 		if not _accepts(
 			value,

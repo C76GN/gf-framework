@@ -1557,7 +1557,7 @@ func test_resource_publication_checks_external_schema_on_disk_and_keeps_the_refe
 			assert_false(table.has_record(3 - expected))
 
 
-func test_resource_publication_charges_the_author_group_in_either_target_order() -> void:
+func test_resource_publication_uses_each_targets_own_budget_in_either_order() -> void:
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	var root: String = "user://gf-author/batch-" + GFUuid.generate_v4()
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
@@ -1588,39 +1588,84 @@ func test_resource_publication_charges_the_author_group_in_either_target_order()
 		}
 		target.output_path = _track_path("user://gf-output/" + root.get_file() + (".json" if key == &"client" else ".tres"))
 		profile.consumer_targets.append(target)
-	# 两种顺序均能预检。低额度只够构建和预检，无法再支付资源交付的全部消耗。
-	for cap: int in [1200, 2000]:
-		for order: Array in [
-			["server", "client"],
-			["client", "server"],
-		]:
+	var server: String = profile.consumer_targets[1].output_path
+	# 先验证限额不足时不产生文件，成功交付后再次超限也必须保留旧产物。
+	for cap: int in [
+		1200,
+		2000,
+		1200,
+	]:
+		var old_hash: String = FileAccess.get_sha256(server) if FileAccess.file_exists(server) else ""
+		if not old_hash.is_empty():
+			var _updated: String = _write_text(source.source_path, "id,name\n1,Peach\n2,Pear\n")
+		for dry: bool in [true, false]:
 			var options: Dictionary = {
-				"targets": order,
 				"write_manifest": false,
+				"scan_filesystem": false,
+				"dry_run": dry,
 				"work_limits": { "max_work_units": cap },
 			}
-			var preview: Dictionary = pipeline.export_profile(
-				profile,
-				options.merged({ "dry_run": true })
-			)
-			assert_true(GFVariantData.get_option_bool(preview, "success"))
-			var result: Dictionary = pipeline.export_profile(profile, options)
-			assert_eq(
-				GFVariantData.get_option_bool(result, "success"),
-				cap == 2000,
-				str(order)
-			)
-			assert_eq(
-				FileAccess.file_exists(profile.consumer_targets[1].output_path),
-				cap == 2000,
-				str(order)
-			)
-			if cap == 1200:
-				assert_eq(
-					GFVariantData.get_option_string(result, "failed_target"),
-					"server"
+			var expected: bool = dry or cap == 2000
+			var budgets: Dictionary = {}
+			for id: String in ["client", "server"]:
+				var single: Dictionary = pipeline.export_profile(
+					profile,
+					options.merged({ "target": id })
 				)
-				assert_false(str(result.get("error")).is_empty())
+				assert_eq(
+					GFVariantData.get_option_bool(single, "success"),
+					id == "client" or expected,
+					str(single.get("error"))
+				)
+				var budget: Dictionary = single.build_result.budget_report
+				var usage: Dictionary = budget.usage
+				assert_eq(
+					GFVariantData.get_option_int(usage, "input_bytes"),
+					23
+				)
+				budgets[id] = budget
+			for order: Array in [
+				["server", "client"],
+				["client", "server"],
+			]:
+				var result: Dictionary = pipeline.export_profile(
+					profile,
+					options.merged({ "targets": order })
+				)
+				assert_eq(
+					GFVariantData.get_option_bool(result, "success"),
+					expected,
+					str(order)
+				)
+				if not expected:
+					assert_eq(
+						GFVariantData.get_option_string(result, "failed_target"),
+						"server"
+					)
+					assert_false(str(result.get("error")).is_empty())
+				var observed: Dictionary = result.targets
+				assert_eq(
+					observed.size(),
+					2 if expected else order.find("server") + 1
+				)
+				for id: String in observed:
+					var actual: Dictionary = observed[id].budget_report
+					var reference: Dictionary = budgets[id]
+					assert_eq(
+						actual,
+						reference,
+						str(order)
+					)
+				if dry or not expected:
+					if old_hash.is_empty():
+						assert_false(FileAccess.file_exists(server))
+					else:
+						assert_eq(
+							FileAccess.get_sha256(server),
+							old_hash
+						)
+				else:
+					assert_true(FileAccess.file_exists(server))
 
 
 func test_resource_publication_preserves_an_unscanned_uid_and_rejects_unknown_identity() -> void:
@@ -12326,6 +12371,9 @@ class _BudgetCountingValidationStage extends GFConfigPipelineValidationStage:
 
 
 class _ArrayCellLayoutStage extends GFConfigPipelineLayoutStage:
+	const GF_CONFIG_SOURCE_KEYS: bool = true
+
+
 	func get_stage_descriptor() -> Dictionary:
 		var descriptor: Dictionary = super.get_stage_descriptor()
 		descriptor["implementation_path"] = _HOST_PATH
@@ -12687,7 +12735,7 @@ func test_export_validates_the_effective_strict_row_width_policy() -> void:
 	)
 
 
-func test_project_profile_exports_two_consumers_with_one_read_and_project_validation() -> void:
+func test_project_profile_compiles_each_consumer_once_with_project_validation() -> void:
 	const ProjectProfile = preload("fixtures/project_export_profile.gd")
 	const Reader = preload("fixtures/project_export_reader.gd")
 	const Rule = preload("fixtures/project_export_rule.gd")
@@ -12735,12 +12783,14 @@ func test_project_profile_exports_two_consumers_with_one_read_and_project_valida
 	]
 	var preview: PackedStringArray = args.duplicate()
 	var _added: bool = preview.append("--dry-run")
+	Reader.reads = 0
 	assert_true(
 		GFVariantData.get_option_bool(
 			_call_command(preview),
 			"success"
 		)
 	)
+	assert_eq(Reader.reads, 2)
 	assert_false(FileAccess.file_exists(profile.consumer_targets[0].output_path))
 	assert_false(FileAccess.file_exists(profile.consumer_targets[1].output_path))
 	assert_false(FileAccess.file_exists(code_path))
@@ -12750,7 +12800,7 @@ func test_project_profile_exports_two_consumers_with_one_read_and_project_valida
 		GFVariantData.get_option_bool(exported, "success"),
 		str(exported.get("error"))
 	)
-	assert_eq(Reader.reads, 1)
+	assert_eq(Reader.reads, 2)
 	assert_string_contains(
 		FileAccess.get_file_as_string(code_path),
 		"// @generated_by project.items " + code_path + "\nexport const tables = [\"items\"];"
@@ -12778,6 +12828,53 @@ func test_project_profile_exports_two_consumers_with_one_read_and_project_valida
 			),
 			3.0
 		)
+	var names_hash: String = FileAccess.get_sha256(client)
+	var code_hash: String = FileAccess.get_sha256(code_path)
+	for ids: String in [
+		"server",
+		"client",
+		"server,client",
+	]:
+		var selected: PackedStringArray = args.duplicate()
+		selected[-1] = ids
+		Reader.reads = 0
+		var repeated: Dictionary = _call_command(selected)
+		assert_true(
+			GFVariantData.get_option_bool(repeated, "success"),
+			str(repeated.get("error"))
+		)
+		assert_eq(
+			Reader.reads,
+			ids.split(",").size(),
+			ids
+		)
+		assert_eq(
+			FileAccess.get_sha256(client),
+			names_hash,
+			ids
+		)
+		assert_eq(
+			FileAccess.get_sha256(code_path),
+			code_hash,
+			ids
+		)
+		# 文本资源的局部子资源编号由引擎分配，以实际冷读记录和投影身份核对结果。
+		var fresh: GFConfigDatabaseResource = ResourceLoader.load(
+			server,
+			"",
+			ResourceLoader.CACHE_MODE_IGNORE_DEEP
+		)
+		assert_not_null(fresh)
+		if fresh != null and runtime_data != null:
+			assert_eq(
+				fresh.get_table_resource(&"items").records,
+				runtime_data.get_table_resource(&"items").records,
+				ids
+			)
+			assert_eq(
+				GFVariantData.get_option_string(fresh.metadata, "consumer_target"),
+				"server"
+			)
 	var incremental_args: PackedStringArray = args.duplicate()
 	var _incremental: bool = incremental_args.append("--write-manifest")
 	assert_true(
@@ -12789,7 +12886,7 @@ func test_project_profile_exports_two_consumers_with_one_read_and_project_valida
 	Reader.reads = 0
 	var cached: Dictionary = _call_command(incremental_args)
 	assert_true(GFVariantData.get_option_bool(cached, "success"))
-	assert_eq(Reader.reads, 1)
+	assert_eq(Reader.reads, 2)
 	var client_hash: String = FileAccess.get_sha256(client)
 	var server_hash: String = FileAccess.get_sha256(server)
 	assert_eq(
@@ -14158,6 +14255,7 @@ func test_compiler_host_rejects_unloaded_edits_and_pins_explicit_reader_dependen
 	const DRIFT = preload("fixtures/compiler_generator_drift.gd")
 	const HOST: String = "extends RefCounted\nclass Reader extends GFConfigPipelineReaderStage:\n\tpass\n"
 	const CHILD: String = """extends "%s".Reader
+const GF_CONFIG_SOURCE_KEYS: bool = true
 func get_stage_descriptor() -> Dictionary:
 	var result: Dictionary = super.get_stage_descriptor()
 	result["required_implementation_dependencies"] = %s

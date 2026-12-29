@@ -9,7 +9,7 @@
 - 类别：工具 API (`tool_api`)
 - 首次版本：`9.0.0`
 
-Config Pipeline 的版本化数据库中间表示。 聚合已经通过单表语义校验的 GFConfigPipelineTableIR，并作为 Target 阶段的唯一输入。 IR 不持有导出路径或文件事务策略，确保同一编译结果可以交给多个目标实现。
+Config Pipeline 的版本化数据库中间表示。 聚合已经通过单表语义校验的 GFConfigPipelineTableIR，并作为 Target 阶段的唯一输入。 IR 不持有导出路径或文件事务策略，只服务当前目标的投影和生成。
 
 ## 成员概览
 

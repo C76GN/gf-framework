@@ -1,7 +1,7 @@
 ## GFConfigPipelineIR: Config Pipeline 的版本化数据库中间表示。
 ##
 ## 聚合已经通过单表语义校验的 GFConfigPipelineTableIR，并作为 Target 阶段的唯一输入。
-## IR 不持有导出路径或文件事务策略，确保同一编译结果可以交给多个目标实现。
+## IR 不持有导出路径或文件事务策略，只服务当前目标的投影和生成。
 ## [br]
 ## @api public
 ## [br]
@@ -14,10 +14,15 @@ extends RefCounted
 
 # --- 常量 ---
 
-## 元数据的容器和资源引用遵循配置参数的复制规则。
+## 校验元数据快照是否完整。
 ## [br]
 ## @api private
 const _FIELDS = preload("gf_config_compiler_fields.gd")
+
+## 封存和提取元数据使用同一所有权规则。
+## [br]
+## @api private
+const _EVIDENCE = preload("gf_config_declaration_evidence.gd")
 
 ## 数据库 IR 的稳定格式标识。
 ## [br]
@@ -98,7 +103,7 @@ static func create(
 	var compilation_ir: GFConfigPipelineIR = GFConfigPipelineIR.new()
 	compilation_ir._database_id = database_id
 	compilation_ir._version = version
-	compilation_ir._metadata = _FIELDS.options(metadata)
+	compilation_ir._metadata = _EVIDENCE.copy_metadata(metadata)
 	return compilation_ir
 
 
@@ -240,7 +245,7 @@ func get_version() -> String:
 ## [br]
 ## @schema return: Dictionary，保存构建上下文或项目侧附加元数据。
 func get_metadata() -> Dictionary:
-	return _FIELDS.options(_metadata)
+	return _EVIDENCE.copy_metadata(_metadata)
 
 
 ## 获取不可变单表 IR。
@@ -311,7 +316,7 @@ func describe() -> Dictionary:
 		"database_id": _database_id,
 		"version": _version,
 		"sealed": _sealed,
-		"metadata": _FIELDS.options(_metadata),
+		"metadata": get_metadata(),
 		"table_count": _tables.size(),
 		"tables": table_descriptions,
 	}
@@ -324,6 +329,12 @@ func describe() -> Dictionary:
 ## @api private
 ## [br]
 func _validate_structure() -> Dictionary:
+	if _FIELDS.failed(_metadata):
+		return _make_add_failure(
+			&"",
+			"invalid_ir_metadata",
+			"invalid_ir_metadata"
+		)
 	var seen_tables: Dictionary = {}
 	for table_ir: GFConfigPipelineTableIR in _tables:
 		if table_ir == null:

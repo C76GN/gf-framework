@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "c7d1bc2d8f380e838ee7688b5e40fe61d51e09d19364dfca4ec33ab13263b2bd",
+  "source_digest": "27be83b7c86529024624385522954331670d31cee4460bdebb52812f2ff28d84",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -20087,7 +20087,7 @@
           "kind": "func",
           "name": "export_profile",
           "signature": "func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary",
-          "summary": "一次解析每个所选目标的字段和交付设置，只在 Profile 的专属生成目录中写入所选产物。dry_run 只预检本次文件写入，多目标导出使用同一份作者输入。",
+          "summary": "一次解析每个所选目标的字段和交付设置，只在 Profile 的专属生成目录中写入所选产物。dry_run 只预检本次文件写入，每个目标独立读取和校验。",
           "visibility": "public"
         },
         {
@@ -20381,7 +20381,7 @@
       "module": "tools",
       "package_id": "gf.tool.config_pipeline",
       "path": "addons/gf/tools/config_pipeline/gf_config_pipeline_ir.gd",
-      "summary": "GFConfigPipelineIR: Config Pipeline 的版本化数据库中间表示。 聚合已经通过单表语义校验的 GFConfigPipelineTableIR，并作为 Target 阶段的唯一输入。 IR 不持有导出路径或文件事务策略，确保同一编译结果可以交给多个目标实现。",
+      "summary": "GFConfigPipelineIR: Config Pipeline 的版本化数据库中间表示。 聚合已经通过单表语义校验的 GFConfigPipelineTableIR，并作为 Target 阶段的唯一输入。 IR 不持有导出路径或文件事务策略，只服务当前目标的投影和生成。",
       "visibility": "public",
       "category": "tool_api",
       "since": "9.0.0",

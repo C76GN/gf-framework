@@ -1,5 +1,7 @@
 @tool
 extends GFConfigPipelineReaderStage
+const GF_CONFIG_SOURCE_KEYS: bool = true
+
 
 # 不同编译会话有各自的脚本静态状态，通过独立观察者统计真实调用次数。
 const Observer = preload("project_export_observer.gd")
@@ -29,11 +31,9 @@ func read_source(source: GFConfigPipelineTableSource, options: Dictionary = {}) 
 			{ "fr": 2 },
 		]
 	if options.has("base_columns"):
-		var base: PackedStringArray = options.base_columns
-		var alternate: PackedStringArray = options.variant_columns
 		languages = [
 			{ "en": 1 },
-		] if is_same(base, alternate) else [
+		] if options.get("language") == "en" else [
 			{ "fr": 2 },
 		]
 	if options.has("rows"):
@@ -45,14 +45,9 @@ func read_source(source: GFConfigPipelineTableSource, options: Dictionary = {}) 
 		]
 	if translation != null:
 		if translation.has_meta(&"columns"):
-			var base: Array = translation.get_meta(&"columns")
-			var columns: Array = options.get(
-				"columns",
-				translation.get_meta(&"alternate", [])
-			)
 			languages = [
 				{ "en": 1 },
-			] if is_same(base, columns) else [
+			] if options.get("language") == "en" else [
 				{ "fr": 2 },
 			]
 		elif translation.has_meta(&"languages"):

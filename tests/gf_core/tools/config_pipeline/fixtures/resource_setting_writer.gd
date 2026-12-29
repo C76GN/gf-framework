@@ -19,7 +19,7 @@ func write_custom_format(
 	var palette: Gradient = options.project_setting
 	paths.append(palette.resource_path)
 	if options.has("compare_palette"):
-		var cached: bool = is_same(database.metadata.palette, palette)
+		var cached: bool = options.get("palette_key") == database.metadata.palette_key
 		aliases.append(cached)
 		var table: GFConfigTableResource = database.tables[0]
 		indexed.append(
