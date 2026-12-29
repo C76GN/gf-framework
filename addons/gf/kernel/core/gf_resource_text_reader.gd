@@ -115,55 +115,58 @@ func _read_document(
 	_advance()
 	if _token != "[":
 		return {}
-	var document_header: Dictionary = _read_tag()
+	var document_header: Dictionary = _read_tag(read_root_script)
 	if document_header.get("tag") != header:
 		return {}
 	var external: Dictionary = {}
 	var embedded: Dictionary = {}
 	var has_external_resources: bool = false
 	var section: String = ""
-	var scene_root: bool = false
+	var scene: bool = header == "gd_scene"
 	var script_id: String = ""
 	var last_script_offset: int = -1
 	while not _token.is_empty():
 		if _token == "[":
-			var tag: Dictionary = _read_tag()
+			var tag: Dictionary = _read_tag(read_root_script)
 			if tag.is_empty():
 				return {}
+			if read_root_script and not _accept_section(
+				section,
+				tag,
+				scene
+			):
+				return {}
 			section = str(tag["tag"])
-			if read_root_script and header == "gd_scene":
-				# 节点的 script 属于实例化后的节点。PackedScene 本身没有挂载该脚本。
-				if section == "node":
-					if not tag.has("name"):
-						return {}
-					var known_root: bool = tag.has("type") or tag.has("instance")
-					if not scene_root and not known_root:
-						return {}
-					scene_root = true
-				elif not section in [
-					"ext_resource",
-					"sub_resource",
-					"connection",
-					"editable",
-				]:
-					return {}
-				continue
 			var id: String = str(tag.get("id", ""))
 			script_id = ""
 			if section == "ext_resource":
 				has_external_resources = true
 				if not read_root_script:
 					continue
+				if scene:
+					external[id] = true
+					continue
 				var uid: String = str(tag.get("uid", ""))
 				var resource_uid: int = ResourceUID.text_to_id(uid) if uid.begins_with("uid://") else ResourceUID.INVALID_ID
 				external[id] = { "path": tag.get("path", ""), "uid": resource_uid, }
-			elif (
-				read_root_script
-				and section == "sub_resource"
-				and tag.get("type") == "GDScript"
-			):
-				script_id = id
+			elif read_root_script and section == "sub_resource":
+				if scene:
+					embedded[id] = true
+				elif tag.get("type") == "GDScript":
+					script_id = id
+			elif section == "node" and tag.has("instance"):
+				var instance: Dictionary = tag["instance"]
+				if instance.kind == "ExtResource" and not external.has(instance.id):
+					return {}
+				if instance.kind == "SubResource" and not embedded.has(instance.id):
+					return {}
 			continue
+		if read_root_script and not section in [
+			"node",
+			"sub_resource",
+			"resource",
+		]:
+			return {}
 		var field: Variant = _text_value()
 		if field == null:
 			return {}
@@ -191,8 +194,9 @@ func _read_document(
 	if _offset != _source.length():
 		return {}
 	if read_root_script:
-		if header == "gd_scene":
-			return { "native_type": "PackedScene" } if scene_root else {}
+		if scene:
+			# 节点的 script 属于实例化后的节点。PackedScene 本身没有挂载该脚本。
+			return { "native_type": "PackedScene" } if _is_scene_body(section) else {}
 		if section != "resource":
 			return {}
 		if last_script_offset >= 0:
@@ -204,42 +208,170 @@ func _read_document(
 	return { "has_external_resources": has_external_resources }
 
 
-## 读到标签结束符，只采集定位脚本所需的标量属性。
+## 从第一个节点开始，场景正文允许继续声明节点、连接及可编辑实例。
 ## [br]
 ## @api private
-func _read_tag() -> Dictionary:
+static func _is_scene_body(section: String) -> bool:
+	return section in [
+		"node",
+		"connection",
+		"editable",
+	]
+
+
+## 文本加载器依次读取外部依赖、子资源、正文。资源的正文只有一个主段。
+## [br]
+## @api private
+static func _accept_section(
+	previous: String,
+	tag: Dictionary,
+	scene: bool
+) -> bool:
+	var before_body: bool = not _is_scene_body(previous) and previous != "resource"
+	match tag["tag"]:
+		"ext_resource":
+			return (
+				before_body
+				and previous != "sub_resource"
+				and tag.has_all(
+					[
+						"id",
+						"path",
+						"type",
+					]
+				)
+			)
+		"sub_resource":
+			return before_body and tag.has_all(["id", "type"])
+		"resource":
+			return before_body and not scene
+		"node":
+			if not scene or not tag.has("name"):
+				return false
+			if not before_body:
+				return true
+			if tag.has("instance_placeholder"):
+				return false
+			return tag.has("type") or tag.has("instance")
+		"connection":
+			return _is_scene_body(previous) and tag.has_all(
+				[
+					"signal",
+					"from",
+					"to",
+					"method",
+				]
+			)
+		"editable":
+			return _is_scene_body(previous) and tag.has("path")
+	return false
+
+
+## 依赖扫描只读取段名和边界。类型核验还要证明必填字段的值符合声明。
+## [br]
+## @api private
+func _read_tag(verify: bool) -> Dictionary:
 	_advance()
 	var tag: Dictionary = { "tag": _token }
 	_advance()
 	while _token != "]":
 		var field: String = _token
+		if not field.is_valid_identifier():
+			return {}
 		_advance()
 		if _token != "=":
 			return {}
 		_advance()
-		if field in [
+		if verify and field == "instance":
+			var binding: Dictionary = _read_reference()
+			if binding.is_empty():
+				return {}
+			tag[field] = binding
+		elif verify and field in [
 			"type",
 			"id",
 			"path",
 			"uid",
+			"name",
+			"from",
+			"to",
+			"method",
+			"signal",
+			"parent",
+			"owner",
+			"instance_placeholder",
 		]:
-			var value: Variant = _text_value()
-			if value == null:
+			var value: String = _read_tag_text(field)
+			if value.is_empty():
 				return {}
 			tag[field] = value
-		elif field in ["name", "instance"]:
-			tag[field] = true
-		if not _skip_value():
+		elif not _skip_value():
 			return {}
 	_advance()
 	return tag
+
+
+## 文本资源用 NodePath 构造器和带前缀的 StringName 字面量。旧格式还允许整数资源 ID。
+## [br]
+## @api private
+func _read_tag_text(field: String) -> String:
+	if field == "id" and _token.is_valid_int():
+		var id: String = _token
+		_advance()
+		return id
+	var constructor: bool = _token == "NodePath"
+	if constructor or _token in ["@", "&"]:
+		var path: bool = field in [
+			"path",
+			"from",
+			"to",
+			"parent",
+			"owner",
+		]
+		if path != constructor:
+			return ""
+		_advance()
+		if constructor:
+			if _token != "(":
+				return ""
+			_advance()
+	if not _token.begins_with('"'):
+		return ""
+	var value: Variant = _text_value()
+	_advance()
+	if constructor:
+		if _token != ")":
+			return ""
+		_advance()
+	return value if value is String else ""
 
 
 ## 根脚本只能由资源引用构造器及其单个路径或 ID 指定。
 ## [br]
 ## @api private
 func _read_binding(external: Dictionary, embedded: Dictionary) -> Dictionary:
+	var binding: Dictionary = _read_reference()
+	match binding.get("kind"):
+		"Resource":
+			return { "path": binding.id }
+		"ExtResource":
+			return external.get(binding.id, {})
+		"SubResource":
+			return embedded.get(binding.id, {})
+	return {}
+
+
+## 节点实例和脚本引用共用相同的资源构造器语法。
+## [br]
+## @api private
+func _read_reference() -> Dictionary:
 	var kind: String = _token
+	if not kind in [
+		"Resource",
+		"ExtResource",
+		"SubResource",
+	]:
+		return {}
 	_advance()
 	if _token != "(":
 		return {}
@@ -250,16 +382,10 @@ func _read_binding(external: Dictionary, embedded: Dictionary) -> Dictionary:
 	if id == null:
 		return {}
 	_advance()
-	if _token != ")":
+	if _token != ")" or id == "":
 		return {}
-	match kind:
-		"Resource":
-			return { "path": id }
-		"ExtResource":
-			return external.get(id, {})
-		"SubResource":
-			return embedded.get(id, {})
-	return {}
+	_advance()
+	return { "kind": kind, "id": id }
 
 
 ## 跳过一个标量或完整的复合值，包括带元素类型的 Array 和 Dictionary。

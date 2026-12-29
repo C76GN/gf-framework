@@ -615,6 +615,11 @@ var _gui_capture: bool = false
 
 # --- Godot 生命周期方法 ---
 
+func _init() -> void:
+	# 场景和脚本都能在 _ready 之前连接 gui_input，并在信号中同步转发当前事件。
+	var _delivery_connected: int = gui_input.connect(_on_gui_delivery)
+
+
 func _ready() -> void:
 	focus_mode = Control.FOCUS_ALL
 	mouse_filter = Control.MOUSE_FILTER_PASS
@@ -623,7 +628,6 @@ func _ready() -> void:
 	if not is_instance_valid(_pointer_watch):
 		_pointer_watch = _GuiPointerWatch.new()
 		_pointer_watch.canvas = self
-		var _delivery_connected: int = gui_input.connect(_pointer_watch.mark_delivered)
 		add_child(
 			_pointer_watch,
 			false,
@@ -636,8 +640,7 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
-	if _pointer_watch != null:
-		_pointer_watch.reset()
+	# 同步移除再加入时，旧 GUI 回调仍会返回。保留其过期的送达记录直到本轮分派结束。
 	_reset_transient_input()
 
 
@@ -656,6 +659,10 @@ func _notification(what: int) -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
+	if not is_inside_tree():
+		return
+	if _pointer_watch != null and _pointer_watch.was_forwarded(event):
+		return
 	var viewport: Viewport = get_viewport()
 	var disposition: InputDisposition = _dispatch_local_input(event, false)
 	if disposition == InputDisposition.IGNORED:
@@ -3300,14 +3307,26 @@ func _wheel_zoom_multiplier(event: InputEventMouseButton) -> float:
 ## [br]
 ## @api private
 func _dispatch_local_input(event: InputEvent, emulated_only: bool) -> InputDisposition:
-	# 进入任何业务回调前取走本次 GUI 送达记录。同一对象再被手动转发时不再继承原分派。
-	var from_gui: bool = _pointer_watch != null and _pointer_watch.delivered(event)
-	var screen: InputEvent = _pointer_watch.take_original(event) if from_gui else null
+	# gui_input 信号回调可手动转发、结束捕获或开启下一次交互。旧虚方法不能再处理已转发的事件。
+	var delivery: _GuiPointerSample = _pointer_watch.take_delivery(event) if _pointer_watch != null else null
+	if delivery != null and not _can_receive_gui_input(delivery.generation):
+		return InputDisposition.IGNORED
 	return _dispatch_input(
 		event,
-		screen,
+		delivery.original if delivery != null else null,
 		emulated_only,
-		from_gui
+		delivery != null
+	)
+
+
+## 普通 GUI 送达、子类转发和漏投补收均以视口采样时的捕获代次为准。
+## [br]
+## @api private
+func _can_receive_gui_input(generation: int) -> bool:
+	return (
+		generation == _capture_generation
+		and is_visible_in_tree()
+		and can_process()
 	)
 
 
@@ -3836,6 +3855,7 @@ func _acquire_input_capture(
 ## [br]
 func _release_input_capture(capture_owner: _InputCaptureOwner) -> void:
 	if _input_capture_owner == capture_owner:
+		_capture_generation += 1
 		_gui_capture = false
 		_mouse_touch = null
 		_captured_policy = null
@@ -3935,7 +3955,6 @@ func _end_placement_session(session_id: int) -> void:
 	_placement.clear()
 	if session_id != _selection_session_id or session_id == 0:
 		return
-	_capture_generation += 1
 	var capture: _InputCaptureOwner = _input_capture_owner
 	_reset_selection_capture()
 	_release_input_capture(capture)
@@ -4414,7 +4433,28 @@ func _on_focus_exited() -> void:
 	_reset_transient_input()
 
 
+## 在业务信号回调前绑定本次 GUI 送达的视口样本。
+## [br]
+## @api private
+func _on_gui_delivery(event: InputEvent) -> void:
+	if _pointer_watch != null:
+		_pointer_watch.mark_delivered(event)
+
+
 # --- 内部类型 ---
+
+## 视口采样到实际接纳之间可能有任意同步回调。普通送达和漏投补收使用同一份代次凭据。
+## [br]
+## @api private
+class _GuiPointerSample extends RefCounted:
+	var original: InputEvent
+	var generation: int
+
+
+	func _init(event: InputEvent, current: int) -> void:
+		original = event
+		generation = current
+
 
 ## 输入资源也可能被其他模块复制、持久化。仅在当前画布记录视口阶段、GUI 送达和漏投。
 ## [br]
@@ -4423,7 +4463,7 @@ class _GuiPointerWatch extends Node:
 	var canvas: GFSpatialCanvas2D
 	# 输入对象可在同一轮被重复投递，更新其最近一次分派的捕获代次。
 	var _pending: Dictionary[InputEvent, int] = {}
-	var _delivered: Dictionary[InputEvent, InputEvent] = {}
+	var _delivered: Dictionary[InputEvent, _GuiPointerSample] = {}
 	var _cleanup_queued: bool = false
 
 
@@ -4436,13 +4476,13 @@ class _GuiPointerWatch extends Node:
 		_pending[event] = canvas._capture_generation
 
 
-	# 原始按下用于指针选路。移动和释放只对已有捕获有意义。
+	# 归属在两次回调间可能改变。只按事件类型记录送达，不再根据当前持有者筛掉旧事件。
 	func _tracks(event: InputEvent) -> bool:
-		if event is InputEventMouseButton or event is InputEventScreenTouch:
-			return event.is_pressed() or canvas._owns_pointer(event)
-		if event is InputEventScreenDrag or event is InputEventMouseMotion:
-			return canvas._owns_pointer(event)
-		return false
+		return (
+			event is InputEventMouse
+			or event is InputEventScreenTouch
+			or event is InputEventScreenDrag
+		)
 
 
 	# Control 先发信号再调用虚方法。子类可以转发或忽略，不要求调用 super 或消费事件。
@@ -4458,15 +4498,14 @@ class _GuiPointerWatch extends Node:
 		):
 			var original: InputEvent = ordered[index]
 			if _same_pointer(original, local):
+				_delivered[local] = _GuiPointerSample.new(
+					original,
+					_pending[original]
+				)
 				var _received: bool = _pending.erase(original)
-				_delivered[local] = original
 				return
 		# 没有原始样本时只确认 GUI 送达，不将冒泡后的局部坐标冒充视口位置。
-		_delivered[local] = null
-
-
-	func delivered(local: InputEvent) -> bool:
-		return _delivered.has(local)
+		_delivered[local] = _GuiPointerSample.new(null, canvas._capture_generation)
 
 
 	func _same_pointer(original: InputEvent, local: InputEvent) -> bool:
@@ -4485,10 +4524,16 @@ class _GuiPointerWatch extends Node:
 		return true
 
 
-	func take_original(local: InputEvent) -> InputEvent:
-		var original: InputEvent = _delivered[local]
-		var _removed: bool = _delivered.erase(local)
-		return original
+	func take_delivery(local: InputEvent) -> _GuiPointerSample:
+		var delivery: _GuiPointerSample = _delivered.get(local)
+		if delivery != null:
+			_delivered[local] = null
+		return delivery
+
+
+	# 仅防止后到的 GUI 虚方法再次处理。业务可在新操作中手动复用原输入对象。
+	func was_forwarded(local: InputEvent) -> bool:
+		return _delivered.has(local) and _delivered[local] == null
 
 
 	func _unhandled_input(event: InputEvent) -> void:
@@ -4499,7 +4544,7 @@ class _GuiPointerWatch extends Node:
 		# 首按前也要结束未命中 GUI 的分派，避免嵌套事件在恢复外层时被错用。
 		if (
 			not canvas._gui_capture
-			or generation != canvas._capture_generation
+			or not canvas._can_receive_gui_input(generation)
 			or not canvas._owns_pointer(event)
 		):
 			return
@@ -4518,9 +4563,5 @@ class _GuiPointerWatch extends Node:
 
 	func _clear() -> void:
 		_cleanup_queued = false
-		reset()
-
-
-	func reset() -> void:
 		_pending.clear()
 		_delivered.clear()

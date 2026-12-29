@@ -3587,6 +3587,110 @@ static func _static_init() -> void:
 	_remove_path_if_exists(held.resource_path + ".uid")
 
 
+func test_resource_path_text_scene_requires_complete_sections_before_confirmation() -> void:
+	const ROOT: String = '[node name="Root" type="Node"]\n'
+	const SUB: String = '[sub_resource type="Resource" id="2"]\n'
+	const CONNECTION: String = '[connection signal="ready" from="." to="." method="_ready"]\n'
+	const EDITABLE: String = '[editable path="Child"]\n'
+	const CHILD: String = '[node name="Child" parent="." instance=ExtResource("1")]\n'
+	var path: String = "res://ai_analysis/structure-%d.tscn" % Time.get_ticks_usec()
+	var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var child_path: String = path + ".child.tscn"
+	var external: String = '[ext_resource type="PackedScene" path="%s" id="1"]\n' % child_path
+	_write_text_file(
+		child_path,
+		"[gd_scene format=3]\n" + ROOT
+	)
+	var incomplete: Array[String] = [
+		ROOT + "[connection]\n",
+		ROOT + "[editable]\n",
+		ROOT + external,
+		ROOT + SUB,
+		SUB + external + ROOT,
+		CONNECTION + ROOT,
+		EDITABLE + ROOT,
+		ROOT + CONNECTION + "unexpected = 1\n",
+		external + "unexpected = 1\n" + ROOT,
+		ROOT + CHILD,
+		ROOT + '[editable path=42]',
+		ROOT + CONNECTION.replace('method="_ready"', 'method=[]'),
+		SUB.replace('type="Resource"', "") + ROOT,
+		external.replace('id="1"', "") + ROOT,
+	]
+	for field: String in [
+		'signal="ready"',
+		'from="."',
+		'to="."',
+		'method="_ready"',
+	]:
+		incomplete.append(ROOT + CONNECTION.replace(field, ""))
+	for body: String in incomplete:
+		_check_scene_sections(
+			path,
+			body,
+			"unverified_type"
+		)
+	# 继承场景可以只声明根实例。连接和 editable 之间允许出现其他节点。
+	for body: String in [
+		ROOT + CONNECTION,
+		external + '[node name="Root" instance=ExtResource("1")]\n' + CONNECTION,
+		external + SUB + ROOT + CHILD + EDITABLE + CONNECTION,
+		external + ROOT + CONNECTION + CHILD + EDITABLE,
+		ROOT + '[connection signal=&"ready" from=NodePath(".") to="." method=&"_ready"]',
+	]:
+		_check_scene_sections(
+			path,
+			body,
+			"ok"
+		)
+		assert_true(
+			ResourceLoader.load(
+				path,
+				"PackedScene",
+				ResourceLoader.CACHE_MODE_IGNORE_DEEP
+			) is PackedScene
+		)
+	_remove_path_if_exists(path)
+	_remove_path_if_exists(child_path)
+
+
+func _check_scene_sections(
+	path: String,
+	body: String,
+	expected: String
+) -> void:
+	_write_text_file(
+		path,
+		"[gd_scene format=3]\n" + body
+	)
+	var entry: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+		path,
+		"PackedScene",
+		false
+	)
+	var refreshed: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(
+		path,
+		"PackedScene",
+		entry
+	)
+	var rows: Array[Dictionary] = GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY._collect_statuses(
+		[path],
+		"PackedScene",
+		{ path: entry }
+	)
+	for result: Dictionary in [
+		entry,
+		refreshed,
+		rows[0],
+	]:
+		assert_eq(
+			str(result.state),
+			expected,
+			body
+		)
+	assert_false(ResourceLoader.has_cached(path))
+
+
 func test_resource_path_embedded_tools_are_never_constructed_during_submission() -> void:
 	const KEY: StringName = &"_gf_path_embedded_init"
 	const CODE: String = """@tool
