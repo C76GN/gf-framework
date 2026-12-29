@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "049c6c8528420ca439f6bde32b860c2de29dd20e56ff64d9c36681094cd406fc",
+  "source_digest": "b29d4cc921ceee14e70c4aa9caa8877add46258fb3ee4101cf80c963392cb438",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -98398,7 +98398,7 @@
           "kind": "func",
           "name": "handle_pointer_input",
           "signature": "func handle_pointer_input(event: InputEvent, emulated_only: bool = false) -> void",
-          "summary": "将视口输入分派到触控控件。自动分派时无需手动调用。只转发模拟事件时须禁用重复分派。",
+          "summary": "将视口指针分派到触控控件，手动与自动入口都要求控件可见且 can_process()。",
           "visibility": "public"
         },
         {
@@ -98433,14 +98433,21 @@
           "kind": "func",
           "name": "_accepts_mouse_input",
           "signature": "func _accepts_mouse_input() -> bool",
-          "summary": "是否直接处理鼠标输入。默认只通过触摸语义处理附带模拟触摸的原始左键。",
+          "summary": "是否直接接纳新的鼠标输入。已捕获的移动与释放继续由原设备完成。默认仅接纳触摸。",
           "visibility": "protected"
         },
         {
           "kind": "func",
           "name": "_handle_pointer_input",
           "signature": "func _handle_pointer_input(_event: InputEvent) -> void",
-          "summary": "处理已分派的指针事件。子类在这里判断命中和消费，直接使用视口坐标。",
+          "summary": "处理接纳的触摸或鼠标事件。捕获后只接收匹配的后续事件。子类按视口坐标判断命中和消费。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
+          "name": "_try_capture_mouse",
+          "signature": "func _try_capture_mouse(event: InputEventMouseButton) -> bool",
+          "summary": "在 _handle_pointer_input 中命中鼠标按下后捕获该设备与按键，结束时调用 release()。",
           "visibility": "protected"
         },
         {

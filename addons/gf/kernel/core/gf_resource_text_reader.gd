@@ -32,6 +32,11 @@ static var _lexeme: RegEx = RegEx.create_from_string(r'\G(?:\s++|;[^\n]*+)*+("(?
 ## @api private
 static var _boundary: RegEx = RegEx.create_from_string(r'"(?:[^"\\]++|\\[\s\S])*+"|;[^\n]*+|["\[\](){}]')
 
+## 未加引号且不需要后续词元的值。数字必须包含完整的整数部分和可选指数。
+## [br]
+## @api private
+static var _scalar: RegEx = RegEx.create_from_string(r'\A(?:true|false|null|nil|nan|-?inf|inf_neg|-?[0-9]++(?:\.[0-9]*+)?(?:[eE][+-]?[0-9]++)?)\z')
+
 ## 已读取的完整 UTF-8 文本。
 ## [br]
 ## @api private
@@ -320,7 +325,7 @@ func _read_tag_text(field: String) -> String:
 		_advance()
 		return id
 	var constructor: bool = _token == "NodePath"
-	if constructor or _token in ["@", "&"]:
+	if constructor or _starts_string_name():
 		var path: bool = field in [
 			"path",
 			"from",
@@ -388,34 +393,56 @@ func _read_reference() -> Dictionary:
 	return { "kind": kind, "id": id }
 
 
-## 跳过一个标量或完整的复合值，包括带元素类型的 Array 和 Dictionary。
+## StringName 的前缀必须紧接引号，不能跨过空白或注释借用下一个字符串。
+## [br]
+## @api private
+func _starts_string_name() -> bool:
+	return (
+		_token in ["@", "&"]
+		and _offset < _source.length()
+		and _source[_offset] == '"'
+	)
+
+
+## 只有完整字面量可以独立结束赋值。构造器名和容器类型注解都必须带有实际值。
 ## [br]
 ## @api private
 func _skip_value() -> bool:
-	if _CLOSING.has(_token):
+	if _token in ["[", "{"]:
 		return _skip_group()
-	if _token in [
-		"",
-		"]",
-		")",
-		"}",
-		",",
-		"=",
-	]:
-		return false
-	var scalar: String = _token
-	_advance()
-	if scalar in [
-		"&",
-		"^",
-		"@",
-	] and _token.begins_with('"'):
+	if _starts_string_name():
 		_advance()
-	elif scalar in ["Array", "Dictionary"] and _token == "[":
-		if not _skip_group():
-			return false
-	if _token == "(":
-		return _skip_group()
+	if _token.begins_with('"') or _scalar.search(_token) != null:
+		_advance()
+		return true
+	if not _token.is_valid_identifier():
+		return false
+	var constructor: String = _token
+	_advance()
+	if constructor in ["Array", "Dictionary"]:
+		return _skip_typed_container(constructor)
+	return _token == "(" and _skip_group()
+
+
+## Array[T]([...]) 和 Dictionary[K, V]({...}) 的类型与内容各有独立的边界。
+## [br]
+## @api private
+func _skip_typed_container(constructor: String) -> bool:
+	if (
+		_token != "["
+		or not _skip_group()
+		or _token != "("
+	):
+		return false
+	_advance()
+	var opening: String = "[" if constructor == "Array" else "{"
+	if (
+		_token != opening
+		or not _skip_group()
+		or _token != ")"
+	):
+		return false
+	_advance()
 	return true
 
 

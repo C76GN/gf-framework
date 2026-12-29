@@ -3654,6 +3654,108 @@ func test_resource_path_text_scene_requires_complete_sections_before_confirmatio
 	_remove_path_if_exists(child_path)
 
 
+func test_resource_path_text_scene_needs_a_complete_value_after_every_cut() -> void:
+	var path: String = "res://ai_analysis/cut-%d.tscn" % Time.get_ticks_usec()
+	var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var node: Node2D = Node2D.new()
+	node.name = "Root"
+	node.position = Vector2(17, 23)
+	var scene: PackedScene = PackedScene.new()
+	assert_eq(
+		scene.pack(node),
+		OK
+	)
+	node.free()
+	assert_eq(
+		ResourceSaver.save(scene, path),
+		OK
+	)
+	scene = null
+	var id: int = ResourceUID.create_id()
+	assert_eq(
+		ResourceSaver.set_uid(path, id),
+		OK
+	)
+	ResourceUID.add_id(id, path)
+	var uid: String = ResourceUID.id_to_text(id)
+	var full: String = FileAccess.get_file_as_string(path)
+	var value: String = var_to_str(Vector2(17, 23))
+	var start: int = full.find(value)
+	assert_gte(start, 0)
+	# 在引擎实际保存的场景上逐字截断，包含只有类型名、缺少左括号的边界。最后恢复原文件。
+	for size: int in range(value.length() + 1):
+		var complete: bool = size == value.length()
+		_write_text_file(
+			path,
+			full if complete else full.left(start + size)
+		)
+		for address: String in [path, uid]:
+			_check_scene_confirmation(
+				address,
+				"ok" if complete else "unverified_type",
+				value.left(size)
+			)
+			var strict: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+				address,
+				"PackedScene",
+				true,
+				true
+			)
+			assert_eq(
+				GF_VARIANT_ACCESS.get_option_bool(strict, "rejected"),
+				not complete
+			)
+		assert_false(ResourceLoader.has_cached(path))
+	ResourceUID.remove_id(id)
+	_remove_path_if_exists(path)
+
+
+func test_resource_path_text_values_distinguish_literals_from_constructor_prefixes() -> void:
+	const BODY: String = '[node name="Root" type="Node"]\nmetadata/value = '
+	var path: String = "res://ai_analysis/value-%d.tscn" % Time.get_ticks_usec()
+	var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	for value: String in [
+		"tru",
+		"-",
+		"1e-",
+		"&",
+		'& "name"',
+		"Unknown",
+		"NodePath ; no value\n",
+		"SubResource",
+		"PackedStringArray",
+		"Array[String]",
+		"Array[String]()",
+		"Dictionary[String, int]",
+		"Dictionary[String, int]([])",
+		'Vector3\n[node name="Child" type="Node" parent="."]',
+	]:
+		_check_scene_sections(
+			path,
+			BODY + value,
+			"unverified_type"
+		)
+	for value: String in [
+		"true",
+		"null",
+		"-1.23e+5",
+		"nan",
+		"-inf",
+		'&"name"',
+		'"Vector2"',
+		'NodePath(".")',
+		'PackedStringArray(");")',
+		'Array[String](["one"])',
+		'Dictionary[String, int]({"two": 2})',
+	]:
+		_check_scene_sections(
+			path,
+			BODY + value,
+			"ok"
+		)
+	_remove_path_if_exists(path)
+
+
 func _check_scene_sections(
 	path: String,
 	body: String,
@@ -3663,6 +3765,19 @@ func _check_scene_sections(
 		path,
 		"[gd_scene format=3]\n" + body
 	)
+	_check_scene_confirmation(
+		path,
+		expected,
+		body
+	)
+	assert_false(ResourceLoader.has_cached(path))
+
+
+func _check_scene_confirmation(
+	path: String,
+	expected: String,
+	body: String
+) -> void:
 	var entry: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
 		path,
 		"PackedScene",
@@ -3688,7 +3803,6 @@ func _check_scene_sections(
 			expected,
 			body
 		)
-	assert_false(ResourceLoader.has_cached(path))
 
 
 func test_resource_path_embedded_tools_are_never_constructed_during_submission() -> void:

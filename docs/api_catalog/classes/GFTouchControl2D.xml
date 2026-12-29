@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFTouchControl2D" path="addons/gf/standard/input/touch/gf_touch_control_2d.gd" module="standard" extends="Node2D" classDigest="7ee880f6c585ce004d2d08aa60289ca87da81b68a55be4284f7d7c6c7b81fd3f">
+<class name="GFTouchControl2D" path="addons/gf/standard/input/touch/gf_touch_control_2d.gd" module="standard" extends="Node2D" classDigest="3094e401aea0a4710019a209d66271e42168a68f780db9308175b4b32ced88fb">
 	<description>GFTouchControl2D: 触屏 Node2D 控件共享底座。
 提供触点捕获、隐藏/离树/process mode 禁用释放、屏幕坐标到画布坐标转换和输入 handled 标记。
 具体按钮、摇杆、滑条或项目自定义触屏控件仍负责自己的形状、输出和业务无关配置。
@@ -16,7 +16,8 @@
 	<methods>
 		<member kind="method" name="handle_pointer_input">
 			<signature>func handle_pointer_input(event: InputEvent, emulated_only: bool = false) -&gt; void:</signature>
-			<description>将视口输入分派到触控控件。自动分派时无需手动调用。只转发模拟事件时须禁用重复分派。</description>
+			<description>将视口指针分派到触控控件，手动与自动入口都要求控件可见且 can_process()。
+手动转发可关闭自动输入。暂停菜单应显式配置允许暂停期间运行的 process_mode。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">event: 视口坐标输入事件。</tag>
@@ -27,7 +28,7 @@
 		<member kind="method" name="release">
 			<signature>func release() -&gt; void:</signature>
 			<description>手动释放触屏控件。
-子类应重写该方法并清理自己的输出状态；底座默认只释放触点捕获。</description>
+子类在重写时调用 super.release() 清除触摸和鼠标捕获，并清理自己的输出。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="since">8.0.0</tag>
@@ -62,7 +63,7 @@
 		</member>
 		<member kind="method" name="_accepts_mouse_input">
 			<signature>func _accepts_mouse_input() -&gt; bool:</signature>
-			<description>是否直接处理鼠标输入。默认只通过触摸语义处理附带模拟触摸的原始左键。</description>
+			<description>是否直接接纳新的鼠标输入。已捕获的移动与释放继续由原设备完成。默认仅接纳触摸。</description>
 			<tags>
 				<tag name="api">protected</tag>
 				<tag name="since">unreleased</tag>
@@ -70,10 +71,21 @@
 		</member>
 		<member kind="method" name="_handle_pointer_input">
 			<signature>func _handle_pointer_input(_event: InputEvent) -&gt; void:</signature>
-			<description>处理已分派的指针事件。子类在这里判断命中和消费，直接使用视口坐标。</description>
+			<description>处理接纳的触摸或鼠标事件。捕获后只接收匹配的后续事件。子类按视口坐标判断命中和消费。
+键盘、动作和手柄事件请在独立的输入回调中处理。</description>
 			<tags>
 				<tag name="api">protected</tag>
 				<tag name="param">_event: 原始指针或已按本控件策略转换的触摸事件。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="_try_capture_mouse">
+			<signature>func _try_capture_mouse(event: InputEventMouseButton) -&gt; bool:</signature>
+			<description>在 _handle_pointer_input 中命中鼠标按下后捕获该设备与按键，结束时调用 release()。</description>
+			<tags>
+				<tag name="api">protected</tag>
+				<tag name="param">event: 本次接纳的鼠标按下事件。</tag>
+				<tag name="return">新建捕获时返回 true。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>

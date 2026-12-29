@@ -22,6 +22,7 @@
 | 方法 | [`get_active_touch_device`](#member-gftouchcontrol2d-methods-get_active_touch_device) | `func get_active_touch_device() -> int:` |
 | 方法 | [`_accepts_mouse_input`](#member-gftouchcontrol2d-methods-_accepts_mouse_input) | `func _accepts_mouse_input() -> bool:` |
 | 方法 | [`_handle_pointer_input`](#member-gftouchcontrol2d-methods-_handle_pointer_input) | `func _handle_pointer_input(_event: InputEvent) -> void:` |
+| 方法 | [`_try_capture_mouse`](#member-gftouchcontrol2d-methods-_try_capture_mouse) | `func _try_capture_mouse(event: InputEventMouseButton) -> bool:` |
 | 方法 | [`_try_capture_touch`](#member-gftouchcontrol2d-methods-_try_capture_touch) | `func _try_capture_touch(event: InputEventScreenTouch) -> bool:` |
 | 方法 | [`_release_touch_capture`](#member-gftouchcontrol2d-methods-_release_touch_capture) | `func _release_touch_capture(event: InputEvent = null) -> bool:` |
 | 方法 | [`_touch_matches`](#member-gftouchcontrol2d-methods-_touch_matches) | `func _touch_matches(event: InputEvent) -> bool:` |
@@ -41,7 +42,7 @@
 func handle_pointer_input(event: InputEvent, emulated_only: bool = false) -> void:
 ```
 
-将视口输入分派到触控控件。自动分派时无需手动调用。只转发模拟事件时须禁用重复分派。
+将视口指针分派到触控控件，手动与自动入口都要求控件可见且 can_process()。 手动转发可关闭自动输入。暂停菜单应显式配置允许暂停期间运行的 process_mode。
 
 参数：
 
@@ -61,7 +62,7 @@ func handle_pointer_input(event: InputEvent, emulated_only: bool = false) -> voi
 func release() -> void:
 ```
 
-手动释放触屏控件。 子类应重写该方法并清理自己的输出状态；底座默认只释放触点捕获。
+手动释放触屏控件。 子类在重写时调用 super.release() 清除触摸和鼠标捕获，并清理自己的输出。
 
 <a id="member-gftouchcontrol2d-methods-is_touch_active"></a>
 
@@ -119,7 +120,7 @@ func get_active_touch_device() -> int:
 func _accepts_mouse_input() -> bool:
 ```
 
-是否直接处理鼠标输入。默认只通过触摸语义处理附带模拟触摸的原始左键。
+是否直接接纳新的鼠标输入。已捕获的移动与释放继续由原设备完成。默认仅接纳触摸。
 
 <a id="member-gftouchcontrol2d-methods-_handle_pointer_input"></a>
 
@@ -132,13 +133,34 @@ func _accepts_mouse_input() -> bool:
 func _handle_pointer_input(_event: InputEvent) -> void:
 ```
 
-处理已分派的指针事件。子类在这里判断命中和消费，直接使用视口坐标。
+处理接纳的触摸或鼠标事件。捕获后只接收匹配的后续事件。子类按视口坐标判断命中和消费。 键盘、动作和手柄事件请在独立的输入回调中处理。
 
 参数：
 
 | 名称 | 说明 |
 |---|---|
 | `_event` | 原始指针或已按本控件策略转换的触摸事件。 |
+
+<a id="member-gftouchcontrol2d-methods-_try_capture_mouse"></a>
+
+### `_try_capture_mouse`
+
+- API：`protected`
+- 首次版本：`unreleased`
+
+```gdscript
+func _try_capture_mouse(event: InputEventMouseButton) -> bool:
+```
+
+在 _handle_pointer_input 中命中鼠标按下后捕获该设备与按键，结束时调用 release()。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `event` | 本次接纳的鼠标按下事件。 |
+
+返回：新建捕获时返回 true。
 
 <a id="member-gftouchcontrol2d-methods-_try_capture_touch"></a>
 

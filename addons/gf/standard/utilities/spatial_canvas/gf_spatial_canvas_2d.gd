@@ -651,7 +651,7 @@ func _notification(what: int) -> void:
 			if _is_view_state_finite(resolved_center, _zoom):
 				_world_center = resolved_center
 				_apply_view(is_node_ready())
-		NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, Node.NOTIFICATION_DISABLED:
+		NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, Node.NOTIFICATION_DISABLED, Node.NOTIFICATION_PAUSED:
 			_reset_transient_input()
 		CanvasItem.NOTIFICATION_VISIBILITY_CHANGED:
 			if not is_visible_in_tree():
@@ -882,7 +882,7 @@ func resolve_wheel_zoom_target(
 ) -> Dictionary:
 	var result: Dictionary = { "disposition": InputDisposition.IGNORED, "target": {} }
 	if (
-		not _input_enabled
+		not _can_receive_input()
 		or event == null
 		or event.is_canceled()
 		or not _INPUT_EVENT_TOOLS.PointerStream.accepts_pointer_source(event, emulated_only)
@@ -2106,7 +2106,7 @@ func handle_input_event(event: InputEvent, emulated_only: bool = false) -> Input
 ## [br]
 ## @return [enum InputDisposition] 值；变换不可逆时返回 [constant InputDisposition.IGNORED]。
 func handle_screen_input_event(event: InputEvent, emulated_only: bool = false) -> InputDisposition:
-	if event == null or not _input_enabled:
+	if event == null or not _can_receive_input():
 		return InputDisposition.IGNORED
 	var canvas_transform: Transform2D = get_global_transform_with_canvas()
 	var determinant: float = canvas_transform.determinant()
@@ -3309,7 +3309,9 @@ func _wheel_zoom_multiplier(event: InputEventMouseButton) -> float:
 func _dispatch_local_input(event: InputEvent, emulated_only: bool) -> InputDisposition:
 	# gui_input 信号回调可手动转发、结束捕获或开启下一次交互。旧虚方法不能再处理已转发的事件。
 	var delivery: _GuiPointerSample = _pointer_watch.take_delivery(event) if _pointer_watch != null else null
-	if delivery != null and not _can_receive_gui_input(delivery.generation):
+	if delivery != null and delivery.generation != _capture_generation:
+		return InputDisposition.IGNORED
+	if event == null or not _can_receive_input():
 		return InputDisposition.IGNORED
 	return _dispatch_input(
 		event,
@@ -3319,12 +3321,12 @@ func _dispatch_local_input(event: InputEvent, emulated_only: bool) -> InputDispo
 	)
 
 
-## 普通 GUI 送达、子类转发和漏投补收均以视口采样时的捕获代次为准。
+## GUI、手动转发和滚轮目标使用同一接纳条件，暂停时由节点处理模式决定。
 ## [br]
 ## @api private
-func _can_receive_gui_input(generation: int) -> bool:
+func _can_receive_input() -> bool:
 	return (
-		generation == _capture_generation
+		_input_enabled
 		and is_visible_in_tree()
 		and can_process()
 	)
@@ -3339,8 +3341,6 @@ func _dispatch_input(
 	emulated_only: bool,
 	from_gui: bool
 ) -> InputDisposition:
-	if not _input_enabled or event == null:
-		return InputDisposition.IGNORED
 	var route: int = _stream.route(
 		screen if screen != null else event,
 		_accepts_mouse_pointer(),
@@ -4426,11 +4426,12 @@ func _on_gesture_ended(_snapshot: Dictionary) -> void:
 	_release_input_capture(_InputCaptureOwner.RAW_TOUCH)
 
 
-## 焦点离开时清除临时输入状态，防止未收到释放事件的拖动或手势延续。
+## 失焦只结束已有交互。子控件取得焦点时，同一次按下仍可能继续冒泡到空闲画布。
 ## [br]
 ## @api private
 func _on_focus_exited() -> void:
-	_reset_transient_input()
+	if _has_transient_input_state():
+		_reset_transient_input()
 
 
 ## 在业务信号回调前绑定本次 GUI 送达的视口样本。
@@ -4544,7 +4545,7 @@ class _GuiPointerWatch extends Node:
 		# 首按前也要结束未命中 GUI 的分派，避免嵌套事件在恢复外层时被错用。
 		if (
 			not canvas._gui_capture
-			or not canvas._can_receive_gui_input(generation)
+			or generation != canvas._capture_generation
 			or not canvas._owns_pointer(event)
 		):
 			return

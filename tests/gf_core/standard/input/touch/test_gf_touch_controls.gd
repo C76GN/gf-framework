@@ -1,3 +1,5 @@
+@tool
+
 ## 测试触屏控件默认不桥接项目级输入。
 extends GutTest
 
@@ -11,6 +13,28 @@ const _GF_POINTER_CAPTURE_SCRIPT = preload("res://addons/gf/standard/input/commo
 
 
 # --- 辅助类 ---
+
+class PointerProbe extends GFTouchControl2D:
+	var arrivals: Array[StringName] = []
+	var accept_mouse: bool = false
+	var capture_mouse: bool = false
+	var disable_on_query: bool = false
+
+	func _accepts_mouse_input() -> bool:
+		if disable_on_query:
+			process_mode = Node.PROCESS_MODE_DISABLED
+		return accept_mouse
+
+
+	func _handle_pointer_input(event: InputEvent) -> void:
+		arrivals.append(event.get_class())
+		if capture_mouse and event is InputEventMouseButton:
+			var button: InputEventMouseButton = event
+			if button.pressed:
+				var _captured: bool = _try_capture_mouse(button)
+			else:
+				release()
+
 
 class JoypadEventRecorder extends Node:
 	var events: Array[InputEvent] = []
@@ -656,6 +680,161 @@ func _exercise_button_callback(mouse: bool, response: String) -> void:
 	)
 	button.free()
 	canvas.free()
+
+
+func test_pointer_hook_receives_only_admitted_sources_without_breaking_emulation() -> void:
+	var probe: PointerProbe = PointerProbe.new()
+	add_child_autofree(probe)
+	var key: InputEventKey = InputEventKey.new()
+	key.keycode = KEY_Q
+	key.pressed = true
+	var action: InputEventAction = InputEventAction.new()
+	action.action = &"ui_accept"
+	action.pressed = true
+	var joy: InputEventJoypadButton = InputEventJoypadButton.new()
+	joy.button_index = JOY_BUTTON_A
+	joy.pressed = true
+	var mouse: InputEventMouseButton = _make_mouse_button_event(true, Vector2.ZERO)
+	var copy: InputEventScreenTouch = _press_event(0, InputEvent.DEVICE_ID_EMULATION)
+	var viewport: Viewport = probe.get_viewport()
+	for enabled: bool in [false, true]:
+		probe.accept_mouse = enabled
+		probe.arrivals.clear()
+		for event: InputEvent in [
+			key,
+			action,
+			joy,
+			mouse,
+		]:
+			viewport.push_input(event, true)
+		assert_eq(
+			probe.arrivals,
+			[&"InputEventMouseButton"] if enabled else []
+		)
+		probe.arrivals.clear()
+		for event: InputEvent in [
+			copy,
+			key,
+			action,
+			joy,
+			mouse,
+		]:
+			viewport.push_input(event, true)
+		assert_eq(
+			probe.arrivals,
+			[&"InputEventMouseButton" if enabled else &"InputEventScreenTouch"]
+		)
+		probe.arrivals.clear()
+		var simulated: InputEventMouseButton = _make_mouse_button_event(true, Vector2.ZERO)
+		simulated.device = InputEvent.DEVICE_ID_EMULATION
+		probe.handle_pointer_input(simulated, true)
+		assert_eq(
+			probe.arrivals,
+			[&"InputEventMouseButton"] if enabled else []
+		)
+	probe.arrivals.clear()
+	probe.disable_on_query = true
+	probe.handle_pointer_input(mouse)
+	assert_true(probe.arrivals.is_empty())
+
+
+func test_pointer_hook_keeps_only_the_captured_device_when_mouse_mode_changes() -> void:
+	var probe: PointerProbe = PointerProbe.new()
+	probe.accept_mouse = true
+	probe.capture_mouse = true
+	add_child_autofree(probe)
+	var down: InputEventMouseButton = _make_mouse_button_event(true, Vector2.ZERO)
+	var up: InputEventMouseButton = _make_mouse_button_event(false, Vector2.ZERO)
+	var motion: InputEventMouseMotion = InputEventMouseMotion.new()
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	probe.handle_pointer_input(down)
+	probe.accept_mouse = false
+	probe.handle_pointer_input(down)
+	probe.handle_pointer_input(_press_event(0))
+	up.device = 1
+	motion.device = 1
+	probe.handle_pointer_input(up)
+	probe.handle_pointer_input(motion)
+	up.device = down.device
+	up.button_index = MOUSE_BUTTON_RIGHT
+	probe.handle_pointer_input(up)
+	assert_eq(
+		probe.arrivals,
+		[&"InputEventMouseButton"]
+	)
+	motion.device = down.device
+	up.button_index = down.button_index
+	probe.handle_pointer_input(motion)
+	probe.handle_pointer_input(up)
+	probe.handle_pointer_input(motion)
+	probe.handle_pointer_input(down)
+	assert_eq(
+		probe.arrivals,
+		[
+			&"InputEventMouseButton",
+			&"InputEventMouseMotion",
+			&"InputEventMouseButton",
+		]
+	)
+
+
+func test_manual_pointer_input_obeys_ancestor_disable_and_tree_exit_during_release() -> void:
+	InputMap.add_action(_TOUCH_BUTTON_ACTION)
+	var parent: Node = Node.new()
+	add_child_autofree(parent)
+	var button: GFTouchButton = GFTouchButton.new()
+	button.action_name = _TOUCH_BUTTON_ACTION
+	parent.add_child(button)
+	var touch: InputEventScreenTouch = _press_event(0, InputEvent.DEVICE_ID_EMULATION)
+	var forward: Callable = button.handle_pointer_input.bind(touch, true)
+	for interrupt: String in ["disable", "remove"]:
+		button.set_process_input(false)
+		forward.call()
+		assert_true(Input.is_action_pressed(_TOUCH_BUTTON_ACTION))
+		var _connected: int = button.button_released.connect(forward, CONNECT_ONE_SHOT)
+		if interrupt == "disable":
+			parent.process_mode = Node.PROCESS_MODE_DISABLED
+		else:
+			parent.remove_child(button)
+		forward.call()
+		assert_false(button.is_touch_active())
+		assert_false(Input.is_action_pressed(_TOUCH_BUTTON_ACTION))
+		if interrupt == "disable":
+			parent.process_mode = Node.PROCESS_MODE_INHERIT
+		else:
+			parent.add_child(button)
+	button.set_process_input(false)
+	forward.call()
+	assert_true(button.is_touch_active())
+	button.release()
+
+
+func test_manual_pointer_input_respects_pause_menu_authorization() -> void:
+	var tree: SceneTree = get_tree()
+	var previous: bool = tree.paused
+	var stick: GFTouchJoystick = GFTouchJoystick.new()
+	stick.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child_autofree(stick)
+	stick.set_process_input(false)
+	var down: InputEventScreenTouch = _press_event(0)
+	tree.paused = false
+	stick.handle_pointer_input(down)
+	assert_true(stick.is_touch_active())
+	tree.paused = true
+	assert_false(stick.is_touch_active())
+	stick.handle_pointer_input(down)
+	assert_false(stick.is_touch_active())
+	stick.process_mode = Node.PROCESS_MODE_WHEN_PAUSED
+	stick.handle_pointer_input(down)
+	assert_true(stick.is_touch_active())
+	tree.paused = false
+	assert_false(stick.is_touch_active())
+	stick.process_mode = Node.PROCESS_MODE_ALWAYS
+	stick.handle_pointer_input(down)
+	tree.paused = true
+	assert_true(stick.is_touch_active())
+	stick.release()
+	tree.paused = previous
 
 
 func test_manual_release_drops_an_unconfirmed_compatibility_press() -> void:

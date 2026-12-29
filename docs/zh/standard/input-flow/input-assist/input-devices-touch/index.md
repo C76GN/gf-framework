@@ -22,7 +22,19 @@
 
 开启虚拟手柄输出时，按钮先发布按下信号。若回调立即释放，未发出的手柄按下不会补发。摇杆输出 X 轴期间如果同步发生释放或方向更新，后续 Y 轴和方向信号由最新状态决定。关闭累积输入也遵循这一规则。
 
-自定义控件继承 `GFTouchControl2D`，在 `_handle_pointer_input(event)` 中执行命中和消费，由底座统一处理 `_input()`。若控件有独立的物理鼠标处理逻辑，则重写 `_accepts_mouse_input()` 返回当前接纳状态。首次按下将完整事件传给 `_try_capture_touch(event)`。移动、释放和取消都先用 `_touch_matches(event)` 校验设备与触点，再更新输出。`_release_touch_capture(event)` 只释放匹配的捕获。控件失焦、隐藏或禁用时，子类在 `release()` 中清理输出并调用无参的 `_release_touch_capture()`。用 `get_active_touch_device()` 和 `get_active_touch_index()` 一起查询来源，先用 `is_touch_active()` 确认捕获有效。
+### 转发与暂停
+
+常驻路由器可以先关闭控件的自动输入 `set_process_input(false)`，再通过 `handle_pointer_input(event)` 转发完整事件流。只转发模拟事件时传入第二个参数 `true`。两种入口都要求控件在场景树中可见且 `can_process()` 返回真。节点停止处理时立即释放捕获和输出，路由器继续转发也不会使控件重新按下。
+
+普通游戏控件使用 `PROCESS_MODE_PAUSABLE` 或从父节点继承处理模式。暂停菜单可配置 `PROCESS_MODE_WHEN_PAUSED`，需要持续响应的控件可配置 `PROCESS_MODE_ALWAYS`。恢复游戏时，只在暂停期间运行的控件会释放当前按压。
+
+### 自定义控件
+
+继承 `GFTouchControl2D` 后，由底座统一处理 `_input()`。在 `_handle_pointer_input(event)` 中根据视口坐标判断命中与消费。此钩子只接收触摸、拖动和已接纳的鼠标输入。原先依赖该钩子接收键盘、动作或手柄的复合控件，应将这些输入迁移到独立监听节点，或在需要处理未消费事件时使用 `_unhandled_input()`。
+
+- 触摸按下命中后调用 `_try_capture_touch(event)`。移动、释放和取消按设备与触点共同匹配，子类也可用 `_touch_matches(event)` 核对。用 `get_active_touch_device()` 和 `get_active_touch_index()` 一起查询来源，先用 `is_touch_active()` 确认捕获有效。
+- 需要直接接纳鼠标输入时，重写 `_accepts_mouse_input()`。按下命中后调用 `_try_capture_mouse(event)` 登记设备与按键。即使按住期间关闭鼠标输入，原设备的移动和对应按键的释放仍会送达。没有登记捕获的控件按当前开关接收输入。
+- 结束操作时调用 `release()`。子类在重写时调用 `super.release()` 清除捕获，并清理自己的输出。只需结束特定触点时可用 `_release_touch_capture(event)`。
 
 从旧版迁移时，将按编号调用的 `_try_capture_touch_index(index)` 改为传入按下事件，匹配和释放也传入完整触摸或拖动事件。不同设备可以复用相同触点编号。坐标转换继续使用 `_screen_to_global_position()`，消费事件后调用 `_mark_input_as_handled()`。
 

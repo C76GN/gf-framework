@@ -116,12 +116,6 @@ const _VIRTUAL_INPUT_BRIDGE = preload("res://addons/gf/standard/input/common/gf_
 
 # --- 私有变量 ---
 
-## 当前鼠标指针是否在本按钮内按下并由此控件跟踪。
-## [br]
-## @api private
-## [br]
-var _mouse: _INPUT_EVENT_TOOLS.MouseCapture
-
 ## 当前按钮是否处于按下状态。
 ## [br]
 ## @api private
@@ -206,15 +200,14 @@ func is_pressed() -> bool:
 ## [br]
 ## @api public
 func release() -> void:
-	var _released_touch: bool = _release_touch_capture()
-	_mouse = null
+	super.release()
 	_set_pressed(false)
 
 
 # --- 可重写钩子 / 虚方法 ---
 
 func _accepts_mouse_input() -> bool:
-	return accept_mouse_input or _mouse != null
+	return accept_mouse_input
 
 
 func _handle_pointer_input(event: InputEvent) -> void:
@@ -229,12 +222,12 @@ func _handle_pointer_input(event: InputEvent) -> void:
 		return
 
 	var mouse_button: InputEventMouseButton = _INPUT_EVENT_TOOLS.get_mouse_button_event(event)
-	if mouse_button != null and _accepts_mouse_input():
+	if mouse_button != null:
 		_handle_mouse_button(mouse_button)
 		return
 
 	var mouse_motion: InputEventMouseMotion = _INPUT_EVENT_TOOLS.get_mouse_motion_event(event)
-	if mouse_motion != null and _mouse != null:
+	if mouse_motion != null:
 		_handle_mouse_motion(mouse_motion)
 
 
@@ -293,11 +286,10 @@ func _handle_mouse_button(event: InputEventMouseButton) -> void:
 		return
 
 	if event.pressed:
-		if accept_mouse_input and _can_begin_at(event.position):
-			_mouse = _INPUT_EVENT_TOOLS.MouseCapture.new(event)
+		if _can_begin_at(event.position) and _try_capture_mouse(event):
 			_mark_input_as_handled()
 			_set_pressed(true)
-	elif _mouse != null and _mouse.owns(event):
+	elif _pressed:
 		_mark_input_as_handled()
 		release()
 
@@ -307,7 +299,7 @@ func _handle_mouse_button(event: InputEventMouseButton) -> void:
 ## @api private
 ## [br]
 func _handle_mouse_motion(event: InputEventMouseMotion) -> void:
-	if _mouse == null or not _mouse.owns(event):
+	if not _pressed or is_touch_active():
 		return
 
 	_mark_input_as_handled()

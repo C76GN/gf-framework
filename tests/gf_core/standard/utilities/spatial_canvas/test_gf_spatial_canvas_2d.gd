@@ -3234,6 +3234,160 @@ class RoutingCanvas extends GFSpatialCanvas2D:
 		super(event)
 
 
+func test_idle_focus_transfer_preserves_bubbling_but_active_capture_ends_on_blur() -> void:
+	var parent: GFSpatialCanvas2D = _make_canvas(Vector2(200, 200))
+	var child: GFSpatialCanvas2D = GFSpatialCanvas2D.new()
+	child.size = Vector2(100, 200)
+	child.position.x = 100
+	parent.add_child(child)
+	var policy: GFSpatialCanvasInputPolicy = child.get_input_policy()
+	policy.consume_handled_events = false
+	assert_true(child.set_input_policy(policy))
+	var history: Array[float] = []
+	var _record: int = parent.history_operation_requested.connect(
+		func(op: Dictionary) -> void:
+			history.append(GFVariantData.get_option_vector2(op, "world_position").x)
+	)
+	await get_tree().process_frame
+	var viewport: Viewport = get_viewport()
+	var bounds: Rect2 = Rect2(Vector2.ZERO, Vector2.ONE)
+	var down: InputEvent = _contact_at(
+		true,
+		110,
+		true
+	)
+	var up: InputEvent = _contact_at(
+		true,
+		120,
+		false
+	)
+	for _i: int in 4:
+		assert_gt(
+			parent.begin_placement(&"tower", bounds),
+			0
+		)
+		viewport.push_input(down, true)
+		assert_true(parent.has_focus())
+		viewport.push_input(up, true)
+		assert_false(parent.has_active_placement())
+		await get_tree().process_frame
+	assert_eq(
+		history,
+		[
+			20.0,
+			20.0,
+			20.0,
+			20.0,
+		]
+	)
+
+	# 已取得捕获后失焦，迟到的释放不能提交本轮预览。
+	assert_gt(
+		parent.begin_placement(&"tower", bounds),
+		0
+	)
+	viewport.push_input(down, true)
+	assert_true(_canvas_has_capture(parent))
+	child.grab_focus()
+	assert_false(_canvas_has_capture(parent))
+	viewport.push_input(up, true)
+	assert_eq(
+		history.size(),
+		4
+	)
+	assert_true(parent.has_active_placement())
+
+	policy.consume_handled_events = true
+	assert_true(child.set_input_policy(policy))
+	viewport.push_input(down, true)
+	viewport.push_input(up, true)
+	assert_eq(
+		history.size(),
+		4
+	)
+	assert_true(parent.has_active_placement())
+
+
+func test_manual_routes_and_wheel_respect_the_canvas_processing_mode() -> void:
+	var parent: Node = Node.new()
+	add_child_autofree(parent)
+	var canvas: GFSpatialCanvas2D = GFSpatialCanvas2D.new()
+	parent.add_child(canvas)
+	canvas.size = Vector2(200, 200)
+	var policy: GFSpatialCanvasInputPolicy = canvas.get_input_policy()
+	policy.touch_primary_behavior = GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.SELECT
+	assert_true(canvas.set_input_policy(policy))
+	var down: InputEvent = _contact_at(
+		false,
+		110,
+		true
+	)
+	var up: InputEvent = _contact_at(
+		false,
+		120,
+		false
+	)
+	var wheel: InputEventMouseButton = _mouse_button(
+		MOUSE_BUTTON_WHEEL_UP,
+		Vector2(100, 100),
+		true
+	)
+	assert_eq(
+		canvas.handle_input_event(down),
+		GFSpatialCanvas2D.InputDisposition.CONSUMED
+	)
+	parent.process_mode = Node.PROCESS_MODE_DISABLED
+	assert_false(_canvas_has_capture(canvas))
+	assert_eq(
+		canvas.handle_input_event(down),
+		GFSpatialCanvas2D.InputDisposition.IGNORED
+	)
+	assert_eq(
+		canvas.handle_screen_input_event(down),
+		GFSpatialCanvas2D.InputDisposition.IGNORED
+	)
+	assert_eq(
+		GFVariantData.get_option_int(
+			_resolve_wheel_from_current_view(canvas, wheel),
+			"disposition"
+		),
+		GFSpatialCanvas2D.InputDisposition.IGNORED
+	)
+	parent.process_mode = Node.PROCESS_MODE_PAUSABLE
+	assert_eq(
+		canvas.handle_screen_input_event(up),
+		GFSpatialCanvas2D.InputDisposition.IGNORED
+	)
+	assert_eq(
+		canvas.handle_screen_input_event(down),
+		GFSpatialCanvas2D.InputDisposition.CONSUMED
+	)
+	var paused: bool = get_tree().paused
+	get_tree().paused = true
+	assert_false(_canvas_has_capture(canvas))
+	assert_eq(
+		canvas.handle_input_event(down),
+		GFSpatialCanvas2D.InputDisposition.IGNORED
+	)
+	canvas.process_mode = Node.PROCESS_MODE_WHEN_PAUSED
+	assert_eq(
+		canvas.handle_input_event(down),
+		GFSpatialCanvas2D.InputDisposition.CONSUMED
+	)
+	assert_eq(
+		canvas.handle_input_event(up),
+		GFSpatialCanvas2D.InputDisposition.CONSUMED
+	)
+	get_tree().paused = paused
+
+
+func _canvas_has_capture(canvas: GFSpatialCanvas2D) -> bool:
+	return GFVariantData.get_option_bool(
+		canvas.get_debug_snapshot(),
+		"input_active"
+	)
+
+
 func test_gui_delivery_respects_subclass_routing_without_requiring_consumption() -> void:
 	var mouse_copy: bool = Input.is_emulating_mouse_from_touch()
 	var touch_copy: bool = Input.is_emulating_touch_from_mouse()

@@ -40,11 +40,21 @@ var _stream: _POINTER_EVENTS.PointerStream = _POINTER_EVENTS.PointerStream.new()
 ## @api private
 var _touch_mouse: _POINTER_EVENTS.MouseCapture
 
+## 直接接纳的鼠标按下也由底座记住设备和按键，输入模式变化后继续匹配。
+## [br]
+## @api private
+var _mouse_capture: _POINTER_EVENTS.MouseCapture
+
 ## 从按下到释放期间由当前触点独占，释放后可重新捕获。
 ## [br]
 ## @api private
 ## [br]
 var _touch_capture: _TOUCH_CAPTURE
+
+## 退出树时的释放回调仍可能满足可见和可处理条件，直到下次入树都不再接纳。
+## [br]
+## @api private
+var _exiting_tree: bool = false
 
 ## 每层同步分派仅记录自身是否接纳了事件。隐藏或释放捕获不会撤回已经作出的消费决定。
 ## [br]
@@ -54,11 +64,15 @@ var _dispatch_handled: bool = false
 
 # --- Godot 生命周期方法 ---
 
+func _enter_tree() -> void:
+	_exiting_tree = false
+
+
 func _notification(what: int) -> void:
 	if Engine.is_editor_hint():
 		return
 	if (
-		what == Node.NOTIFICATION_DISABLED
+		what == Node.NOTIFICATION_PAUSED
 		or what == NOTIFICATION_APPLICATION_FOCUS_OUT
 		or what == NOTIFICATION_APPLICATION_PAUSED
 	):
@@ -70,6 +84,7 @@ func _notification(what: int) -> void:
 
 
 func _exit_tree() -> void:
+	_exiting_tree = true
 	if Engine.is_editor_hint():
 		return
 	_stream.reset()
@@ -82,7 +97,8 @@ func _input(event: InputEvent) -> void:
 
 # --- 公共方法 ---
 
-## 将视口输入分派到触控控件。自动分派时无需手动调用。只转发模拟事件时须禁用重复分派。
+## 将视口指针分派到触控控件，手动与自动入口都要求控件可见且 can_process()。
+## 手动转发可关闭自动输入。暂停菜单应显式配置允许暂停期间运行的 process_mode。
 ## [br]
 ## @api public
 ## [br]
@@ -92,39 +108,64 @@ func _input(event: InputEvent) -> void:
 ## [br]
 ## @param emulated_only: 仅转发模拟指针时整段传 true。
 func handle_pointer_input(event: InputEvent, emulated_only: bool = false) -> void:
-	if Engine.is_editor_hint() or not is_visible_in_tree():
+	if not _can_receive_pointer():
 		return
+	var mouse: bool = event is InputEventMouse
+	if (
+		not mouse
+		and not event is InputEventScreenTouch
+		and not event is InputEventScreenDrag
+	):
+		return
+	# 路由器负责配对与选路，接纳范围由控件决定。原始左键可以经配对转为触摸。
+	var accepts_mouse: bool = false
+	if (
+		mouse
+		and _mouse_capture == null
+		and _touch_mouse == null
+		and _touch_capture == null
+	):
+		accepts_mouse = _accepts_mouse_input()
+		if not _can_receive_pointer():
+			return
 	var route: int = _stream.route(
 		event,
-		_accepts_mouse_input(),
+		accepts_mouse,
 		true,
 		emulated_only
 	)
 	if route == _POINTER_EVENTS.PointerStream.Route.SKIP:
 		return
-	if _touch_mouse != null:
-		if _touch_mouse.owns(event):
-			_dispatch_pointer_input(_mouse_as_touch(event))
+	var captured: _POINTER_EVENTS.MouseCapture = _touch_mouse if _touch_mouse != null else _mouse_capture
+	if captured != null:
+		if event is InputEventMouseButton and event.is_pressed():
+			return
+		if captured.owns(event):
+			_dispatch_pointer_input(_mouse_as_touch(event) if _touch_mouse != null else event)
+		return
+	if _touch_capture != null:
+		if _touch_matches(event):
+			_dispatch_pointer_input(event)
 		return
 	if route == _POINTER_EVENTS.PointerStream.Route.MOUSE_AS_TOUCH:
-		if is_touch_active():
-			return
 		_touch_mouse = _POINTER_EVENTS.MouseCapture.new(event as InputEventMouseButton)
 		_dispatch_pointer_input(_mouse_as_touch(event))
 		if not is_touch_active():
 			_touch_mouse = null
 		return
-	_dispatch_pointer_input(event)
+	if not mouse or accepts_mouse:
+		_dispatch_pointer_input(event)
 
 
 ## 手动释放触屏控件。
 ## [br]
-## 子类应重写该方法并清理自己的输出状态；底座默认只释放触点捕获。
+## 子类在重写时调用 super.release() 清除触摸和鼠标捕获，并清理自己的输出。
 ## [br]
 ## @api public
 ## [br]
 ## @since 8.0.0
 func release() -> void:
+	_mouse_capture = null
 	var _released_touch: bool = _release_touch_capture()
 
 
@@ -163,7 +204,7 @@ func get_active_touch_device() -> int:
 
 # --- 可重写钩子 / 虚方法 ---
 
-## 是否直接处理鼠标输入。默认只通过触摸语义处理附带模拟触摸的原始左键。
+## 是否直接接纳新的鼠标输入。已捕获的移动与释放继续由原设备完成。默认仅接纳触摸。
 ## [br]
 ## @api protected
 ## [br]
@@ -172,7 +213,8 @@ func _accepts_mouse_input() -> bool:
 	return false
 
 
-## 处理已分派的指针事件。子类在这里判断命中和消费，直接使用视口坐标。
+## 处理接纳的触摸或鼠标事件。捕获后只接收匹配的后续事件。子类按视口坐标判断命中和消费。
+## 键盘、动作和手柄事件请在独立的输入回调中处理。
 ## [br]
 ## @api protected
 ## [br]
@@ -181,6 +223,30 @@ func _accepts_mouse_input() -> bool:
 ## @param _event: 原始指针或已按本控件策略转换的触摸事件。
 func _handle_pointer_input(_event: InputEvent) -> void:
 	pass
+
+
+## 在 _handle_pointer_input 中命中鼠标按下后捕获该设备与按键，结束时调用 release()。
+## [br]
+## @api protected
+## [br]
+## @since unreleased
+## [br]
+## @param event: 本次接纳的鼠标按下事件。
+## [br]
+## @return 新建捕获时返回 true。
+func _try_capture_mouse(event: InputEventMouseButton) -> bool:
+	if (
+		event == null
+		or not event.pressed
+		or event.is_canceled()
+		or _mouse_capture != null
+		or _touch_capture != null
+		or _touch_mouse != null
+		or not _can_receive_pointer()
+	):
+		return false
+	_mouse_capture = _POINTER_EVENTS.MouseCapture.new(event)
+	return true
 
 
 ## 只接受新的触摸按下。长按通知、取消和已持有捕获时的按下都不会重新捕获。
@@ -196,6 +262,8 @@ func _try_capture_touch(event: InputEventScreenTouch) -> bool:
 	if (
 		event == null
 		or _touch_capture != null
+		or _mouse_capture != null
+		or not _can_receive_pointer()
 		or event.index < 0
 		or not event.pressed
 		or event.long_press
@@ -272,6 +340,18 @@ func _mark_input_as_handled() -> void:
 
 
 # --- 私有/辅助方法 ---
+
+## 自动输入开关不参与判定，常驻路由器可在关闭自动分派时转发。
+## [br]
+## @api private
+func _can_receive_pointer() -> bool:
+	return (
+		not _exiting_tree
+		and not Engine.is_editor_hint()
+		and is_visible_in_tree()
+		and can_process()
+	)
+
 
 ## 虚拟手柄或业务回调可同步分派另一事件，重置 Viewport 的 handled 标记。
 ## 退出本层时将消费决定交还原视口，即使控件已离树或更换了视口。

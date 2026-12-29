@@ -84,13 +84,13 @@ if not canvas.set_input_policy(policy):
 
 `set_input_policy()` 设置下一次交互的策略，`get_input_policy()` 返回这份配置的副本。已捕获的交互继续沿用原策略，包括消费设置和选择阈值。需要即时结束时调用 `cancel_input_capture()`，此操作保留放置预览。要放弃预览则调用 `cancel_placement()`。画布在首次 `placement_preview_changed` 信号前记录当前捕获与放置会话。项目可以在预览回调中取消捕获、切换工具或开始新会话，旧事件不能恢复已取消的捕获，也不能替新会话提交历史。已捕获触点的长按重发按原策略返回 `CONSUMED` 或 `HANDLED`，无对应捕获时返回 `IGNORED`。
 
-`set_input_enabled(false)` 释放捕获并停止接纳和消费输入。独立监听节点仍在本轮分派期间记录原始指针样本，允许项目在其他节点的 `_input()` 中启用画布，并在接下来的 GUI 阶段取得同一次按下的视口坐标。
+`set_input_enabled(false)` 释放捕获并停止接纳和消费输入。独立监听节点仍在本轮分派期间记录原始指针样本，允许项目在其他节点的 `_input()` 中启用画布，并在接下来的 GUI 阶段取得同一次按下的视口坐标。普通 GUI、手动转发和滚轮目标计算都要求画布在场景树中可见、启用输入且 `can_process()` 为真。节点暂停时会释放现有捕获。需要在暂停期间操作的菜单可明确设置 `PROCESS_MODE_WHEN_PAUSED` 或 `PROCESS_MODE_ALWAYS`。
 
 视口采样时会记录捕获代次。画布在实际处理 GUI 事件前再次核对该代次。若 `gui_input` 信号回调取消当前交互并同步开始新捕获，即使设备和触点编号相同，旧移动和松手也不会更新或提交新预览。首按回调隐藏画布、禁用父节点或显式取消捕获时，即使在回调内立即恢复，已失效的按下也不会重新建立捕获。
 
 画布在接纳按下时就确定捕获来源和代次。仅 GUI 发起的捕获允许补收。如果其他设备的同编号触点或模拟鼠标改变了 GUI 焦点，该节点会补收属于原设备、未送达本画布且未被其他控件消费的移动和释放。画布收到 `gui_input` 信号就算送达。子类重写 `_gui_input()` 后可以忽略事件、手动转发一次或交给父类。监听节点不会再次分派，事件仍按消费策略冒泡。业务子类可以独立实现 `_input()` 和 `_unhandled_input()`。回调中同步开始的手动捕获仍由调用方继续转发。即使复用同一设备、触点编号或已处理的按下对象，旧 GUI 操作也不会取得新一轮的补收权。
 
-画布自身使用 `MOUSE_FILTER_PASS`。`_gui_input()` 只对 `CONSUMED` 调用 `accept_event()`；`consume_handled_events` 控制一般输入，`consume_wheel_events` 单独控制滚轮。`PARENT_ONLY` 的滚轮、`MODIFIER_GATED` 下未精确匹配 modifier 的滚轮都返回 `IGNORED`，因此能自然冒泡给父 `ScrollContainer`；被画布消费的滚轮不会被强制穿透。垂直与水平轴可独立选择，平滑滚轮的有限正 `event.factor` 作为有硬上限的指数参与缩放，非法或过大 factor 被忽略。
+焦点移交只结束已开始的交互。子画布按下时可以先获得焦点，再把事件传给空闲的父画布。即使父画布上一轮拥有焦点，下一次按下仍可正常开始放置。已经持有捕获的画布失焦后，迟到的松手不会提交放置。画布自身使用 `MOUSE_FILTER_PASS`。`_gui_input()` 只对 `CONSUMED` 调用 `accept_event()`；`consume_handled_events` 控制一般输入，`consume_wheel_events` 单独控制滚轮。`PARENT_ONLY` 的滚轮、`MODIFIER_GATED` 下未精确匹配 modifier 的滚轮都返回 `IGNORED`，因此能自然冒泡给父 `ScrollContainer`；被画布消费的滚轮不会被强制穿透。垂直与水平轴可独立选择，平滑滚轮的有限正 `event.factor` 作为有硬上限的指数参与缩放，非法或过大 factor 被忽略。
 
 一次被接受的鼠标平移/选择 press 或可能形成已启用行为的第一个原始触摸 press 会建立唯一的物理输入捕获所有权。原始触摸持有期间的鼠标输入（包括滚轮）和鼠标持有期间的触摸输入均返回 `IGNORED`。两者都会排除系统 `PanGesture` / `MagnifyGesture`。冲突事件不更新视图、选择几何或手势追踪，只有匹配的鼠标 release、最后一个已接管触点的 release 或显式 cancel 才释放所有权。Godot 标记为 `canceled` 的当前鼠标按钮或已跟踪 touch 只释放整份瞬态捕获，绝不把取消位置解释成正常 release，也不会提交 selection 或 placement；不属于当前 owner 的取消事件仍保持 `IGNORED`。系统手势在没有物理捕获时仍可正常工作；placement 会话本身不构成物理输入捕获。
 
