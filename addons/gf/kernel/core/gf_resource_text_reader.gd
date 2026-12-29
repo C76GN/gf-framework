@@ -30,7 +30,7 @@ const _SCALAR_PATTERN: String = r'(?:true|false|null|nil|nan|-?inf|inf_neg|-?[0-
 ## 从上一个词元末尾继续，跳过空白及分号注释。带转义的字符串始终作为整体读取。
 ## [br]
 ## @api private
-static var _lexeme: RegEx = RegEx.create_from_string(r'\G(?:\s++|;[^\n]*+)*+("(?:[^"\\]++|\\[\s\S])*+"|[\[\](){}=,]|[^\s;"\[\](){}=,]++|\z)')
+static var _lexeme: RegEx = RegEx.create_from_string(r'\G(?:\s++|;[^\n]*+)*+("(?:[^"\\]++|\\[\s\S])*+"|[\[\](){}=,:]|[^\s;"\[\](){}=,:]++|\z)')
 
 ## 跳过整个值时仅检查容器边界，字符串和注释中的括号均属于内容。
 ## [br]
@@ -420,32 +420,43 @@ func _starts_string_name() -> bool:
 func _skip_value(verify: bool) -> bool:
 	if not verify:
 		return _skip_dependency_field()
-	# 逐个确认数组元素和分隔符。显式栈兼容嵌套的普通、强类型数组，避免按深度递归。
-	var closing: Array[String] = []
+	# 栈顶是当前完整值之后的分隔符。字典的键和值同样可以是容器。
+	var expected: Array[String] = []
 	while true:
 		if _token in ["Array", "Dictionary"]:
 			if not _enter_typed_container():
 				return false
-			closing.append(")")
-		if _token == "[":
-			_advance_array()
-			if _token != "]":
-				closing.append("]")
+			expected.append(")")
+		if _token in ["[", "{"]:
+			var dictionary: bool = _token == "{"
+			var end: String = "}" if dictionary else "]"
+			_advance_item(dictionary)
+			if _token != end:
+				expected.append(":" if dictionary else end)
 				continue
 			_advance()
 		elif not _skip_element():
 			return false
-		while not closing.is_empty():
-			var end: String = closing.back()
-			if end == "]" and _token == ",":
-				_advance_array()
-				if _token != "]":
+		while not expected.is_empty():
+			var next: String = expected.back()
+			if next == ":":
+				if _token != ":":
+					return false
+				expected[-1] = "}"
+				_advance()
+				break
+			if next != ")" and _token == ",":
+				var dictionary: bool = next == "}"
+				_advance_item(dictionary)
+				if _token != next:
+					if dictionary:
+						expected[-1] = ":"
 					break
-			if _token != end:
+			if _token != next:
 				return false
-			var _closed: String = closing.pop_back()
+			var _closed: String = expected.pop_back()
 			_advance()
-		if closing.is_empty():
+		if expected.is_empty():
 			return true
 	return false
 
@@ -453,7 +464,10 @@ func _skip_value(verify: bool) -> bool:
 ## 长数组按连续标量段前进，避免同步查询为每个数值和逗号分配词元。
 ## [br]
 ## @api private
-func _advance_array() -> void:
+func _advance_item(dictionary: bool) -> void:
+	if dictionary:
+		_advance()
+		return
 	# 限制每次正则匹配的工作量，在下一个逗号边界继续核验。
 	var items: RegExMatch = _scalar_items.search(
 		_source,
@@ -496,12 +510,10 @@ func _skip_dependency_field() -> bool:
 	return _token != "(" or _skip_group()
 
 
-## 数组元素也必须是完整的值。颜色词元需要分隔符，文件末尾的十六进制前缀仍未读完。
+## 数组元素、字典键和值都必须完整。颜色词元需要分隔符，文件末尾的十六进制前缀仍未读完。
 ## [br]
 ## @api private
 func _skip_element() -> bool:
-	if _token == "{":
-		return _skip_group()
 	if _starts_string_name():
 		_advance()
 	if (

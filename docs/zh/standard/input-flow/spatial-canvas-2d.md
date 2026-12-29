@@ -76,7 +76,7 @@ if not canvas.set_input_policy(policy):
 
 每个画布在监听器中短暂记录本次分派和 GUI 送达情况，不向输入事件的元数据写入内部状态。其他模块可以直接复制和保存收到的输入事件。其他监听器在回调中同步投递未被消费的动作事件时，外层触摸仍按自己的轨迹提交或取消。
 
-这个保证仅覆盖 Godot 实际交给画布的事件。在同一视口的输入回调中同步投递另一条指针事件时，物理拾取或其他接收者可能将输入标为已处理，阻止外层事件到达 GUI。需要在同一视口追加指针输入时，可用 `viewport.push_input.call_deferred(event, true)` 等外层分派结束再投递，示例中的坐标属于目标视口。
+**同步接管的边界**从画布首次观察事件并记录捕获代次开始。此后即使 GUI 回调取消 A 并按下 B，A 的松手也不能提交 B。若上游路由先收到旧松手，画布无法追溯其归属。取消 A 后，请用 `viewport.push_input.call_deferred(press_b, true)` 延迟投递 B 的按下。若必须同步投递，在嵌套的 `viewport.push_input(press_b, true)` 返回后调用 `viewport.set_input_as_handled()` 消费外层旧松手。示例使用目标视口坐标。物理拾取也会影响事件传播，切勿依赖节点顺序。
 
 手动转发时保持同一条输入流，按 `handle_screen_input_event(event)` 或局部坐标入口 `handle_input_event(event)` 的结果决定传播。收到 `CONSUMED` 后不要再向下分发同一事件。仅转发模拟指针时，整段调用 `handle_screen_input_event(event, true)` 或 `handle_input_event(event, true)`。该模式立即按收到的事件处理，无法还原缺失的按键修饰、真实触点或长按信息。
 

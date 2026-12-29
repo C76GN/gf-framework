@@ -3710,6 +3710,78 @@ func test_resource_path_text_scene_needs_a_complete_value_after_every_cut() -> v
 	_remove_path_if_exists(path)
 
 
+func test_resource_path_nested_dictionary_checks_every_key_and_value() -> void:
+	var valid: Array[String] = [
+		'{"bonus":[1, 123456, 2]}',
+		'{"a:b": [{&"nested": Array[int]([1, 2, 3])}], "more": {},}',
+		'Dictionary[String, Array]({"items": [{"stats": [1,2]}]})',
+		'{1:2, 2:3, Vector2(1,2): [; comment\n#abc, true]}',
+		'{[1,2]: {1: "a:b,]"}}',
+	]
+	var invalid: Array[String] = [
+		'{"bonus":[1, , 2]}',
+		'[{"bonus":[1, , 2]}]',
+		'Dictionary[String, Array]({"bonus": Array[int]([1,,2])})',
+		'{"stats":{"bonus":[1,,2]}}',
+		'{[1,,2]: 0}',
+		'{"bonus":}',
+		'{:[]}',
+		'{"a" 1}',
+		'{"a": 1 "b": 2}',
+		'{"a": [1],, "b": 2}',
+		'{"a": [1}]}',
+		'{"a": [1, 2]',
+	]
+	for scene: bool in [false, true]:
+		var kind: String = "PackedScene" if scene else "Resource"
+		var suffix: String = ".tscn" if scene else ".tres"
+		var path: String = "res://ai_analysis/nested-%d" % Time.get_ticks_usec() + suffix
+		var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+		var id: int = ResourceUID.create_id()
+		var uid: String = ResourceUID.id_to_text(id)
+		ResourceUID.add_id(id, path)
+		var header: String = '[gd_resource type="Resource" format=3 uid="%s"]\n[resource]\n'
+		if scene:
+			header = '[gd_scene format=3 uid="%s"]\n[node name="Root" type="Node"]\n'
+		for value: String in valid + invalid:
+			var accepted: bool = value in valid
+			var expected: String = "ok" if accepted else "unverified_type"
+			_write_text_file(
+				path,
+				header % uid + "metadata/value = " + value + "\n"
+			)
+			for address: String in [path, uid]:
+				_check_scene_confirmation(
+					address,
+					expected,
+					value,
+					kind
+				)
+				var strict: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+					address,
+					kind,
+					true,
+					true
+				)
+				assert_eq(
+					GF_VARIANT_ACCESS.get_option_bool(strict, "rejected"),
+					not accepted,
+					value
+				)
+			assert_false(ResourceLoader.has_cached(path))
+			if accepted:
+				assert_not_null(
+					ResourceLoader.load(
+						path,
+						kind,
+						ResourceLoader.CACHE_MODE_IGNORE_DEEP
+					),
+					value
+				)
+		ResourceUID.remove_id(id)
+		_remove_path_if_exists(path)
+
+
 func test_resource_path_text_values_cannot_consume_the_following_section() -> void:
 	const ROOT: String = '[node name="Root" type="Node"]\nmetadata/value = '
 	const CHILD: String = '[node name="Child" type="Node" parent="."]\n'
@@ -3843,21 +3915,22 @@ func _check_scene_sections(
 func _check_scene_confirmation(
 	path: String,
 	expected: String,
-	body: String
+	body: String,
+	kind: String = "PackedScene"
 ) -> void:
 	var entry: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
 		path,
-		"PackedScene",
+		kind,
 		false
 	)
 	var refreshed: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(
 		path,
-		"PackedScene",
+		kind,
 		entry
 	)
 	var rows: Array[Dictionary] = GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY._collect_statuses(
 		[path],
-		"PackedScene",
+		kind,
 		{ path: entry }
 	)
 	for result: Dictionary in [

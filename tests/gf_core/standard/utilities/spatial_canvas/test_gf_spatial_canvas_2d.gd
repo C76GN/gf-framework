@@ -3709,6 +3709,113 @@ func _contact_at(
 	)
 
 
+class ReleaseRouter extends Node:
+	var handoff: Callable
+
+
+	func _input(event: InputEvent) -> void:
+		if not event is InputEventScreenTouch and not event is InputEventMouseButton:
+			return
+		if handoff.is_valid() and not event.is_pressed():
+			var next: Callable = handoff
+			handoff = Callable()
+			next.call()
+
+
+func test_gui_upstream_handoff_consumes_release_or_defers_press_in_either_order() -> void:
+	var viewport: Viewport = get_viewport()
+	var picking: bool = viewport.physics_object_picking
+	viewport.physics_object_picking = false
+	for mouse: bool in [false, true]:
+		for upstream: bool in [false, true]:
+			for deferred: bool in [false, true]:
+				await _exercise_upstream_handoff(
+					mouse,
+					upstream,
+					deferred
+				)
+	viewport.physics_object_picking = picking
+
+
+func _exercise_upstream_handoff(
+	mouse: bool,
+	upstream: bool,
+	deferred: bool
+) -> void:
+	var canvas: GFSpatialCanvas2D = GFSpatialCanvas2D.new()
+	canvas.size = Vector2(200, 200)
+	var router: ReleaseRouter = ReleaseRouter.new()
+	var policy: GFSpatialCanvasInputPolicy = canvas.get_input_policy()
+	policy.touch_primary_behavior = GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.SELECT
+	policy.consume_handled_events = false
+	assert_true(canvas.set_input_policy(policy))
+	if not upstream:
+		add_child(router)
+	add_child(canvas)
+	if upstream:
+		add_child(router)
+	await get_tree().process_frame
+	var history: Array[float] = []
+	var _record: int = canvas.history_operation_requested.connect(
+		func(op: Dictionary) -> void:
+			assert_eq(
+				GFVariantData.get_option_string_name(op, "type_id"),
+				&"B"
+			)
+			history.append(GFVariantData.get_option_vector2(op, "world_position").x)
+	)
+	var viewport: Viewport = get_viewport()
+	var bounds: Rect2 = Rect2(Vector2.ZERO, Vector2.ONE)
+	assert_gt(
+		canvas.begin_placement(&"A", bounds),
+		0
+	)
+	var first: InputEvent = _contact_at(
+		mouse,
+		105,
+		true
+	)
+	viewport.push_input(first, true)
+	router.handoff = func() -> void:
+		var _cancelled: Dictionary = canvas.cancel_placement()
+		assert_gt(
+			canvas.begin_placement(&"B", bounds),
+			0
+		)
+		var next: InputEvent = _contact_at(
+			mouse,
+			150,
+			true
+		)
+		if deferred:
+			viewport.push_input.call_deferred(next, true)
+		else:
+			viewport.push_input(next, true)
+			viewport.set_input_as_handled()
+	for x: int in [115, 170]:
+		var release: InputEvent = _contact_at(
+			mouse,
+			x,
+			false
+		)
+		viewport.push_input(release, true)
+		await get_tree().process_frame
+		if x == 115:
+			assert_true(history.is_empty())
+			assert_true(
+				GFVariantData.get_option_bool(
+					canvas.get_debug_snapshot(),
+					"input_active"
+				)
+			)
+	assert_eq(
+		history,
+		[70.0]
+	)
+	canvas.free()
+	router.free()
+
+
 func test_gui_delivery_cannot_edit_or_commit_a_new_capture_started_in_the_signal() -> void:
 	for mouse: bool in [false, true]:
 		for mode: String in [
