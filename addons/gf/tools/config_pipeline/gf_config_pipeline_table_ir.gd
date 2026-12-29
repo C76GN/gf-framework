@@ -93,6 +93,11 @@ var _declarations: Dictionary = {}
 ## [br]
 var _metadata: Dictionary = {}
 
+## 来源是编译事实。投影和检查结构不复制业务元数据，也不执行资源 setter。
+## [br]
+## @api private
+var _schema_origin: String = "none"
+
 
 # --- 公共方法 ---
 
@@ -132,17 +137,20 @@ static func create(
 	source_map: Dictionary = {},
 	metadata: Dictionary = {}
 ) -> GFConfigPipelineTableIR:
-	var table_ir: GFConfigPipelineTableIR = GFConfigPipelineTableIR.new()
-	table_ir._table_name = table_name
-	table_ir._source_path = source_path
-	table_ir._source_format = source_format
-	table_ir._records = _duplicate_records(records)
-	table_ir._schema = schema.duplicate_schema() if schema != null else null
-	table_ir._schema_copy_failed = schema != null and table_ir._schema == null
-	table_ir._source_map = source_map.duplicate(true)
-	table_ir._declarations = _index_declarations(table_ir._source_map)
-	table_ir._metadata = _EVIDENCE.copy_metadata(metadata)
-	return table_ir
+	# 手工传入的 Schema 默认为显式声明。框架的验证结果走独立的来源参数。
+	var origin: String = "explicit"
+	if metadata.has("schema_origin"):
+		origin = GFVariantData.get_option_string(metadata, "schema_origin")
+	return _create_with_origin(
+		table_name,
+		source_path,
+		source_format,
+		records,
+		schema,
+		source_map,
+		metadata,
+		origin
+	)
 
 
 ## 校验 IR 自身的版本和结构契约。
@@ -348,14 +356,15 @@ func get_metadata() -> Dictionary:
 ## [br]
 ## @return: 单表 IR 副本。
 func duplicate_ir() -> GFConfigPipelineTableIR:
-	var copied: GFConfigPipelineTableIR = create(
+	var copied: GFConfigPipelineTableIR = _create_with_origin(
 		_table_name,
 		_source_path,
 		_source_format,
 		_records,
 		_schema,
 		_source_map,
-		_metadata
+		_metadata,
+		_schema_origin
 	)
 	copied._schema_copy_failed = copied._schema_copy_failed or _schema_copy_failed
 	return copied
@@ -371,6 +380,60 @@ func duplicate_ir() -> GFConfigPipelineTableIR:
 ## [br]
 ## @schema return: Dictionary，包含 format、format_version、table_name、source_path、source_format、record_count、schema、source_map 和 metadata。
 func describe() -> Dictionary:
+	var result: Dictionary = _describe_structure()
+	result["metadata"] = get_metadata()
+	return result
+
+
+# --- 框架内部方法 ---
+
+## 来源由创建者显式传入，和可写的业务元数据副本分开保存。
+## [br]
+## @api framework_internal
+## [br]
+## @schema records: Array of normalized Dictionary rows.
+## @schema source_map: Dictionary with row_locations, header_location and fields.
+## @schema metadata: Dictionary with source information and user data.
+static func _create_with_origin(
+	table_name: StringName,
+	source_path: String,
+	source_format: StringName,
+	records: Array[Dictionary],
+	schema: GFConfigTableSchema,
+	source_map: Dictionary,
+	metadata: Dictionary,
+	origin: String
+) -> GFConfigPipelineTableIR:
+	var table_ir: GFConfigPipelineTableIR = GFConfigPipelineTableIR.new()
+	table_ir._table_name = table_name
+	table_ir._source_path = source_path
+	table_ir._source_format = source_format
+	table_ir._records = _duplicate_records(records)
+	table_ir._schema = schema.duplicate_schema() if schema != null else null
+	table_ir._schema_copy_failed = schema != null and table_ir._schema == null
+	table_ir._source_map = source_map.duplicate(true)
+	table_ir._declarations = _index_declarations(table_ir._source_map)
+	table_ir._metadata = _EVIDENCE.copy_metadata(metadata)
+	if table_ir._schema != null and origin in [
+		"explicit",
+		"typed_headers",
+		"inferred",
+	]:
+		table_ir._schema_origin = origin
+	return table_ir
+
+
+## 在表创建时固定的 Schema 来源。授权与写出必须使用同一值。
+## [br]
+## @api framework_internal
+func _get_schema_origin() -> String:
+	return _schema_origin
+
+
+## 结构检查只读取已编译的声明，不请求可写的元数据副本。
+## [br]
+## @api framework_internal
+func _describe_structure() -> Dictionary:
 	return {
 		"format": FORMAT,
 		"format_version": FORMAT_VERSION,
@@ -380,7 +443,6 @@ func describe() -> Dictionary:
 		"record_count": _records.size(),
 		"schema": _schema.describe() if _schema != null else {},
 		"source_map": _source_map.duplicate(true),
-		"metadata": get_metadata(),
 	}
 
 

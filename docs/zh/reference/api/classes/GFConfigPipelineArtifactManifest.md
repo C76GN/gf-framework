@@ -65,7 +65,7 @@ manifest 格式版本。
 func make_manifest( profile_path: String, profile: GFConfigPipelineProfile, options: Dictionary = {}, run_result: Dictionary = {} ) -> Dictionary:
 ```
 
-根据 Profile 和本次选项生成 manifest 字典。
+根据 Profile 和本次选项生成 manifest 字典。独立查询要求唯一目标且通过导出路径准入。路径无效时 scan_report.success 为 false，不返回产物条目或可复用摘要。
 
 参数：
 

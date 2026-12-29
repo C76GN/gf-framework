@@ -31,7 +31,7 @@ const STAGE_ID: String = "gf.config.target.godot_resource"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 5
+const IMPLEMENTATION_VERSION: int = 6
 
 ## JSON 数据库导出的格式标识。
 ## [br]
@@ -377,6 +377,7 @@ func project_database(
 	var fields_by_table: Dictionary = GFVariantData.get_option_dictionary(declaration, "visible_fields")
 	var budget: GFConfigWorkBudget = GFConfigWorkBudget.from_options(options)
 	var schemas: Dictionary = {}
+	var origins: Dictionary[String, String] = {}
 	for table_name: String in fields_by_table:
 		var table_ir: GFConfigPipelineTableIR = compilation_ir.get_table(StringName(table_name))
 		if table_ir == null:
@@ -388,10 +389,8 @@ func project_database(
 				)
 			)
 		var schema: GFConfigTableSchema = table_ir.get_schema()
-		if schema == null or GFVariantData.get_option_string(
-			table_ir.get_metadata(),
-			"schema_origin"
-		) == "inferred":
+		var origin: String = table_ir._get_schema_origin()
+		if schema == null or origin not in ["explicit", "typed_headers"]:
 			return _projection_failure(
 				GFDiagnosticMessage.create(
 					"config_pipeline.the_consumer_target_requires_a_declared_schema",
@@ -418,6 +417,7 @@ func project_database(
 				)
 			)
 		schemas[table_name] = schema
+		origins[table_name] = origin
 	var pending: PackedStringArray = declaration["root_tables"]
 	var visited: Dictionary = {}
 	var cursor: int = 0
@@ -521,7 +521,7 @@ func project_database(
 				if row.has(field):
 					projected_row[field] = row[field]
 			rows.append(projected_row)
-		var table: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+		var table: GFConfigPipelineTableIR = GFConfigPipelineTableIR._create_with_origin(
 			original.get_table_name(),
 			original.get_source_path(),
 			original.get_source_format(),
@@ -531,11 +531,9 @@ func project_database(
 			{
 				"consumer_target": declaration["target_id"],
 				"visible_fields": visible,
-				"schema_origin": GFVariantData.get_option_string(
-					original.get_metadata(),
-					"schema_origin"
-				),
-			}
+				"schema_origin": origins[table_name],
+			},
+			origins[table_name]
 		)
 		if not GFVariantData.get_option_bool(
 			result.add_table(table),

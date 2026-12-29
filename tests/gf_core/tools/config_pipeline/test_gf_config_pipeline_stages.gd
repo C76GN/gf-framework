@@ -616,6 +616,7 @@ func test_pipeline_descriptors_and_freshness_fingerprint_share_stage_contracts()
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
 	profile.input_roots = ["user://gf-author"]
 	profile.generated_root = "user://gf-output"
+	profile.output_path = "user://gf-output/fingerprint.json"
 	var manifest: Dictionary = GFConfigPipelineArtifactManifest.new().make_manifest("", profile)
 	var fingerprint: Dictionary = GFVariantData.get_option_dictionary(manifest, "compiler_fingerprint")
 	var fingerprint_ids: PackedStringArray = PackedStringArray()
@@ -704,6 +705,7 @@ func test_compiler_fingerprint_tracks_declared_stage_dependencies() -> void:
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
 	profile.input_roots = ["user://gf-author"]
 	profile.generated_root = "user://gf-output"
+	profile.output_path = "user://gf-output/fingerprint.json"
 	var first_manifest: Dictionary = manifest_helper.make_manifest("", profile)
 	var _rewritten_dependency: String = _write_text(dependency_path, "extends RefCounted\nconst SEMANTIC_VALUE := 2\n")
 	var second_manifest: Dictionary = manifest_helper.make_manifest("", profile)
@@ -3212,40 +3214,203 @@ func test_parameter_graph_includes_packed_identity_for_every_supported_element_t
 
 func test_parameter_copy_limits_candidates_for_large_uniform_rule_sets() -> void:
 	const Fields = preload("res://addons/gf/tools/config_pipeline/gf_config_compiler_fields.gd")
+	const Evidence = preload("res://addons/gf/tools/config_pipeline/gf_config_declaration_evidence.gd")
 	for count: int in [
 		256,
 		512,
 		1024,
 		2048,
 	]:
-		var rows: Array[Dictionary] = []
-		for index: int in count:
-			rows.append({ "weight": 1, "id": index })
-		rows.append(rows[0].duplicate())
-		rows.append(rows[0])
-		var graph: Fields = Fields.new()
-		var copied: Array = graph.copy(rows)
-		assert_eq(copied, rows)
-		assert_false(
-			is_same(
-				copied[0],
-				copied[count]
+		for position: int in [
+			0,
+			1,
+			4,
+			11,
+		]:
+			var rows: Array[Dictionary] = []
+			var prefix: Dictionary = {}
+			for column: int in position:
+				prefix[column] = 1
+			for index: int in count:
+				var rule: Dictionary = prefix.duplicate()
+				rule["id"] = index
+				rule["weight"] = 1
+				rows.append(rule)
+			rows.append(rows[0].duplicate())
+			rows.append(rows[0])
+			var graph: Fields = Fields.new()
+			var copied: Array = graph.copy(rows)
+			assert_eq(copied, rows)
+			assert_false(
+				is_same(
+					copied[0],
+					copied[count]
+				)
+			)
+			assert_true(
+				is_same(
+					copied[0],
+					copied[count + 1]
+				)
+			)
+			# 直接核验候选数，不依赖机器速度。复制和取证不得依赖唯一字段的位置。
+			_assert_sparse_rule_candidates(
+				graph._links.values(),
+				count
+			)
+			if position == 4:
+				var declaration: Evidence._ContainerIndex = Evidence._ContainerIndex.new()
+				for row: Dictionary in rows:
+					var _index: int = declaration.container_index(row)
+				assert_eq(
+					declaration.container_index(rows[0]),
+					0
+				)
+				assert_eq(
+					declaration.container_index(rows[count]),
+					count
+				)
+				_assert_sparse_rule_candidates(
+					declaration._buckets.values(),
+					count
+				)
+				var other: Evidence._ContainerIndex = Evidence._ContainerIndex.new()
+				var _copy_index: int = other.container_index(copied[0])
+				assert_false(other.intersects(declaration))
+				var _shared_index: int = other.container_index(rows[0])
+				assert_true(other.intersects(declaration))
+				assert_true(declaration.intersects(other))
+
+
+func test_parameter_copy_common_prefix_preserves_nested_aliases_and_exact_collisions() -> void:
+	const Fields = preload("res://addons/gf/tools/config_pipeline/gf_config_compiler_fields.gd")
+	var defaults: Dictionary = {}
+	var patches: Dictionary = {}
+	var rows: Array = []
+	for index: int in 256:
+		defaults[index] = {
+			"world": 1,
+			"level": 1,
+			"rarity": 1,
+			"weight": 1,
+			"id": index,
+		}
+		patches[index] = { "active": true }
+		rows.append(
+			[
+				1,
+				1,
+				1,
+				1,
+				index,
+				1,
+			]
+		)
+		rows.append(
+			PackedInt32Array(
+				[
+					1,
+					1,
+					1,
+					1,
+					index,
+					1,
+				]
 			)
 		)
-		assert_true(
-			is_same(
-				copied[0],
-				copied[count + 1]
-			)
+	var composition: Fields = Fields.new()
+	var result: Dictionary = composition.overlay(defaults, patches)
+	assert_eq(
+		result.size(),
+		defaults.size()
+	)
+	var last_rule: Dictionary = result[255]
+	assert_true(GFVariantData.get_option_bool(last_rule, "active"))
+	assert_eq(
+		GFVariantData.get_option_int(last_rule, "id"),
+		255
+	)
+	_assert_sparse_rule_candidates(
+		composition._compositions.values(),
+		defaults.size()
+	)
+	var graph: Fields = Fields.new()
+	var copied: Array = graph.copy(rows)
+	_assert_sparse_rule_candidates(
+		graph._links.values(),
+		rows.size()
+	)
+	assert_true(
+		Fields.new().matches(
+			rows,
+			copied,
+			true
 		)
-		# 各桶内不同节点的候选对数不依赖机器速度。相同内容仍需精确核验身份。
-		var candidates: int = 0
-		for entries: Array in graph._links.values():
-			candidates += entries.size() * (entries.size() - 1)
-		assert_lt(
-			candidates,
-			count * 2
+	)
+
+	# 当前层信息完全相同。细分后仍要逐一核对原引用、独立副本和跨行误共享。
+	var collision: Array = []
+	for _index: int in 32:
+		collision.append(
+			[
+				1,
+				1,
+				1,
+				1,
+				["same"],
+			]
 		)
+	collision.append(collision[0])
+	var separate: Array = Fields.new().copy(collision)
+	assert_true(
+		Fields.new().matches(
+			collision,
+			separate,
+			true
+		)
+	)
+	assert_true(
+		is_same(
+			separate[0],
+			separate.back()
+		)
+	)
+	assert_false(
+		is_same(
+			separate[0],
+			separate[1]
+		)
+	)
+	separate[1] = separate[0]
+	assert_false(
+		Fields.new().matches(
+			collision,
+			separate,
+			true
+		)
+	)
+
+
+func test_parameter_copy_reuses_wide_containers_without_repeated_full_scans() -> void:
+	const Fields = preload("res://addons/gf/tools/config_pipeline/gf_config_compiler_fields.gd")
+	var rows: Array[Dictionary] = []
+	for index: int in 16:
+		var rule: Dictionary = {}
+		for column: int in 1024:
+			rule[column] = 1
+		rule["id"] = index
+		rows.append(rule)
+	for index: int in 1024:
+		rows.append(rows[index % 16])
+	var graph: Fields = Fields.new()
+	var copied: Array = graph.copy(rows)
+	assert_true(
+		is_same(
+			copied[15],
+			copied.back()
+		)
+	)
+	assert_true(graph._links._split.is_empty())
 
 
 func test_parameter_graph_survives_synchronous_and_worker_delivery_and_manifest_recalculation() -> void:
@@ -6388,6 +6553,16 @@ func _resource_option_profile(extension: String) -> GFConfigPipelineProfile:
 		),
 	]
 	return profile
+
+
+func _assert_sparse_rule_candidates(groups: Array, count: int) -> void:
+	var candidates: int = 0
+	for entries: Array in groups:
+		candidates += entries.size() * (entries.size() - 1)
+	assert_lt(
+		candidates,
+		count * 2
+	)
 
 
 func _save_palette(color: Color, path: String = "") -> String:

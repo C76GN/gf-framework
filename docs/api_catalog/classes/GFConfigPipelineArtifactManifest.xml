@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipelineArtifactManifest" path="addons/gf/tools/config_pipeline/gf_config_pipeline_artifact_manifest.gd" module="tools" extends="RefCounted" classDigest="27590b5048a67a8e6ddf4113f9cad1bdd01486064c0b1c0014c0d4f26c081d86">
+<class name="GFConfigPipelineArtifactManifest" path="addons/gf/tools/config_pipeline/gf_config_pipeline_artifact_manifest.gd" module="tools" extends="RefCounted" classDigest="8999bcf27f48fff9a02b429e9ecf595194543c7fe7123c61165593886c84efad">
 	<description>GFConfigPipelineArtifactManifest: 配置导表产物 manifest 辅助。
 为 GFConfigPipelineProfile 生成输入摘要、输出摘要和 freshness 报告，支持 CI、
 编辑器和命令行可记录本次导出使用的来源及实际产物。
@@ -34,7 +34,7 @@
 	<methods>
 		<member kind="method" name="make_manifest">
 			<signature>func make_manifest( profile_path: String, profile: GFConfigPipelineProfile, options: Dictionary = {}, run_result: Dictionary = {} ) -&gt; Dictionary:</signature>
-			<description>根据 Profile 和本次选项生成 manifest 字典。</description>
+			<description>根据 Profile 和本次选项生成 manifest 字典。独立查询要求唯一目标且通过导出路径准入。路径无效时 scan_report.success 为 false，不返回产物条目或可复用摘要。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">profile_path: Profile 资源路径。</tag>

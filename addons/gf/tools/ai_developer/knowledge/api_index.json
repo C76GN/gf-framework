@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "27be83b7c86529024624385522954331670d31cee4460bdebb52812f2ff28d84",
+  "source_digest": "781d359df108748853c95d1c2843c3bdc8bcabcb09c08ad8b1e6c4dadc838b70",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -20163,7 +20163,7 @@
           "kind": "func",
           "name": "make_manifest",
           "signature": "func make_manifest( profile_path: String, profile: GFConfigPipelineProfile, options: Dictionary = {}, run_result: Dictionary = {} ) -> Dictionary",
-          "summary": "根据 Profile 和本次选项生成 manifest 字典。",
+          "summary": "根据 Profile 和本次选项生成 manifest 字典。独立查询要求唯一目标且通过导出路径准入。路径无效时 scan_report.success 为 false，不返回产物条目或可复用摘要。",
           "visibility": "public"
         },
         {
@@ -21089,7 +21089,7 @@
         {
           "kind": "const",
           "name": "IMPLEMENTATION_VERSION",
-          "signature": "const IMPLEMENTATION_VERSION: int = 5",
+          "signature": "const IMPLEMENTATION_VERSION: int = 6",
           "summary": "Target 阶段的实现版本；改变 Resource 或 JSON 物化语义时递增。",
           "visibility": "public"
         },
@@ -21165,7 +21165,7 @@
         {
           "kind": "const",
           "name": "IMPLEMENTATION_VERSION",
-          "signature": "const IMPLEMENTATION_VERSION: int = 8",
+          "signature": "const IMPLEMENTATION_VERSION: int = 9",
           "summary": "Validation 阶段的实现版本；改变语义校验或 IR 生成语义时递增。",
           "visibility": "public"
         },

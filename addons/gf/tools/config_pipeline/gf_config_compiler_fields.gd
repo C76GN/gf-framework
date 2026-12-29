@@ -25,7 +25,7 @@ const _VARIANT_ACCESS = preload("res://addons/gf/kernel/core/gf_variant_access.g
 ## 同一遍历中记录每个容器和对应容器。先登记再下降，也适用于回边。
 ## [br]
 ## @api private
-var _links: Dictionary[int, Array] = {}
+var _links: CandidateIndex = CandidateIndex.new()
 
 ## 合成过程遇到的首个失败会传递到最外层，禁止交付部分结果。
 ## [br]
@@ -35,7 +35,7 @@ var _failure: Dictionary = {}
 ## 按声明层的身份组合索引已生成的字典。
 ## [br]
 ## @api private
-var _compositions: Dictionary[int, Array] = {}
+var _compositions: CandidateIndex = CandidateIndex.new(true)
 
 ## 当前合成路径。未覆盖的子项可能指回正在构建的父字典。
 ## [br]
@@ -60,11 +60,7 @@ func _init(resources: Dictionary = {}) -> void:
 ## [br]
 ## @api framework_internal
 static func is_container(value: Variant) -> bool:
-	return (
-		value is Array
-		or value is Dictionary
-		or typeof(value) >= TYPE_PACKED_BYTE_ARRAY
-	)
+	return CandidateIndex.is_container(value)
 
 
 ## 框架附加路径、预算和运行标志的外层命名空间需要容纳异构字段。
@@ -164,7 +160,7 @@ func overlay(
 		if not extra.is_empty():
 			layers.append(extra)
 	# 合成时保留 Resource 引用，先登记随它借用的存储容器。声明顺序不决定哪个字段持有副本。
-	var seen: Dictionary[int, Array] = {}
+	var seen: CandidateIndex = CandidateIndex.new()
 	_collect_resources(layers, seen)
 	_collect_resources(replacements, seen)
 	var result: Dictionary = _compose(layers)
@@ -215,17 +211,17 @@ static func stored_fields(resource: Resource) -> Array[StringName]:
 ## [br]
 ## @api framework_internal
 func prepare(roots: Variant) -> void:
-	_collect_resources(roots, {})
+	_collect_resources(
+		roots,
+		CandidateIndex.new()
+	)
 
 
 ## 外部依赖及其持有的容器按引用交付，不能要求这些容器与调用方隔离。
 ## [br]
 ## @api framework_internal
 func retains(value: Variant) -> bool:
-	for pair: Array in _links.get(
-		fingerprint(value),
-		[]
-	):
+	for pair: Array in _links.bucket(value, false):
 		if is_same(
 			pair[0],
 			value
@@ -252,7 +248,7 @@ func copy(value: Variant) -> Variant:
 			for layer: Dictionary in parent[0]:
 				if is_same(value, layer):
 					return parent[1]
-	var pairs: Array = _bucket(value)
+	var pairs: Array = _links.bucket(value)
 	for pair: Array in pairs:
 		if is_same(
 			pair[0],
@@ -297,7 +293,7 @@ func matches(
 		return same_leaf(expected, actual)
 	if detached and is_same(expected, actual):
 		return false
-	var pairs: Array = _bucket(expected)
+	var pairs: Array = _links.bucket(expected)
 	for pair: Array in pairs:
 		if is_same(
 			pair[0],
@@ -395,17 +391,14 @@ static func same_leaf(left: Variant, right: Variant) -> bool:
 ## 先登记后下降。普通字段只查找资源；进入借用资源后，把其所有存储容器都绑定到原对象。
 ## [br]
 ## @api private
-func _collect_resources(value: Variant, visited: Dictionary[int, Array]) -> void:
+func _collect_resources(value: Variant, visited: CandidateIndex) -> void:
 	if value is Resource:
 		var resource: Resource = value
 		retain_resource(resource)
 		return
 	if not is_container(value):
 		return
-	var key: int = fingerprint(value)
-	if not visited.has(key):
-		visited[key] = []
-	var pairs: Array = visited[key]
+	var pairs: Array = visited.bucket(value)
 	for pair: Array in pairs:
 		if is_same(
 			pair[0],
@@ -434,13 +427,7 @@ func _compose(layers: Array[Dictionary]) -> Dictionary:
 	var defaults: Dictionary = layers[0]
 	if layers.size() == 1:
 		return copy(defaults)
-	var samples: Array[int] = []
-	for layer: Dictionary in layers:
-		samples.append(fingerprint(layer))
-	var bucket: int = hash(samples)
-	if not _compositions.has(bucket):
-		_compositions[bucket] = []
-	var candidates: Array = _compositions[bucket]
+	var candidates: Array = _compositions.bucket(layers)
 	for pair: Array in candidates:
 		var previous: Array[Dictionary] = pair[0]
 		if _same_layers(layers, previous):
@@ -559,33 +546,119 @@ static func _accepts(
 	return script == null or is_instance_of(object, script)
 
 
-## 有界取样同时考虑字典键和标量值。容器只取类型，避免递归哈希和环。
-## 分桶仅缩小候选，不参与保存的摘要或等价判断。
+# --- 内部类 ---
+
+## 复制、合成及声明取证共用的候选索引。每个条目的首项是原容器或原声明层序列。
+## 分桶只影响查找成本，调用方仍用 is_same 逐一核对。指纹不进入清单。
 ## [br]
 ## @api framework_internal
-static func fingerprint(value: Variant) -> int:
-	var sample: Array = [typeof(value), len(value)]
-	if value is Dictionary:
-		var mapping: Dictionary = value
-		for key: Variant in mapping:
-			var item: Variant = mapping[key]
-			sample.append(typeof(key) if is_container(key) else key)
-			sample.append(typeof(item) if is_container(item) else item)
-			if sample.size() >= 10:
-				break
-	else:
-		for item: Variant in value:
-			sample.append(typeof(item) if is_container(item) else item)
-			if sample.size() >= 6:
-				break
-	return hash(sample)
+class CandidateIndex extends RefCounted:
+	const _SAMPLE_COUNT: int = 4
+	const _LINEAR_LIMIT: int = 8
+	var _layers: bool
+	var _groups: Dictionary[int, Array] = {}
+	var _split: Dictionary[int, Dictionary] = {}
 
 
-## 一张图的复制、身份编号和绑定检查都以 is_same 做最终核对。
-## [br]
-## @api private
-func _bucket(value: Variant) -> Array:
-	var key: int = fingerprint(value)
-	if not _links.has(key):
-		_links[key] = []
-	return _links[key]
+	func _init(layers: bool = false) -> void:
+		_layers = layers
+
+
+	func bucket(value: Variant, create: bool = true) -> Array:
+		var key: int = _key(value, false)
+		if _split.has(key):
+			return _refined(
+				_split[key],
+				value,
+				create
+			)
+		if not _groups.has(key):
+			if not create:
+				return []
+			_groups[key] = []
+		var entries: Array = _groups[key]
+		# 少量冲突或反复引用同一宽容器时，保持固定的取样成本。
+		if not create or entries.size() < _LINEAR_LIMIT:
+			return entries
+		# 全层取样的成本与宽度相关。宽度超过候选数时继续精确查找，避免重复全扫少数共享宽表。
+		var width: int = len(value)
+		if _layers:
+			var layers: Array[Dictionary] = value
+			width = 0
+			for layer: Dictionary in layers:
+				width += layer.size()
+		if width <= _SAMPLE_COUNT or width > entries.size():
+			return entries
+		var parts: Dictionary[int, Array] = {}
+		_split[key] = parts
+		var _removed: bool = _groups.erase(key)
+		for pair: Array in entries:
+			_refined(
+				parts,
+				pair[0],
+				true
+			).append(pair)
+		return _refined(
+			parts,
+			value,
+			true
+		)
+
+
+	func values() -> Array:
+		var result: Array = _groups.values()
+		for parts: Dictionary in _split.values():
+			result.append_array(parts.values())
+		return result
+
+
+	func _refined(
+		parts: Dictionary[int, Array],
+		value: Variant,
+		create: bool
+	) -> Array:
+		var key: int = _key(value, true)
+		if not parts.has(key):
+			if not create:
+				return []
+			parts[key] = []
+		return parts[key]
+
+
+	func _key(value: Variant, full: bool) -> int:
+		if not _layers:
+			return _fingerprint(value, full)
+		var layers: Array[Dictionary] = value
+		var samples: Array[int] = []
+		for layer: Dictionary in layers:
+			samples.append(_fingerprint(layer, full))
+		return hash(samples)
+
+
+	static func is_container(value: Variant) -> bool:
+		return (
+			value is Array
+			or value is Dictionary
+			or typeof(value) >= TYPE_PACKED_BYTE_ARRAY
+		)
+
+
+	# 只细分发生拥挤的前缀。扫描当前层的标量，容器只记类型，禁止递归哈希和沿回边展开。
+	static func _fingerprint(value: Variant, full: bool) -> int:
+		if full and typeof(value) >= TYPE_PACKED_BYTE_ARRAY:
+			return hash(value)
+		var sample: Array = [typeof(value), len(value)]
+		if value is Dictionary:
+			var mapping: Dictionary = value
+			for key: Variant in mapping:
+				var item: Variant = mapping[key]
+				sample.append(typeof(key) if is_container(key) else key)
+				sample.append(typeof(item) if is_container(item) else item)
+				if not full and sample.size() >= 2 + _SAMPLE_COUNT * 2:
+					break
+		else:
+			for item: Variant in value:
+				sample.append(typeof(item) if is_container(item) else item)
+				if not full and sample.size() >= 2 + _SAMPLE_COUNT:
+					break
+		return hash(sample)

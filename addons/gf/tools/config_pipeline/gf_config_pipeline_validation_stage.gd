@@ -31,7 +31,7 @@ const STAGE_ID: String = "gf.config.validation.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 8
+const IMPLEMENTATION_VERSION: int = 9
 
 
 # --- 私有变量 ---
@@ -177,20 +177,29 @@ func compile_table(
 		)
 
 	records = _get_result_records(typed_header_result)
-	var declared_schema: GFConfigTableSchema = _get_schema_from_result(typed_header_result)
-	var schema_to_copy: GFConfigTableSchema = source.schema if source.schema != null else declared_schema
+	# 选择一次并同时记录来源。后续验证规则可以回调项目代码，不能再读可变声明推断来源。
+	var schema_to_copy: GFConfigTableSchema = source.schema
+	var origin: String = "explicit"
+	if schema_to_copy == null:
+		schema_to_copy = _get_schema_from_result(typed_header_result)
+		origin = "typed_headers" if schema_to_copy != null else "none"
 	if not _admit_schema_copy(schema_to_copy, budget):
 		return _make_budget_failure(source, budget)
 	var copy_options: Dictionary = { "work_budget": budget }
 	var copier: GFConfigTypeCopier = GFConfigTypeCopier.new(copy_options)
 	copy_options["__gf_config_type_copier"] = copier
-	var schema: GFConfigTableSchema = _resolve_schema(
-		source,
-		table_name,
-		records,
-		declared_schema,
-		copy_options
-	)
+	var schema: GFConfigTableSchema
+	if schema_to_copy != null:
+		schema = schema_to_copy.duplicate_schema(copy_options)
+	elif source.infer_schema:
+		schema = GFConfigTableSchema.infer_from_records(
+			table_name,
+			records,
+			source.schema_options
+		)
+		origin = "inferred"
+	if schema != null and schema.table_name == &"":
+		schema.table_name = table_name
 	if schema_to_copy != null and schema == null:
 		if not budget.is_ok():
 			return _make_budget_failure(source, budget)
@@ -264,14 +273,20 @@ func compile_table(
 		return _make_budget_failure(source, budget)
 
 	var source_map: Dictionary = _make_source_map(working_layout)
-	var table_ir: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+	# 自定义字段可以是只读或强类型字典。框架补充字段使用独立外层，授权来源单独传递。
+	var metadata: Dictionary = _FIELDS.envelope(source.metadata)
+	metadata["source_path"] = source.source_path
+	metadata["source_format"] = resolved_format
+	metadata["schema_origin"] = origin
+	var table_ir: GFConfigPipelineTableIR = GFConfigPipelineTableIR._create_with_origin(
 		table_name,
 		source.source_path,
 		resolved_format,
 		records,
 		schema,
 		source_map,
-		_make_table_metadata(source, resolved_format)
+		metadata,
+		origin
 	)
 	var contract: Dictionary = table_ir.validate_contract()
 	if not GFVariantData.get_option_bool(contract, "success"):
@@ -507,33 +522,6 @@ func _normalize_records(table_data: Variant) -> Dictionary:
 		}
 
 	return _make_records_failure(table_data)
-
-
-## 优先复制来源显式 schema，其次复制类型化表头 schema，最后按开关推断；只在候选表名为空时回填当前表名。
-## [br]
-## @api private
-func _resolve_schema(
-	source: GFConfigPipelineTableSource,
-	table_name: StringName,
-	records: Array[Dictionary],
-	declared_schema: GFConfigTableSchema,
-	copy_options: Dictionary
-) -> GFConfigTableSchema:
-	var source_schema: GFConfigTableSchema = source.schema
-	var schema: GFConfigTableSchema = null
-	if source_schema != null:
-		schema = source_schema.duplicate_schema(copy_options)
-	elif declared_schema != null:
-		schema = declared_schema.duplicate_schema(copy_options)
-	elif source.infer_schema:
-		schema = GFConfigTableSchema.infer_from_records(
-			table_name,
-			records,
-			source.schema_options
-		)
-	if schema != null and schema.table_name == &"":
-		schema.table_name = table_name
-	return schema
 
 
 ## 缺少 schema 时仅记录警告；否则合并来源和本次解析选项，补齐文件与行位置后分别校验定义及记录并汇总报告。
@@ -1226,25 +1214,6 @@ func _make_typed_header_failure(
 		message
 	)
 	return message_report
-
-
-## 从来源元数据的深拷贝构造表元数据，并写入来源路径与解析格式。
-## [br]
-## @api private
-## [br]
-func _make_table_metadata(source: GFConfigPipelineTableSource, resolved_format: StringName) -> Dictionary:
-	var result: Dictionary = source.metadata.duplicate(true)
-	result["source_path"] = source.source_path
-	result["source_format"] = resolved_format
-	var schema_origin: String = "none"
-	if source.schema != null:
-		schema_origin = "explicit"
-	elif GFVariantData.get_option_bool(source.schema_options, "typed_headers"):
-		schema_origin = "typed_headers"
-	elif source.infer_schema:
-		schema_origin = "inferred"
-	result["schema_origin"] = schema_origin
-	return result
 
 
 ## 生成来源映射，保留物理表头、工作表和逐字段位置；不从转换后的数据重新猜测来源。

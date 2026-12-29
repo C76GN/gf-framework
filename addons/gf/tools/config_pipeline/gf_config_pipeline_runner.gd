@@ -425,11 +425,12 @@ func _describe_validated_build(run_result: Dictionary) -> Dictionary:
 	if not (raw_ir is GFConfigPipelineIR):
 		return {}
 	var pipeline_ir: GFConfigPipelineIR = raw_ir
-	var description: Dictionary = pipeline_ir.describe()
-	if not GFVariantData.get_option_bool(description, "sealed"):
+	if not GFVariantData.get_option_bool(
+		pipeline_ir.validate_contract(),
+		"success"
+	):
 		return {}
 	var table_results: Array = GFVariantData.get_option_array(run_result, "table_results")
-	var descriptions: Array = GFVariantData.get_option_array(description, "tables")
 	var results_by_table: Dictionary = {}
 	var author_value: Variant = build_result.get("author_ir")
 	if not author_value is GFConfigPipelineIR:
@@ -441,14 +442,13 @@ func _describe_validated_build(run_result: Dictionary) -> Dictionary:
 	for source_index: int in range(author_tables.size()):
 		results_by_table[author_tables[source_index].get_table_name()] = table_results[source_index]
 	var tables: Array[Dictionary] = []
-	for index: int in range(descriptions.size()):
-		var table_description: Dictionary = GFVariantData.as_dictionary(descriptions[index])
+	for table: GFConfigPipelineTableIR in pipeline_ir.get_tables():
+		var table_description: Dictionary = table._describe_structure()
 		var table_key: StringName = GFVariantData.get_option_string_name(table_description, "table_name")
 		if not results_by_table.has(table_key):
 			return {}
 		var table_result: Dictionary = results_by_table[table_key]
 		var source_map: Dictionary = GFVariantData.get_option_dictionary(table_description, "source_map")
-		var table_metadata: Dictionary = GFVariantData.get_option_dictionary(table_description, "metadata")
 		var schema_description: Dictionary = GFVariantData.get_option_dictionary(table_description, "schema")
 		if not _is_schema_description_complete(schema_description):
 			return {}
@@ -459,7 +459,7 @@ func _describe_validated_build(run_result: Dictionary) -> Dictionary:
 				"source_format": GFVariantData.get_option_string_name(table_description, "source_format"),
 				"record_count": GFVariantData.get_option_int(table_description, "record_count"),
 				"schema": schema_description.duplicate(true),
-				"schema_origin": GFVariantData.get_option_string(table_metadata, "schema_origin"),
+				"schema_origin": table._get_schema_origin(),
 				"source_receipt": GFVariantData.get_option_dictionary(table_result, "source_receipt").duplicate(true),
 				"header_location": GFVariantData.get_option_dictionary(source_map, "header_location").duplicate(true),
 			}
@@ -467,8 +467,8 @@ func _describe_validated_build(run_result: Dictionary) -> Dictionary:
 	return {
 		"format": "gf.config_pipeline.schema_report",
 		"format_version": 1,
-		"database_id": GFVariantData.get_option_string_name(description, "database_id"),
-		"version": GFVariantData.get_option_string(description, "version"),
+		"database_id": pipeline_ir.get_database_id(),
+		"version": pipeline_ir.get_version(),
 		"table_count": tables.size(),
 		"tables": tables,
 		"target_capabilities": GFConfigAccessGenerator.get_capabilities(),

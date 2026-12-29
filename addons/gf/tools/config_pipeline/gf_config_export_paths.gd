@@ -79,15 +79,14 @@ static func resolve(
 	manifest_helper: GFConfigPipelineArtifactManifest,
 	fields: _FIELDS = null
 ) -> Dictionary:
-	var settings: Dictionary = resolve_products(
+	var settings: Dictionary = _resolve_products(
 		profile,
 		options,
 		manifest_helper,
 		fields
 	)
-	var failure: Dictionary = settings.failure
-	if not failure.is_empty():
-		return failure
+	if not GFVariantData.get_option_bool(settings, "success"):
+		return settings
 	var effective_options: Dictionary = settings.options
 	var output_path: String = settings.output_path
 	var access_output_path: String = settings.access_output_path
@@ -169,9 +168,9 @@ static func resolve(
 	}
 
 
-## 独立清单查询与发布共用产物设置和清单路径。查询可描述尚未指定输出的任务，发布必须先检查 failure。
+## 只在 resolve 内合成设置。未通过完整准入的部分结果不得交给扫描或写入方。
 ## [br]
-## @api framework_internal
+## @api private
 ## [br]
 ## @param profile: 目标所属的任务。
 ## [br]
@@ -185,8 +184,8 @@ static func resolve(
 ## [br]
 ## @return: 规范化后的路径、有效选项及路径诊断。
 ## [br]
-## @schema return: Dictionary with options, output_path, access_output_path, save_options, access_options, manifest_path, write_manifest and failure.
-static func resolve_products(
+## @schema return: Dictionary with options, output_path, access_output_path, save_options, access_options, manifest_path, write_manifest and success.
+static func _resolve_products(
 	profile: GFConfigPipelineProfile,
 	options: Dictionary,
 	manifest_helper: GFConfigPipelineArtifactManifest,
@@ -194,7 +193,7 @@ static func resolve_products(
 ) -> Dictionary:
 	var manifest_layer: Dictionary = _FIELDS.option_layer(options, "manifest_options")
 	if _FIELDS.failed(manifest_layer):
-		return { "failure": manifest_layer }
+		return manifest_layer
 	var effective_options: Dictionary = _FIELDS.envelope(options)
 	var output_path: String = profile.resolve_output_path(options) if profile != null else ""
 	var output_options: Dictionary = {}
@@ -214,34 +213,32 @@ static func resolve_products(
 		)
 	for layer: Dictionary in [output_options, access_options]:
 		if _FIELDS.failed(layer):
-			return { "failure": layer }
-	var failure: Dictionary = {}
+			return layer
 	var output_result: Dictionary = _OUTPUT_PATH_POLICY_SCRIPT.resolve_output_path(
 		output_path,
 		output_options,
 		"配置数据库"
 	)
 	if not GFVariantData.get_option_bool(output_result, "success"):
-		failure = _make_output_path_plan_failure(
+		return _make_output_path_plan_failure(
 			"database",
 			output_path,
 			"",
 			GFDiagnosticMessage.get_field(output_result, "error"),
 			effective_options
 		)
-	else:
-		output_path = GFVariantData.get_option_string(output_result, "path")
-		effective_options["output_path"] = output_path
+	output_path = GFVariantData.get_option_string(output_result, "path")
+	effective_options["output_path"] = output_path
 
 	var access_output_path: String = (profile.resolve_access_output_path(options) if profile != null else "")
-	if failure.is_empty() and not access_output_path.is_empty():
+	if not access_output_path.is_empty():
 		var access_result: Dictionary = _OUTPUT_PATH_POLICY_SCRIPT.resolve_output_path(
 			access_output_path,
 			access_options,
 			"配置访问器"
 		)
 		if not GFVariantData.get_option_bool(access_result, "success"):
-			failure = _make_output_path_plan_failure(
+			return _make_output_path_plan_failure(
 				"access",
 				access_output_path,
 				"",
@@ -249,15 +246,14 @@ static func resolve_products(
 				effective_options,
 				output_path
 			)
-		else:
-			access_output_path = GFVariantData.get_option_string(access_result, "path")
-			effective_options["access_output_path"] = access_output_path
+		access_output_path = GFVariantData.get_option_string(access_result, "path")
+		effective_options["access_output_path"] = access_output_path
 
 	var manifest_path: String = GFVariantData.get_option_string(options, "manifest_path")
 	var should_use_manifest: bool = GFVariantData.get_option_bool(options, "write_manifest") or not manifest_path.is_empty()
 	if manifest_path.is_empty():
 		manifest_path = manifest_helper.get_default_manifest_path(output_path)
-	if failure.is_empty() and should_use_manifest:
+	if should_use_manifest:
 		var manifest_options: Dictionary = _make_manifest_path_options(options)
 		var manifest_result: Dictionary = _OUTPUT_PATH_POLICY_SCRIPT.resolve_output_path(
 			manifest_path,
@@ -265,7 +261,7 @@ static func resolve_products(
 			"manifest"
 		)
 		if not GFVariantData.get_option_bool(manifest_result, "success"):
-			failure = _make_output_path_plan_failure(
+			return _make_output_path_plan_failure(
 				"manifest",
 				manifest_path,
 				manifest_path,
@@ -274,9 +270,8 @@ static func resolve_products(
 				output_path,
 				access_output_path
 			)
-		else:
-			manifest_path = GFVariantData.get_option_string(manifest_result, "path")
-			effective_options["manifest_path"] = manifest_path
+		manifest_path = GFVariantData.get_option_string(manifest_result, "path")
+		effective_options["manifest_path"] = manifest_path
 
 	return {
 		"options": effective_options,
@@ -286,7 +281,7 @@ static func resolve_products(
 		"write_manifest": should_use_manifest,
 		"save_options": output_options,
 		"access_options": access_options,
-		"failure": failure,
+		"success": true,
 	}
 
 

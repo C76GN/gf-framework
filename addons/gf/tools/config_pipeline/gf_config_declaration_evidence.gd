@@ -827,15 +827,12 @@ func _id(resource: Resource) -> int:
 ## [br]
 ## @api framework_internal
 class _ContainerIndex extends RefCounted:
-	var _buckets: Dictionary[int, Array] = {}
+	var _buckets: _FIELDS.CandidateIndex = _FIELDS.CandidateIndex.new()
 	var _count: int = 0
 
 
 	func container_index(value: Variant) -> int:
-		var key: int = _FIELDS.fingerprint(value)
-		if not _buckets.has(key):
-			_buckets[key] = []
-		var bucket: Array = _buckets[key]
+		var bucket: Array = _buckets.bucket(value)
 		for pair: Array in bucket:
 			if is_same(
 				pair[0],
@@ -849,11 +846,13 @@ class _ContainerIndex extends RefCounted:
 
 
 	func intersects(other: _ContainerIndex, borrowed: _FIELDS = null) -> bool:
-		for key: int in _buckets:
-			if not other._buckets.has(key):
-				continue
-			for left: Array in _buckets[key]:
-				for right: Array in other._buckets[key]:
+		# 两张图的桶可能在不同时间细分。以实际容器查询另一张图，避免遗漏跨图共享。
+		for entries: Array in _buckets.values():
+			for left: Array in entries:
+				for right: Array in other._buckets.bucket(
+					left[0],
+					false
+				):
 					if is_same(
 						left[0],
 						right[0]

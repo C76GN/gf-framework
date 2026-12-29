@@ -1573,14 +1573,25 @@ func _prepare_export_plan(
 		return scan
 	var conflict: String = admission.check_target(plan)
 	if conflict.is_empty():
-		conflict = _commit_stage.get_path_error(
-			GFVariantData.get_option_packed_string_array(plan, "paths").duplicate(),
-			_commit_options(GFVariantData.get_option_string(plan, "generated_root"))
-		)
+		conflict = _commit_path_error(plan)
 	if not conflict.is_empty():
 		return { "success": false, "error": conflict }
 	plan.make_read_only()
 	return scan
+
+
+## 使用本流水线实际提交阶段的路径约束，独立查询不启动写入事务。
+## [br]
+## @api framework_internal
+## [br]
+## @param plan: 已解析的目标计划。
+## [br]
+## @schema plan: Dictionary with paths and generated_root.
+func _commit_path_error(plan: Dictionary) -> String:
+	return _commit_stage.get_path_error(
+		GFVariantData.get_option_packed_string_array(plan, "paths").duplicate(),
+		_commit_options(GFVariantData.get_option_string(plan, "generated_root"))
+	)
 
 
 ## 按本次计划持有的生成器构造访问器，预检和交付共享同一实例。
@@ -2157,13 +2168,9 @@ func _build_database(
 		GFVariantData.get_option_string(options, "version"),
 		_FIELDS.declared_options(options, "metadata")
 	)
-	var database: GFConfigDatabaseResource = GFConfigDatabaseResource.new()
-	database.database_id = compilation_ir.get_database_id()
-	database.version = compilation_ir.get_version()
-	database.metadata = compilation_ir.get_metadata()
-
+	var database_id: StringName = compilation_ir.get_database_id()
 	var report_builder: GFConfigValidationReport = GFConfigValidationReport.new()
-	var report: Dictionary = report_builder.make_report(database.database_id)
+	var report: Dictionary = report_builder.make_report(database_id)
 	var table_results: Array[Dictionary] = []
 	var registered_table_keys: Dictionary = {}
 	var all_tables_succeeded: bool = true
@@ -2174,7 +2181,7 @@ func _build_database(
 			report,
 			"error",
 			"empty_table_sources",
-			database.database_id,
+			database_id,
 			null,
 			&"sources",
 			GFDiagnosticMessage.create("config_pipeline.the_configuration_database_has_no_table_sources", "配置数据库没有表来源。"),
@@ -2241,7 +2248,7 @@ func _build_database(
 					report,
 					"error",
 					"duplicate_table_source",
-					database.database_id,
+					database_id,
 					null,
 					&"sources",
 					GFDiagnosticMessage.create(
@@ -2261,7 +2268,7 @@ func _build_database(
 					report,
 					"error",
 					"table_registration_failed",
-					database.database_id,
+					database_id,
 					null,
 					&"sources",
 					GFDiagnosticMessage.get_field(add_result, "error"),
@@ -2309,7 +2316,7 @@ func _build_database(
 			report,
 			"error",
 			"pipeline_ir_seal_failed",
-			database.database_id,
+			database_id,
 			null,
 			&"ir",
 			GFDiagnosticMessage.get_field(seal_result, "error"),
@@ -2354,10 +2361,8 @@ func _build_database(
 		if projection is GFConfigPipelineConsumerTarget:
 			var selected: GFConfigPipelineConsumerTarget = projection
 			report_target = selected.target_id
-	var target_database: GFConfigDatabaseResource = _get_database_from_result(target_result)
-	if target_database != null:
-		database = target_database
-	else:
+	var database: GFConfigDatabaseResource = _get_database_from_result(target_result)
+	if database == null:
 		all_tables_succeeded = false
 	var database_report: Dictionary = GFVariantData.get_option_dictionary(target_result, "report")
 	if not database_report.is_empty():

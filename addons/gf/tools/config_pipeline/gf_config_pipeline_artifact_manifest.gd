@@ -117,6 +117,11 @@ const _FIELDS = preload("gf_config_compiler_fields.gd")
 ## @api private
 const _EXPORT_PATHS = preload("gf_config_export_paths.gd")
 
+## 与导出共用作者目录、依赖和产物角色授权。
+## [br]
+## @api private
+const _ADMISSION = preload("gf_config_export_admission.gd")
+
 ## 构成 compiler fingerprint 的阶段定义表。
 ## [br]
 ## @api private
@@ -335,7 +340,7 @@ var _compiled_budget: Dictionary = {}
 
 # --- 公共方法 ---
 
-## 根据 Profile 和本次选项生成 manifest 字典。
+## 根据 Profile 和本次选项生成 manifest 字典。独立查询要求唯一目标且通过导出路径准入。路径无效时 scan_report.success 为 false，不返回产物条目或可复用摘要。
 ## [br]
 ## @api public
 ## [br]
@@ -382,15 +387,48 @@ func make_manifest(
 		budget_state
 	)
 	var source_entries: Array[Dictionary] = (_get_dictionary_array_value(GFVariantData.get_option_value(receipt_entries_result, "entries")) if GFVariantData.get_option_bool(receipt_entries_result, "available") else _make_source_entries(profile, budget_state))
-	var tracked_options: Dictionary = (
-		_make_tracked_options(
+	var tracked_options: Dictionary
+	var admission: _ADMISSION
+	var pipeline: GFConfigPipeline
+	if _plan.is_empty():
+		if not GFVariantData.get_option_bool(
+			budget_state,
+			"success",
+			true
+		):
+			return _failed_query(budget_state)
+		admission = _ADMISSION.new()
+		var capture: Dictionary = _path_capture(
+			evidence,
+			profile_entries,
+			source_entries,
+			true
+		)
+		var conflict: String = admission.admit(profile, capture)
+		if not conflict.is_empty():
+			_set_digest_budget_failure(
+				budget_state,
+				"invalid_export_directory",
+				conflict
+			)
+			return _failed_query(budget_state)
+		pipeline = profile.create_pipeline()
+		if pipeline == null:
+			_set_digest_budget_failure(
+				budget_state,
+				"invalid_pipeline",
+				"invalid_pipeline"
+			)
+			return _failed_query(budget_state)
+		tracked_options = _make_tracked_options(
 			profile,
 			options,
-			budget_state
+			budget_state,
+			admission,
+			pipeline
 		)
-		if _plan.is_empty()
-		else _FIELDS.declared_options(_plan, "tracked_options")
-	)
+	else:
+		tracked_options = _FIELDS.declared_options(_plan, "tracked_options")
 	if _FIELDS.failed(tracked_options):
 		_set_digest_budget_failure(
 			budget_state,
@@ -398,18 +436,29 @@ func make_manifest(
 			tracked_options.error
 		)
 	if _FIELDS.failed(tracked_options) or tracked_options.is_empty():
-		return {
-			"options_digest": "",
-			"output_digest": "",
-			"manifest_digest": "",
-			"output_entries": [],
-			"scan_report": _make_digest_scan_report(budget_state),
-		}
+		return _failed_query(budget_state)
+	var files: Dictionary = {}
 	var compiler_fingerprint: Dictionary = _compiled_fingerprint.duplicate(true) if not _compiled_fingerprint.is_empty() else _make_compiler_fingerprint(
 		profile,
 		tracked_options,
-		budget_state
+		budget_state,
+		files,
+		pipeline
 	)
+	var options_digest: String = _options_digest(
+		tracked_options,
+		budget_state,
+		files
+	)
+	if admission != null:
+		var conflict: String = admission.admit_compiler(files)
+		if not conflict.is_empty():
+			_set_digest_budget_failure(
+				budget_state,
+				"invalid_export_dependency",
+				conflict
+			)
+			return _failed_query(budget_state)
 	var output_entries: Array[Dictionary] = _make_output_entries(tracked_options, budget_state)
 	var manifest: Dictionary = {
 		"format": FORMAT,
@@ -424,7 +473,7 @@ func make_manifest(
 		),
 		"input_digest": _semantic_digest(source_entries, budget_state),
 		"output_digest": _semantic_digest(output_entries, budget_state),
-		"options_digest": _options_digest(tracked_options, budget_state),
+		"options_digest": options_digest,
 		"compiler_digest": _manifest_fields_digest(compiler_fingerprint, budget_state),
 		"compiler_fingerprint": compiler_fingerprint,
 		"profile_entries": profile_entries,
@@ -510,27 +559,61 @@ func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 	)
 	var scan: Dictionary = _make_digest_scan_report(budget)
 	var success: bool = GFVariantData.get_option_bool(scan, "success")
-	var files: Dictionary = {}
-	if success:
-		for entry: Dictionary in resources:
-			files[entry.path] = entry.sha256
-		for entry: Dictionary in sources:
-			files[entry.source_path] = entry.sha256
-	var message_report: Dictionary = {
-		"files": files,
-		"directory_declaration": evidence.get_directory_declaration() if success else {},
-		"success": success,
-		"digest": input_digest if success else "",
-		"profile_digest": profile_digest,
-		"source_digest": source_digest,
-		"scan_report": scan,
-	}
+	var message_report: Dictionary = _path_capture(
+		evidence,
+		resources,
+		sources,
+		success
+	)
+	message_report.merge(
+		{
+			"digest": input_digest if success else "",
+			"profile_digest": profile_digest,
+			"source_digest": source_digest,
+			"scan_report": scan,
+		}
+	)
 	GFDiagnosticMessage.set_field(
 		message_report,
 		"error",
 		GFDiagnosticMessage.get_field(scan, "error")
 	)
 	return message_report
+
+
+## 复用同一次有预算的文件扫描。只读查询和实际交付从相同的声明图取得准入输入。
+## [br]
+## @api private
+func _path_capture(
+	evidence: _DECLARATION_EVIDENCE,
+	resources: Array[Dictionary],
+	sources: Array[Dictionary],
+	success: bool
+) -> Dictionary:
+	var files: Dictionary = {}
+	if success:
+		for entry: Dictionary in resources:
+			files[entry.path] = entry.sha256
+		for entry: Dictionary in sources:
+			files[entry.source_path] = entry.sha256
+	return {
+		"files": files,
+		"directory_declaration": evidence.get_directory_declaration() if success else {},
+		"success": success,
+	}
+
+
+## 不对未获准的路径读取、列出产物或计算摘要。
+## [br]
+## @api private
+func _failed_query(budget_state: Dictionary) -> Dictionary:
+	return {
+		"options_digest": "",
+		"output_digest": "",
+		"manifest_digest": "",
+		"output_entries": [],
+		"scan_report": _make_digest_scan_report(budget_state),
+	}
 
 
 ## 读取 manifest JSON 文件。
@@ -1328,13 +1411,15 @@ func _make_compiler_fingerprint(
 	profile: GFConfigPipelineProfile,
 	destination: Dictionary,
 	budget_state: Dictionary,
-	files: Dictionary = {}
+	files: Dictionary = {},
+	pipeline: GFConfigPipeline = null
 ) -> Dictionary:
 	var stage_definitions: Array[Dictionary] = []
 	var stage_descriptors: Array[Dictionary] = _compiler_stage_descriptors
 	var use_builtin_stages: bool = stage_descriptors.is_empty()
 	if use_builtin_stages:
-		var pipeline: GFConfigPipeline = profile.create_pipeline() if profile != null else GFConfigPipeline.new()
+		if pipeline == null:
+			pipeline = profile.create_pipeline() if profile != null else GFConfigPipeline.new()
 		stage_descriptors = pipeline._collect_stage_descriptors(profile)
 	var valid_stage_descriptors: bool = true
 	if stage_descriptors.size() != _PIPELINE_STAGE_IDS.size():
@@ -1886,7 +1971,9 @@ func _make_output_entry(
 func _make_tracked_options(
 	profile: GFConfigPipelineProfile,
 	options: Dictionary,
-	budget: Dictionary
+	budget: Dictionary,
+	admission: _ADMISSION,
+	pipeline: GFConfigPipeline
 ) -> Dictionary:
 	var selection: _EXPORT_PATHS.Selection = _EXPORT_PATHS.Selection.new(profile, options)
 	var reason: String = selection.error
@@ -1910,15 +1997,36 @@ func _make_tracked_options(
 		return {}
 	var effective: Dictionary = _FIELDS.declared_options(consumer, "options")
 	var fields: _FIELDS = profile._prepare_options(effective)
-	var products: Dictionary = _EXPORT_PATHS.resolve_products(
+	var products: Dictionary = _EXPORT_PATHS.resolve(
 		profile,
 		effective,
 		self,
 		fields
 	)
-	var failure: Dictionary = products.failure
-	if _FIELDS.failed(failure):
-		return failure
+	if _FIELDS.failed(products):
+		return products
+	if not GFVariantData.get_option_bool(products, "success"):
+		_set_digest_budget_failure(
+			budget,
+			"invalid_output_path",
+			GFDiagnosticMessage.get_field(products, "error")
+		)
+		return {}
+	var target: GFConfigPipelineConsumerTarget = consumer.get("target")
+	var conflict: String = admission.admit_destinations(
+		GFVariantData.get_option_string(products, "generated_root"),
+		target.target_id if target != null else &"",
+		GFVariantData.get_option_dictionary(products, "artifacts")
+	)
+	if conflict.is_empty():
+		conflict = pipeline._commit_path_error(products)
+	if not conflict.is_empty():
+		_set_digest_budget_failure(
+			budget,
+			"invalid_output_path",
+			conflict
+		)
+		return {}
 	consumer.merge(products, true)
 	var resolved: Dictionary = consumer.options
 	consumer["access_class_name"] = profile.resolve_access_class_name(resolved)
@@ -1964,7 +2072,11 @@ func _track_consumer(profile: GFConfigPipelineProfile, consumer: Dictionary) -> 
 ## 清单和独立 freshness 查询按相同规则读取可选的资源图。
 ## [br]
 ## @api private
-func _options_digest(settings: Dictionary, budget: Dictionary) -> String:
+func _options_digest(
+	settings: Dictionary,
+	budget: Dictionary,
+	files: Dictionary
+) -> String:
 	if not _settings_digest.is_empty():
 		return _settings_digest
 	var evidence: _DECLARATION_EVIDENCE = _settings_evidence(settings)
@@ -1973,6 +2085,8 @@ func _options_digest(settings: Dictionary, budget: Dictionary) -> String:
 		budget,
 		evidence
 	)
+	for entry: Dictionary in entries:
+		files[entry.path] = entry.sha256
 	return _profile_digest(
 		evidence,
 		entries,

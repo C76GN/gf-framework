@@ -477,6 +477,322 @@ func test_author_reader_gets_explicit_settings_while_projection_applies_to_all_s
 			)
 
 
+func test_projection_uses_sealed_schema_origin_even_when_copying_user_metadata_would_fail() -> void:
+	const SETTING: String = """extends Resource
+static var discard: bool = false
+@export var tag: String:
+	set(value):
+		if not discard:
+			tag = value
+"""
+	const STAGE: String = """extends GFConfigPipelineTargetStage
+const RULE = preload("%s")
+func project_database(ir: GFConfigPipelineIR, target: GFConfigPipelineConsumerTarget, options: Dictionary = {}) -> Dictionary:
+	RULE.discard = true
+	var result: Dictionary = super.project_database(ir, target, options)
+	RULE.discard = false
+	return result
+func get_stage_descriptor() -> Dictionary:
+	var descriptor: Dictionary = super.get_stage_descriptor()
+	descriptor["configuration_key"] = "test"
+	descriptor["implementation_variant"] = "copy_failure"
+	descriptor["required_implementation_dependencies"] = ["%s"]
+	return descriptor
+"""
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.input_roots = ["user://gf-author"]
+	profile.generated_root = "user://gf-output"
+	var prefix: String = GFUuid.generate_v4()
+	var author: String = profile.input_roots[0].path_join(prefix)
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"items"
+	source.source_path = author + ".csv"
+	profile.sources = [source]
+	var target: GFConfigPipelineConsumerTarget = _target()
+	target.output_path = profile.generated_root.path_join(prefix + ".json")
+	profile.consumer_targets = [target]
+	for directory: String in [profile.input_roots[0], profile.generated_root]:
+		assert_eq(
+			DirAccess.make_dir_recursive_absolute(directory),
+			OK
+		)
+	var rule_path: String = author + "-rule.gd"
+	var stage_path: String = author + "-target.gd"
+	_write_fixture(rule_path, SETTING)
+	_write_fixture(
+		stage_path,
+		STAGE
+		% [rule_path, rule_path]
+	)
+	var rule: GDScript = ResourceLoader.load(rule_path)
+	var setting: Resource = rule.new()
+	setting.set(&"tag", "season")
+	source.metadata = { "setting": setting }
+	var loaded: GDScript = ResourceLoader.load(stage_path)
+	var stage: GFConfigPipelineTargetStage = loaded.new()
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
+		null,
+		null,
+		null,
+		stage
+	)
+	for typed: bool in [true, false]:
+		source.schema_options = { "typed_headers": typed }
+		var header: String = "id:int!,name:string" if typed else "id,name"
+		_write_fixture(
+			source.source_path,
+			header + "\n1,Apple\n"
+		)
+		_write_fixture(target.output_path, "previous")
+		var previous: String = FileAccess.get_sha256(target.output_path)
+		for dry_run: bool in [true, false]:
+			var result: Dictionary = pipeline.export_profile(
+				profile,
+				{
+					"target": "client",
+					"dry_run": dry_run,
+					"scan_filesystem": false,
+				}
+			)
+			assert_eq(
+				GFVariantData.get_option_bool(result, "success"),
+				typed,
+				str(result.get("error"))
+			)
+			if not typed or dry_run:
+				assert_eq(
+					FileAccess.get_sha256(target.output_path),
+					previous
+				)
+			else:
+				var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(target.output_path))
+				var metadata: Dictionary = data.tables[0].metadata
+				assert_eq(
+					GFVariantData.get_option_string(metadata, "schema_origin"),
+					"typed_headers"
+				)
+				var records: Array = data.tables[0].records
+				assert_eq(
+					records,
+					[
+						{ "id": 1.0 },
+					]
+				)
+
+
+func test_projection_cannot_promote_inferred_schema_via_typed_or_conflicting_metadata() -> void:
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.input_roots = ["user://gf-author"]
+	profile.generated_root = "user://gf-output"
+	for path: String in [profile.input_roots[0], profile.generated_root]:
+		assert_eq(
+			DirAccess.make_dir_recursive_absolute(path),
+			OK
+		)
+	var prefix: String = GFUuid.generate_v4()
+	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
+	source.table_name = &"items"
+	source.source_path = profile.input_roots[0].path_join(prefix + ".csv")
+	profile.sources = [source]
+	var target: GFConfigPipelineConsumerTarget = _target()
+	target.output_path = profile.generated_root.path_join(prefix + ".json")
+	profile.consumer_targets = [target]
+	_write_fixture(source.source_path, "id,name\n1,Apple\n")
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var numbers: Dictionary[String, int] = { "n": 1 }
+	numbers.make_read_only()
+	var conflict: Dictionary[StringName, StringName] = { &"schema_origin": &"explicit" }
+	for fields: Dictionary in [numbers, conflict]:
+		source.metadata = fields
+		_write_fixture(target.output_path, "previous")
+		for dry: bool in [true, false]:
+			var result: Dictionary = pipeline.export_profile(
+				profile,
+				{ "target": "client", "dry_run": dry }
+			)
+			assert_false(GFVariantData.get_option_bool(result, "success"))
+			assert_eq(
+				FileAccess.get_file_as_string(target.output_path),
+				"previous"
+			)
+		assert_eq(
+			fields.size(),
+			1
+		)
+	source.metadata = numbers
+	source.schema = _schema(
+		&"items",
+		["id", "name"]
+	)
+	source.schema.columns[1].value_type = GFConfigTableColumn.ValueType.STRING
+	source.schema.coerce_values = true
+	var published: Dictionary = pipeline.export_profile(
+		profile,
+		{ "target": "client", "scan_filesystem": false }
+	)
+	assert_true(
+		GFVariantData.get_option_bool(published, "success"),
+		str(published.get("error"))
+	)
+	if GFVariantData.get_option_bool(published, "success"):
+		var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(target.output_path))
+		var metadata: Dictionary = data.tables[0].metadata
+		assert_eq(
+			GFVariantData.get_option_string(metadata, "schema_origin"),
+			"explicit"
+		)
+		assert_eq(
+			numbers,
+			{ "n": 1 }
+		)
+
+
+func test_projection_requires_a_recognized_origin_and_preserves_it_in_nested_projections() -> void:
+	var target: GFConfigPipelineConsumerTarget = _target()
+	var stage: GFConfigPipelineTargetStage = GFConfigPipelineTargetStage.new()
+	for origin: String in [
+		"explicit",
+		"typed_headers",
+		"inferred",
+		"none",
+		"",
+		"unknown",
+	]:
+		var table: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+			&"items",
+			"",
+			&"csv",
+			[],
+			_schema(
+				&"items",
+				["id"]
+			),
+			{},
+			{ "schema_origin": origin }
+		)
+		var view: Dictionary = table.get_metadata()
+		view["schema_origin"] = "explicit"
+		var ir: GFConfigPipelineIR = GFConfigPipelineIR.create()
+		assert_true(
+			GFVariantData.get_option_bool(
+				ir.add_table(table.duplicate_ir()),
+				"success"
+			)
+		)
+		assert_true(
+			GFVariantData.get_option_bool(
+				ir.seal(),
+				"success"
+			)
+		)
+		var declared: bool = origin in ["explicit", "typed_headers"]
+		for attempt: int in 2:
+			var result: Dictionary = stage.project_database(ir, target)
+			assert_eq(
+				GFVariantData.get_option_bool(result, "success"),
+				declared,
+				origin
+			)
+			if not declared or not result.has("ir"):
+				break
+			ir = result.ir
+			assert_eq(
+				ir.get_table(&"items")._get_schema_origin(),
+				origin,
+				str(attempt)
+			)
+
+
+func test_manifest_checks_the_same_paths_as_export_before_returning_any_file_digest() -> void:
+	var profile: GFConfigPipelineProfile = _language_profile()
+	var pipeline: GFConfigPipeline = profile.create_pipeline()
+	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+	var output: String = profile.consumer_targets[0].output_path
+	var server: String = profile.consumer_targets[1].output_path
+	var options: Dictionary = {
+		"target": "client",
+		"write_manifest": true,
+		"scan_filesystem": false,
+	}
+	var manifest_path: String = helper.get_default_manifest_path(output)
+	_reader_files.append(manifest_path)
+	var published: Dictionary = pipeline.export_profile(profile, options)
+	assert_true(
+		GFVariantData.get_option_bool(published, "success"),
+		str(published.get("error"))
+	)
+	var previous: String = FileAccess.get_sha256(output)
+	var refused: Dictionary = {
+		"allowed_roots": ["user://other"],
+	}
+	for override: Dictionary in [
+		{ "save_options": refused },
+		{ "manifest_options": refused },
+		{ "access_output_path": output + ".gd", "access_options": refused },
+		{ "manifest_path": output.get_base_dir() + "/arch/../" + manifest_path.get_file() },
+		{ "manifest_path": output },
+		{ "manifest_path": server },
+		{ "manifest_path": "user://other/manifest.json" },
+		{ "manifest_path": output + "/child.json" },
+		{ "manifest_path": output + "." },
+	]:
+		var query_options: Dictionary = options.merged(override, true)
+		var query: Dictionary = helper.make_manifest(
+			"",
+			profile,
+			query_options
+		)
+		var preview: Dictionary = pipeline.export_profile(
+			profile,
+			query_options.merged({ "dry_run": true })
+		)
+		var scan: Dictionary = query.scan_report
+		assert_false(
+			GFVariantData.get_option_bool(preview, "success"),
+			str(override)
+		)
+		assert_false(
+			GFVariantData.get_option_bool(scan, "success"),
+			str(override)
+		)
+		assert_false(GFVariantData.get_option_string(scan, "error_code").is_empty())
+		assert_true(GFVariantData.get_option_array(query, "output_entries").is_empty())
+		for field: String in [
+			"options_digest",
+			"output_digest",
+			"manifest_digest",
+		]:
+			assert_eq(
+				GFVariantData.get_option_string(query, field),
+				""
+			)
+		assert_eq(
+			FileAccess.get_sha256(output),
+			previous
+		)
+	var no_manifest: Dictionary = options.merged(
+		{ "write_manifest": false, "manifest_options": refused },
+		true
+	)
+	var inactive_report: Dictionary = helper.make_manifest(
+		"",
+		profile,
+		no_manifest
+	).scan_report
+	assert_true(
+		GFVariantData.get_option_bool(inactive_report, "success"),
+		str(inactive_report)
+	)
+
+
+func _write_fixture(path: String, contents: String) -> void:
+	if path not in _reader_files:
+		_reader_files.append(path)
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	assert_true(file.store_string(contents))
+	file.close()
+
+
 func test_manifest_recomputes_the_only_selected_target_including_implicit_selection() -> void:
 	var profile: GFConfigPipelineProfile = _language_profile()
 	var pipeline: GFConfigPipeline = profile.create_pipeline()
