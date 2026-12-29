@@ -14,6 +14,28 @@ const _GF_POINTER_CAPTURE_SCRIPT = preload("res://addons/gf/standard/input/commo
 
 # --- 辅助类 ---
 
+class ProjectButton extends GFTouchButton:
+	var visits: int = 0
+	var releases: int = 0
+	var call_parent: bool = false
+
+
+	func _enter_tree() -> void:
+		visits += 1
+		if call_parent:
+			super()
+
+
+	func _exit_tree() -> void:
+		if call_parent:
+			super()
+
+
+	func release() -> void:
+		releases += 1
+		super()
+
+
 class PointerProbe extends GFTouchControl2D:
 	var arrivals: Array[StringName] = []
 	var accept_mouse: bool = false
@@ -776,6 +798,51 @@ func test_pointer_hook_keeps_only_the_captured_device_when_mouse_mode_changes() 
 			&"InputEventMouseButton",
 		]
 	)
+
+
+func test_project_button_remounts_without_requiring_parent_callbacks_or_releasing_twice() -> void:
+	InputMap.add_action(_TOUCH_BUTTON_ACTION)
+	for forward: bool in [false, true]:
+		for call_parent: bool in [false, true]:
+			var button: ProjectButton = ProjectButton.new()
+			button.action_name = _TOUCH_BUTTON_ACTION
+			button.call_parent = call_parent
+			var presses: Array[int] = []
+			var _connected: int = button.button_pressed.connect(
+				func() -> void:
+					presses.append(button.visits)
+			)
+			for cycle: int in 3:
+				add_child(button)
+				button.set_process_input(not forward)
+				var press: InputEventScreenTouch = _press_event(0)
+				if forward:
+					button.handle_pointer_input(press)
+				else:
+					get_viewport().push_input(press, true)
+				assert_true(button.is_pressed())
+				assert_true(Input.is_action_pressed(_TOUCH_BUTTON_ACTION))
+				var count: int = button.releases
+				remove_child(button)
+				assert_eq(
+					button.releases,
+					count + 1
+				)
+				assert_false(button.is_pressed())
+				assert_false(Input.is_action_pressed(_TOUCH_BUTTON_ACTION))
+				assert_eq(
+					presses.size(),
+					cycle + 1
+				)
+			assert_eq(
+				presses,
+				[
+					1,
+					2,
+					3,
+				]
+			)
+			button.free()
 
 
 func test_manual_pointer_input_obeys_ancestor_disable_and_tree_exit_during_release() -> void:

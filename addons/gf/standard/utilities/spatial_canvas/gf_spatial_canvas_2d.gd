@@ -605,19 +605,23 @@ var _stream: _INPUT_EVENT_TOOLS.PointerStream = _INPUT_EVENT_TOOLS.PointerStream
 ## 按 GUI 分派保留本次原始视口坐标。仅捕获期间补收缺失的移动和结束事件。
 ## [br]
 ## @api private
-var _pointer_watch: _GuiPointerWatch
+var _pointer_watch: _GuiPointerWatch = _install_pointer_watch()
 
 ## 仅从本画布 GUI 接纳的按下允许补收。来源和捕获代次在同一时刻确定。
 ## [br]
 ## @api private
 var _gui_capture: bool = false
 
+## 在退出通知完成前屏蔽同步重入。捕获在树退出信号前释放，通知为覆写退出方法的子类收尾。
+## [br]
+## @api private
+var _exiting_tree: bool = false
+
 
 # --- Godot 生命周期方法 ---
 
 func _init() -> void:
-	# 场景和脚本都能在 _ready 之前连接 gui_input，并在信号中同步转发当前事件。
-	var _delivery_connected: int = gui_input.connect(_on_gui_delivery)
+	_prepare_input()
 
 
 func _ready() -> void:
@@ -625,27 +629,20 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	mouse_force_pass_scroll_events = false
 	_ensure_runtime_nodes()
-	if not is_instance_valid(_pointer_watch):
-		_pointer_watch = _GuiPointerWatch.new()
-		_pointer_watch.canvas = self
-		add_child(
-			_pointer_watch,
-			false,
-			Node.INTERNAL_MODE_BACK
-		)
 	_ensure_gesture_utility()
-	if not focus_exited.is_connected(_on_focus_exited):
-		var _focus_exited_connected: Error = focus_exited.connect(_on_focus_exited) as Error
 	_apply_view(false)
 
 
 func _exit_tree() -> void:
-	# 同步移除再加入时，旧 GUI 回调仍会返回。保留其过期的送达记录直到本轮分派结束。
-	_reset_transient_input()
+	_end_input()
 
 
 func _notification(what: int) -> void:
 	match what:
+		NOTIFICATION_ENTER_TREE:
+			_prepare_input()
+		NOTIFICATION_EXIT_TREE:
+			_end_input()
 		NOTIFICATION_RESIZED:
 			var resolved_center: Vector2 = _clamp_world_center(_world_center, _zoom)
 			if _is_view_state_finite(resolved_center, _zoom):
@@ -661,7 +658,7 @@ func _notification(what: int) -> void:
 func _gui_input(event: InputEvent) -> void:
 	if not is_inside_tree():
 		return
-	if _pointer_watch != null and _pointer_watch.was_forwarded(event):
+	if _pointer_watch.was_forwarded(event):
 		return
 	var viewport: Viewport = get_viewport()
 	var disposition: InputDisposition = _dispatch_local_input(event, false)
@@ -882,8 +879,7 @@ func resolve_wheel_zoom_target(
 ) -> Dictionary:
 	var result: Dictionary = { "disposition": InputDisposition.IGNORED, "target": {} }
 	if (
-		not _can_receive_input()
-		or event == null
+		not _can_receive_input(event)
 		or event.is_canceled()
 		or not _INPUT_EVENT_TOOLS.PointerStream.accepts_pointer_source(event, emulated_only)
 		or _input_capture_conflicts_with_event(event)
@@ -2106,7 +2102,7 @@ func handle_input_event(event: InputEvent, emulated_only: bool = false) -> Input
 ## [br]
 ## @return [enum InputDisposition] 值；变换不可逆时返回 [constant InputDisposition.IGNORED]。
 func handle_screen_input_event(event: InputEvent, emulated_only: bool = false) -> InputDisposition:
-	if event == null or not _can_receive_input():
+	if not _can_receive_input(event):
 		return InputDisposition.IGNORED
 	var canvas_transform: Transform2D = get_global_transform_with_canvas()
 	var determinant: float = canvas_transform.determinant()
@@ -2340,6 +2336,40 @@ func _read_rect_page(
 		"items_examined": slot - offset,
 		"ids": ids,
 	}
+
+
+## 基类字段在项目子类构造前初始化。即使子类自定义构造器或就绪方法，GUI 信号也先登记原始样本。
+## [br]
+## @api private
+func _install_pointer_watch() -> _GuiPointerWatch:
+	var watch: _GuiPointerWatch = _GuiPointerWatch.new()
+	watch.canvas = self
+	var _delivery_connected: int = gui_input.connect(watch.mark_delivered)
+	add_child(
+		watch,
+		false,
+		Node.INTERNAL_MODE_BACK
+	)
+	return watch
+
+
+## 构造时连接失焦处理，入树时保证自定义构造和再次挂载也进入相同状态。
+## [br]
+## @api private
+func _prepare_input() -> void:
+	_exiting_tree = false
+	if not focus_exited.is_connected(_on_focus_exited):
+		var _focus_connected: int = focus_exited.connect(_on_focus_exited)
+
+
+## 正常退出和退出通知共享一次收尾。重新挂载后仍须拦截旧 GUI 回调。
+## [br]
+## @api private
+func _end_input() -> void:
+	if _exiting_tree:
+		return
+	_exiting_tree = true
+	_reset_transient_input()
 
 
 ## 确保内容根与绘制叠层存在并已配置，然后应用当前视图。
@@ -3307,12 +3337,9 @@ func _wheel_zoom_multiplier(event: InputEventMouseButton) -> float:
 ## [br]
 ## @api private
 func _dispatch_local_input(event: InputEvent, emulated_only: bool) -> InputDisposition:
-	# gui_input 信号回调可手动转发、结束捕获或开启下一次交互。旧虚方法不能再处理已转发的事件。
-	var delivery: _GuiPointerSample = _pointer_watch.take_delivery(event) if _pointer_watch != null else null
-	if delivery != null and delivery.generation != _capture_generation:
+	if not _can_receive_input(event):
 		return InputDisposition.IGNORED
-	if event == null or not _can_receive_input():
-		return InputDisposition.IGNORED
+	var delivery: _GuiPointerSample = _pointer_watch.take_delivery(event)
 	return _dispatch_input(
 		event,
 		delivery.original if delivery != null else null,
@@ -3324,9 +3351,12 @@ func _dispatch_local_input(event: InputEvent, emulated_only: bool) -> InputDispo
 ## GUI、手动转发和滚轮目标使用同一接纳条件，暂停时由节点处理模式决定。
 ## [br]
 ## @api private
-func _can_receive_input() -> bool:
+func _can_receive_input(event: InputEvent) -> bool:
 	return (
-		_input_enabled
+		event != null
+		and not _exiting_tree
+		and _pointer_watch.is_current_delivery(event)
+		and _input_enabled
 		and is_visible_in_tree()
 		and can_process()
 	)
@@ -4434,14 +4464,6 @@ func _on_focus_exited() -> void:
 		_reset_transient_input()
 
 
-## 在业务信号回调前绑定本次 GUI 送达的视口样本。
-## [br]
-## @api private
-func _on_gui_delivery(event: InputEvent) -> void:
-	if _pointer_watch != null:
-		_pointer_watch.mark_delivered(event)
-
-
 # --- 内部类型 ---
 
 ## 视口采样到实际接纳之间可能有任意同步回调。普通送达和漏投补收使用同一份代次凭据。
@@ -4523,6 +4545,12 @@ class _GuiPointerWatch extends Node:
 		if original is InputEventMouseButton:
 			return (original as InputEventMouseButton).button_index == (local as InputEventMouseButton).button_index
 		return true
+
+
+	# 查询只核对送达代次，不取走事件。过期事件经重复查询、转发或默认分派也不能重新生效。
+	func is_current_delivery(local: InputEvent) -> bool:
+		var delivery: _GuiPointerSample = _delivered.get(local)
+		return delivery == null or delivery.generation == canvas._capture_generation
 
 
 	func take_delivery(local: InputEvent) -> _GuiPointerSample:

@@ -3710,6 +3710,73 @@ func test_resource_path_text_scene_needs_a_complete_value_after_every_cut() -> v
 	_remove_path_if_exists(path)
 
 
+func test_resource_path_text_values_cannot_consume_the_following_section() -> void:
+	const ROOT: String = '[node name="Root" type="Node"]\nmetadata/value = '
+	const CHILD: String = '[node name="Child" type="Node" parent="."]\n'
+	var path: String = "res://ai_analysis/boundary-%d.tscn" % Time.get_ticks_usec()
+	var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var id: int = ResourceUID.create_id()
+	var uid: String = ResourceUID.id_to_text(id)
+	var header: String = '[gd_scene format=3 uid="%s"]\n' % uid
+	ResourceUID.add_id(id, path)
+	var valid: Array[String] = [
+		"#ff0000\n" + CHILD,
+		"#abc ; short color\n" + CHILD,
+		"#ff0000cc\n" + CHILD,
+		"; list follows\n[\n; item\n#abc, [1, 2,], [],\n]\n" + CHILD,
+		'Array[String](["[node]", "[resource]", "#ff0000"])\n' + CHILD,
+		'[[], Array[int]([2, 3]), {"title": "[node]"}]\n' + CHILD,
+		"[" + "1,".repeat(10000) + "2]\n" + CHILD,
+	]
+	var missing: Array[String] = [
+		"\n" + CHILD,
+		"; ignored value: [1]\n\n" + CHILD,
+		'\n[connection signal="ready" from="." to="." method="_ready"]',
+		'\n[editable path="Child"]',
+		'\n[sub_resource type="Resource" id="1"]',
+		"\n[resource]",
+		"\n[node]",
+		"[1, [node]]",
+		"Array[int]([node])",
+		"[1,2,,]",
+		"[" + "1,".repeat(10000) + "[node]]",
+		"#ff0000",
+	]
+	for accepted: bool in [false, true]:
+		for value: String in (valid if accepted else missing):
+			_write_text_file(
+				path,
+				header + ROOT + value
+			)
+			for address: String in [path, uid]:
+				_check_scene_confirmation(
+					address,
+					"ok" if accepted else "unverified_type",
+					value.left(80)
+				)
+				var strict: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+					address,
+					"PackedScene",
+					true,
+					true
+				)
+				assert_eq(
+					GF_VARIANT_ACCESS.get_option_bool(strict, "rejected"),
+					not accepted
+				)
+			assert_false(ResourceLoader.has_cached(path))
+			if accepted:
+				assert_true(
+					ResourceLoader.load(
+						path,
+						"PackedScene",
+						ResourceLoader.CACHE_MODE_IGNORE_DEEP
+					) is PackedScene
+				)
+	ResourceUID.remove_id(id)
+	_remove_path_if_exists(path)
+
+
 func test_resource_path_text_values_distinguish_literals_from_constructor_prefixes() -> void:
 	const BODY: String = '[node name="Root" type="Node"]\nmetadata/value = '
 	var path: String = "res://ai_analysis/value-%d.tscn" % Time.get_ticks_usec()

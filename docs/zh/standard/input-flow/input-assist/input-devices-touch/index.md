@@ -26,6 +26,8 @@
 
 常驻路由器可以先关闭控件的自动输入 `set_process_input(false)`，再通过 `handle_pointer_input(event)` 转发完整事件流。只转发模拟事件时传入第二个参数 `true`。两种入口都要求控件在场景树中可见且 `can_process()` 返回真。节点停止处理时立即释放捕获和输出，路由器继续转发也不会使控件重新按下。
 
+按钮和摇杆重新挂载后可以接收新的操作。项目子类覆写 `_enter_tree()` 或 `_exit_tree()` 时，节点通知仍会完成捕获状态的切换。主动调用父类的退出方法可以在 `tree_exiting` 信号前释放动作，后续退出通知不会再次释放。
+
 普通游戏控件使用 `PROCESS_MODE_PAUSABLE` 或从父节点继承处理模式。暂停菜单可配置 `PROCESS_MODE_WHEN_PAUSED`，需要持续响应的控件可配置 `PROCESS_MODE_ALWAYS`。恢复游戏时，只在暂停期间运行的控件会释放当前按压。
 
 ### 自定义控件

@@ -19,6 +19,11 @@ const _CLOSING: Dictionary[String, String] = {
 	"{": "}",
 }
 
+## 可独立结束的数值和简单常量。普通属性与数组的连续标量共享同一词法规则。
+## [br]
+## @api private
+const _SCALAR_PATTERN: String = r'(?:true|false|null|nil|nan|-?inf|inf_neg|-?[0-9]++(?:\.[0-9]*+)?(?:[eE][+-]?[0-9]++)?)'
+
 
 # --- 私有变量 ---
 
@@ -35,7 +40,12 @@ static var _boundary: RegEx = RegEx.create_from_string(r'"(?:[^"\\]++|\\[\s\S])*
 ## 未加引号且不需要后续词元的值。数字必须包含完整的整数部分和可选指数。
 ## [br]
 ## @api private
-static var _scalar: RegEx = RegEx.create_from_string(r'\A(?:true|false|null|nil|nan|-?inf|inf_neg|-?[0-9]++(?:\.[0-9]*+)?(?:[eE][+-]?[0-9]++)?)\z')
+static var _scalar: RegEx = RegEx.create_from_string(r'\A' + _SCALAR_PATTERN + r'\z')
+
+## 连续标量只跳过完整的「值、逗号」组合，保留末项及其他值给普通流程核验。
+## [br]
+## @api private
+static var _scalar_items: RegEx = RegEx.create_from_string(r'\G(?:\s*+' + _SCALAR_PATTERN + r'\s*+,)++')
 
 ## 已读取的完整 UTF-8 文本。
 ## [br]
@@ -84,7 +94,7 @@ func read_script(file: FileAccess) -> Dictionary:
 	)
 
 
-## 检查场景或资源标签的边界，同时确认是否声明了外部依赖。
+## 检查场景或资源标签的边界，同时确认是否声明了外部依赖。正文属性只做词法跳读。
 ## [br]
 ## @api framework_internal
 ## [br]
@@ -194,7 +204,7 @@ func _read_document(
 			if script_source == null:
 				return {}
 			embedded[script_id] = { "source": script_source }
-		if not _skip_value():
+		if not _skip_value(read_root_script):
 			return {}
 	if _offset != _source.length():
 		return {}
@@ -310,7 +320,7 @@ func _read_tag(verify: bool) -> Dictionary:
 			if value.is_empty():
 				return {}
 			tag[field] = value
-		elif not _skip_value():
+		elif not _skip_value(verify):
 			return {}
 	_advance()
 	return tag
@@ -404,30 +414,119 @@ func _starts_string_name() -> bool:
 	)
 
 
-## 只有完整字面量可以独立结束赋值。构造器名和容器类型注解都必须带有实际值。
+## 依赖扫描只需要找到下一段。Inspector 还须确认赋值右侧有值，不能把段标签当作数组。
 ## [br]
 ## @api private
-func _skip_value() -> bool:
+func _skip_value(verify: bool) -> bool:
+	if not verify:
+		return _skip_dependency_field()
+	# 逐个确认数组元素和分隔符。显式栈兼容嵌套的普通、强类型数组，避免按深度递归。
+	var closing: Array[String] = []
+	while true:
+		if _token in ["Array", "Dictionary"]:
+			if not _enter_typed_container():
+				return false
+			closing.append(")")
+		if _token == "[":
+			_advance_array()
+			if _token != "]":
+				closing.append("]")
+				continue
+			_advance()
+		elif not _skip_element():
+			return false
+		while not closing.is_empty():
+			var end: String = closing.back()
+			if end == "]" and _token == ",":
+				_advance_array()
+				if _token != "]":
+					break
+			if _token != end:
+				return false
+			var _closed: String = closing.pop_back()
+			_advance()
+		if closing.is_empty():
+			return true
+	return false
+
+
+## 长数组按连续标量段前进，避免同步查询为每个数值和逗号分配词元。
+## [br]
+## @api private
+func _advance_array() -> void:
+	# 限制每次正则匹配的工作量，在下一个逗号边界继续核验。
+	var items: RegExMatch = _scalar_items.search(
+		_source,
+		_offset,
+		mini(
+			_offset + 16384,
+			_source.length()
+		)
+	)
+	if items != null:
+		_offset = items.get_end()
+	_advance()
+
+
+## 与类型确认分开处理。依赖由原生 API 给出，未知的标量写法不影响扫描后续外部声明。
+## [br]
+## @api private
+func _skip_dependency_field() -> bool:
 	if _token in ["[", "{"]:
 		return _skip_group()
 	if _starts_string_name():
 		_advance()
-	if _token.begins_with('"') or _scalar.search(_token) != null:
+	if _token.is_empty() or _token in [
+		"]",
+		")",
+		"}",
+		",",
+		"=",
+		"(",
+	]:
+		return false
+	var typed: bool = _token in ["Array", "Dictionary"]
+	_advance()
+	if (
+		typed
+		and _token == "["
+		and not _skip_group()
+	):
+		return false
+	return _token != "(" or _skip_group()
+
+
+## 数组元素也必须是完整的值。颜色词元需要分隔符，文件末尾的十六进制前缀仍未读完。
+## [br]
+## @api private
+func _skip_element() -> bool:
+	if _token == "{":
+		return _skip_group()
+	if _starts_string_name():
+		_advance()
+	if (
+		_token.begins_with('"')
+		or _scalar.search(_token) != null
+		or (
+			_token.begins_with("#")
+			and _offset < _source.length()
+			and Color.html_is_valid(_token)
+		)
+	):
 		_advance()
 		return true
 	if not _token.is_valid_identifier():
 		return false
-	var constructor: String = _token
 	_advance()
-	if constructor in ["Array", "Dictionary"]:
-		return _skip_typed_container(constructor)
 	return _token == "(" and _skip_group()
 
 
-## Array[T]([...]) 和 Dictionary[K, V]({...}) 的类型与内容各有独立的边界。
+## 跳过类型参数，将实际内容交给与无类型容器相同的值读取器。
 ## [br]
 ## @api private
-func _skip_typed_container(constructor: String) -> bool:
+func _enter_typed_container() -> bool:
+	var opening: String = "[" if _token == "Array" else "{"
+	_advance()
 	if (
 		_token != "["
 		or not _skip_group()
@@ -435,15 +534,7 @@ func _skip_typed_container(constructor: String) -> bool:
 	):
 		return false
 	_advance()
-	var opening: String = "[" if constructor == "Array" else "{"
-	if (
-		_token != opening
-		or not _skip_group()
-		or _token != ")"
-	):
-		return false
-	_advance()
-	return true
+	return _token == opening
 
 
 ## 使用配对结束符跳过整个值，长数值数组无需逐项构造词元。

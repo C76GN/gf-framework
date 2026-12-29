@@ -3207,9 +3207,33 @@ class ParentPanel extends Control:
 				replays += 1
 
 
+class ProjectCanvas extends GFSpatialCanvas2D:
+	var visits: int = 0
+
+
+	func _init(call_parent: bool = false) -> void:
+		if call_parent:
+			super()
+		set_selected_item_outlines_visible(false)
+
+
+	func _ready() -> void:
+		visits += 1
+
+
+	func _exit_tree() -> void:
+		if visits > 1:
+			super()
+
+
 class RoutingCanvas extends GFSpatialCanvas2D:
 	var mode: String
 	var arrivals: Array[String] = []
+
+
+	# 业务构造器只配置样式。后续所有 GUI 分派和交接用例都必须保留原始送达代次。
+	func _init() -> void:
+		set_selected_item_outlines_visible(false)
 
 
 	func _gui_input(event: InputEvent) -> void:
@@ -4203,6 +4227,102 @@ func test_gui_dispatch_keeps_rebound_input_resources_free_of_watcher_state() -> 
 			),
 			true
 		)
+
+
+func test_project_canvas_constructor_and_remount_keep_original_touch_sample() -> void:
+	var viewport: Viewport = get_viewport()
+	for call_parent: bool in [false, true]:
+		var canvas: ProjectCanvas = ProjectCanvas.new(call_parent)
+		canvas.size = Vector2(200, 200)
+		var policy: GFSpatialCanvasInputPolicy = canvas.get_input_policy()
+		policy.touch_primary_behavior = GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.SELECT
+		assert_true(canvas.set_input_policy(policy))
+		var history: Array[float] = []
+		var _record: int = canvas.history_operation_requested.connect(
+			func(op: Dictionary) -> void:
+				history.append(GFVariantData.get_option_vector2(op, "world_position").x)
+		)
+		var point: Vector2 = Vector2(100, 100)
+		for cycle: int in 3:
+			canvas.position = Vector2.ZERO
+			add_child(canvas)
+			await get_tree().process_frame
+			assert_eq(
+				_input_listeners(canvas).size(),
+				1
+			)
+			assert_gt(
+				canvas.begin_placement(
+					&"tower",
+					Rect2(
+						0,
+						0,
+						1,
+						1
+					)
+				),
+				0
+			)
+			viewport.push_input(
+				_touch_event(
+					0,
+					true,
+					point
+				),
+				true
+			)
+			viewport.push_input(
+				_touch_drag_event(
+					0,
+					point + Vector2(16, 0)
+				),
+				true
+			)
+			canvas.position.x = 10
+			for pressed: bool in [true, false]:
+				var replay: InputEventScreenTouch = _touch_event(
+					0,
+					pressed,
+					point
+				)
+				replay.long_press = true
+				viewport.push_input(replay, true)
+			assert_eq(
+				history.size(),
+				cycle + 1
+			)
+			# 下一次按下未释放便移出。子类是否调用父方法都必须清掉旧捕获。
+			viewport.push_input(
+				_touch_event(
+					0,
+					true,
+					point
+				),
+				true
+			)
+			assert_true(
+				GFVariantData.get_option_bool(
+					canvas.get_debug_snapshot(),
+					"input_active"
+				)
+			)
+			remove_child(canvas)
+			assert_false(
+				GFVariantData.get_option_bool(
+					canvas.get_debug_snapshot(),
+					"input_active"
+				)
+			)
+			canvas.request_ready()
+		assert_eq(
+			history,
+			[
+				16.0,
+				16.0,
+				16.0,
+			]
+		)
+		canvas.free()
 
 
 func test_canvas_reuses_one_gui_pointer_listener_across_tree_reentry() -> void:
@@ -5337,6 +5457,111 @@ func _dispatch_pointer(event: InputEvent) -> void:
 	Input.parse_input_event(event)
 	Input.flush_buffered_events()
 	await get_tree().process_frame
+
+
+func test_wheel_query_and_dispatch_agree_when_gui_signal_invalidates_delivery() -> void:
+	for mode: String in [
+		"plain",
+		"cancel",
+		"disable",
+		"drop_touch",
+		"reacquire",
+	]:
+		for animate: bool in [false, true]:
+			await _exercise_gui_wheel(mode, animate)
+
+
+func _exercise_gui_wheel(mode: String, animate: bool) -> void:
+	var parent: GFSpatialCanvas2D = GFSpatialCanvas2D.new()
+	parent.size = Vector2(200, 200)
+	add_child(parent)
+	var child: GFSpatialCanvas2D = GFSpatialCanvas2D.new()
+	child.size = parent.size
+	parent.add_child(child)
+	await get_tree().process_frame
+	var point: Vector2 = Vector2(100, 100)
+	if mode == "drop_touch":
+		var _press: int = child.handle_input_event(
+			_touch_event(
+				0,
+				true,
+				point
+			)
+		)
+	var decisions: Array[int] = []
+	var _connected: int = child.gui_input.connect(
+		func(local: InputEvent) -> void:
+			var mouse: InputEventMouseButton = local as InputEventMouseButton
+			if mouse == null or not mouse.pressed:
+				return
+			if mode == "disable":
+				child.set_input_enabled(false)
+				child.set_input_enabled(true)
+			elif mode != "plain":
+				child.cancel_input_capture()
+				if mode == "reacquire":
+					var _down: int = child.handle_input_event(
+						_mouse_button(
+							MOUSE_BUTTON_LEFT,
+							point,
+							true
+						)
+					)
+			var query: Dictionary = _resolve_wheel_from_current_view(child, mouse)
+			var result: int = GFVariantData.get_option_int(query, "disposition")
+			decisions.append(result)
+			assert_eq(
+				_resolve_wheel_from_current_view(child, mouse),
+				query
+			)
+			if animate and result == GFSpatialCanvas2D.InputDisposition.CONSUMED:
+				var target: Dictionary = query.target
+				assert_true(
+					child.set_view(
+						GFVariantData.get_option_vector2(target, "world_center"),
+						GFVariantData.get_option_float(target, "zoom")
+					)
+				)
+				child.accept_event()
+			elif mode != "plain":
+				assert_eq(
+					child.handle_input_event(local),
+					GFSpatialCanvas2D.InputDisposition.IGNORED
+				)
+				assert_eq(
+					_resolve_wheel_from_current_view(child, mouse),
+					query
+				)
+	)
+	for pressed: bool in [true, false]:
+		get_viewport().push_input(
+			_mouse_button(
+				MOUSE_BUTTON_WHEEL_UP,
+				point,
+				pressed
+			),
+			true
+		)
+	var consumed: bool = mode == "plain"
+	var expected: int = GFSpatialCanvas2D.InputDisposition.CONSUMED if consumed else GFSpatialCanvas2D.InputDisposition.IGNORED
+	assert_eq(
+		decisions,
+		[expected],
+		mode
+	)
+	assert_almost_eq(
+		child.get_zoom(),
+		1.1 if consumed else 1.0,
+		0.0001,
+		mode
+	)
+	assert_almost_eq(
+		parent.get_zoom(),
+		1.0 if consumed else 1.1,
+		0.0001,
+		mode
+	)
+	parent.free()
 
 
 func test_wheel_query_and_dispatch_agree_on_complete_and_emulated_only_streams() -> void:

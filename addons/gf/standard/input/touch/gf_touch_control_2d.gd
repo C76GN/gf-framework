@@ -54,7 +54,7 @@ var _touch_capture: _TOUCH_CAPTURE
 ## 退出树时的释放回调仍可能满足可见和可处理条件，直到下次入树都不再接纳。
 ## [br]
 ## @api private
-var _exiting_tree: bool = false
+var _pointer_attached: bool = false
 
 ## 每层同步分派仅记录自身是否接纳了事件。隐藏或释放捕获不会撤回已经作出的消费决定。
 ## [br]
@@ -65,30 +65,28 @@ var _dispatch_handled: bool = false
 # --- Godot 生命周期方法 ---
 
 func _enter_tree() -> void:
-	_exiting_tree = false
+	_set_pointer_attached(true)
+
+
+func _exit_tree() -> void:
+	_set_pointer_attached(false)
 
 
 func _notification(what: int) -> void:
 	if Engine.is_editor_hint():
 		return
-	if (
-		what == Node.NOTIFICATION_PAUSED
-		or what == NOTIFICATION_APPLICATION_FOCUS_OUT
-		or what == NOTIFICATION_APPLICATION_PAUSED
-	):
-		_stream.reset()
-		release()
-	elif what == CanvasItem.NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree():
-		_stream.reset()
-		release()
-
-
-func _exit_tree() -> void:
-	_exiting_tree = true
-	if Engine.is_editor_hint():
-		return
-	_stream.reset()
-	release()
+	match what:
+		NOTIFICATION_ENTER_TREE:
+			_set_pointer_attached(true)
+		NOTIFICATION_EXIT_TREE:
+			_set_pointer_attached(false)
+		NOTIFICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED:
+			_stream.reset()
+			release()
+		NOTIFICATION_VISIBILITY_CHANGED:
+			if not is_visible_in_tree():
+				_stream.reset()
+				release()
 
 
 func _input(event: InputEvent) -> void:
@@ -341,12 +339,24 @@ func _mark_input_as_handled() -> void:
 
 # --- 私有/辅助方法 ---
 
+## 退出虚方法先于 tree_exiting 信号。未调用父方法的子类也收到节点通知，同一轮只释放一次。
+## [br]
+## @api private
+func _set_pointer_attached(attached: bool) -> void:
+	if _pointer_attached == attached or Engine.is_editor_hint():
+		return
+	_pointer_attached = attached
+	if not attached:
+		_stream.reset()
+		release()
+
+
 ## 自动输入开关不参与判定，常驻路由器可在关闭自动分派时转发。
 ## [br]
 ## @api private
 func _can_receive_pointer() -> bool:
 	return (
-		not _exiting_tree
+		_pointer_attached
 		and not Engine.is_editor_hint()
 		and is_visible_in_tree()
 		and can_process()

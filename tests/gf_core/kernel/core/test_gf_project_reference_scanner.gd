@@ -1601,6 +1601,72 @@ func test_dependency_scan_accepts_commented_sections_and_literal_section_names()
 	_remove_path_if_exists(directory)
 
 
+func test_dependency_scan_keeps_uid_evidence_independent_of_property_type_confirmation() -> void:
+	var directory: String = "user://gf_reference_lexical_boundary"
+	var target: String = directory.path_join("target")
+	var moved: String = target.path_join("moved.tres")
+	var path: String = directory.path_join("scene.tscn")
+	var _created: Error = DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(target))
+	var id: int = ResourceUID.create_id()
+	var uid: String = ResourceUID.id_to_text(id)
+	_write_text_file(
+		moved,
+		'[gd_resource type="Resource" format=3 uid="%s"]\n[resource]\n' % uid
+	)
+	ResourceUID.add_id(id, moved)
+	var header: String = '[gd_scene format=3]\n[ext_resource type="Resource" uid="%s" path="res://old/moved.tres" id="1"]\n[node name="Root" type="Node"]\nmetadata/ref = ExtResource("1")\nmetadata/value = ' % uid
+	# 读到依赖不代表属性值可加载。即使 Inspector 无法确认值，仍能独立取证外部资源。
+	for value: String in [
+		"#ff0000",
+		"Color(1, 0, 0, 1)",
+		"[1, #abc]",
+		"Color",
+	]:
+		_write_text_file(
+			path,
+			header + value + "\n"
+		)
+		assert_eq(
+			ResourceLoader.get_dependencies(path).size(),
+			1
+		)
+		var report: Dictionary = GFProjectReferenceScanner.scan_references(
+			[
+				{ "id": "moved", "root_path": target },
+			],
+			{
+				"scan_roots": [],
+				"additional_scan_files": [path],
+				"use_resource_dependencies": true,
+			}
+		)
+		assert_false(
+			_option_bool(report, "partial_scan"),
+			value
+		)
+		var references: Array = _option_array(report, "references")
+		assert_eq(
+			references.size(),
+			1,
+			value
+		)
+		if references.size() == 1:
+			assert_eq(
+				_option_string(
+					_array_dictionary_at(references, 0),
+					"source"
+				),
+				"godot_dependency"
+			)
+		assert_false(ResourceLoader.has_cached(path))
+		assert_false(ResourceLoader.has_cached(moved))
+	ResourceUID.remove_id(id)
+	_remove_path_if_exists(path)
+	_remove_path_if_exists(moved)
+	_remove_path_if_exists(target)
+	_remove_path_if_exists(directory)
+
+
 func test_corrupted_resources_with_valid_headers_fail_closed() -> void:
 	var directory: String = "user://gf_project_reference_scanner_corrupted_resources"
 	var scene_path: String = directory.path_join("broken_body.tscn")
