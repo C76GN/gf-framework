@@ -123,11 +123,50 @@ static func read_root_script(path: String) -> Dictionary:
 	if file == null:
 		return {}
 	match path.get_extension().to_lower():
-		"tres":
+		"tres", "tscn":
 			return _TEXT.new().read_script(file)
-		"res":
+		"res", "scn":
 			return _BINARY.new().read_script(file)
 	return {}
+
+
+## 返回完整继承链的原生基类，同时收集外部脚本的类型和来源。无法独立证明时返回空字符串。
+## [br]
+## @api framework_internal
+## [br]
+## @param path: 声明拥有者的文件路径。
+## [br]
+## @param descriptor: 根脚本声明，外部引用或内嵌源码。
+## [br]
+## @schema descriptor: Dictionary with path and optional uid, or source for an embedded script.
+## [br]
+## @param sources: 本次核验的脚本源码摘要。
+## [br]
+## @schema sources: Dictionary of script path to source hash.
+## [br]
+## @param bindings: 本次使用的 UID 绑定。
+## [br]
+## @schema bindings: Dictionary of UID to resolved path.
+## [br]
+## @param types: 直接继承关系。
+## [br]
+## @schema types: Dictionary of script path to registered name, native class and parent path.
+## [br]
+## @return 原生基类，声明不完整时返回空字符串。
+static func describe_script(
+	path: String,
+	descriptor: Dictionary,
+	sources: Dictionary[String, String],
+	bindings: Dictionary[int, String],
+	types: Dictionary[String, PackedStringArray]
+) -> String:
+	return _create_hierarchy({}).describe(
+		path,
+		descriptor,
+		sources,
+		bindings,
+		types
+	)
 
 
 # --- 私有/辅助方法 ---

@@ -50,7 +50,7 @@ var _token: String = ""
 
 # --- 框架内部方法 ---
 
-## 读取根对象的 script 引用，外部脚本返回路径与可选 UID，嵌入脚本返回源码。
+## 读取根对象的 script 引用，外部脚本返回路径与可选 UID，嵌入脚本返回源码。场景只返回 PackedScene。
 ## [br]
 ## @api framework_internal
 ## [br]
@@ -74,7 +74,7 @@ func read_script(file: FileAccess) -> Dictionary:
 	var document_text: String = source
 	return _read_document(
 		document_text,
-		"gd_resource",
+		"gd_scene" if file.get_path().get_extension().to_lower() == "tscn" else "gd_resource",
 		true
 	)
 
@@ -122,6 +122,7 @@ func _read_document(
 	var embedded: Dictionary = {}
 	var has_external_resources: bool = false
 	var section: String = ""
+	var scene_root: bool = false
 	var script_id: String = ""
 	var last_script_offset: int = -1
 	while not _token.is_empty():
@@ -130,6 +131,23 @@ func _read_document(
 			if tag.is_empty():
 				return {}
 			section = str(tag["tag"])
+			if read_root_script and header == "gd_scene":
+				# 节点的 script 属于实例化后的节点。PackedScene 本身没有挂载该脚本。
+				if section == "node":
+					if not tag.has("name"):
+						return {}
+					var known_root: bool = tag.has("type") or tag.has("instance")
+					if not scene_root and not known_root:
+						return {}
+					scene_root = true
+				elif not section in [
+					"ext_resource",
+					"sub_resource",
+					"connection",
+					"editable",
+				]:
+					return {}
+				continue
 			var id: String = str(tag.get("id", ""))
 			script_id = ""
 			if section == "ext_resource":
@@ -173,6 +191,8 @@ func _read_document(
 	if _offset != _source.length():
 		return {}
 	if read_root_script:
+		if header == "gd_scene":
+			return { "native_type": "PackedScene" } if scene_root else {}
 		if section != "resource":
 			return {}
 		if last_script_offset >= 0:
@@ -207,6 +227,8 @@ func _read_tag() -> Dictionary:
 			if value == null:
 				return {}
 			tag[field] = value
+		elif field in ["name", "instance"]:
+			tag[field] = true
 		if not _skip_value():
 			return {}
 	_advance()

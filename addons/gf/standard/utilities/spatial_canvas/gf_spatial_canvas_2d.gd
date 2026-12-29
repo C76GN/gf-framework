@@ -607,10 +607,10 @@ var _stream: _INPUT_EVENT_TOOLS.PointerStream = _INPUT_EVENT_TOOLS.PointerStream
 ## @api private
 var _pointer_watch: _GuiPointerWatch
 
-## 若首按只有 GUI 局部位置，后续视口样本都用首按时的同一个变换比较，避免正反变换损失精度。
+## 仅从本画布 GUI 接纳的按下允许补收。来源和捕获代次在同一时刻确定。
 ## [br]
 ## @api private
-var _touch_frame: Transform2D = Transform2D.IDENTITY
+var _gui_capture: bool = false
 
 
 # --- Godot 生命周期方法 ---
@@ -629,8 +629,6 @@ func _ready() -> void:
 			false,
 			Node.INTERNAL_MODE_BACK
 		)
-	_pointer_watch.listen(_input_enabled)
-	_set_gui_pointer_watch(false)
 	_ensure_gesture_utility()
 	if not focus_exited.is_connected(_on_focus_exited):
 		var _focus_exited_connected: Error = focus_exited.connect(_on_focus_exited) as Error
@@ -638,6 +636,8 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	if _pointer_watch != null:
+		_pointer_watch.reset()
 	_reset_transient_input()
 
 
@@ -2109,7 +2109,8 @@ func handle_screen_input_event(event: InputEvent, emulated_only: bool = false) -
 	return _dispatch_input(
 		local_event,
 		event,
-		emulated_only
+		emulated_only,
+		false
 	)
 
 
@@ -2133,8 +2134,6 @@ func cancel_input_capture() -> void:
 ## @param enabled: 是否启用输入。
 func set_input_enabled(enabled: bool) -> void:
 	_input_enabled = enabled
-	if _pointer_watch != null:
-		_pointer_watch.listen(enabled)
 	if not enabled:
 		_reset_transient_input()
 
@@ -3168,7 +3167,8 @@ func _finish_mouse_capture(
 ## @api private
 func _handle_mouse_button_input(
 	event: InputEventMouseButton,
-	as_touch: bool = false,
+	from_gui: bool,
+	as_touch: bool,
 	source: InputEventScreenTouch = null,
 	screen: InputEventScreenTouch = null
 ) -> InputDisposition:
@@ -3190,7 +3190,11 @@ func _handle_mouse_button_input(
 		selection_matches = _input_policy.touch_primary_behavior == GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.SELECT
 	if pan_matches == selection_matches:
 		return InputDisposition.IGNORED
-	if not _acquire_input_capture(_InputCaptureOwner.MOUSE, event.device):
+	if not _acquire_input_capture(
+		_InputCaptureOwner.MOUSE,
+		event.device,
+		from_gui
+	):
 		return InputDisposition.IGNORED
 	var generation: int = _capture_generation
 	var disposition: InputDisposition = _general_disposition()
@@ -3296,19 +3300,15 @@ func _wheel_zoom_multiplier(event: InputEventMouseButton) -> float:
 ## [br]
 ## @api private
 func _dispatch_local_input(event: InputEvent, emulated_only: bool) -> InputDisposition:
-	var screen: InputEvent = _pointer_watch.original_for(event) if _pointer_watch != null else null
-	var disposition: InputDisposition = _dispatch_input(
+	# 进入任何业务回调前取走本次 GUI 送达记录。同一对象再被手动转发时不再继承原分派。
+	var from_gui: bool = _pointer_watch != null and _pointer_watch.delivered(event)
+	var screen: InputEvent = _pointer_watch.take_original(event) if from_gui else null
+	return _dispatch_input(
 		event,
 		screen,
-		emulated_only
+		emulated_only,
+		from_gui
 	)
-	if (
-		screen != null
-		and disposition != InputDisposition.IGNORED
-		and _owns_pointer(event)
-	):
-		_set_gui_pointer_watch(true)
-	return disposition
 
 
 ## 局部坐标用于交互和预览，屏幕入口额外携带变换前的事件以识别长按重发。
@@ -3317,7 +3317,8 @@ func _dispatch_local_input(event: InputEvent, emulated_only: bool) -> InputDispo
 func _dispatch_input(
 	event: InputEvent,
 	screen: InputEvent,
-	emulated_only: bool
+	emulated_only: bool,
+	from_gui: bool
 ) -> InputDisposition:
 	if not _input_enabled or event == null:
 		return InputDisposition.IGNORED
@@ -3330,12 +3331,6 @@ func _dispatch_input(
 	)
 	if route == _INPUT_EVENT_TOOLS.PointerStream.Route.SKIP or _input_capture_conflicts_with_event(event):
 		return InputDisposition.IGNORED
-	var touch_sample: bool = event is InputEventScreenTouch or event is InputEventScreenDrag
-	if screen != null and touch_sample:
-		if _input_capture_owner == _InputCaptureOwner.NONE:
-			_touch_frame = get_global_transform_with_canvas().affine_inverse() if screen == event else Transform2D.IDENTITY
-		if screen != event and _touch_frame != Transform2D.IDENTITY:
-			screen = screen.xformed_by(_touch_frame)
 	if _mouse_touch != null and _mouse_touch.owns(event):
 		return _handle_mouse_touch(event, screen)
 	_ensure_gesture_utility()
@@ -3358,6 +3353,7 @@ func _dispatch_input(
 			return _handle_wheel_input(mouse_button, emulated_only)
 		return _handle_mouse_button_input(
 			mouse_button,
+			from_gui,
 			route == _INPUT_EVENT_TOOLS.PointerStream.Route.MOUSE_AS_TOUCH
 		)
 
@@ -3379,13 +3375,15 @@ func _dispatch_input(
 			left.position = screen_touch.position
 			return _handle_mouse_button_input(
 				left,
+				from_gui,
 				false,
 				screen_touch,
 				screen as InputEventScreenTouch
 			)
 		return _handle_screen_touch_input(
 			screen_touch,
-			screen as InputEventScreenTouch
+			screen as InputEventScreenTouch,
+			from_gui
 		)
 	var screen_drag: InputEventScreenDrag = event as InputEventScreenDrag
 	if screen_drag != null:
@@ -3410,7 +3408,11 @@ func _dispatch_input(
 ## [br]
 ## @api private
 ## [br]
-func _handle_screen_touch_input(event: InputEventScreenTouch, screen: InputEventScreenTouch) -> InputDisposition:
+func _handle_screen_touch_input(
+	event: InputEventScreenTouch,
+	screen: InputEventScreenTouch,
+	from_gui: bool
+) -> InputDisposition:
 	if not _accepts_raw_touch():
 		return InputDisposition.IGNORED
 	var tracked: bool = _gesture_utility.owns_touch(event)
@@ -3429,7 +3431,11 @@ func _handle_screen_touch_input(event: InputEventScreenTouch, screen: InputEvent
 		var active_pointer_count: int = _gesture_utility.get_active_pointer_count()
 		var starts_capture: bool = active_pointer_count == 0
 		if starts_capture:
-			if not _acquire_input_capture(_InputCaptureOwner.RAW_TOUCH, event.device):
+			if not _acquire_input_capture(
+				_InputCaptureOwner.RAW_TOUCH,
+				event.device,
+				from_gui
+			):
 				return InputDisposition.IGNORED
 		elif _input_capture_owner != _InputCaptureOwner.RAW_TOUCH:
 			return InputDisposition.IGNORED
@@ -3771,16 +3777,6 @@ func _wheel_button_matches_axis(button: MouseButton) -> bool:
 	return button == MOUSE_BUTTON_WHEEL_LEFT or button == MOUSE_BUTTON_WHEEL_RIGHT
 
 
-## GUI 命中后允许在未处理阶段补收已捕获指针。转发者自行驱动手动入口。
-## [br]
-## @api private
-func _set_gui_pointer_watch(enabled: bool) -> void:
-	if _pointer_watch != null:
-		_pointer_watch.recover = enabled
-		if not enabled:
-			_pointer_watch.reset()
-
-
 ## 选择与平移按钮和动作都禁用时仍允许模拟触摸。
 ## [br]
 ## @api private
@@ -3814,11 +3810,15 @@ func _has_raw_touch_multi_behavior() -> bool:
 	return (_input_policy.touch_multi_pan_enabled or _input_policy.touch_multi_zoom_enabled)
 
 
-## 空闲时记录捕获类别和设备；后续仅允许同一类别与设备继续持有。
+## 按下时绑定捕获类别、设备和 GUI 来源。回调返回时同一指针可能已经开始另一轮手动操作。
 ## [br]
 ## @api private
 ## [br]
-func _acquire_input_capture(capture_owner: _InputCaptureOwner, device: int) -> bool:
+func _acquire_input_capture(
+	capture_owner: _InputCaptureOwner,
+	device: int,
+	from_gui: bool
+) -> bool:
 	if capture_owner == _InputCaptureOwner.NONE:
 		return false
 	if _input_capture_owner == _InputCaptureOwner.NONE:
@@ -3826,6 +3826,7 @@ func _acquire_input_capture(capture_owner: _InputCaptureOwner, device: int) -> b
 		_captured_policy = _configured_policy
 		_input_capture_owner = capture_owner
 		_input_capture_device = device
+		_gui_capture = from_gui
 	return _input_capture_owner == capture_owner and _input_capture_device == device
 
 
@@ -3835,7 +3836,7 @@ func _acquire_input_capture(capture_owner: _InputCaptureOwner, device: int) -> b
 ## [br]
 func _release_input_capture(capture_owner: _InputCaptureOwner) -> void:
 	if _input_capture_owner == capture_owner:
-		_set_gui_pointer_watch(false)
+		_gui_capture = false
 		_mouse_touch = null
 		_captured_policy = null
 		_input_capture_owner = _InputCaptureOwner.NONE
@@ -3949,7 +3950,7 @@ func _end_placement_session(session_id: int) -> void:
 func _reset_transient_input() -> void:
 	_capture_generation += 1
 	_mouse_touch = null
-	_set_gui_pointer_watch(false)
+	_gui_capture = false
 	_captured_policy = null
 	_stream.reset()
 	_input_capture_owner = _InputCaptureOwner.NONE
@@ -4420,19 +4421,13 @@ func _on_focus_exited() -> void:
 ## @api private
 class _GuiPointerWatch extends Node:
 	var canvas: GFSpatialCanvas2D
-	var recover: bool = false
 	# 输入对象可在同一轮被重复投递，更新其最近一次分派的捕获代次。
 	var _pending: Dictionary[InputEvent, int] = {}
 	var _delivered: Dictionary[InputEvent, InputEvent] = {}
 	var _cleanup_queued: bool = false
 
 
-	# 观察起止阶段与是否补投是独立的。首按之前也应收到嵌套事件的未处理回调。
-	func listen(enabled: bool) -> void:
-		set_process_input(enabled)
-		set_process_unhandled_input(enabled)
-
-
+	# 画布可能在其他节点的 _input 中启用。先保留视口原始按下，接纳和消费仍由画布决定。
 	func _input(event: InputEvent) -> void:
 		if not _tracks(event):
 			return
@@ -4452,7 +4447,7 @@ class _GuiPointerWatch extends Node:
 
 	# Control 先发信号再调用虚方法。子类可以转发或忽略，不要求调用 super 或消费事件。
 	func mark_delivered(local: InputEvent) -> void:
-		if not canvas._input_enabled or not _tracks(local):
+		if not _tracks(local):
 			return
 		_queue_cleanup()
 		var ordered: Array = _pending.keys()
@@ -4466,8 +4461,12 @@ class _GuiPointerWatch extends Node:
 				var _received: bool = _pending.erase(original)
 				_delivered[local] = original
 				return
-		# 其他 _input 回调可能刚启用画布。此时局部事件是唯一来源，首按直接保留它的坐标系。
-		_delivered[local] = local
+		# 没有原始样本时只确认 GUI 送达，不将冒泡后的局部坐标冒充视口位置。
+		_delivered[local] = null
+
+
+	func delivered(local: InputEvent) -> bool:
+		return _delivered.has(local)
 
 
 	func _same_pointer(original: InputEvent, local: InputEvent) -> bool:
@@ -4486,8 +4485,10 @@ class _GuiPointerWatch extends Node:
 		return true
 
 
-	func original_for(local: InputEvent) -> InputEvent:
-		return _delivered.get(local)
+	func take_original(local: InputEvent) -> InputEvent:
+		var original: InputEvent = _delivered[local]
+		var _removed: bool = _delivered.erase(local)
+		return original
 
 
 	func _unhandled_input(event: InputEvent) -> void:
@@ -4497,7 +4498,7 @@ class _GuiPointerWatch extends Node:
 		var _removed: bool = _pending.erase(event)
 		# 首按前也要结束未命中 GUI 的分派，避免嵌套事件在恢复外层时被错用。
 		if (
-			not recover
+			not canvas._gui_capture
 			or generation != canvas._capture_generation
 			or not canvas._owns_pointer(event)
 		):

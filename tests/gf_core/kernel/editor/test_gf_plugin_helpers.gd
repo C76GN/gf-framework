@@ -3587,6 +3587,181 @@ static func _static_init() -> void:
 	_remove_path_if_exists(held.resource_path + ".uid")
 
 
+func test_resource_path_embedded_tools_are_never_constructed_during_submission() -> void:
+	const KEY: StringName = &"_gf_path_embedded_init"
+	const CODE: String = """@tool
+extends Node
+static func _static_init() -> void:
+	Engine.set_meta(&"_gf_path_embedded_init", true)
+"""
+	for scene: bool in [true, false]:
+		var path: String = "res://ai_analysis/tool-%d" % Time.get_ticks_usec()
+		var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+		var text: String = path + (".tscn" if scene else ".tres")
+		var binary: String = path + (".scn" if scene else ".res")
+		var kind: String = "PackedScene" if scene else "GFNetworkContract"
+		var source: String = CODE if scene else CODE.replace("extends Node", "extends GFNetworkContract")
+		var header: String = '[gd_scene format=3]' if scene else '[gd_resource type="Resource" format=3]'
+		var root: String = '[node name="Level" type="Node"]' if scene else '[resource]'
+		var document: String = header + '\n[sub_resource type="GDScript" id="GDScript_1"]\nscript/source = '
+		document += var_to_str(source) + "\n" + root + '\nscript = SubResource("GDScript_1")\n'
+		_write_text_file(text, document)
+		_check_read_only_submission(
+			text,
+			kind,
+			KEY
+		)
+		# 真正加载后计数标记必须出现，证明测试能区分声明检查和构造脚本。
+		var held: Resource = ResourceLoader.load(text)
+		assert_true(Engine.has_meta(KEY))
+		if Engine.has_meta(KEY):
+			Engine.remove_meta(KEY)
+		_check_read_only_submission(
+			text,
+			kind,
+			KEY
+		)
+		assert_same(
+			ResourceLoader.get_cached_ref(text),
+			held
+		)
+		for flags: int in [0, ResourceSaver.FLAG_COMPRESS]:
+			assert_eq(
+				ResourceSaver.save(
+					held,
+					binary,
+					flags
+				),
+				OK
+			)
+			_check_read_only_submission(
+				binary,
+				kind,
+				KEY
+			)
+		if scene:
+			_write_text_file(
+				text,
+				document + "position = Vector2(4,"
+			)
+			var failed: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+				text,
+				kind,
+				false
+			)
+			assert_eq(
+				str(failed.state),
+				"unverified_type"
+			)
+			var refreshed: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(
+				text,
+				kind,
+				failed
+			)
+			assert_eq(
+				str(refreshed.state),
+				"unverified_type"
+			)
+			assert_same(
+				ResourceLoader.get_cached_ref(text),
+				held
+			)
+			_write_text_file(text, document)
+			_check_read_only_submission(
+				text,
+				kind,
+				KEY
+			)
+		for file: String in [text, binary]:
+			_remove_path_if_exists(file)
+
+
+func test_resource_path_cold_script_binding_checks_the_declaration_without_executing_it() -> void:
+	const KEY: StringName = &"_gf_path_external_init"
+	const CODE: String = """@tool
+extends GFNetworkContract
+static func _static_init() -> void:
+	Engine.set_meta(&"_gf_path_external_init", true)
+"""
+	var path: String = "res://ai_analysis/external-%d.tres" % Time.get_ticks_usec()
+	var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var script: String = path + ".gd"
+	_write_text_file(script, CODE)
+	_write_text_file(
+		path,
+		'[gd_resource type="Resource" format=3]\n[ext_resource type="Script" path="%s" id="1"]\n[resource]\nscript = ExtResource("1")\n' % script
+	)
+	for kind: String in [
+		"Resource",
+		"GFNetworkContract",
+		"GFInputModifier",
+	]:
+		var entry: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+			path,
+			kind,
+			false
+		)
+		assert_eq(
+			str(entry.state),
+			"missing_or_type_mismatch" if kind == "GFInputModifier" else "ok"
+		)
+		assert_false(Engine.has_meta(KEY))
+		assert_false(ResourceLoader.has_cached(script))
+	if Engine.has_meta(KEY):
+		Engine.remove_meta(KEY)
+	for file: String in [
+		path,
+		script,
+		script + ".uid",
+	]:
+		_remove_path_if_exists(file)
+
+
+func _check_read_only_submission(
+	path: String,
+	kind: String,
+	key: StringName
+) -> void:
+	var id: int = ResourceUID.create_id()
+	ResourceUID.add_id(id, path)
+	var uid: String = ResourceUID.id_to_text(id)
+	var addresses: PackedStringArray = [path, uid]
+	var entries: Dictionary[String, Dictionary] = {}
+	var held: Resource = ResourceLoader.get_cached_ref(path)
+	for address: String in [
+		path,
+		uid,
+		uid,
+	]:
+		var entry: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+			address,
+			kind,
+			address == uid
+		)
+		assert_eq(
+			str(entry.state),
+			"ok"
+		)
+		entries[address] = entry
+		assert_false(Engine.has_meta(key))
+		if Engine.has_meta(key):
+			Engine.remove_meta(key)
+	var rows: Array[Dictionary] = GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY._collect_statuses(
+		addresses,
+		kind,
+		entries
+	)
+	assert_eq(
+		GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY._summarize(rows),
+		{ "invalid_count": 0, "unverified_count": 0 }
+	)
+	assert_same(
+		ResourceLoader.get_cached_ref(path),
+		held
+	)
+	ResourceUID.remove_id(id)
+
+
 func test_resource_path_check_does_not_repeat_tool_script_static_initialization() -> void:
 	var path: String = "res://ai_analysis/verify-tool-%d.tres" % Time.get_ticks_usec()
 	var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())

@@ -3374,6 +3374,163 @@ func _exercise_gui_delivery(mouse: bool, mode: String) -> void:
 	await get_tree().process_frame
 
 
+# 在父节点手动路由漏出 GUI 区域的坐标。只有按下时选定该路由的捕获才应收到后续转发。
+class PlacementRouter extends Node:
+	var canvas: GFSpatialCanvas2D
+	var forwarded: Array[float] = []
+	var gui_press: InputEvent
+
+
+	func remember_press(event: InputEvent) -> void:
+		if event.is_pressed():
+			gui_press = event
+
+
+	func forward(event: InputEvent) -> void:
+		var sample: InputEvent = event if event == gui_press else event.xformed_by(
+			Transform2D(
+				0,
+				Vector2(-390, 0)
+			)
+		)
+		var point: Vector2 = sample.get(&"position")
+		forwarded.append(point.x)
+		var disposition: int = canvas.handle_input_event(sample) if gui_press != null else canvas.handle_screen_input_event(sample)
+		if disposition == GFSpatialCanvas2D.InputDisposition.CONSUMED:
+			get_viewport().set_input_as_handled()
+
+
+	func _unhandled_input(event: InputEvent) -> void:
+		if forwarded.is_empty():
+			return
+		if (
+			event is InputEventScreenTouch
+			or event is InputEventScreenDrag
+			or event is InputEventMouse
+		):
+			forward(event)
+
+
+func test_gui_callback_cannot_give_recovery_to_a_new_manual_capture() -> void:
+	for mouse: bool in [false, true]:
+		for reuse: bool in [false, true]:
+			await _exercise_manual_handoff(mouse, reuse)
+
+
+func _exercise_manual_handoff(mouse: bool, reuse: bool) -> void:
+	var route: PlacementRouter = PlacementRouter.new()
+	var canvas: GFSpatialCanvas2D = GFSpatialCanvas2D.new()
+	canvas.size = Vector2(200, 200)
+	route.canvas = canvas
+	if reuse:
+		# 同一轮分派中将原按下对象重新用作手动局部输入，不能再次取得 GUI 补收权。
+		var _remember: int = canvas.gui_input.connect(route.remember_press)
+	route.add_child(canvas)
+	add_child(route)
+	var policy: GFSpatialCanvasInputPolicy = canvas.get_input_policy()
+	policy.touch_primary_behavior = GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.SELECT
+	assert_true(canvas.set_input_policy(policy))
+	var history: Array[Vector2] = []
+	var _recorded: int = canvas.history_operation_requested.connect(
+		func(operation: Dictionary) -> void:
+			history.append(GFVariantData.get_option_vector2(operation, "world_position"))
+	)
+	var bounds: Rect2 = Rect2(Vector2.ZERO, Vector2.ONE)
+	var _started: int = canvas.placement_committed.connect(
+		func(_report: Dictionary) -> void:
+			canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			assert_gt(
+				canvas.begin_placement(&"manual", bounds),
+				0
+			)
+			route.forward(
+				route.gui_press if reuse else _contact_at(
+					mouse,
+					500,
+					true
+				)
+			),
+		CONNECT_ONE_SHOT
+	)
+	await get_tree().process_frame
+	assert_gt(
+		canvas.begin_placement(&"gui", bounds),
+		0
+	)
+	var viewport: Viewport = canvas.get_viewport()
+	viewport.push_input(
+		_contact_at(
+			mouse,
+			110,
+			true
+		),
+		true
+	)
+	viewport.push_input(
+		_contact_at(
+			mouse,
+			115,
+			false
+		),
+		true
+	)
+	await get_tree().process_frame
+	if mouse:
+		var move: InputEventMouseMotion = InputEventMouseMotion.new()
+		move.position = Vector2(510, 100)
+		move.button_mask = MOUSE_BUTTON_MASK_LEFT
+		viewport.push_input(move, true)
+	else:
+		viewport.push_input(
+			_touch_drag_event(
+				3,
+				Vector2(510, 100)
+			),
+			true
+		)
+	viewport.push_input(
+		_contact_at(
+			mouse,
+			520,
+			false
+		),
+		true
+	)
+	assert_eq(
+		route.forwarded,
+		[
+			110.0,
+			120.0,
+			130.0,
+		]
+	)
+	assert_eq(
+		history,
+		[Vector2(15, 0), Vector2(30, 0)]
+	)
+	assert_false(canvas.has_active_placement())
+	route.free()
+
+
+func _contact_at(
+	mouse: bool,
+	x: float,
+	down: bool
+) -> InputEvent:
+	var point: Vector2 = Vector2(x, 100)
+	if mouse:
+		return _mouse_button(
+			MOUSE_BUTTON_LEFT,
+			point,
+			down
+		)
+	return _touch_event(
+		3,
+		down,
+		point
+	)
+
+
 class EnableOnPress extends Node:
 	var canvas: GFSpatialCanvas2D
 	var nested: InputEventScreenTouch
@@ -3398,6 +3555,7 @@ func test_gui_late_enable_and_partial_forwarding_keep_one_touch_frame() -> void:
 		"forward",
 		"forward_up",
 		"late_transform",
+		"late_child",
 		"late_nested",
 		"late_nested_long",
 	]:
@@ -3421,6 +3579,20 @@ func _exercise_gui_replay(mode: String, fresh: bool) -> void:
 	opener.canvas = canvas
 	canvas.size = Vector2(200, 200)
 	add_child(canvas)
+	var scaled_child: bool = mode == "late_child"
+	if scaled_child:
+		# 100 在缩放子控件中往返后会变为 100.000007629395，局部值不能替代原始触点。
+		var child: Control = Control.new()
+		child.size = canvas.size
+		child.scale = Vector2(1.5, 1.5)
+		child.mouse_filter = Control.MOUSE_FILTER_PASS
+		canvas.add_child(child)
+		assert_true(
+			canvas.configure_grid(
+				Vector2.ZERO,
+				Vector2(16, 16)
+			)
+		)
 	var policy: GFSpatialCanvasInputPolicy = canvas.get_input_policy()
 	policy.touch_primary_behavior = GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.SELECT
 	policy.consume_handled_events = false
@@ -3443,7 +3615,8 @@ func _exercise_gui_replay(mode: String, fresh: bool) -> void:
 				0,
 				1,
 				1
-			)
+			),
+			{ "snap_to_grid": scaled_child }
 		),
 		0
 	)
@@ -3459,7 +3632,7 @@ func _exercise_gui_replay(mode: String, fresh: bool) -> void:
 		)
 	await get_tree().process_frame
 	var start: Vector2 = Vector2(100, 100)
-	var end: Vector2 = Vector2(130, 100) if fresh else start
+	var end: Vector2 = Vector2(132, 100) if fresh else start
 	var viewport: Viewport = canvas.get_viewport()
 	var picking: bool = viewport.physics_object_picking
 	if mode.begins_with("late_nested"):
@@ -3679,18 +3852,19 @@ func test_canvas_reuses_one_gui_pointer_listener_across_tree_reentry() -> void:
 			_input_listeners(canvas),
 			listeners
 		)
+		# 禁用业务接纳后仍保留同一个观察者，允许在本次按下的 GUI 阶段之前启用。
 		canvas.set_input_enabled(false)
 		assert_eq(
-			_input_listeners(canvas).size(),
-			0
+			_input_listeners(canvas),
+			listeners
 		)
 		parent.remove_child(canvas)
 		if repeat_ready:
 			canvas.request_ready()
 		parent.add_child(canvas)
 		assert_eq(
-			_input_listeners(canvas).size(),
-			0
+			_input_listeners(canvas),
+			listeners
 		)
 		canvas.set_input_enabled(true)
 		assert_eq(
@@ -3711,6 +3885,34 @@ func test_canvas_gui_watcher_preserves_subclass_callbacks_and_long_press_disposi
 	policy.touch_primary_behavior = GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.SELECT
 	var viewport: Viewport = canvas.get_viewport()
 	var expected: Array[int] = []
+	var propagated: Array[bool] = []
+	var _observed: int = panel.gui_input.connect(
+		func(event: InputEvent) -> void:
+			if event is InputEventScreenTouch:
+				propagated.append(event.is_pressed())
+	)
+	assert_true(canvas.set_input_policy(policy))
+	canvas.set_input_enabled(false)
+	for down: bool in [true, false]:
+		viewport.push_input(
+			_touch_event(
+				0,
+				down,
+				point
+			),
+			true
+		)
+		assert_false(
+			GFVariantData.get_option_bool(
+				canvas.get_debug_snapshot(),
+				"input_active"
+			)
+		)
+	assert_eq(
+		propagated,
+		[true, false]
+	)
+	canvas.set_input_enabled(true)
 	for consume: bool in [true, false]:
 		policy.consume_handled_events = consume
 		assert_true(canvas.set_input_policy(policy))

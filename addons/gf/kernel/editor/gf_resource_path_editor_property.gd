@@ -11,7 +11,7 @@ extends EditorProperty
 ## @api private
 const _DIAGNOSTIC_MESSAGE_SCRIPT = preload("res://addons/gf/kernel/core/gf_diagnostic_message.gd")
 
-## 在加载器未能提供脚本实例时复核磁盘上的根脚本声明。
+## 声明核验与显式加载共用的只读资源类型证据。
 ## [br]
 ## @api private
 const _SCRIPT_IDENTITY = preload("res://addons/gf/kernel/editor/workspace/gf_resource_script_identity.gd")
@@ -448,7 +448,10 @@ static func get_resource_path_status(
 		and _script_bindings_match(submitted.get("script_bindings"))
 		and FileAccess.get_sha256(resolved.get_slice("::", 0)) == digest
 		and _script_sources_match(submitted.get("script_sha256"))
-		and _compiled_types_match(submitted.get("script_types"))
+		and _compiled_types_match(
+			submitted.get("script_types"),
+			submitted.get("script_sha256")
+		)
 	):
 		# 缓存只证明类型。UID 绑定可能在资源内容未变化时被编辑器重新分配。
 		if _get_bool_option(submitted, "valid"):
@@ -472,7 +475,7 @@ static func get_resource_path_status(
 	return current
 
 
-## 提交时只加载本次选择的资源。将加载结论与最终路径一起返回，供控件直接显示。
+## 显式核验当前地址。Godot 原生资源文件只读类型声明，其他格式按加载器结果核验。
 ## [br]
 ## @api framework_internal
 ## [br]
@@ -532,46 +535,57 @@ static func _validate_address(
 	if state != _STATUS_OK and state != STATUS_UNVERIFIED:
 		return status
 	var resolved: String = _get_string_option(status, "resolved_path")
-	# 直接提交的是脚本资源本身。原生资源类型已由加载器识别，重新加载会执行工具脚本静态初始化。
-	# 无法证明更窄的类型时保留待核实，后续刷新仍按当前路径和 UID 重新判断。
-	var native_type: String = ResourceLoader.get_resource_type(resolved)
-	if ClassDB.class_exists(native_type) and ClassDB.is_parent_class(native_type, &"Script"):
-		if state != _STATUS_OK:
-			return status
-		resolved = resolved.simplify_path()
-		return _type_status(
-			_stable_address(resolved, prefer_uid),
-			resolved,
-			state
-		)
-	# 只绕开主资源缓存。递归加载可能替换其他编辑对象持有的脚本。
-	var resource: Resource = ResourceLoader.load(
-		resolved,
-		_get_loader_hint(expected),
-		ResourceLoader.CACHE_MODE_IGNORE
-	)
 	var scripts: Dictionary[String, String] = {}
 	var bindings: Dictionary[int, String] = {}
 	var types: Dictionary[String, PackedStringArray] = {}
-	var loaded_state: String = _loaded_type_state(
-		resource,
-		expected,
-		scripts,
-		bindings,
-		types
-	)
+	var native_type: String = ResourceLoader.get_resource_type(resolved)
+	var verified: String = state
 	var address: String = _get_string_option(status, "path")
-	if loaded_state == _STATUS_OK:
-		# 与最终写入的路径或 UID 对应，避免将包含 ./ 或 ../ 的原始输入记作核验依据。
-		address = get_stable_resource_path(resource, prefer_uid)
-		resolved = resource.resource_path
+	# 单独的脚本和 Godot 容器都可能包含工具代码。类型核验不执行它们。
+	var host: String = resolved.get_slice("::", 0)
+	if host != resolved:
+		# 主文件的类型声明不足以证明内嵌对象的类型。
+		verified = STATUS_UNVERIFIED
+	elif host.get_extension().to_lower() in [
+		"tscn",
+		"scn",
+		"tres",
+		"res",
+	]:
+		verified = _declared_type_state(
+			resolved.simplify_path(),
+			native_type,
+			expected,
+			scripts,
+			bindings,
+			types
+		)
+	elif not ClassDB.class_exists(native_type) or not ClassDB.is_parent_class(native_type, &"Script"):
+		# 其他格式由对应加载器确认，只忽略当前文件的缓存。
+		var resource: Resource = ResourceLoader.load(
+			resolved,
+			_get_loader_hint(expected),
+			ResourceLoader.CACHE_MODE_IGNORE
+		)
+		verified = _loaded_type_state(
+			resource,
+			expected,
+			scripts,
+			bindings,
+			types
+		)
+		if verified == _STATUS_OK:
+			resolved = resource.resource_path
+	if verified == _STATUS_OK:
+		resolved = resolved.simplify_path()
+		address = _stable_address(resolved, prefer_uid)
 	var result: Dictionary = _type_status(
 		address,
 		resolved,
-		loaded_state
+		verified
 	)
-	# 只记录静态检查无法重现的结论。文件头能识别类型时，正文加载失败仍须保留待核实状态。
-	if state != loaded_state:
+	# 只记录静态检查无法重现的结论。文件头能识别类型时，正文核验失败仍须保留待核实状态。
+	if state != verified:
 		result["base_type"] = expected
 		result["source_sha256"] = FileAccess.get_sha256(resolved.get_slice("::", 0))
 		result["script_sha256"] = scripts
@@ -755,6 +769,44 @@ static func _resource_type_state(path: String, base_type: String) -> String:
 	return STATUS_UNVERIFIED if ClassDB.is_parent_class(expected, actual) else _STATUS_MISSING_OR_TYPE_MISMATCH
 
 
+## 核验容器边界和根类型。场景中的节点脚本、子资源和属性都无需实例化。
+## [br]
+## @api private
+static func _declared_type_state(
+	path: String,
+	native_type: String,
+	expected: String,
+	scripts: Dictionary[String, String],
+	bindings: Dictionary[int, String],
+	types: Dictionary[String, PackedStringArray]
+) -> String:
+	var descriptor: Dictionary = _SCRIPT_IDENTITY.read_root_script(path)
+	if descriptor.is_empty() or not ClassDB.class_exists(native_type):
+		return STATUS_UNVERIFIED
+	if ClassDB.class_exists(expected):
+		return _STATUS_OK if ClassDB.is_parent_class(native_type, expected) else _STATUS_MISSING_OR_TYPE_MISMATCH
+	if descriptor.has("native_type"):
+		return _STATUS_MISSING_OR_TYPE_MISMATCH
+	var base: String = _SCRIPT_IDENTITY.describe_script(
+		path,
+		descriptor,
+		scripts,
+		bindings,
+		types
+	)
+	if (
+		base.is_empty()
+		or not ClassDB.is_parent_class(native_type, base)
+		or not _script_bindings_match(bindings)
+		or not _compiled_types_match(types, scripts)
+	):
+		return STATUS_UNVERIFIED
+	for script_path: String in types:
+		if types[script_path][0] == expected:
+			return _STATUS_OK
+	return _STATUS_MISSING_OR_TYPE_MISMATCH
+
+
 ## 仅记录决定类型的脚本链。没有 class_name 的中间脚本也能改变继承关系。
 ## [br]
 ## @api private
@@ -832,13 +884,16 @@ static func _type_signature(script: Script) -> PackedStringArray:
 ## 刷新时只查询仍在缓存中的编译对象。文件不变也可能发生内存重编译。
 ## [br]
 ## @api private
-static func _compiled_types_match(value: Variant) -> bool:
-	if not value is Dictionary[String, PackedStringArray]:
+static func _compiled_types_match(value: Variant, sources: Variant) -> bool:
+	if not value is Dictionary[String, PackedStringArray] or not sources is Dictionary[String, String]:
 		return false
 	var types: Dictionary[String, PackedStringArray] = value
+	var hashes: Dictionary[String, String] = sources
 	for path: String in types:
 		var current: Script = ResourceLoader.get_cached_ref(path) as Script
-		if current != null and _type_signature(current) != types[path]:
+		if current == null:
+			continue
+		if _type_signature(current) != types[path] or current.source_code.sha256_text() != hashes.get(path):
 			return false
 	return true
 

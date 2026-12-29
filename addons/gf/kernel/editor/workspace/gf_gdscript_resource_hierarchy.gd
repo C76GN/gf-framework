@@ -103,6 +103,21 @@ var _remaining: int = _MAX_BASES
 ## @api private
 var _incomplete: bool = false
 
+## 仅在显式核验期间记录实际解析的文件内容和 UID。每个索引只用于一次查询。
+## [br]
+## @api private
+var _record_sources: bool = false
+
+## 与本次解析使用相同文本的摘要。
+## [br]
+## @api private
+var _sources: Dictionary[String, String] = {}
+
+## 本轮实际使用的 UID 解析结果。
+## [br]
+## @api private
+var _bindings: Dictionary[int, String] = {}
+
 
 # --- Godot 生命周期方法 ---
 
@@ -164,6 +179,63 @@ func resolve_class(
 	return ""
 
 
+## 使用同一套词法索引解析至原生基类，同时记录完整的直接继承关系。
+## [br]
+## @api framework_internal
+## [br]
+## @param owner_path: 声明拥有者的文件路径。
+## [br]
+## @param descriptor: 根脚本声明，外部引用或内嵌源码。
+## [br]
+## @schema descriptor: Dictionary with path and optional uid, or source for an embedded script.
+## [br]
+## @param sources: 本次核验的脚本源码摘要。
+## [br]
+## @schema sources: Dictionary of script path to source hash.
+## [br]
+## @param bindings: 本次使用的 UID 绑定。
+## [br]
+## @schema bindings: Dictionary of UID to resolved path.
+## [br]
+## @param types: 直接继承关系。
+## [br]
+## @schema types: Dictionary of script path to registered name, native class and parent path.
+## [br]
+## @return 原生基类，声明不完整时返回空字符串。
+func describe(
+	owner_path: String,
+	descriptor: Dictionary,
+	sources: Dictionary[String, String],
+	bindings: Dictionary[int, String],
+	types: Dictionary[String, PackedStringArray]
+) -> String:
+	_record_sources = true
+	_sources = sources
+	_bindings = bindings
+	var native: String = resolve_class(
+		owner_path,
+		descriptor,
+		[]
+	)
+	if native.is_empty():
+		return ""
+	for path: String in sources:
+		var scope: _Scope = _scopes[_roots[path]]
+		if scope._base < 0 or scope._truncated:
+			return ""
+		var parent: _Scope = _scopes[scope._base]
+		if parent._outer >= 0:
+			return ""
+		types[path] = PackedStringArray(
+			[
+				scope._name,
+				native,
+				parent._path,
+			]
+		)
+	return native
+
+
 ## 逐层核对已加载的直接父类与文件中的继承声明，不创建脚本实例或运行静态初始化器。
 ## [br]
 ## @api framework_internal
@@ -182,9 +254,7 @@ func matches_compiled_type(script: GDScript) -> bool:
 		or _scopes[index]._name != String(script.get_global_name())
 	):
 		return false
-	var declaration: RegExMatch = _registered_name.search(script.source_code)
-	var declared: String = declaration.get_string(1) if declaration != null else ""
-	if declared != _scopes[index]._name:
+	if _registered_type(script.source_code) != _scopes[index]._name:
 		return false
 	var base: int = _base_of(index)
 	if base < 0 or _incomplete:
@@ -202,6 +272,14 @@ func matches_compiled_type(script: GDScript) -> bool:
 
 # --- 私有/辅助方法 ---
 
+## 注册表可能尚未反映最新的 class_name 声明。
+## [br]
+## @api private
+static func _registered_type(source: String) -> String:
+	var declaration: RegExMatch = _registered_name.search(source)
+	return declaration.get_string(1) if declaration != null else ""
+
+
 ## 解析索引可用的 UID，否则按拥有该声明的文件解析路径。
 ## [br]
 ## @api private
@@ -215,6 +293,8 @@ func _script_path(descriptor: Dictionary, owner_path: String) -> String:
 	if path.is_relative_path() and not path.is_empty():
 		path = owner_path.get_base_dir().path_join(path)
 	path = path.simplify_path()
+	if _record_sources and uid != ResourceUID.INVALID_ID:
+		_bindings[uid] = path
 	return path if path.begins_with("res://") or path.begins_with("user://") else ""
 
 
@@ -225,7 +305,7 @@ func _file_root(path: String) -> int:
 	if _roots.has(path):
 		return _roots[path]
 	if path.get_extension().to_lower() != "gd":
-		return _index_script(path, "") if _global_names.has(path) else -1
+		return _index_script(path, "") if not _record_sources and _global_names.has(path) else -1
 	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		return -1
@@ -250,6 +330,8 @@ func _index_bytes(
 	bytes: PackedByteArray,
 	truncated: bool
 ) -> int:
+	if _record_sources and truncated:
+		return -1
 	if truncated:
 		var last_line: int = bytes.rfind(
 			10,
@@ -259,9 +341,17 @@ func _index_bytes(
 			0,
 			last_line + 1
 		)
+	var source: String = bytes.get_string_from_utf8()
+	if _record_sources and path.get_extension().to_lower() == "gd":
+		if _registered_type(source) != str(_global_names.get(path, "")):
+			return -1
+		_sources[path] = source.sha256_text()
+		var uid: int = ResourceLoader.get_resource_uid(path)
+		if uid != ResourceUID.INVALID_ID:
+			_bindings[uid] = path
 	return _index_script(
 		path,
-		bytes.get_string_from_utf8(),
+		source,
 		truncated
 	)
 
