@@ -13595,11 +13595,18 @@ func test_export_rebuilds_shared_output_for_each_effective_consumer() -> void:
 		OK
 	)
 	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
-	var default_digest: String = helper.make_manifest(
+	var ambiguous: Dictionary = helper.make_manifest(
 		profile_path,
 		profile,
 		options
-	).options_digest
+	)
+	var scan: Dictionary = ambiguous.scan_report
+	assert_false(GFVariantData.get_option_bool(scan, "success"))
+	assert_eq(
+		GFVariantData.get_option_string(ambiguous, "options_digest"),
+		""
+	)
+	var digests: Dictionary[String, String] = {}
 	var runner: GFConfigPipelineRunner = GFConfigPipelineRunner.new()
 	for selector: String in ["target", "targets"]:
 		for id: String in ["server", "client"]:
@@ -13637,15 +13644,28 @@ func test_export_rebuilds_shared_output_for_each_effective_consumer() -> void:
 			if selector == "targets":
 				var detail: Dictionary = repeat.targets[id]
 				assert_true(GFVariantData.get_option_bool(detail, "success"))
-			var explicit_digest: String = helper.make_manifest(
+			var query: Dictionary = helper.make_manifest(
 				profile_path,
 				profile,
-				options.merged({ "target": id })
-			).options_digest
-			assert_eq(
-				explicit_digest == default_digest,
-				id == "client"
+				selected
 			)
+			scan = query.scan_report
+			assert_true(GFVariantData.get_option_bool(scan, "success"))
+			var digest: String = GFVariantData.get_option_string(query, "options_digest")
+			assert_false(digest.is_empty())
+			var loaded: Dictionary = helper.load_manifest(GFVariantData.get_option_string(options, "manifest_path"))
+			var published: Dictionary = loaded.manifest
+			assert_eq(
+				digest,
+				GFVariantData.get_option_string(published, "options_digest")
+			)
+			if not digests.has(id):
+				digests[id] = digest
+			assert_eq(
+				digest,
+				digests[id]
+			)
+	assert_ne(digests.client, digests.server)
 
 
 func test_background_accessor_marker_and_source_keep_the_final_path_across_jobs() -> void:

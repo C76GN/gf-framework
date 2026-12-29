@@ -53,10 +53,10 @@ var _declaration: Array[Dictionary] = []
 ## @api private
 var _host: String = ""
 
-## 仅构建参数需要可观察的容器身份。数据库预览继续按原有工作预算遍历。
+## 作者声明、扩展实例和参数快照按同一规则记录可观察的容器身份。
 ## [br]
 ## @api private
-var _parameters: _ContainerIndex
+var _containers: _ContainerIndex = _ContainerIndex.new()
 
 
 # --- Godot 生命周期方法 ---
@@ -70,8 +70,6 @@ func _init(
 	preview_budget: GFConfigWorkBudget = null,
 	parameters: bool = false
 ) -> void:
-	if parameters:
-		_parameters = _ContainerIndex.new()
 	_host = host
 	_preview_budget = preview_budget
 	_declaration = _capture(root)
@@ -132,30 +130,49 @@ func copy_internal() -> Resource:
 		var script: Script = _nodes[index].get_script()
 		if not can_construct(script):
 			return null
-	var copy: Resource = _copy_parameters(owned) if _parameters != null else _nodes[0].duplicate_deep(Resource.DEEP_DUPLICATE_INTERNAL)
+	var copy: Resource = _copy_parameters(owned)
 	if copy == null:
 		return null
 	return copy if new(
 		copy,
 		"",
 		_preview_budget,
-		_parameters != null
+		true
 	)._matches_copy(
 		_nodes,
 		_ids,
+		_containers,
 		_declaration,
 		owned
 	) else null
+
+
+## 扩展实例的 setter 执行后再次核验实际字段。外部依赖必须仍为原引用，内嵌节点必须独立。
+## [br]
+## @api framework_internal
+func matches_settings(settings: Dictionary) -> bool:
+	if _declaration.is_empty():
+		return false
+	return new(
+		_settings_root(settings),
+		"",
+		null,
+		true
+	)._matches_copy(
+		_nodes,
+		_ids,
+		_containers,
+		_declaration,
+		_snapshot_nodes()
+	)
 
 
 ## 冻结参数时只复制其可存储内容。实现对象、依赖和预算由编译会话单独管理。
 ## [br]
 ## @api framework_internal
 static func parameters_for(settings: Dictionary, budget: GFConfigWorkBudget = null) -> RefCounted:
-	var holder: Resource = Resource.new()
-	holder.set_meta(&"settings", settings)
 	return new(
-		holder,
+		_settings_root(settings),
 		"",
 		budget,
 		true
@@ -180,16 +197,14 @@ func read_identity() -> PackedInt64Array:
 ## [br]
 ## @api framework_internal
 func can_separate(settings: Dictionary) -> bool:
-	if _declaration.is_empty() or _parameters == null:
+	if _declaration.is_empty():
 		return false
-	var holder: Resource = Resource.new()
-	holder.set_meta(&"settings", settings)
 	return new(
-		holder,
+		_settings_root(settings),
 		"",
 		null,
 		true
-	)._is_disjoint(_parameters, _ids)
+	)._is_disjoint(_containers, _ids)
 
 
 ## 类型脚本也是参数的来源。若脚本的源文本与清单将要记录的磁盘文件不符，拒绝本次计划。
@@ -244,13 +259,13 @@ func get_extension_sources() -> PackedStringArray:
 	var paths: Dictionary = {}
 	for index: int in _nodes.size():
 		if _nodes[index] is GFConfigPipelineTableSource:
-			var data: Dictionary = _declaration[index]["values"]
+			var data: Dictionary = _scalar_fields(_declaration[index])
 			paths[GFVariantData.get_option_string(data, "source_path")] = true
 	var edges: Dictionary = _declaration[0].edges
 	var sources: Dictionary = GFVariantData.get_option_dictionary(edges, "sources")
 	for index: int in GFVariantData.get_option_array(sources, "items"):
 		if index >= 0:
-			var data: Dictionary = _declaration[index]["values"]
+			var data: Dictionary = _scalar_fields(_declaration[index])
 			var _removed: bool = paths.erase(GFVariantData.get_option_string(data, "source_path"))
 	return PackedStringArray(paths.keys())
 
@@ -325,11 +340,33 @@ func hash_profile(dependencies: Array[Dictionary], limits: Dictionary) -> String
 
 # --- 私有/辅助方法 ---
 
+## 让字典根和 Profile 根使用同一份声明遍历。
+## [br]
+## @api private
+static func _settings_root(settings: Dictionary) -> Resource:
+	var holder: Resource = Resource.new()
+	holder.set_meta(&"settings", settings)
+	return holder
+
+
+## 路径检查读取同一次取证的值。标量和 Packed 数组的最后一项是原始值，普通容器只有结构描述。
+## [br]
+## @api private
+static func _scalar_fields(entry: Dictionary) -> Dictionary:
+	var fields: Dictionary = entry["values"]
+	var values: Dictionary = {}
+	for key: StringName in fields:
+		var field: Array = fields[key]
+		if field[0] != TYPE_ARRAY and field[0] != TYPE_DICTIONARY:
+			values[key] = field.back()
+	return values
+
+
 ## 交付图中的内嵌资源及所有容器都不能指回作者图。
 ## [br]
 ## @api private
 func _is_disjoint(containers: _ContainerIndex, resources: Dictionary) -> bool:
-	if _declaration.is_empty() or _parameters.intersects(containers):
+	if _declaration.is_empty() or _containers.intersects(containers):
 		return false
 	for index: int in _snapshot_nodes():
 		if resources.has(_nodes[index]):
@@ -420,27 +457,27 @@ func _snapshot_nodes() -> Dictionary[int, bool]:
 func _matches_copy(
 	originals: Array[Resource],
 	identifiers: Dictionary,
+	containers: _ContainerIndex,
 	expected: Array[Dictionary],
 	owned: Dictionary[int, bool]
 ) -> bool:
 	if _nodes.size() != originals.size() or _declaration.is_empty():
 		return false
+	var borrowed: _FIELDS = _FIELDS.new()
 	for index: int in _nodes.size():
 		var original: Resource = originals[index]
 		var candidate: Resource = _nodes[index]
 		if not owned.has(index):
 			if not is_same(original, candidate):
 				return false
+			borrowed.retain_resource(original)
 		elif (
 			identifiers.has(candidate)
 			or not candidate.is_built_in()
 			or original.get_script() != candidate.get_script()
 		):
 			return false
-		elif _parameters == null and original.resource_path != candidate.resource_path:
-			# 独立副本不继承内嵌资源在原宿主中的局部编号。
-			_declaration[index]["origin"] = original.resource_path
-	return _same_declaration(_declaration, expected)
+	return _same_declaration(_declaration, expected) and not _containers.intersects(containers, borrowed)
 
 
 ## 采集时已把引用和回边编码为节点编号。按结构比较这棵有限的声明树，逐项核对 setter 实际保留的数值。
@@ -510,7 +547,7 @@ func _output_rows(start: int) -> Array[Dictionary]:
 		var node: Resource = _nodes[index]
 		var row: Dictionary = { "origin": node.resource_path }
 		if not _external(node):
-			var values: Dictionary = _declaration[index]["values"]
+			var values: Dictionary = _scalar_fields(_declaration[index])
 			row["target_id"] = GFVariantData.get_option_string_name(values, "target_id")
 			row["output_path"] = GFVariantData.get_option_string(values, "output_path")
 			row["access_output_path"] = GFVariantData.get_option_string(values, "access_output_path")
@@ -530,7 +567,7 @@ func _scope(start: int) -> Dictionary:
 	).get_slice("::", 0)
 	var result: Dictionary = { "origin": origin }
 	if _nodes[start] is GFConfigPipelineProfile:
-		var values: Dictionary = _declaration[start]["values"]
+		var values: Dictionary = _scalar_fields(_declaration[start])
 		var roots: Array = Array(GFVariantData.get_option_packed_string_array(values, "input_roots"))
 		roots.make_read_only()
 		result["input_roots"] = roots
@@ -558,7 +595,7 @@ func _scope(start: int) -> Dictionary:
 		if node is GFConfigPipelineProfile and index != start:
 			continue
 		if node is GFConfigPipelineTableSource:
-			var data: Dictionary = entry["values"]
+			var data: Dictionary = _scalar_fields(entry)
 			sources[GFVariantData.get_option_string(data, "source_path")] = true
 		var previous: int = indices.size()
 		_append_children(entry, indices)
@@ -611,9 +648,8 @@ func _capture(root: Resource) -> Array[Dictionary]:
 				node["base_script"] = _id(base)
 		# 仅作为本次编译可观察到的顺序证据。目录与 Profile 探测仍按字段名读取。
 		var stored: Array[StringName] = _FIELDS.stored_fields(resource)
-		if _parameters != null:
-			node["storage_order"] = stored
-			node["metadata_order"] = resource.get_meta_list()
+		node["storage_order"] = stored
+		node["metadata_order"] = resource.get_meta_list()
 		for key: StringName in stored:
 			if _preview_budget == null:
 				_items += 1
@@ -674,7 +710,7 @@ func _array_contract(sequence: Array) -> Array:
 		sequence.get_typed_class_name(),
 		_id(script) if script != null else -1,
 		sequence.is_read_only(),
-		_parameters.container_index(sequence) if _parameters != null else -1,
+		_containers.container_index(sequence),
 	]
 
 
@@ -692,7 +728,7 @@ func _dictionary_contract(mapping: Dictionary) -> Array:
 		mapping.get_typed_value_class_name(),
 		_id(value) if value != null else -1,
 		mapping.is_read_only(),
-		_parameters.container_index(mapping) if _parameters != null else -1,
+		_containers.container_index(mapping),
 	]
 
 
@@ -778,12 +814,10 @@ func _container(
 ## [br]
 ## @api private
 func _leaf(value: Variant) -> Variant:
-	if _parameters == null:
-		return value
 	if _FIELDS.is_container(value):
 		return [
 			typeof(value),
-			_parameters.container_index(value),
+			_containers.container_index(value),
 			value,
 		]
 	return [typeof(value), value]
@@ -826,7 +860,7 @@ class _ContainerIndex extends RefCounted:
 		return index
 
 
-	func intersects(other: _ContainerIndex) -> bool:
+	func intersects(other: _ContainerIndex, borrowed: _FIELDS = null) -> bool:
 		for key: int in _buckets:
 			if not other._buckets.has(key):
 				continue
@@ -836,5 +870,7 @@ class _ContainerIndex extends RefCounted:
 						left[0],
 						right[0]
 					):
-						return true
+						if borrowed == null or not borrowed.retains(left[0]):
+							return true
+						break
 		return false

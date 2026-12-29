@@ -477,6 +477,101 @@ func test_author_reader_gets_explicit_settings_while_projection_applies_to_all_s
 			)
 
 
+func test_manifest_recomputes_the_only_selected_target_including_implicit_selection() -> void:
+	var profile: GFConfigPipelineProfile = _language_profile()
+	var pipeline: GFConfigPipeline = profile.create_pipeline()
+	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+	var server_path: String = profile.consumer_targets[1].output_path
+	for target: GFConfigPipelineConsumerTarget in profile.consumer_targets:
+		_reader_files.append(helper.get_default_manifest_path(target.output_path))
+	var options: Dictionary = { "scan_filesystem": false, "write_manifest": true }
+	var exported: Dictionary = pipeline.export_profile(profile, options)
+	assert_true(
+		GFVariantData.get_option_bool(exported, "success"),
+		str(exported.get("error"))
+	)
+	if not GFVariantData.get_option_bool(exported, "success"):
+		return
+	var loaded: Dictionary = helper.load_manifest(helper.get_default_manifest_path(server_path))
+	var published: Dictionary = loaded.manifest
+	var names: Array[StringName] = [&"server"]
+	names.make_read_only()
+	for selector: Dictionary in [
+		{ "target": "server" },
+		{ "target": &"server" },
+		{ "targets": " server " },
+		{ "targets": names },
+		{
+			"targets": ["server"],
+		},
+		{
+			"targets": PackedStringArray(["server"]),
+		},
+		{},
+	]:
+		if selector.is_empty():
+			profile.consumer_targets.remove_at(0)
+			profile.default_consumer_target = &""
+		var query: Dictionary = helper.make_manifest(
+			"",
+			profile,
+			options.merged(selector)
+		)
+		var scan: Dictionary = query.scan_report
+		assert_true(
+			GFVariantData.get_option_bool(scan, "success"),
+			str(selector)
+		)
+		assert_eq(
+			str(query.output_entries[0].path),
+			server_path
+		)
+		for key: String in ["output_digest", "options_digest"]:
+			assert_eq(
+				GFVariantData.get_option_string(query, key),
+				GFVariantData.get_option_string(published, key)
+			)
+
+
+func test_manifest_rejects_ambiguous_and_invalid_selections_before_using_default_output() -> void:
+	var profile: GFConfigPipelineProfile = _language_profile()
+	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+	for selector: Dictionary in [
+		{},
+		{ "targets": "client,server" },
+		{ "target": "missing" },
+		{ "targets": "missing" },
+		{ "targets": "client,client" },
+		{ "target": "client", "targets": "client" },
+		{ "targets": "client," },
+		{ "targets": [] },
+		{
+			"targets": [false],
+		},
+	]:
+		var query: Dictionary = helper.make_manifest(
+			"",
+			profile,
+			selector
+		)
+		var scan: Dictionary = query.scan_report
+		assert_false(
+			GFVariantData.get_option_bool(scan, "success"),
+			str(selector)
+		)
+		assert_false(GFVariantData.get_option_string(scan, "error_code").is_empty())
+		assert_true(GFVariantData.get_option_array(query, "output_entries").is_empty())
+		for key: String in [
+			"output_digest",
+			"options_digest",
+			"manifest_digest",
+		]:
+			assert_eq(
+				GFVariantData.get_option_string(query, key),
+				""
+			)
+
+
 func _language_profile() -> GFConfigPipelineProfile:
 	const Profile = preload("fixtures/consumer_reader_profile.gd")
 	var profile: GFConfigPipelineProfile = Profile.new()

@@ -133,11 +133,13 @@ func instantiate(component: RefCounted, builtin: Script) -> RefCounted:
 		return null
 	var instance: RefCounted = entry.new()
 	var initial: Dictionary = {}
+	var restored: Dictionary = {}
 	if instance == null or not _transfer(
 		component,
 		instance,
 		builtin,
-		initial
+		initial,
+		restored
 	):
 		return null
 	_instances.append(
@@ -145,6 +147,7 @@ func instantiate(component: RefCounted, builtin: Script) -> RefCounted:
 			"original": component,
 			"bound": instance,
 			"initial": _FIELDS.new().copy(initial),
+			"baseline": _FIELDS.new().copy(restored),
 		}
 	)
 	return instance
@@ -158,11 +161,12 @@ func finish() -> void:
 		var original: RefCounted = binding.original
 		var bound: RefCounted = binding.bound
 		var initial: Dictionary = binding.initial
+		var baseline: Dictionary = binding.baseline
 		for key: StringName in initial:
 			var value: Variant = bound.get(key)
 			if not _FIELDS.new().matches(
 				value,
-				initial[key]
+				baseline[key]
 			) and _FIELDS.new().matches(
 				original.get(key),
 				initial[key]
@@ -322,7 +326,8 @@ func _transfer(
 	source: RefCounted,
 	target: RefCounted,
 	builtin: Script,
-	initial: Dictionary
+	initial: Dictionary,
+	restored: Dictionary
 ) -> bool:
 	var excluded: Dictionary = {}
 	for field: Dictionary in builtin.get_script_property_list():
@@ -334,10 +339,15 @@ func _transfer(
 		if excluded.has(key):
 			continue
 		initial[key] = source.get(key)
+	# 先取整组字段的证据，再复制。资源内部和普通字段可以指向同一容器。
+	var evidence: _EVIDENCE = _EVIDENCE.parameters_for(initial)
 	# 首次还原后允许一次修正，例如预设 setter 将先前设置的字段恢复为默认值。
 	# 不追逐任意 setter 之间的依赖。整组无法稳定还原时，拒绝执行且不登记运行统计。
 	for _attempt: int in 2:
-		var assigned: Dictionary = _FIELDS.new().copy(initial)
+		var snapshot: Resource = evidence.copy_internal()
+		if snapshot == null:
+			return false
+		var assigned: Dictionary = snapshot.get_meta(&"settings")
 		for key: StringName in assigned:
 			# 容器恢复要求同一引用。标量必须与恢复后的签名核验使用相同的无损相等关系。
 			var value: Variant = assigned[key]
@@ -345,13 +355,8 @@ func _transfer(
 			var unchanged: bool = is_same(current, value) if _FIELDS.is_container(value) else _FIELDS.same_leaf(current, value)
 			if not unchanged:
 				target.set(key, value)
-		var restored: Dictionary = {}
 		for key: StringName in initial:
 			restored[key] = target.get(key)
-		if _FIELDS.new().matches(
-			initial,
-			restored,
-			true
-		):
+		if evidence.matches_settings(restored):
 			return true
 	return false

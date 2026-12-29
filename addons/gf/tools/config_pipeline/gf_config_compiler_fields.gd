@@ -129,7 +129,15 @@ static func options(
 	resources: Dictionary = {},
 	mutable_root: bool = true
 ) -> Dictionary:
-	var result: Dictionary = new(resources).copy(values)
+	return new(resources)._copy_options(values, mutable_root)
+
+
+## 和资源一同使用的容器必须先登记，遍历字段的顺序不能改变复制结果。
+## [br]
+## @api private
+func _copy_options(values: Dictionary, mutable_root: bool) -> Dictionary:
+	prepare(values)
+	var result: Dictionary = copy(values)
 	return result.duplicate(false) if mutable_root and result.is_read_only() else result
 
 
@@ -155,8 +163,8 @@ func overlay(
 	var result: Dictionary = _compose(layers)
 	if not _failure.is_empty():
 		return _failure
-	if result.is_read_only() or is_same(result, defaults):
-		result = result.duplicate(false)
+	# 每个阶段拥有自己的外层选项。同一声明可以供多个阶段使用，顶层覆盖不得写回共享的合成结果。
+	result = result.duplicate(false)
 	for key: Variant in replacements:
 		if not _assign(
 			result,
@@ -194,6 +202,29 @@ static func stored_fields(resource: Resource) -> Array[StringName]:
 			continue
 		result.append(key)
 	return result
+
+
+## 在复制任何字段前登记所有声明根共享的资源和容器，后续覆盖层按同一映射合成。
+## [br]
+## @api framework_internal
+func prepare(roots: Variant) -> void:
+	_collect_resources(roots, {})
+
+
+## 外部依赖及其持有的容器按引用交付，不能要求这些容器与调用方隔离。
+## [br]
+## @api framework_internal
+func retains(value: Variant) -> bool:
+	for pair: Array in _links.get(
+		fingerprint(value),
+		[]
+	):
+		if is_same(
+			pair[0],
+			value
+		):
+			return true
+	return false
 
 
 ## 以原有的元素类型、键顺序和只读约束构造独立的配置图。

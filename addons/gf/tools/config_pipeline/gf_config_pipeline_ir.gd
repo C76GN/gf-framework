@@ -14,6 +14,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 元数据的容器和资源引用遵循配置参数的复制规则。
+## [br]
+## @api private
+const _FIELDS = preload("gf_config_compiler_fields.gd")
+
 ## 数据库 IR 的稳定格式标识。
 ## [br]
 ## @api public
@@ -93,7 +98,7 @@ static func create(
 	var compilation_ir: GFConfigPipelineIR = GFConfigPipelineIR.new()
 	compilation_ir._database_id = database_id
 	compilation_ir._version = version
-	compilation_ir._metadata = metadata.duplicate(true)
+	compilation_ir._metadata = _FIELDS.options(metadata)
 	return compilation_ir
 
 
@@ -235,7 +240,7 @@ func get_version() -> String:
 ## [br]
 ## @schema return: Dictionary，保存构建上下文或项目侧附加元数据。
 func get_metadata() -> Dictionary:
-	return _metadata.duplicate(true)
+	return _FIELDS.options(_metadata)
 
 
 ## 获取不可变单表 IR。
@@ -306,7 +311,7 @@ func describe() -> Dictionary:
 		"database_id": _database_id,
 		"version": _version,
 		"sealed": _sealed,
-		"metadata": _metadata.duplicate(true),
+		"metadata": _FIELDS.options(_metadata),
 		"table_count": _tables.size(),
 		"tables": table_descriptions,
 	}

@@ -16,7 +16,7 @@ extends Resource
 
 # --- 常量 ---
 
-## 各阶段只合成自己的参数，不借用其他阶段的可变容器。
+## 每个目标的一组声明共用一次合成。
 ## [br]
 ## @api private
 const _FIELDS = preload("gf_config_compiler_fields.gd")
@@ -169,6 +169,14 @@ const _BUILD_OPTION_KEYS: PackedStringArray = [
 @export var default_consumer_target: StringName = &""
 
 
+# --- 私有变量 ---
+
+## 只在同步调用项目覆盖方法时绑定本次合成。嵌套解析返回后恢复外层，业务选项中不注入框架对象。
+## [br]
+## @api private
+var _composition: _FIELDS
+
+
 # --- 公共方法 ---
 
 ## 创建该 Profile 的导表实例。项目可重写此方法安装读取、校验、投影和生成阶段。
@@ -285,6 +293,38 @@ func resolve_consumer(options: Dictionary = {}) -> Dictionary:
 	}
 
 
+## 同一目标的读取、写入和生成选项先共同登记声明中的资源边。
+## [br]
+## @api framework_internal
+func _prepare_options(overrides: Dictionary) -> _FIELDS:
+	var fields: _FIELDS = _FIELDS.new()
+	fields.prepare(
+		[
+			metadata,
+			build_options,
+			save_options,
+			access_options,
+			overrides,
+		]
+	)
+	return fields
+
+
+## 允许项目照常覆盖 make_*_options。只有本次合成的字段共享复制表，独立调用始终使用新表。
+## [br]
+## @api framework_internal
+func _resolve_options(
+	fields: _FIELDS,
+	resolve: Callable,
+	overrides: Dictionary
+) -> Dictionary:
+	var previous: _FIELDS = _composition
+	_composition = fields
+	var resolved: Variant = resolve.call(overrides)
+	_composition = previous
+	return resolved
+
+
 ## 合成构建选项。
 ## [br]
 ## @api public
@@ -310,7 +350,7 @@ func make_build_options(overrides: Dictionary = {}) -> Dictionary:
 	for key: String in _BUILD_OPTION_KEYS:
 		if overrides.has(key):
 			replacements[key] = overrides[key]
-	return _FIELDS.new().overlay(
+	return _option_fields().overlay(
 		build_options,
 		_FIELDS.option_layer(overrides, "build_options"),
 		profile_layer,
@@ -332,7 +372,7 @@ func make_build_options(overrides: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @schema return: Dictionary，包含合成后的保存选项。声明层无法无损合成时返回只读失败结果，success 为 false，error 为 invalid_option_composition。
 func make_save_options(overrides: Dictionary = {}) -> Dictionary:
-	return _FIELDS.new().overlay(
+	return _option_fields().overlay(
 		save_options,
 		_FIELDS.option_layer(overrides, "save_options")
 	)
@@ -352,7 +392,7 @@ func make_save_options(overrides: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @schema return: Dictionary，包含合成后的访问器生成选项。声明层无法无损合成时返回只读失败结果，success 为 false，error 为 invalid_option_composition。
 func make_access_options(overrides: Dictionary = {}) -> Dictionary:
-	return _FIELDS.new().overlay(
+	return _option_fields().overlay(
 		access_options,
 		_FIELDS.option_layer(overrides, "access_options")
 	)
@@ -505,6 +545,13 @@ func describe() -> Dictionary:
 
 
 # --- 私有/辅助方法 ---
+
+## 单独合成一组参数时不与其他任务共享上下文。
+## [br]
+## @api private
+func _option_fields() -> _FIELDS:
+	return _composition if _composition != null else _FIELDS.new()
+
 
 ## 只合成声明指定的产物选项。后台宿主也按此规则授权路径，不参与字段投影。
 ## [br]

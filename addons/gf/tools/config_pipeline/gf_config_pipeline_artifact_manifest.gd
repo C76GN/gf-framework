@@ -82,7 +82,7 @@ const _DIGEST_CHUNK_BYTES: int = 64 * 1024
 ## [br]
 ## @api private
 ## [br]
-const _COMPILER_CONTRACT_VERSION: int = 12
+const _COMPILER_CONTRACT_VERSION: int = 13
 
 ## source receipt 格式标识。
 ## [br]
@@ -382,14 +382,29 @@ func make_manifest(
 		budget_state
 	)
 	var source_entries: Array[Dictionary] = (_get_dictionary_array_value(GFVariantData.get_option_value(receipt_entries_result, "entries")) if GFVariantData.get_option_bool(receipt_entries_result, "available") else _make_source_entries(profile, budget_state))
-	var tracked_options: Dictionary = _make_tracked_options(profile, options) if _plan.is_empty() else _FIELDS.declared_options(_plan, "tracked_options")
+	var tracked_options: Dictionary = (
+		_make_tracked_options(
+			profile,
+			options,
+			budget_state
+		)
+		if _plan.is_empty()
+		else _FIELDS.declared_options(_plan, "tracked_options")
+	)
 	if _FIELDS.failed(tracked_options):
 		_set_digest_budget_failure(
 			budget_state,
 			"invalid_option_composition",
 			tracked_options.error
 		)
-		return { "options_digest": "", "scan_report": _make_digest_scan_report(budget_state) }
+	if _FIELDS.failed(tracked_options) or tracked_options.is_empty():
+		return {
+			"options_digest": "",
+			"output_digest": "",
+			"manifest_digest": "",
+			"output_entries": [],
+			"scan_report": _make_digest_scan_report(budget_state),
+		}
 	var compiler_fingerprint: Dictionary = _compiled_fingerprint.duplicate(true) if not _compiled_fingerprint.is_empty() else _make_compiler_fingerprint(
 		profile,
 		tracked_options,
@@ -1883,16 +1898,39 @@ func _make_output_entry(
 ## 用本次实际参数解析目标和交付位置，再由统一投影过滤与内容无关的设置。
 ## [br]
 ## @api private
-func _make_tracked_options(profile: GFConfigPipelineProfile, options: Dictionary) -> Dictionary:
-	var selected: Dictionary = options.duplicate()
-	var _removed: bool = selected.erase("expected_input_digest")
-	var consumer: Dictionary = profile.resolve_consumer(selected).duplicate(false)
-	var effective: Dictionary = _FIELDS.declared_options(
-		consumer,
-		"options",
-		options
+func _make_tracked_options(
+	profile: GFConfigPipelineProfile,
+	options: Dictionary,
+	budget: Dictionary
+) -> Dictionary:
+	var selection: _EXPORT_PATHS.Selection = _EXPORT_PATHS.Selection.new(profile, options)
+	var reason: String = selection.error
+	if reason.is_empty() and selection.ids.size() != 1:
+		reason = "ambiguous_manifest_target"
+	if not reason.is_empty():
+		_set_digest_budget_failure(
+			budget,
+			reason,
+			reason
+		)
+		return {}
+	var selected: Dictionary = selection.options_for(selection.ids[0])
+	var consumer: Dictionary = _EXPORT_PATHS.resolve_selected(profile, selected)
+	if not GFVariantData.get_option_bool(consumer, "success"):
+		_set_digest_budget_failure(
+			budget,
+			"invalid_consumer_target",
+			GFDiagnosticMessage.get_field(consumer, "error")
+		)
+		return {}
+	var effective: Dictionary = _FIELDS.declared_options(consumer, "options")
+	var fields: _FIELDS = profile._prepare_options(effective)
+	var products: Dictionary = _EXPORT_PATHS.resolve_products(
+		profile,
+		effective,
+		self,
+		fields
 	)
-	var products: Dictionary = _EXPORT_PATHS.resolve_products(profile, effective)
 	var failure: Dictionary = products.failure
 	if _FIELDS.failed(failure):
 		return failure
@@ -1900,7 +1938,11 @@ func _make_tracked_options(profile: GFConfigPipelineProfile, options: Dictionary
 	var resolved: Dictionary = consumer.options
 	consumer["access_class_name"] = profile.resolve_access_class_name(resolved)
 	consumer["access_provider_accessor"] = profile.resolve_access_provider_accessor(resolved)
-	var build: Dictionary = profile.make_build_options(resolved)
+	var build: Dictionary = profile._resolve_options(
+		fields,
+		profile.make_build_options,
+		resolved
+	)
 	if _FIELDS.failed(build):
 		return build
 	consumer["build_options"] = build

@@ -159,23 +159,10 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 		if _options.has(key):
 			limits[key] = _options[key]
 	input_receipt = { "files": GFVariantData.get_option_dictionary(captured, "files"), "limits": limits }
-	_single = (
-		_options.has("target")
-		or (
-			not _options.has("targets")
-			and _profile.consumer_targets.is_empty()
-		)
-	)
-	var ids: PackedStringArray = []
-	if _options.has("targets"):
-		ids = GFVariantData.get_option_string(_options, "targets").split(",")
-	elif _options.has("target") or _profile.consumer_targets.is_empty():
-		var _added: bool = ids.append(GFVariantData.get_option_string(_options, "target"))
-	else:
-		for declaration: GFConfigPipelineConsumerTarget in _profile.consumer_targets:
-			if declaration == null:
-				return
-			var _added: bool = ids.append(String(declaration.target_id))
+	var selection: _EXPORT_PATHS.Selection = _EXPORT_PATHS.Selection.new(_profile, _options)
+	if not selection.error.is_empty():
+		return
+	_single = not selection.grouped
 	# 宿主只固定命令和已保存声明授权的目标与路径。使用基础路径规则，不实例化业务投影。
 	var scope: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
 	scope.generated_root = _profile.generated_root
@@ -192,15 +179,15 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 		):
 			return
 		declared[String(target.target_id)] = target
-	for raw: String in ids:
-		var id: String = raw.strip_edges()
+	for id: String in selection.ids:
 		var known: bool = declared.is_empty() if id.is_empty() else declared.has(id)
 		if _targets.has(id) or not known:
 			_digest = ""
 			return
-		var authorization: Dictionary = _options if id.is_empty() else GFConfigPipelineProfile._target_options(
+		var selected: Dictionary = selection.options_for(id)
+		var authorization: Dictionary = selected if id.is_empty() else GFConfigPipelineProfile._target_options(
 			declared[id],
-			_options
+			selected
 		)
 		var plan: Dictionary = _EXPORT_PATHS.resolve(
 			scope,

@@ -466,24 +466,17 @@ func is_export_preview(
 ## [br]
 ## @schema return: Dictionary，包含 success、error、target、options；成功时包含 global_classes:PackedStringArray。
 func resolve_export_consumer(profile: GFConfigPipelineProfile, options: Dictionary) -> Dictionary:
-	var consumer: Dictionary = profile.resolve_consumer(options).duplicate(false)
+	var consumer: Dictionary = _EXPORT_PATHS.resolve_selected(profile, options)
 	if not GFVariantData.get_option_bool(consumer, "success"):
 		return consumer
-	var target: GFConfigPipelineConsumerTarget = consumer.get("target")
-	if target != null:
-		if options.has("target") and target.target_id != GFVariantData.get_option_string_name(options, "target"):
-			return { "success": false, "error": "invalid_consumer_target" }
-		target = target.duplicate_target()
-		if target == null:
-			return { "success": false, "error": "invalid_consumer_target" }
-		consumer["target"] = target
-	elif not profile.consumer_targets.is_empty():
-		return { "success": false, "error": "invalid_consumer_target" }
 	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+	var selected: Dictionary = _FIELDS.declared_options(consumer, "options")
+	var fields: _FIELDS = profile._prepare_options(selected)
 	var destination: Dictionary = _EXPORT_PATHS.resolve(
 		profile,
-		_FIELDS.declared_options(consumer, "options"),
-		helper
+		selected,
+		helper,
+		fields
 	)
 	if not GFVariantData.get_option_bool(destination, "success"):
 		return destination
@@ -520,7 +513,8 @@ func resolve_export_consumer(profile: GFConfigPipelineProfile, options: Dictiona
 	var build: Dictionary = _make_profile_build_session(
 		profile,
 		effective,
-		true
+		true,
+		fields
 	)
 	# 项目扩展可能保留调用参数。只把独立的设置值交给计划，各轮单独创建预算。
 	if _FIELDS.failed(build):
@@ -1349,11 +1343,11 @@ func _plan_profile_export(
 			"",
 			GFDiagnosticMessage.get_field(failure, "error")
 		)
-	var all_targets: bool = not options.has("target") and not profile.consumer_targets.is_empty()
-	if options.has("targets") or all_targets:
+	var selection: _EXPORT_PATHS.Selection = _EXPORT_PATHS.Selection.new(profile, options)
+	if selection.grouped:
 		return _plan_targets(
 			profile,
-			options,
+			selection,
 			admission
 		)
 	var input_helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
@@ -1373,9 +1367,10 @@ func _plan_profile_export(
 			_DIRECTORIES.diagnostic(conflict_path)
 		)
 	else:
-		var selected: Dictionary = _FIELDS.envelope(options)
-		var _removed: bool = selected.erase("expected_input_digest")
-		plan = resolve_export_consumer(profile, selected)
+		plan = resolve_export_consumer(
+			profile,
+			selection.options_for()
+		)
 	if not GFVariantData.get_option_bool(plan, "success"):
 		var reason: Variant = GFDiagnosticMessage.get_field(plan, "error")
 		var artifact: String = GFVariantData.get_option_string(plan, "artifact")
@@ -1947,7 +1942,8 @@ func _build_profile(
 func _make_profile_build_session(
 	profile: GFConfigPipelineProfile,
 	options: Dictionary,
-	include_export_options: bool
+	include_export_options: bool,
+	fields: _FIELDS = null
 ) -> Dictionary:
 	var budget: GFConfigWorkBudget = _admit_profile_options(
 		profile,
@@ -1957,7 +1953,11 @@ func _make_profile_build_session(
 	if not budget.is_ok():
 		return { "work_budget": budget }
 	# 先保留回调返回的参数图，外层只负责分离预算。计划在校验参数后统一冻结。
-	var resolved: Dictionary = profile.make_build_options(options)
+	var resolved: Dictionary = profile._resolve_options(
+		fields,
+		profile.make_build_options,
+		options
+	)
 	if _FIELDS.failed(resolved):
 		return resolved
 	return _author_session(resolved, budget)
@@ -2109,7 +2109,7 @@ func _build_database(
 			&""
 		),
 		GFVariantData.get_option_string(options, "version"),
-		_FIELDS.options(_FIELDS.declared_options(options, "metadata"))
+		_FIELDS.declared_options(options, "metadata")
 	)
 	var database: GFConfigDatabaseResource = GFConfigDatabaseResource.new()
 	database.database_id = compilation_ir.get_database_id()
@@ -4105,70 +4105,19 @@ func _export_one(
 ## @api private
 func _plan_targets(
 	profile: GFConfigPipelineProfile,
-	options: Dictionary,
+	selection: _EXPORT_PATHS.Selection,
 	admission: _ADMISSION
 ) -> Dictionary:
 	var result: Dictionary = {
 		"success": false,
-		"error": "invalid_export_targets",
+		"error": selection.error,
 		"targets": {},
 		"failed_target": "",
 		"profile_id": profile.profile_id,
 	}
-	var requested: Variant = options.get("targets")
-	if (
-		options.has("target")
-		or profile.consumer_targets.is_empty()
-		or profile.consumer_targets.size() > 64
-	):
+	if not selection.error.is_empty():
 		return result
-	var ids: PackedStringArray = []
-	if not options.has("targets"):
-		for declaration: GFConfigPipelineConsumerTarget in profile.consumer_targets:
-			if declaration == null:
-				return result
-			var _added: bool = ids.append(String(declaration.target_id))
-	elif (
-		requested is String
-		or requested is PackedStringArray
-		or requested is Array
-	):
-		var values: Array = []
-		if requested is String:
-			var selector: String = requested
-			if selector.length() > 64 * 257:
-				return result
-			values = Array(selector.split(",", true))
-		elif requested is PackedStringArray:
-			var packed: PackedStringArray = requested
-			if packed.size() > 64:
-				return result
-			values = Array(packed)
-		else:
-			values = GFVariantData.as_array(requested)
-		if values.is_empty() or values.size() > 64:
-			return result
-		for raw: Variant in values:
-			if not raw is String and not raw is StringName:
-				return result
-			var target_id: String = GFVariantData.to_text(raw).strip_edges()
-			if target_id.is_empty() or ids.has(target_id):
-				return result
-			var _added: bool = ids.append(target_id)
-	else:
-		return result
-	if (
-		ids.size() > 1
-		and (
-			options.has("output_path")
-			or options.has("access_output_path")
-			or options.has("manifest_path")
-		)
-	):
-		result.error = "ambiguous_target_output_override"
-		return result
-	var shared: Dictionary = _FIELDS.envelope(options)
-	var _removed: bool = shared.erase("targets")
+	var shared: Dictionary = selection.shared
 	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
 	var captured: Dictionary = helper.capture_inputs(profile, shared)
 	if not GFVariantData.get_option_bool(captured, "success"):
@@ -4178,8 +4127,7 @@ func _plan_targets(
 	if shared.has("expected_input_digest") and shared.get("expected_input_digest") != digest:
 		result.error = "stale_authoring_inputs"
 		return result
-	# 输入凭据保存在任务中，批量与单目标的业务解析只看相同的目标参数。
-	_removed = shared.erase("expected_input_digest")
+	var _removed: bool = shared.erase("expected_input_digest")
 	var conflict_path: String = admission.admit(profile, captured)
 	if not conflict_path.is_empty():
 		GFDiagnosticMessage.set_field(
@@ -4189,10 +4137,11 @@ func _plan_targets(
 		)
 		return result
 	var plans: Dictionary = {}
-	for target_id: String in ids:
-		var selected: Dictionary = _FIELDS.envelope(shared)
-		selected["target"] = target_id
-		var consumer: Dictionary = resolve_export_consumer(profile, selected)
+	for target_id: String in selection.ids:
+		var consumer: Dictionary = resolve_export_consumer(
+			profile,
+			selection.options_for(target_id)
+		)
 		if not GFVariantData.get_option_bool(consumer, "success"):
 			result.failed_target = target_id
 			result.error = consumer.get("error")

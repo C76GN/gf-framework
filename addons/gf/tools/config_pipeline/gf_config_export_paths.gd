@@ -18,6 +18,44 @@ const _OUTPUT_PATH_POLICY_SCRIPT = preload("gf_config_pipeline_output_path_polic
 
 # --- 框架内部方法 ---
 
+## 保留项目 Profile 的一次业务选择，并核对交付目标与请求一致。
+## [br]
+## @api framework_internal
+## [br]
+## @param profile: 项目声明。
+## [br]
+## @param options: 已展开为单个目标的选项。
+## [br]
+## @schema options: Dictionary with optional target and output overrides.
+## [br]
+## @return: 独立目标副本、实际选项或选择错误。
+## [br]
+## @schema return: Dictionary with success, target, options and error.
+static func resolve_selected(profile: GFConfigPipelineProfile, options: Dictionary) -> Dictionary:
+	# 扩展可以改写收到的选项，调用前先保留本次请求的目标身份。
+	var has_target: bool = options.has("target")
+	var requested: StringName = GFVariantData.get_option_string_name(options, "target")
+	var consumer: Dictionary = profile.resolve_consumer(options).duplicate(false)
+	if not GFVariantData.get_option_bool(consumer, "success"):
+		return consumer
+	var raw: Variant = consumer.get("target")
+	var target: GFConfigPipelineConsumerTarget = raw if raw is GFConfigPipelineConsumerTarget else null
+	if target != null:
+		if has_target and target.target_id != requested:
+			return { "success": false, "error": "invalid_consumer_target" }
+		target = target.duplicate_target()
+		if target == null:
+			return { "success": false, "error": "invalid_consumer_target" }
+		consumer["target"] = target
+	elif (
+		requested != &""
+		or not profile.consumer_targets.is_empty()
+		or consumer.get("target") != null
+	):
+		return { "success": false, "error": "invalid_consumer_target" }
+	return consumer
+
+
 ## 复制选项并依次准入数据库、可选访问器和启用的 manifest 输出路径，把规范路径写回副本；在写入前统一路径身份，失败保留已完成的计划信息。
 ## [br]
 ## @api framework_internal
@@ -30,15 +68,23 @@ const _OUTPUT_PATH_POLICY_SCRIPT = preload("gf_config_pipeline_output_path_polic
 ## [br]
 ## @param manifest_helper: 清单文件名约定。
 ## [br]
+## @param fields: 同一目标的构建、保存和访问器参数合成上下文。
+## [br]
 ## @return: 此次交付允许写入的规范路径和捕获的写入设置。
 ## [br]
 ## @schema return: Dictionary with success, generated_root, artifacts, paths, options, save_options, access_options, manifest_path and error.
 static func resolve(
 	profile: GFConfigPipelineProfile,
 	options: Dictionary,
-	manifest_helper: GFConfigPipelineArtifactManifest
+	manifest_helper: GFConfigPipelineArtifactManifest,
+	fields: _FIELDS = null
 ) -> Dictionary:
-	var settings: Dictionary = resolve_products(profile, options)
+	var settings: Dictionary = resolve_products(
+		profile,
+		options,
+		manifest_helper,
+		fields
+	)
 	var failure: Dictionary = settings.failure
 	if not failure.is_empty():
 		return failure
@@ -47,34 +93,12 @@ static func resolve(
 	var access_output_path: String = settings.access_output_path
 	var output_options: Dictionary = settings.save_options
 	var access_options: Dictionary = settings.access_options
-	var manifest_path: String = GFVariantData.get_option_string(options, "manifest_path")
-	if manifest_path.is_empty():
-		manifest_path = manifest_helper.get_default_manifest_path(output_path)
-	var should_use_manifest: bool = (GFVariantData.get_option_bool(options, "write_manifest") or not GFVariantData.get_option_string(options, "manifest_path").is_empty())
-	if should_use_manifest:
-		var manifest_options: Dictionary = _make_manifest_path_options(options)
-		var manifest_result: Dictionary = _OUTPUT_PATH_POLICY_SCRIPT.resolve_output_path(
-			manifest_path,
-			manifest_options,
-			"manifest"
-		)
-		if not GFVariantData.get_option_bool(manifest_result, "success"):
-			return _make_output_path_plan_failure(
-				"manifest",
-				manifest_path,
-				manifest_path,
-				GFDiagnosticMessage.get_field(manifest_result, "error"),
-				effective_options,
-				output_path,
-				access_output_path
-			)
-		manifest_path = GFVariantData.get_option_string(manifest_result, "path")
-		effective_options["manifest_path"] = manifest_path
+	var manifest_path: String = settings.manifest_path
 
 	var artifacts: Dictionary = { "output_path": output_path }
 	if not access_output_path.is_empty():
 		artifacts["access_output_path"] = access_output_path
-	if should_use_manifest:
+	if settings.write_manifest:
 		artifacts["manifest_path"] = manifest_path
 	var paths: PackedStringArray = PackedStringArray(artifacts.values())
 	var root: String = profile.generated_root.strip_edges().replace("\\", "/").trim_suffix("/")
@@ -145,7 +169,7 @@ static func resolve(
 	}
 
 
-## 独立清单查询与发布共用数据库和访问器设置。查询可描述尚未指定输出的任务，发布必须先检查 failure。
+## 独立清单查询与发布共用产物设置和清单路径。查询可描述尚未指定输出的任务，发布必须先检查 failure。
 ## [br]
 ## @api framework_internal
 ## [br]
@@ -153,22 +177,44 @@ static func resolve(
 ## [br]
 ## @param options: 已选消费目标的实际参数。
 ## [br]
-## @schema options: Dictionary with output_path, access_output_path, save_options and access_options.
+## @schema options: Dictionary with output_path, access_output_path, save_options, access_options, manifest_path and write_manifest.
+## [br]
+## @param manifest_helper: 清单文件名约定。
+## [br]
+## @param fields: 同一目标后续构建选项所用的合成上下文。
 ## [br]
 ## @return: 规范化后的路径、有效选项及路径诊断。
 ## [br]
-## @schema return: Dictionary with options, output_path, access_output_path, save_options, access_options and failure.
-static func resolve_products(profile: GFConfigPipelineProfile, options: Dictionary) -> Dictionary:
+## @schema return: Dictionary with options, output_path, access_output_path, save_options, access_options, manifest_path, write_manifest and failure.
+static func resolve_products(
+	profile: GFConfigPipelineProfile,
+	options: Dictionary,
+	manifest_helper: GFConfigPipelineArtifactManifest,
+	fields: _FIELDS = null
+) -> Dictionary:
 	var manifest_layer: Dictionary = _FIELDS.option_layer(options, "manifest_options")
 	if _FIELDS.failed(manifest_layer):
 		return { "failure": manifest_layer }
 	var effective_options: Dictionary = _FIELDS.envelope(options)
 	var output_path: String = profile.resolve_output_path(options) if profile != null else ""
-	var output_options: Dictionary = profile.make_save_options(options) if profile != null else {}
-	var access_options: Dictionary = profile.make_access_options(options) if profile != null else {}
-	for fields: Dictionary in [output_options, access_options]:
-		if _FIELDS.failed(fields):
-			return { "failure": fields }
+	var output_options: Dictionary = {}
+	var access_options: Dictionary = {}
+	if profile != null:
+		if fields == null:
+			fields = profile._prepare_options(options)
+		output_options = profile._resolve_options(
+			fields,
+			profile.make_save_options,
+			options
+		)
+		access_options = profile._resolve_options(
+			fields,
+			profile.make_access_options,
+			options
+		)
+	for layer: Dictionary in [output_options, access_options]:
+		if _FIELDS.failed(layer):
+			return { "failure": layer }
 	var failure: Dictionary = {}
 	var output_result: Dictionary = _OUTPUT_PATH_POLICY_SCRIPT.resolve_output_path(
 		output_path,
@@ -207,10 +253,37 @@ static func resolve_products(profile: GFConfigPipelineProfile, options: Dictiona
 			access_output_path = GFVariantData.get_option_string(access_result, "path")
 			effective_options["access_output_path"] = access_output_path
 
+	var manifest_path: String = GFVariantData.get_option_string(options, "manifest_path")
+	var should_use_manifest: bool = GFVariantData.get_option_bool(options, "write_manifest") or not manifest_path.is_empty()
+	if manifest_path.is_empty():
+		manifest_path = manifest_helper.get_default_manifest_path(output_path)
+	if failure.is_empty() and should_use_manifest:
+		var manifest_options: Dictionary = _make_manifest_path_options(options)
+		var manifest_result: Dictionary = _OUTPUT_PATH_POLICY_SCRIPT.resolve_output_path(
+			manifest_path,
+			manifest_options,
+			"manifest"
+		)
+		if not GFVariantData.get_option_bool(manifest_result, "success"):
+			failure = _make_output_path_plan_failure(
+				"manifest",
+				manifest_path,
+				manifest_path,
+				GFDiagnosticMessage.get_field(manifest_result, "error"),
+				effective_options,
+				output_path,
+				access_output_path
+			)
+		else:
+			manifest_path = GFVariantData.get_option_string(manifest_result, "path")
+			effective_options["manifest_path"] = manifest_path
+
 	return {
 		"options": effective_options,
 		"output_path": output_path,
 		"access_output_path": access_output_path,
+		"manifest_path": manifest_path,
+		"write_manifest": should_use_manifest,
 		"save_options": output_options,
 		"access_options": access_options,
 		"failure": failure,
@@ -359,3 +432,88 @@ static func _make_output_path_plan_failure(
 		message
 	)
 	return message_report
+
+
+# --- 内部类 ---
+
+## 导出与独立清单查询共用一次选择器展开。展开不执行 Profile 的业务选择。
+## [br]
+## @api framework_internal
+class Selection extends RefCounted:
+	var grouped: bool
+	var ids: PackedStringArray = []
+	var error: String = ""
+	var shared: Dictionary
+
+
+	func _init(profile: GFConfigPipelineProfile, options: Dictionary) -> void:
+		var all_targets: bool = not options.has("target") and not profile.consumer_targets.is_empty()
+		grouped = options.has("targets") or all_targets
+		shared = _FIELDS.envelope(options)
+		var _removed: bool = shared.erase("targets")
+		if not grouped:
+			# 没有声明消费目标时，空 ID 代表 Profile 自身的产物。
+			var _added: bool = ids.append(GFVariantData.get_option_string(options, "target"))
+			return
+		error = "invalid_export_targets"
+		var requested: Variant = options.get("targets")
+		if (
+			options.has("target")
+			or profile.consumer_targets.is_empty()
+			or profile.consumer_targets.size() > 64
+		):
+			return
+		if not options.has("targets"):
+			for declaration: GFConfigPipelineConsumerTarget in profile.consumer_targets:
+				if declaration == null:
+					return
+				var _added: bool = ids.append(String(declaration.target_id))
+		elif (
+			requested is String
+			or requested is PackedStringArray
+			or requested is Array
+		):
+			var values: Array = []
+			if requested is String:
+				var selector: String = requested
+				if selector.length() > 64 * 257:
+					return
+				values = Array(selector.split(",", true))
+			elif requested is PackedStringArray:
+				var packed: PackedStringArray = requested
+				if packed.size() > 64:
+					return
+				values = Array(packed)
+			else:
+				values = GFVariantData.as_array(requested)
+			if values.is_empty() or values.size() > 64:
+				return
+			for raw: Variant in values:
+				if not raw is String and not raw is StringName:
+					return
+				var target_id: String = GFVariantData.to_text(raw).strip_edges()
+				if target_id.is_empty() or ids.has(target_id):
+					return
+				var _added: bool = ids.append(target_id)
+		else:
+			return
+		if (
+			ids.size() > 1
+			and (
+				options.has("output_path")
+				or options.has("access_output_path")
+				or options.has("manifest_path")
+			)
+		):
+			error = "ambiguous_target_output_override"
+			return
+		error = ""
+
+
+	# 输入凭据由任务核对，不参与业务选项和清单摘要。
+	func options_for(target_id: String = "") -> Dictionary:
+		var selected: Dictionary = _FIELDS.envelope(shared)
+		var _removed: bool = selected.erase("expected_input_digest")
+		if grouped:
+			selected["target"] = target_id
+		return selected

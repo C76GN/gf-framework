@@ -5,6 +5,7 @@ extends GFConfigPipelineProfile
 func make_build_options(overrides: Dictionary = {}) -> Dictionary:
 	var settings: Dictionary = super.make_build_options(overrides)
 	settings["language"] = "fr" if overrides.get("target") == "server" else "en"
+	settings["delivery_manifest"] = overrides.get("manifest_path", "")
 	return settings
 
 
