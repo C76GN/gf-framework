@@ -360,7 +360,7 @@ func make_build_options(overrides: Dictionary = {}) -> Dictionary:
 结构：
 
 - `overrides`: Dictionary，可包含 build_options、database_id、version、metadata、validate_database、validate_schema、parse_options、rebuild_indexes、max_validation_cells、max_source_file_bytes、max_xlsx_file_bytes 和 work_limits；直接字段覆盖 Profile 同名选项。work_limits 由 Pipeline 在复制前解析为本次新会话，parse_options 不得设置预算。
-- `return`: Dictionary，包含合成后的构建选项。
+- `return`: Dictionary，包含合成后的构建选项。声明层无法无损合成时返回只读失败结果，success 为 false，error 为 invalid_option_composition。
 
 <a id="member-gfconfigpipelineprofile-methods-make_save_options"></a>
 
@@ -386,7 +386,7 @@ func make_save_options(overrides: Dictionary = {}) -> Dictionary:
 结构：
 
 - `overrides`: Dictionary，可包含 save_options；save_options 可包含 output_format、include_schema、include_indexes、indent、sort_keys、overwrite_existing、allow_parent_output_path、allowed_roots 和 dry_run。
-- `return`: Dictionary，包含合成后的保存选项。
+- `return`: Dictionary，包含合成后的保存选项。声明层无法无损合成时返回只读失败结果，success 为 false，error 为 invalid_option_composition。
 
 <a id="member-gfconfigpipelineprofile-methods-make_access_options"></a>
 
@@ -412,7 +412,7 @@ func make_access_options(overrides: Dictionary = {}) -> Dictionary:
 结构：
 
 - `overrides`: Dictionary，可包含 access_options；access_options 可包含生成器选项、overwrite_existing、allow_parent_output_path、allowed_roots 和 dry_run。
-- `return`: Dictionary，包含合成后的访问器生成选项。
+- `return`: Dictionary，包含合成后的访问器生成选项。声明层无法无损合成时返回只读失败结果，success 为 false，error 为 invalid_option_composition。
 
 <a id="member-gfconfigpipelineprofile-methods-resolve_output_path"></a>
 

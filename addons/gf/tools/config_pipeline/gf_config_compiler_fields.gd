@@ -5,6 +5,15 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 空字典和业务的 success、error 都可能是有效设置。只有框架返回这个只读对象才表示合成失败。
+## [br]
+## @api private
+const _INVALID_OPTIONS: Dictionary = {
+	"success": false,
+	"error": "invalid_option_composition",
+	"error_code": ERR_INVALID_PARAMETER,
+}
+
 ## Packed 数组沿用内核的分类型复制。
 ## [br]
 ## @api private
@@ -18,7 +27,12 @@ const _VARIANT_ACCESS = preload("res://addons/gf/kernel/core/gf_variant_access.g
 ## @api private
 var _links: Dictionary[int, Array] = {}
 
-## 合成只复用同一对默认声明与补丁，不能与单纯的容器复制共用映射。
+## 合成过程遇到的首个失败会传递到最外层，禁止交付部分结果。
+## [br]
+## @api private
+var _failure: Dictionary = {}
+
+## 按声明层的身份组合索引已生成的字典。
 ## [br]
 ## @api private
 var _compositions: Dictionary[int, Array] = {}
@@ -58,6 +72,33 @@ static func is_container(value: Variant) -> bool:
 	)
 
 
+## 框架附加路径、预算和运行标志的外层命名空间需要容纳异构字段。
+## 嵌套业务值仍借用原声明，直到所有层都参与了合成。
+## [br]
+## @api framework_internal
+static func envelope(values: Dictionary) -> Dictionary:
+	var result: Dictionary = {}
+	result.merge(values)
+	return result
+
+
+## make_*_options 的字典返回契约保留明确失败，空字典仍是合法参数。
+## [br]
+## @api framework_internal
+static func failed(values: Dictionary) -> bool:
+	return is_same(values, _INVALID_OPTIONS)
+
+
+## 缺省层不参与合成。已提供的层必须符合选项字典契约。
+## [br]
+## @api framework_internal
+static func option_layer(values: Dictionary, key: String) -> Dictionary:
+	if not values.has(key):
+		return {}
+	var value: Variant = values[key]
+	return value if value is Dictionary else _INVALID_OPTIONS
+
+
 ## 按引用读取一个声明层，交给参数图一次性复制。一般选项读取器会逐层深复制。
 ## [br]
 ## @api framework_internal
@@ -76,10 +117,13 @@ static func declared_options(
 ## [br]
 ## @api framework_internal
 static func parse_settings(defaults: Dictionary, settings: Dictionary) -> Dictionary:
-	return new().overlay(
+	if failed(settings):
+		return settings
+	var result: Dictionary = new().overlay(
 		defaults,
-		declared_options(settings, "parse_options")
+		option_layer(settings, "parse_options")
 	)
+	return result if failed(result) else envelope(result)
 
 
 ## 按一次参数图复制所有字段。外层选项供框架合成，参数内部保持别名和只读约束。
@@ -97,9 +141,31 @@ static func options(
 ## 每条路径只覆盖明确提供的字段。顶层由调用方继续设置运行参数。
 ## [br]
 ## @api framework_internal
-func overlay(defaults: Dictionary, layer: Dictionary) -> Dictionary:
-	var result: Dictionary = _compose(defaults, layer)
-	return result.duplicate(false) if result.is_read_only() else result
+func overlay(
+	defaults: Dictionary,
+	layer: Dictionary,
+	profile_layer: Dictionary = {},
+	replacements: Dictionary = {}
+) -> Dictionary:
+	if failed(layer):
+		return _INVALID_OPTIONS
+	var layers: Array[Dictionary] = [defaults]
+	for extra: Dictionary in [profile_layer, layer]:
+		if not extra.is_empty():
+			layers.append(extra)
+	var result: Dictionary = _compose(layers)
+	if not _failure.is_empty():
+		return _failure
+	if result.is_read_only():
+		result = result.duplicate(false)
+	for key: Variant in replacements:
+		if not _assign(
+			result,
+			key,
+			copy(replacements[key])
+		):
+			return _INVALID_OPTIONS
+	return result
 
 
 ## 独立遍历中按首次遇到的顺序编号。值相同的不同容器各有自己的编号。
@@ -134,14 +200,9 @@ func copy(value: Variant) -> Variant:
 			-1
 		):
 			var parent: Array = _ancestors[i]
-			if is_same(
-				value,
-				parent[0]
-			) or is_same(
-				value,
-				parent[1]
-			):
-				return parent[2]
+			for layer: Dictionary in parent[0]:
+				if is_same(value, layer):
+					return parent[1]
 	var pairs: Array = _bucket(value)
 	for pair: Array in pairs:
 		if is_same(
@@ -184,7 +245,7 @@ func matches(
 	if typeof(expected) != typeof(actual):
 		return false
 	if not is_container(expected):
-		return is_same(expected, actual)
+		return same_leaf(expected, actual)
 	if detached and is_same(expected, actual):
 		return false
 	var pairs: Array = _bucket(expected)
@@ -259,58 +320,146 @@ func matches(
 			):
 				return false
 		return true
-	return expected == actual
+	return same_leaf(expected, actual)
+
+
+## 比较两个同类型叶节点。数值相等仍可能有不同的浮点符号，局部比较使用引擎表示，不写入清单。
+## [br]
+## @api framework_internal
+static func same_leaf(left: Variant, right: Variant) -> bool:
+	var kind: int = typeof(left)
+	if kind != typeof(right):
+		return false
+	var geometric: bool = kind >= TYPE_VECTOR2 and kind <= TYPE_COLOR
+	var packed_numeric: bool = kind >= TYPE_PACKED_FLOAT32_ARRAY and kind != TYPE_PACKED_STRING_ARRAY
+	if (
+		kind == TYPE_FLOAT
+		or geometric
+		or packed_numeric
+	):
+		return var_to_bytes(left) == var_to_bytes(right)
+	return left == right if kind >= TYPE_PACKED_BYTE_ARRAY else is_same(left, right)
 
 
 # --- 私有/辅助方法 ---
 
-## 合成总是写入新节点。先登记配对再递归，保证相同上下文共享结果，回边可终止。
+## 先按各层声明确定每个字段的最终来源，再复制到同一张图。中间层不创建执行副本。
 ## [br]
 ## @api private
-func _compose(defaults: Dictionary, layer: Dictionary) -> Dictionary:
-	if layer.is_empty():
+func _compose(layers: Array[Dictionary]) -> Dictionary:
+	var defaults: Dictionary = layers[0]
+	if layers.size() == 1:
 		return copy(defaults)
-	var key: int = hash([_fingerprint(defaults), _fingerprint(layer)])
-	if not _compositions.has(key):
-		_compositions[key] = []
-	var candidates: Array = _compositions[key]
+	var samples: Array[int] = []
+	for layer: Dictionary in layers:
+		samples.append(_fingerprint(layer))
+	var bucket: int = hash(samples)
+	if not _compositions.has(bucket):
+		_compositions[bucket] = []
+	var candidates: Array = _compositions[bucket]
 	for pair: Array in candidates:
-		if is_same(
-			defaults,
-			pair[0]
-		) and is_same(
-			layer,
-			pair[1]
-		):
-			return pair[2]
+		var previous: Array[Dictionary] = pair[0]
+		if _same_layers(layers, previous):
+			return pair[1]
+
 	var result: Dictionary = defaults.duplicate(false)
 	result.clear()
-	var binding: Array = [
-		defaults,
-		layer,
-		result,
-	]
+	var binding: Array = [layers, result]
 	candidates.append(binding)
 	_ancestors.append(binding)
-	for field: Variant in defaults:
-		var base: Variant = defaults[field]
-		if not layer.has(field):
-			result[copy(field)] = copy(base)
-			continue
-		var value: Variant = layer[field]
-		if base is Dictionary and value is Dictionary:
-			var nested: Dictionary = base
-			var changes: Dictionary = value
-			result[copy(field)] = _compose(nested, changes)
+	var fields: Dictionary = {}
+	for layer: Dictionary in layers:
+		fields.merge(layer, true)
+	for field: Variant in fields:
+		var value: Variant = fields[field]
+		var selected: Variant
+		if value is Dictionary:
+			var nested: Array[Dictionary] = []
+			for layer: Dictionary in layers:
+				if not layer.has(field):
+					continue
+				var part: Variant = layer[field]
+				if not part is Dictionary:
+					nested.clear()
+				elif nested.is_empty() or not GFVariantData.as_dictionary(part).is_empty():
+					nested.append(part)
+			selected = _compose(nested)
 		else:
-			result[copy(field)] = copy(value)
-	for field: Variant in layer:
-		if not defaults.has(field):
-			result[copy(field)] = copy(layer[field])
+			selected = copy(value)
+		if not _failure.is_empty() or not _assign(
+			result,
+			copy(field),
+			selected
+		):
+			_failure = _INVALID_OPTIONS
+			break
 	_ancestors.remove_at(_ancestors.size() - 1)
 	if defaults.is_read_only():
 		result.make_read_only()
 	return result
+
+
+## [br]
+## @api private
+static func _same_layers(left: Array[Dictionary], right: Array[Dictionary]) -> bool:
+	if left.size() != right.size():
+		return false
+	for index: int in left.size():
+		if not is_same(
+			left[index],
+			right[index]
+		):
+			return false
+	return true
+
+
+## Godot 的类型赋值错误会中止当前函数，调用方却可能拿到空字典。先验证两侧，禁止隐式转换。
+## [br]
+## @api private
+func _assign(
+	target: Dictionary,
+	key: Variant,
+	value: Variant
+) -> bool:
+	if target.is_typed():
+		if not _accepts(
+			key,
+			target.get_typed_key_builtin(),
+			target.get_typed_key_class_name(),
+			target.get_typed_key_script()
+		):
+			return false
+		if not _accepts(
+			value,
+			target.get_typed_value_builtin(),
+			target.get_typed_value_class_name(),
+			target.get_typed_value_script()
+		):
+			return false
+	target[key] = value
+	return true
+
+
+## [br]
+## @api private
+static func _accepts(
+	value: Variant,
+	builtin: int,
+	native_class: StringName,
+	script: Variant
+) -> bool:
+	if builtin == TYPE_NIL:
+		return true
+	if builtin != TYPE_OBJECT:
+		return typeof(value) == builtin
+	if value == null:
+		return true
+	if not value is Object:
+		return false
+	var object: Object = value
+	if native_class != &"" and not object.is_class(native_class):
+		return false
+	return script == null or is_instance_of(object, script)
 
 
 ## 有界取样同时考虑字典键和标量值。容器只取类型，避免递归哈希和环。

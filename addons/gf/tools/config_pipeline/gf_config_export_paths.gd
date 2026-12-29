@@ -159,10 +159,16 @@ static func resolve(
 ## [br]
 ## @schema return: Dictionary with options, output_path, access_output_path, save_options, access_options and failure.
 static func resolve_products(profile: GFConfigPipelineProfile, options: Dictionary) -> Dictionary:
-	var effective_options: Dictionary = _FIELDS.options(options)
+	var manifest_layer: Dictionary = _FIELDS.option_layer(options, "manifest_options")
+	if _FIELDS.failed(manifest_layer):
+		return { "failure": manifest_layer }
+	var effective_options: Dictionary = _FIELDS.envelope(options)
 	var output_path: String = profile.resolve_output_path(options) if profile != null else ""
-	var output_options: Dictionary = _FIELDS.options(profile.make_save_options(options)) if profile != null else {}
-	var access_options: Dictionary = _FIELDS.options(profile.make_access_options(options)) if profile != null else {}
+	var output_options: Dictionary = profile.make_save_options(options) if profile != null else {}
+	var access_options: Dictionary = profile.make_access_options(options) if profile != null else {}
+	for fields: Dictionary in [output_options, access_options]:
+		if _FIELDS.failed(fields):
+			return { "failure": fields }
 	var failure: Dictionary = {}
 	var output_result: Dictionary = _OUTPUT_PATH_POLICY_SCRIPT.resolve_output_path(
 		output_path,
@@ -317,7 +323,7 @@ static func database_format(output_path: String, options: Dictionary) -> StringN
 ## @api private
 ## [br]
 static func _make_manifest_path_options(options: Dictionary) -> Dictionary:
-	var result: Dictionary = _FIELDS.options(_FIELDS.declared_options(options, "manifest_options"))
+	var result: Dictionary = _FIELDS.envelope(_FIELDS.declared_options(options, "manifest_options"))
 	for key: String in PackedStringArray(["allow_gf_source_output", "allow_parent_output_path",]):
 		if options.has(key) and not result.has(key):
 			result[key] = options[key]

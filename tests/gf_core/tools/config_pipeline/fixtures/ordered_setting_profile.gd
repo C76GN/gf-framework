@@ -6,11 +6,19 @@ var client_french: bool
 var plain_options: bool
 var typed_rows: bool
 var packed_columns: bool
+var signed_direction: bool
 
 
 func make_build_options(overrides: Dictionary = {}) -> Dictionary:
 	var settings: Dictionary = super.make_build_options(overrides)
 	var french: bool = client_french or overrides.get("target") == "server"
+	if signed_direction:
+		var ordinate: float = GFVariantData.get_option_float(overrides, "ordinate")
+		settings["heading"] = Vector2(
+			-1.0,
+			-ordinate if french else ordinate
+		)
+		return settings
 	if packed_columns:
 		var names: PackedStringArray = ["id", "name"]
 		settings["base_columns"] = names

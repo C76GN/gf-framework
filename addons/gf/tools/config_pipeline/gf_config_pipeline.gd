@@ -375,6 +375,12 @@ func build_table_from_text(
 ## [br]
 ## @schema return: Dictionary，包含 success、database、ir、report、table_results、error 和 budget_report；任一表失败时 database 和 ir 均为空，table_results 只保留诊断和来源收据。预算失败立即终止并保留 error_kind。成功另含 author_ir:GFConfigPipelineIR（完整作者IR），ir为最终消费目标IR；无消费目标时两者相同。
 func build_database(sources: Array, options: Dictionary = {}) -> Dictionary:
+	if _FIELDS.failed(options):
+		return _make_profile_failure(
+			&"",
+			"invalid_option_composition",
+			options.error
+		)
 	var session_options: Dictionary = _make_build_session(options)
 	var budget: GFConfigWorkBudget = GFConfigWorkBudget.from_options(session_options)
 	if not budget.is_ok():
@@ -513,6 +519,8 @@ func resolve_export_consumer(profile: GFConfigPipelineProfile, options: Dictiona
 		true
 	)
 	# 项目扩展可能保留调用参数。只把独立的设置值交给计划，各轮单独创建预算。
+	if _FIELDS.failed(build):
+		return build
 	var _removed: bool = build.erase("work_budget")
 	consumer["build_options"] = build
 	# 先固定作者组，再为预检和交付复制执行值。同一资源在不同执行副本中的实例编号不参与分组。
@@ -610,10 +618,7 @@ func _export_batch(
 				_DIRECTORIES.diagnostic(conflict)
 			)
 			return report
-		var overrides: Dictionary = _copy_settings(options)
-		if overrides.is_empty() and not options.is_empty():
-			report.error = "invalid_export_snapshot"
-			return report
+		var overrides: Dictionary = _FIELDS.envelope(options)
 		overrides["expected_input_digest"] = digest
 		jobs.append({ "profile": profile, "options": overrides, })
 	# 先固定全部目标及其编译依赖。预检是执行模式，不改变运行时交给项目解析的参数。
@@ -1362,15 +1367,18 @@ func _plan_profile_export(
 			_DIRECTORIES.diagnostic(conflict_path)
 		)
 	else:
-		var selected: Dictionary = options.duplicate()
+		var selected: Dictionary = _FIELDS.envelope(options)
 		var _removed: bool = selected.erase("expected_input_digest")
 		plan = resolve_export_consumer(profile, selected)
 	if not GFVariantData.get_option_bool(plan, "success"):
 		var reason: Variant = GFDiagnosticMessage.get_field(plan, "error")
 		var artifact: String = GFVariantData.get_option_string(plan, "artifact")
+		var kind: String = "invalid_output_path" if not artifact.is_empty() else "invalid_consumer_target"
+		if _FIELDS.failed(plan):
+			kind = "invalid_option_composition"
 		var invalid: Dictionary = _make_profile_failure(
 			profile.profile_id,
-			"invalid_output_path" if not artifact.is_empty() else "invalid_consumer_target",
+			kind,
 			reason
 		)
 		var failed_manifest: Dictionary = {}
@@ -1707,7 +1715,7 @@ func _generate_access_impl(
 			schemas.size(),
 			PackedStringArray([GFDiagnosticMessage.raw_text(ownership_error)])
 		)
-	var generation_options: Dictionary = options.duplicate(false)
+	var generation_options: Dictionary = _FIELDS.envelope(options)
 	generation_options["overwrite_existing"] = overwrite_existing
 	generation_options["output_path"] = output_path
 	generation_options["label"] = "GFConfigAccessGenerator"
@@ -1817,7 +1825,7 @@ func _make_build_session(options: Dictionary) -> Dictionary:
 		budget = GFConfigWorkBudget.from_options({ "work_budget": null })
 	if not budget.admit_value(options, "pipeline.options"):
 		return { "work_budget": budget }
-	var session_options: Dictionary = options.duplicate(false)
+	var session_options: Dictionary = _FIELDS.envelope(options)
 	var _limits_removed: bool = session_options.erase("work_limits")
 	session_options["work_budget"] = budget
 	return session_options
@@ -1886,6 +1894,12 @@ func _build_profile(
 		effective,
 		include_export_options
 	)
+	if _FIELDS.failed(build_options):
+		return _make_profile_failure(
+			profile_id,
+			"invalid_option_composition",
+			build_options.error
+		)
 	build_options["consumer_target"] = consumer.get("target")
 	var budget: GFConfigWorkBudget = GFConfigWorkBudget.from_options(build_options)
 	var build_result: Dictionary = (_build_database(profile.sources, build_options) if budget.is_ok() else _make_database_work_failure(budget))
@@ -1911,7 +1925,10 @@ func _make_profile_build_session(
 	if not budget.is_ok():
 		return { "work_budget": budget }
 	# 先保留回调返回的参数图，外层只负责分离预算。计划在校验参数后统一冻结。
-	var build_options: Dictionary = profile.make_build_options(options).duplicate(false)
+	var resolved: Dictionary = profile.make_build_options(options)
+	if _FIELDS.failed(resolved):
+		return resolved
+	var build_options: Dictionary = _FIELDS.envelope(resolved)
 	var _limits_removed: bool = build_options.erase("work_limits")
 	build_options["work_budget"] = budget
 	return build_options
@@ -2223,7 +2240,7 @@ func _build_database(
 			{}
 		)
 		all_tables_succeeded = false
-	var author_options: Dictionary = options.duplicate()
+	var author_options: Dictionary = _FIELDS.envelope(options)
 	var projection: Variant = author_options.get("consumer_target")
 	var _removed: bool = author_options.erase("consumer_target")
 	var policy: Variant = author_options.get("author_validation_policy", "block")
@@ -2950,7 +2967,7 @@ func _should_write_manifest(options: Dictionary, manifest_path: String) -> bool:
 ## @api private
 ## [br]
 func _make_manifest_options(options: Dictionary) -> Dictionary:
-	var result: Dictionary = _FIELDS.options(_FIELDS.declared_options(options, "manifest_options"))
+	var result: Dictionary = _FIELDS.envelope(_FIELDS.declared_options(options, "manifest_options"))
 	for key: String in PackedStringArray(
 		[
 			"allow_gf_source_output",
@@ -3348,7 +3365,7 @@ func _make_resource_artifact_report(
 ## @api private
 ## [br]
 func _make_text_artifact_options(options: Dictionary, output_format: StringName) -> Dictionary:
-	var artifact_options: Dictionary = _FIELDS.options(options)
+	var artifact_options: Dictionary = _FIELDS.envelope(options)
 	artifact_options["label"] = "GFConfigPipeline"
 	artifact_options["metadata"] = _make_artifact_metadata(options, output_format)
 	return artifact_options
@@ -3359,7 +3376,7 @@ func _make_text_artifact_options(options: Dictionary, output_format: StringName)
 ## @api private
 ## [br]
 func _make_artifact_metadata(options: Dictionary, output_format: StringName) -> Dictionary:
-	var metadata: Dictionary = _FIELDS.options(_FIELDS.declared_options(options, "artifact_metadata"))
+	var metadata: Dictionary = _FIELDS.envelope(_FIELDS.declared_options(options, "artifact_metadata"))
 	metadata["format"] = output_format
 	return metadata
 
@@ -3369,7 +3386,7 @@ func _make_artifact_metadata(options: Dictionary, output_format: StringName) -> 
 ## @api private
 ## [br]
 func _make_dry_run_options(options: Dictionary) -> Dictionary:
-	var result: Dictionary = options.duplicate(false)
+	var result: Dictionary = _FIELDS.envelope(options)
 	result["dry_run"] = true
 	return result
 
@@ -3549,9 +3566,9 @@ func _export_one(
 	var database: GFConfigDatabaseResource = _get_database_from_result(build_result)
 	build_result["input_capture"] = input_capture
 	# 整项计划已取得独立执行快照。运行设置只写外层，不重新分别复制嵌套参数。
-	var save_options: Dictionary = _FIELDS.declared_options(plan, "save_options").duplicate(false)
+	var save_options: Dictionary = _FIELDS.envelope(_FIELDS.declared_options(plan, "save_options"))
 	var access_output_path: String = plan.access_output_path
-	var access_options: Dictionary = _FIELDS.declared_options(plan, "access_options").duplicate(false)
+	var access_options: Dictionary = _FIELDS.envelope(_FIELDS.declared_options(plan, "access_options"))
 	var access_class: String = GFVariantData.get_option_string(plan, "access_class_name")
 	var provider: String = GFVariantData.get_option_string(plan, "access_provider_accessor")
 	var generator: GFConfigAccessGenerator = plan.generator
@@ -4106,7 +4123,7 @@ func _plan_targets(
 	):
 		result.error = "ambiguous_target_output_override"
 		return result
-	var shared: Dictionary = options.duplicate()
+	var shared: Dictionary = _FIELDS.envelope(options)
 	var _removed: bool = shared.erase("targets")
 	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
 	var captured: Dictionary = helper.capture_inputs(profile, shared)
@@ -4129,16 +4146,8 @@ func _plan_targets(
 		return result
 	var plans: Dictionary = {}
 	for target_id: String in ids:
-		var selected: Dictionary = _copy_settings(
-			shared.merged(
-				{ "target": target_id },
-				true
-			)
-		)
-		if selected.is_empty():
-			result.failed_target = target_id
-			result.error = "invalid_export_snapshot"
-			return result
+		var selected: Dictionary = _FIELDS.envelope(shared)
+		selected["target"] = target_id
 		var consumer: Dictionary = resolve_export_consumer(profile, selected)
 		if not GFVariantData.get_option_bool(consumer, "success"):
 			result.failed_target = target_id

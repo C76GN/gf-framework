@@ -1399,6 +1399,442 @@ func test_job_progress_never_uses_business_directories_or_overwrites_author_data
 	)
 
 
+func test_parameter_failure_never_drops_delivery_guards_or_publishes_a_partial_batch() -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	var other: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	_setup_consumer_profile(
+		profile,
+		["client"]
+	)
+	_setup_consumer_profile(
+		other,
+		["client"]
+	)
+	var output: String = profile.consumer_targets[0].output_path
+	other.generated_root = "user://gf-other-output"
+	assert_eq(
+		DirAccess.make_dir_recursive_absolute(other.generated_root),
+		OK
+	)
+	var earlier: String = _track_path(other.generated_root.path_join(output.get_file()))
+	other.consumer_targets[0].output_path = earlier
+	var _first: String = _write_text(earlier, "keep-first")
+	var options: Dictionary = { "target": "client", "scan_filesystem": false }
+	assert_true(
+		GFVariantData.get_option_bool(
+			pipeline.export_profile(profile, options),
+			"success"
+		)
+	)
+	var old_digest: String = FileAccess.get_sha256(output)
+	var _csv: String = _write_text(
+		profile.sources[0].source_path,
+		"id,name,power\n1,NewPrice,4\n"
+	)
+	var typed: Dictionary[String, String] = { "indent": "  " }
+	profile.save_options = typed
+	var batch: Array[GFConfigPipelineProfile] = [other, profile]
+	for patch: Dictionary in [
+		{ "dry_run": true },
+		{ "overwrite_existing": false },
+		{
+			"allowed_roots": PackedStringArray([other.generated_root]),
+		},
+		{
+			"extension_setting": [1],
+		},
+	]:
+		options["save_options"] = patch
+		var single: Dictionary = pipeline.export_profile(profile, options)
+		assert_false(GFVariantData.get_option_bool(single, "success"))
+		assert_eq(
+			GFVariantData.get_option_string(single, "error"),
+			"invalid_option_composition"
+		)
+		assert_eq(
+			FileAccess.get_sha256(output),
+			old_digest
+		)
+		var grouped: Dictionary = pipeline.export_profile(
+			profile,
+			{
+				"save_options": patch,
+				"targets": ["client"],
+			}
+		)
+		assert_false(GFVariantData.get_option_bool(grouped, "success"))
+		assert_eq(
+			FileAccess.get_sha256(output),
+			old_digest
+		)
+		var report: Dictionary = pipeline.export_profiles(batch, options)
+		assert_false(GFVariantData.get_option_bool(report, "success"))
+		assert_eq(
+			GFVariantData.get_option_int(report, "failed_index"),
+			1
+		)
+		assert_eq(
+			_read_text(earlier),
+			"keep-first"
+		)
+		assert_eq(
+			FileAccess.get_sha256(output),
+			old_digest
+		)
+		var manifest: Dictionary = GFConfigPipelineArtifactManifest.new().make_manifest(
+			"",
+			profile,
+			options
+		)
+		var scan: Dictionary = manifest.scan_report
+		assert_false(GFVariantData.get_option_bool(scan, "success"))
+		assert_eq(
+			GFVariantData.get_option_string(manifest, "options_digest"),
+			""
+		)
+	options["save_options"] = { "indent": " " }
+	options["dry_run"] = true
+	var preview: Dictionary = pipeline.export_profile(profile, options)
+	assert_true(GFVariantData.get_option_bool(preview, "success"))
+	assert_true(GFVariantData.get_option_bool(preview, "dry_run"))
+	assert_eq(
+		FileAccess.get_sha256(output),
+		old_digest
+	)
+	assert_eq(
+		typed,
+		{ "indent": "  " }
+	)
+	options["dry_run"] = false
+	assert_true(
+		GFVariantData.get_option_bool(
+			pipeline.export_profile(profile, options),
+			"success"
+		)
+	)
+	assert_ne(
+		FileAccess.get_sha256(output),
+		old_digest
+	)
+
+
+func test_parameter_rejection_reaches_standalone_operations_before_any_file_write() -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	_setup_consumer_profile(
+		profile,
+		["client"]
+	)
+	var output: String = profile.consumer_targets[0].output_path
+	var built: Dictionary = pipeline.build_profile(
+		profile,
+		{ "target": "client" }
+	)
+	assert_true(GFVariantData.get_option_bool(built, "success"))
+	var database: GFConfigDatabaseResource = built.database
+	assert_true(
+		GFVariantData.get_option_bool(
+			pipeline.save_database(database, output),
+			"success"
+		)
+	)
+	var previous: String = FileAccess.get_sha256(output)
+	database.version = "must-not-write"
+	var typed: Dictionary[String, String] = {}
+	profile.save_options = typed
+	profile.access_options = typed
+	profile.build_options = typed
+	var rejected: Dictionary = profile.make_save_options(
+		{
+			"save_options": { "dry_run": true },
+		}
+	)
+	assert_eq(
+		GFVariantData.get_option_string(rejected, "error"),
+		"invalid_option_composition"
+	)
+	assert_false(
+		GFVariantData.get_option_bool(
+			pipeline.save_database(
+				database,
+				output,
+				rejected
+			),
+			"success"
+		)
+	)
+	assert_eq(
+		FileAccess.get_sha256(output),
+		previous
+	)
+	var access: Dictionary = profile.make_access_options(
+		{
+			"access_options": { "overwrite_existing": false },
+		}
+	)
+	var path: String = _track_path(output.get_basename() + "_access.gd")
+	var _existing: String = _write_text(path, "keep")
+	var generator: GFConfigAccessGenerator = GFConfigAccessGenerator.new()
+	assert_false(
+		GFVariantData.get_option_bool(
+			generator.save_source_with_report(
+				path,
+				"replace",
+				access
+			),
+			"success"
+		)
+	)
+	assert_eq(
+		_read_text(path),
+		"keep"
+	)
+	var build: Dictionary = profile.make_build_options({ "strict": true })
+	assert_false(
+		GFVariantData.get_option_bool(
+			pipeline.build_database(profile.sources, build),
+			"success"
+		)
+	)
+
+
+func test_parameter_constraints_are_checked_in_nested_and_direct_overrides() -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	_setup_consumer_profile(
+		profile,
+		["client"]
+	)
+	var table: Dictionary[String, int] = { "count": 1 }
+	var keyed: Dictionary[int, String] = { 1: "valid" }
+	profile.build_options = {
+		"rules": [1],
+		"mapping": keyed,
+	}
+	profile.access_options = { "limits": table }
+	assert_eq(
+		DirAccess.make_dir_recursive_absolute(profile.generated_root),
+		OK
+	)
+	var output: String = profile.consumer_targets[0].output_path
+	var _first: String = _write_text(output, "keep")
+	for overrides: Dictionary in [
+		{
+			"build_options": {
+				"mapping": { "1": "wrong" },
+			},
+		},
+		{
+			"access_options": {
+				"limits": { "count": 1.5 },
+			},
+		},
+		{
+			"save_options": ["dry_run"],
+		},
+		{ "build_options": false },
+		{ "manifest_options": 1 },
+		{ "access_options": "invalid" },
+	]:
+		overrides["target"] = "client"
+		var result: Dictionary = pipeline.export_profile(profile, overrides)
+		assert_false(GFVariantData.get_option_bool(result, "success"))
+		assert_eq(
+			GFVariantData.get_option_string(result, "error"),
+			"invalid_option_composition"
+		)
+		assert_eq(
+			_read_text(output),
+			"keep"
+		)
+	profile.build_options = table
+	var direct: Dictionary = pipeline.build_profile(
+		profile,
+		{ "strict": true }
+	)
+	assert_false(GFVariantData.get_option_bool(direct, "success"))
+	assert_eq(
+		table,
+		{ "count": 1 }
+	)
+	assert_eq(
+		keyed,
+		{ 1: "valid" }
+	)
+
+
+func test_parameter_graph_keeps_identity_across_declaration_layers_and_target_selection() -> void:
+	const Profile = preload("fixtures/project_export_profile.gd")
+	const Reader = preload("fixtures/project_export_reader.gd")
+	var profile: Profile = Profile.new()
+	_setup_consumer_profile(
+		profile,
+		["client", "server"]
+	)
+	var _csv: String = _write_text(
+		profile.sources[0].source_path,
+		"id,en,fr\n1,Apple,Pomme\n"
+	)
+	for target: GFConfigPipelineConsumerTarget in profile.consumer_targets:
+		target.output_path = _track_path(target.output_path.get_basename() + ".res")
+		var _manifest: String = _track_path(target.output_path + ".manifest.json")
+	var pipeline: GFConfigPipeline = profile.create_pipeline()
+	var names: PackedStringArray = ["id", "name"]
+	profile.build_options = { "base_columns": names }
+	var client: String = profile.consumer_targets[0].output_path
+	var batch: Array[GFConfigPipelineProfile] = [profile]
+	for version: String in ["", "v1"]:
+		profile.version = version
+		var digests: Array[String] = []
+		for shared: bool in [true, false]:
+			var options: Dictionary = {
+				"target": "client",
+				"build_options": { "variant_columns": names if shared else names.duplicate() },
+				"write_manifest": true,
+				"scan_filesystem": false,
+			}
+			var expected: String = "Apple" if shared else "Pomme"
+			var composed: Dictionary = profile.make_build_options(options)
+			assert_eq(
+				is_same(composed.base_columns, composed.variant_columns),
+				shared
+			)
+			var built: Dictionary = pipeline.build_profile(profile, options)
+			assert_true(GFVariantData.get_option_bool(built, "success"))
+			var database: GFConfigDatabaseResource = built.database
+			var row: Dictionary = database.tables[0].records[0]
+			assert_eq(
+				GFVariantData.get_option_string(row, "name"),
+				expected
+			)
+			var single: Dictionary = pipeline.export_profile(profile, options)
+			assert_true(GFVariantData.get_option_bool(single, "success"))
+			_check_ordered_product(client, expected)
+			var digest: String = _options_from_manifest(client)
+			digests.append(digest)
+			var query: Dictionary = GFConfigPipelineArtifactManifest.new().make_manifest(
+				"",
+				profile,
+				options
+			)
+			assert_eq(
+				GFVariantData.get_option_string(query, "options_digest"),
+				digest
+			)
+			var _removed: bool = options.erase("target")
+			options["targets"] = ["server", "client"]
+			Reader.reads = 0
+			var result: Dictionary = pipeline.export_profiles(batch, options)
+			assert_true(GFVariantData.get_option_bool(result, "success"))
+			# 批次预检与交付各执行一次，每次两个目标共用同一作者构建。
+			assert_eq(Reader.reads, 2)
+			for target: GFConfigPipelineConsumerTarget in profile.consumer_targets:
+				_check_ordered_product(target.output_path, expected)
+			assert_eq(
+				_options_from_manifest(client),
+				digest
+			)
+		assert_ne(
+			digests[0],
+			digests[1]
+		)
+
+
+func test_parameter_snapshot_requires_lossless_setters_and_accepts_business_error_fields() -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	const SIGNED_PARAMETER = preload("fixtures/signed_parameter.gd")
+	var source: SIGNED_PARAMETER = SIGNED_PARAMETER.new()
+	source.normalize = false
+	var zero: float = float("0.0")
+	source.direction = Vector2(-1.0, -zero)
+	assert_lt(
+		source.direction.angle(),
+		0.0
+	)
+	assert_true(pipeline._copy_settings({ "direction": source }).is_empty())
+	source.direction = Vector2(-1.0, zero)
+	assert_false(pipeline._copy_settings({ "direction": source }).is_empty())
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	_setup_consumer_profile(
+		profile,
+		["client"]
+	)
+	profile.build_options = { "success": false, "error": "invalid_option_composition" }
+	var result: Dictionary = pipeline.export_profile(
+		profile,
+		{ "target": "client", "dry_run": true }
+	)
+	assert_true(GFVariantData.get_option_bool(result, "success"))
+
+
+func test_parameter_evidence_preserves_zero_sign_without_changing_public_canonical_values() -> void:
+	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+	var previous: String = ""
+	var public_digest: String = ""
+	var zero: float = float("0.0")
+	for kind: int in 8:
+		for negative: bool in [false, true]:
+			var y: float = -zero if negative else zero
+			var direction: Vector2 = Vector2(-1, y)
+			var values: Array = [
+				y,
+				direction,
+				Transform2D(
+					Vector2.RIGHT,
+					Vector2.DOWN,
+					direction
+				),
+				PackedFloat32Array([y]),
+				PackedFloat64Array([y]),
+				PackedVector2Array([direction]),
+				PackedVector3Array(
+					[
+						Vector3(
+							1,
+							y,
+							2
+						),
+					]
+				),
+				PackedColorArray(
+					[
+						Color(
+							1,
+							y,
+							0
+						),
+					]
+				),
+			]
+			var value: Variant = values[kind]
+			var settings: Dictionary = {
+				"nested": [
+					{ "direction": value },
+				],
+			}
+			var current: String = helper._author_group(settings)
+			var canonical: String = GFDeterministicVariantSerializer.sha256(
+				value,
+				{ "allow_floats": true }
+			)
+			assert_false(current.is_empty())
+			assert_false(canonical.is_empty())
+			if negative:
+				assert_ne(
+					current,
+					previous,
+					str(kind)
+				)
+				assert_eq(
+					canonical,
+					public_digest,
+					str(kind)
+				)
+			previous = current
+			public_digest = canonical
+
+
 func test_ordered_settings_keep_single_and_joint_exports_equivalent() -> void:
 	const Profile = preload("fixtures/ordered_setting_profile.gd")
 	const Reader = preload("fixtures/project_export_reader.gd")
@@ -1420,7 +1856,9 @@ func test_ordered_settings_keep_single_and_joint_exports_equivalent() -> void:
 		"ordered",
 		"script_type",
 		"packed_alias",
+		"signed_zero",
 	]:
+		profile.signed_direction = mode == "signed_zero"
 		profile.packed_columns = mode == "packed_alias"
 		profile.plain_options = mode == "ordered"
 		profile.typed_rows = mode == "script_type"

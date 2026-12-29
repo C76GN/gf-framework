@@ -392,7 +392,40 @@ func _matches_copy(
 		elif original.resource_path != candidate.resource_path:
 			# 独立副本不继承内嵌资源在原宿主中的局部编号。
 			_declaration[index]["origin"] = original.resource_path
-	return _declaration == expected
+	return _same_declaration(_declaration, expected)
+
+
+## 采集时已把引用和回边编码为节点编号。按结构比较这棵有限的声明树，逐项核对 setter 实际保留的数值。
+## [br]
+## @api private
+static func _same_declaration(left: Variant, right: Variant) -> bool:
+	if typeof(left) != typeof(right):
+		return false
+	if left is Array:
+		var items: Array = left
+		var other: Array = right
+		if items.size() != other.size():
+			return false
+		for index: int in items.size():
+			if not _same_declaration(
+				items[index],
+				other[index]
+			):
+				return false
+		return true
+	if left is Dictionary:
+		var fields: Dictionary = left
+		var other: Dictionary = right
+		if fields.size() != other.size():
+			return false
+		for key: Variant in fields:
+			if not other.has(key) or not _same_declaration(
+				fields[key],
+				other[key]
+			):
+				return false
+		return true
+	return _FIELDS.same_leaf(left, right)
 
 
 ## 只读取已经过数量和深度限制的引用边，保留声明顺序及空槽。

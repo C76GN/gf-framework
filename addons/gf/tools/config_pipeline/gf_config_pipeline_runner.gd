@@ -14,6 +14,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 运行标志所在的选项外层。
+## [br]
+## @api private
+const _FIELDS = preload("gf_config_compiler_fields.gd")
+
 ## 制作作业的独立文件交接协议。
 ## [br]
 ## @api private
@@ -216,11 +221,13 @@ func build_profile_path(profile_path: String, options: Dictionary = {}) -> Dicti
 ## @schema return: Dictionary，包含 success、operation、profile_path、profile_id、report、schema_report、error_code 和 error；schema_report 成功时包含 format、format_version、database_id、version、table_count、tables 和 target_capabilities，每表含 table_name、source_path、source_format、record_count、schema、schema_origin、source_receipt 和 header_location；schema_origin 为 explicit、typed_headers、inferred 或 none；失败时 schema_report 为空。
 func inspect_profile_path(profile_path: String, options: Dictionary = {}) -> Dictionary:
 	# 只复制需要覆盖的外层；嵌套输入由既有构建链先做循环与预算准入。
-	var inspection_options: Dictionary = options.duplicate()
-	var build_options: Dictionary = GFVariantData.as_dictionary(inspection_options.get("build_options")).duplicate()
-	build_options["validate_database"] = true
-	build_options["validate_schema"] = true
-	inspection_options["build_options"] = build_options
+	var inspection_options: Dictionary = _FIELDS.envelope(options)
+	var layer: Dictionary = _FIELDS.option_layer(inspection_options, "build_options")
+	if not _FIELDS.failed(layer):
+		var build_options: Dictionary = _FIELDS.envelope(layer)
+		build_options["validate_database"] = true
+		build_options["validate_schema"] = true
+		inspection_options["build_options"] = build_options
 	inspection_options["validate_database"] = true
 	inspection_options["validate_schema"] = true
 	var run_result: Dictionary = build_profile_path(profile_path, inspection_options)

@@ -19,6 +19,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 运行期标志使用可容纳异构字段的外层选项。
+## [br]
+## @api private
+const _FIELDS = preload("gf_config_compiler_fields.gd")
+
 ## 生成产物目标路径解析器。
 ## [br]
 ## @api private
@@ -537,7 +542,15 @@ func save_source_with_report(
 	source: String,
 	options: Dictionary = {}
 ) -> Dictionary:
-	var save_options: Dictionary = options.duplicate(false)
+	if _FIELDS.failed(options):
+		return _GENERATED_ARTIFACT_REPORT_SCRIPT.make_report(
+			output_path,
+			_GENERATED_ARTIFACT_REPORT_SCRIPT.STATUS_FAILED,
+			ERR_INVALID_PARAMETER,
+			options.error,
+			{}
+		)
+	var save_options: Dictionary = _FIELDS.envelope(options)
 	save_options["label"] = "GFConfigAccessGenerator"
 	if not GFVariantData.get_option_bool(options, "dry_run") and not preload("gf_config_export_recovery.gd").find([output_path]).is_empty():
 		return _GENERATED_ARTIFACT_REPORT_SCRIPT.make_report(
@@ -857,7 +870,9 @@ func _get_legacy_error_code(report: Dictionary) -> Error:
 ## @api private
 ## [br]
 func _merge_generation_save_options(options: Dictionary, overwrite_existing: bool) -> Dictionary:
-	var save_options: Dictionary = options.duplicate(false)
+	if _FIELDS.failed(options):
+		return options
+	var save_options: Dictionary = _FIELDS.envelope(options)
 	save_options["overwrite_existing"] = overwrite_existing
 	return save_options
 

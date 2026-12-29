@@ -210,7 +210,7 @@ func compile_table(
 		budget
 	):
 		return _make_budget_failure(source, budget)
-	var validation_options: Dictionary = options.duplicate()
+	var validation_options: Dictionary = _FIELDS.envelope(options)
 	var _removed_limits: bool = validation_options.erase("work_limits")
 	validation_options["work_budget"] = budget
 	var report: Dictionary = _validate_table_source(
@@ -567,6 +567,18 @@ func _validate_table_source(
 		return report
 
 	var validation_options: Dictionary = _FIELDS.parse_settings(source.parse_options, options)
+	if _FIELDS.failed(validation_options):
+		report_builder.add_issue(
+			report,
+			"error",
+			"invalid_option_composition",
+			table_name,
+			null,
+			&"",
+			validation_options.error
+		)
+		report_builder.finalize_report(report)
+		return report
 	if _report_rule_source or GFVariantData.get_option_bool(options, "include_rule_source"):
 		validation_options["include_rule_source"] = true
 	if not source.source_path.is_empty():

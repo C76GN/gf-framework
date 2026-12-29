@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipelineProfile" path="addons/gf/tools/config_pipeline/gf_config_pipeline_profile.gd" module="tools" extends="Resource" classDigest="45015d04456f91943af3dc14bdc0cef7a1535025b2c05ce495c81adf3637be83">
+<class name="GFConfigPipelineProfile" path="addons/gf/tools/config_pipeline/gf_config_pipeline_profile.gd" module="tools" extends="Resource" classDigest="daa8edfc530cd9a718a01516151784065e1a03c3f5ea1da7552359afef1d5c20">
 	<description>GFConfigPipelineProfile: 配置导表工具的批量构建声明。
 描述一组表来源、数据库标识、输出路径和构建选项，供编辑器工具、CI 或项目脚本复用。
 该资源属于可选 tool package，只表达制作期或 CI 期通用导表任务，不规定项目目录结构、业务字段语义或发布流程。</description>
@@ -177,7 +177,7 @@
 				<tag name="param">overrides: 本次构建的覆盖选项；build_options 子字典和直接字段都会覆盖 Profile 默认值。</tag>
 				<tag name="return">传给 GFConfigPipeline.build_database() 的选项。</tag>
 				<tag name="schema">overrides: Dictionary，可包含 build_options、database_id、version、metadata、validate_database、validate_schema、parse_options、rebuild_indexes、max_validation_cells、max_source_file_bytes、max_xlsx_file_bytes 和 work_limits；直接字段覆盖 Profile 同名选项。work_limits 由 Pipeline 在复制前解析为本次新会话，parse_options 不得设置预算。</tag>
-				<tag name="schema">return: Dictionary，包含合成后的构建选项。</tag>
+				<tag name="schema">return: Dictionary，包含合成后的构建选项。声明层无法无损合成时返回只读失败结果，success 为 false，error 为 invalid_option_composition。</tag>
 				<tag name="since">5.2.0</tag>
 			</tags>
 		</member>
@@ -189,7 +189,7 @@
 				<tag name="param">overrides: 本次导出的覆盖选项。</tag>
 				<tag name="return">传给 GFConfigPipeline.save_database() 的选项。</tag>
 				<tag name="schema">overrides: Dictionary，可包含 save_options；save_options 可包含 output_format、include_schema、include_indexes、indent、sort_keys、overwrite_existing、allow_parent_output_path、allowed_roots 和 dry_run。</tag>
-				<tag name="schema">return: Dictionary，包含合成后的保存选项。</tag>
+				<tag name="schema">return: Dictionary，包含合成后的保存选项。声明层无法无损合成时返回只读失败结果，success 为 false，error 为 invalid_option_composition。</tag>
 				<tag name="since">5.2.0</tag>
 			</tags>
 		</member>
@@ -201,7 +201,7 @@
 				<tag name="param">overrides: 本次访问器生成的覆盖选项。</tag>
 				<tag name="return">传给 GFConfigAccessGenerator 的生成选项。</tag>
 				<tag name="schema">overrides: Dictionary，可包含 access_options；access_options 可包含生成器选项、overwrite_existing、allow_parent_output_path、allowed_roots 和 dry_run。</tag>
-				<tag name="schema">return: Dictionary，包含合成后的访问器生成选项。</tag>
+				<tag name="schema">return: Dictionary，包含合成后的访问器生成选项。声明层无法无损合成时返回只读失败结果，success 为 false，error 为 invalid_option_composition。</tag>
 				<tag name="since">5.2.0</tag>
 			</tags>
 		</member>

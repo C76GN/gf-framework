@@ -82,7 +82,7 @@ const _DIGEST_CHUNK_BYTES: int = 64 * 1024
 ## [br]
 ## @api private
 ## [br]
-const _COMPILER_CONTRACT_VERSION: int = 9
+const _COMPILER_CONTRACT_VERSION: int = 10
 
 ## source receipt 格式标识。
 ## [br]
@@ -383,6 +383,13 @@ func make_manifest(
 	)
 	var source_entries: Array[Dictionary] = (_get_dictionary_array_value(GFVariantData.get_option_value(receipt_entries_result, "entries")) if GFVariantData.get_option_bool(receipt_entries_result, "available") else _make_source_entries(profile, budget_state))
 	var tracked_options: Dictionary = _make_tracked_options(profile, options) if _plan.is_empty() else _FIELDS.declared_options(_plan, "tracked_options")
+	if _FIELDS.failed(tracked_options):
+		_set_digest_budget_failure(
+			budget_state,
+			"invalid_option_composition",
+			tracked_options.error
+		)
+		return { "options_digest": "", "scan_report": _make_digest_scan_report(budget_state) }
 	var compiler_fingerprint: Dictionary = _compiled_fingerprint.duplicate(true) if not _compiled_fingerprint.is_empty() else _make_compiler_fingerprint(
 		profile,
 		tracked_options,
@@ -825,7 +832,7 @@ func save_manifest(
 				GFVariantData.get_option_string(manifest, "profile_path")
 			)
 		)
-	var artifact_options: Dictionary = options.duplicate(false)
+	var artifact_options: Dictionary = _FIELDS.envelope(options)
 	artifact_options["label"] = "GFConfigPipelineArtifactManifest"
 	artifact_options["generator_id"] = "gf.tool.config_pipeline"
 	artifact_options["source_id"] = GFVariantData.get_option_string(manifest, "profile_path")
@@ -1882,14 +1889,18 @@ func _make_tracked_options(profile: GFConfigPipelineProfile, options: Dictionary
 		"options",
 		options
 	)
-	consumer.merge(
-		_EXPORT_PATHS.resolve_products(profile, effective),
-		true
-	)
+	var products: Dictionary = _EXPORT_PATHS.resolve_products(profile, effective)
+	var failure: Dictionary = products.failure
+	if _FIELDS.failed(failure):
+		return failure
+	consumer.merge(products, true)
 	var resolved: Dictionary = consumer.options
 	consumer["access_class_name"] = profile.resolve_access_class_name(resolved)
 	consumer["access_provider_accessor"] = profile.resolve_access_provider_accessor(resolved)
-	consumer["build_options"] = profile.make_build_options(resolved)
+	var build: Dictionary = profile.make_build_options(resolved)
+	if _FIELDS.failed(build):
+		return build
+	consumer["build_options"] = build
 	return _track_consumer(profile, consumer)
 
 
@@ -1898,7 +1909,7 @@ func _make_tracked_options(profile: GFConfigPipelineProfile, options: Dictionary
 ## @api private
 func _track_consumer(profile: GFConfigPipelineProfile, consumer: Dictionary) -> Dictionary:
 	var target: GFConfigPipelineConsumerTarget = consumer.get("target")
-	var build: Dictionary = _FIELDS.declared_options(consumer, "build_options").duplicate(false)
+	var build: Dictionary = _FIELDS.envelope(_FIELDS.declared_options(consumer, "build_options"))
 	build["strict"] = GFVariantData.get_option_bool(build, "strict")
 	for key: String in ["include_rule_source", "work_limits",]:
 		var _removed: bool = build.erase(key)

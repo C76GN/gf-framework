@@ -218,7 +218,7 @@ func resolve_consumer(options: Dictionary = {}) -> Dictionary:
 		return {
 			"success": true,
 			"target": null,
-			"options": options.duplicate(),
+			"options": _FIELDS.envelope(options),
 			"error": "",
 		}
 	var ids: Dictionary = {}
@@ -297,9 +297,8 @@ func resolve_consumer(options: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @return: 传给 GFConfigPipeline.build_database() 的选项。
 ## [br]
-## @schema return: Dictionary，包含合成后的构建选项。
+## @schema return: Dictionary，包含合成后的构建选项。声明层无法无损合成时返回只读失败结果，success 为 false，error 为 invalid_option_composition。
 func make_build_options(overrides: Dictionary = {}) -> Dictionary:
-	var defaults: Dictionary = build_options
 	var profile_layer: Dictionary = {}
 	if database_id != &"":
 		profile_layer["database_id"] = database_id
@@ -307,18 +306,16 @@ func make_build_options(overrides: Dictionary = {}) -> Dictionary:
 		profile_layer["version"] = version
 	if not metadata.is_empty():
 		profile_layer["metadata"] = metadata
-	if not profile_layer.is_empty():
-		defaults = _FIELDS.new().overlay(defaults, profile_layer)
-
-	var graph: _FIELDS = _FIELDS.new()
-	var result: Dictionary = graph.overlay(
-		defaults,
-		_FIELDS.declared_options(overrides, "build_options")
-	)
+	var replacements: Dictionary = {}
 	for key: String in _BUILD_OPTION_KEYS:
 		if overrides.has(key):
-			result[key] = graph.copy(overrides[key])
-	return result
+			replacements[key] = overrides[key]
+	return _FIELDS.new().overlay(
+		build_options,
+		_FIELDS.option_layer(overrides, "build_options"),
+		profile_layer,
+		replacements
+	)
 
 
 ## 合成保存选项。
@@ -333,11 +330,11 @@ func make_build_options(overrides: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @return: 传给 GFConfigPipeline.save_database() 的选项。
 ## [br]
-## @schema return: Dictionary，包含合成后的保存选项。
+## @schema return: Dictionary，包含合成后的保存选项。声明层无法无损合成时返回只读失败结果，success 为 false，error 为 invalid_option_composition。
 func make_save_options(overrides: Dictionary = {}) -> Dictionary:
 	return _FIELDS.new().overlay(
 		save_options,
-		_FIELDS.declared_options(overrides, "save_options")
+		_FIELDS.option_layer(overrides, "save_options")
 	)
 
 
@@ -353,11 +350,11 @@ func make_save_options(overrides: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @return: 传给 GFConfigAccessGenerator 的生成选项。
 ## [br]
-## @schema return: Dictionary，包含合成后的访问器生成选项。
+## @schema return: Dictionary，包含合成后的访问器生成选项。声明层无法无损合成时返回只读失败结果，success 为 false，error 为 invalid_option_composition。
 func make_access_options(overrides: Dictionary = {}) -> Dictionary:
 	return _FIELDS.new().overlay(
 		access_options,
-		_FIELDS.declared_options(overrides, "access_options")
+		_FIELDS.option_layer(overrides, "access_options")
 	)
 
 
@@ -513,10 +510,11 @@ func describe() -> Dictionary:
 ## [br]
 ## @api private
 static func _target_options(target: GFConfigPipelineConsumerTarget, options: Dictionary) -> Dictionary:
-	var effective: Dictionary = options.duplicate()
+	var effective: Dictionary = _FIELDS.envelope(options)
 	effective["target"] = String(target.target_id)
-	if target.output_format != &"":
-		var save_overrides: Dictionary = _FIELDS.declared_options(effective, "save_options").duplicate()
+	var save_layer: Dictionary = _FIELDS.option_layer(effective, "save_options")
+	if target.output_format != &"" and not _FIELDS.failed(save_layer):
+		var save_overrides: Dictionary = _FIELDS.envelope(save_layer)
 		if not save_overrides.has("output_format"):
 			save_overrides["output_format"] = target.output_format
 		effective["save_options"] = save_overrides

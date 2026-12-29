@@ -1306,7 +1306,7 @@ func _start_preview() -> void:
 		_session.get_profile().make_build_options()
 	)
 	# 只传 JSON 纯值。禁止共享 Resource/Callable 进入解析 worker。
-	if not _is_pure_value(effective_parse, 0):
+	if _FIELDS.failed(effective_parse) or not _is_pure_value(effective_parse, 0):
 		_preview_status.text = GFEditorText.text("config_pipeline.the_preview_accepts_plain_data_parser_options_only")
 		return
 	_generation += 1
@@ -1561,7 +1561,7 @@ func _run_saved() -> void:
 	var settings: Dictionary = profile.make_build_options()
 	for source: GFConfigPipelineTableSource in profile.sources:
 		var effective_parse: Dictionary = _FIELDS.parse_settings(source.parse_options, settings)
-		if not _is_pure_value(effective_parse, 0):
+		if _FIELDS.failed(effective_parse) or not _is_pure_value(effective_parse, 0):
 			_report.text = GFEditorText.text("config_pipeline.the_workbench_preflight_supports_plain_data_parser_options")
 			return
 		sources.append(

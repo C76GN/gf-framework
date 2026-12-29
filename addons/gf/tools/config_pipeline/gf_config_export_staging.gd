@@ -4,6 +4,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 运行期标志使用可容纳异构字段的外层选项。
+## [br]
+## @api private
+const _FIELDS = preload("gf_config_compiler_fields.gd")
+
 ## 直接保存和后台导出共用的资源身份检查。
 ## [br]
 ## @api private
@@ -112,7 +117,7 @@ func file_for(destination: String) -> String:
 ## @schema return: allowed_roots 仅含此产物的暂存目录，不含 expected_previous_sha256。
 func write_options(destination: String, options: Dictionary) -> Dictionary:
 	# 只替换文件系统约束。业务参数已经属于本次执行，与同步写入传递同一份图。
-	var staged: Dictionary = options.duplicate(false)
+	var staged: Dictionary = _FIELDS.envelope(options)
 	staged["allowed_roots"] = PackedStringArray([file_for(destination).get_base_dir()])
 	var _removed: bool = staged.erase("expected_previous_sha256")
 	return staged

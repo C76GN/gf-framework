@@ -253,7 +253,7 @@ func get_usage() -> String:
 func _parse_arguments(arguments: PackedStringArray, base_options: Dictionary) -> Dictionary:
 	var profile_path: String = ""
 	var operation: StringName = _DEFAULT_OPERATION
-	var options: Dictionary = _FIELDS.options(base_options)
+	var options: Dictionary = _FIELDS.envelope(base_options)
 	var json_report: bool = false
 	var pretty_output: bool = true
 	var strict: bool = GFVariantData.get_option_bool(options, "strict")
