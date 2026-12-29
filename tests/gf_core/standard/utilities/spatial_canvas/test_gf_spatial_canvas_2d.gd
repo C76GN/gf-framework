@@ -3207,6 +3207,170 @@ class ParentPanel extends Control:
 				replays += 1
 
 
+class RoutingCanvas extends GFSpatialCanvas2D:
+	var mode: String
+	var arrivals: Array[String] = []
+
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseMotion or event is InputEventScreenDrag:
+			arrivals.append("move")
+			if mode == "forward":
+				var _handled: int = handle_input_event(event)
+				return
+			if mode == "skip_move" or mode == "skip":
+				return
+		elif event is InputEventMouseButton or event is InputEventScreenTouch:
+			arrivals.append("down" if event.is_pressed() else "up")
+			if not event.is_pressed():
+				if mode == "skip":
+					return
+				if mode == "consume":
+					accept_event()
+					return
+		super(event)
+
+
+func test_gui_delivery_respects_subclass_routing_without_requiring_consumption() -> void:
+	var mouse_copy: bool = Input.is_emulating_mouse_from_touch()
+	var touch_copy: bool = Input.is_emulating_touch_from_mouse()
+	Input.emulate_mouse_from_touch = false
+	Input.emulate_touch_from_mouse = false
+	for mouse: bool in [true, false]:
+		for mode: String in [
+			"default",
+			"skip_move",
+			"forward",
+			"skip",
+			"consume",
+		]:
+			await _exercise_gui_delivery(mouse, mode)
+	Input.emulate_mouse_from_touch = mouse_copy
+	Input.emulate_touch_from_mouse = touch_copy
+
+
+func _exercise_gui_delivery(mouse: bool, mode: String) -> void:
+	var parent: Control = Control.new()
+	parent.mouse_filter = Control.MOUSE_FILTER_PASS
+	parent.size = Vector2(200, 200)
+	add_child(parent)
+	var canvas: RoutingCanvas = RoutingCanvas.new()
+	canvas.size = parent.size
+	canvas.mode = mode
+	parent.add_child(canvas)
+	var policy: GFSpatialCanvasInputPolicy = canvas.get_input_policy()
+	policy.touch_primary_behavior = GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.SELECT
+	policy.consume_handled_events = false
+	assert_true(canvas.set_input_policy(policy))
+	var previews: Array[float] = []
+	var history: Array[float] = []
+	var bubbled: Array[String] = []
+	var _preview: int = canvas.placement_preview_changed.connect(
+		func(op: Dictionary) -> void:
+			previews.append(GFVariantData.get_option_vector2(op, "world_position").x)
+	)
+	var _history: int = canvas.history_operation_requested.connect(
+		func(op: Dictionary) -> void:
+			history.append(GFVariantData.get_option_vector2(op, "world_position").x)
+	)
+	var _bubble: int = parent.gui_input.connect(
+		func(event: InputEvent) -> void:
+			if event is InputEventMouseMotion or event is InputEventScreenDrag:
+				bubbled.append("move")
+			elif event is InputEventMouseButton or event is InputEventScreenTouch:
+				bubbled.append("down" if event.is_pressed() else "up")
+	)
+	assert_gt(
+		canvas.begin_placement(
+			&"tower",
+			Rect2(
+				0,
+				0,
+				1,
+				1
+			)
+		),
+		0
+	)
+	await get_tree().process_frame
+	var start: Vector2 = Vector2(100, 100)
+	var middle: Vector2 = start + Vector2(10, 0)
+	var finish: Vector2 = start + Vector2(20, 0)
+	if mouse:
+		var down: InputEventMouseButton = _mouse_button(
+			MOUSE_BUTTON_LEFT,
+			start,
+			true
+		)
+		down.button_mask = MOUSE_BUTTON_MASK_LEFT
+		await _dispatch_pointer(down)
+		var motion: InputEventMouseMotion = InputEventMouseMotion.new()
+		motion.position = middle
+		motion.relative = middle - start
+		motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+		await _dispatch_pointer(motion)
+		await _dispatch_pointer(
+			_mouse_button(
+				MOUSE_BUTTON_LEFT,
+				finish,
+				false
+			)
+		)
+	else:
+		await _dispatch_pointer(
+			_touch_event(
+				3,
+				true,
+				start
+			)
+		)
+		await _dispatch_pointer(_touch_drag_event(3, middle))
+		await _dispatch_pointer(
+			_touch_event(
+				3,
+				false,
+				finish
+			)
+		)
+	var expected: Array[float] = [0.0]
+	if mode != "skip" and mode != "skip_move":
+		expected.append(10.0)
+	var commits: Array[float] = []
+	if mode != "skip" and mode != "consume":
+		expected.append(20.0)
+		commits.append(20.0)
+	assert_eq(
+		canvas.arrivals,
+		[
+			"down",
+			"move",
+			"up",
+		],
+		mode
+	)
+	assert_eq(
+		previews,
+		expected,
+		mode
+	)
+	assert_eq(
+		history,
+		commits,
+		mode
+	)
+	assert_eq(
+		bubbled,
+		["down", "move"] if mode == "consume" else [
+			"down",
+			"move",
+			"up",
+		],
+		mode
+	)
+	parent.free()
+	await get_tree().process_frame
+
+
 func test_canvas_reuses_one_gui_pointer_listener_across_tree_reentry() -> void:
 	var canvas: GFSpatialCanvas2D = _make_canvas()
 	var parent: Node = canvas.get_parent()

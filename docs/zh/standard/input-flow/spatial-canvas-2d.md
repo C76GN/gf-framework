@@ -82,7 +82,7 @@ if not canvas.set_input_policy(policy):
 
 `set_input_policy()` 设置下一次交互的策略，`get_input_policy()` 返回这份配置的副本。已捕获的交互继续沿用原策略，包括消费设置和选择阈值。需要即时结束时调用 `cancel_input_capture()`，此操作保留放置预览。要放弃预览则调用 `cancel_placement()`。画布在首次 `placement_preview_changed` 信号前记录当前捕获与放置会话。项目可以在预览回调中取消捕获、切换工具或开始新会话，旧事件不能恢复已取消的捕获，也不能替新会话提交历史。已捕获触点的长按重发按原策略返回 `CONSUMED` 或 `HANDLED`，无对应捕获时返回 `IGNORED`。
 
-独立监听节点在 GUI 分派前记录原始视口坐标。捕获期间，如果其他设备的同编号触点或模拟鼠标改变了 GUI 焦点，该节点会补收属于原设备、未送达本画布且未被其他控件消费的移动和释放。业务子类可以独立实现 `_input()` 和 `_unhandled_input()`。手动转发的捕获仍由调用方继续转发。
+独立监听节点在 GUI 分派前记录原始视口坐标。捕获期间，如果其他设备的同编号触点或模拟鼠标改变了 GUI 焦点，该节点会补收属于原设备、未送达本画布且未被其他控件消费的移动和释放。画布收到 `gui_input` 信号就算送达。子类重写 `_gui_input()` 后可以忽略事件、手动转发一次或交给父类。监听节点不会再次分派，事件仍按消费策略冒泡。业务子类可以独立实现 `_input()` 和 `_unhandled_input()`。手动转发的捕获仍由调用方继续转发。
 
 画布自身使用 `MOUSE_FILTER_PASS`。`_gui_input()` 只对 `CONSUMED` 调用 `accept_event()`；`consume_handled_events` 控制一般输入，`consume_wheel_events` 单独控制滚轮。`PARENT_ONLY` 的滚轮、`MODIFIER_GATED` 下未精确匹配 modifier 的滚轮都返回 `IGNORED`，因此能自然冒泡给父 `ScrollContainer`；被画布消费的滚轮不会被强制穿透。垂直与水平轴可独立选择，平滑滚轮的有限正 `event.factor` 作为有硬上限的指数参与缩放，非法或过大 factor 被忽略。
 

@@ -618,6 +618,7 @@ func _ready() -> void:
 	if not is_instance_valid(_pointer_watch):
 		_pointer_watch = _GuiPointerWatch.new()
 		_pointer_watch.canvas = self
+		var _delivery_connected: int = gui_input.connect(_pointer_watch.mark_delivered)
 		add_child(
 			_pointer_watch,
 			false,
@@ -652,7 +653,7 @@ func _gui_input(event: InputEvent) -> void:
 	var viewport: Viewport = get_viewport()
 	var screen: InputEvent
 	if _pointer_watch != null:
-		screen = _pointer_watch.take_original(event)
+		screen = _pointer_watch.original_for(event)
 	var disposition: InputDisposition = _dispatch_input(
 		event,
 		screen,
@@ -4401,7 +4402,7 @@ func _on_focus_exited() -> void:
 ## @api private
 class _GuiDispatch extends RefCounted:
 	var origin: WeakRef
-	var pending: Dictionary[int, bool] = {}
+	var delivered: Dictionary[int, bool] = {}
 
 
 ## GUI 的焦点可能被同编号触点或模拟鼠标释放。只补收归属本画布且未抵达 GUI 的事件。
@@ -4424,7 +4425,7 @@ class _GuiPointerWatch extends Node:
 			dispatch = _GuiDispatch.new()
 			dispatch.origin = weakref(event)
 			event.set_meta(_DISPATCH, dispatch)
-		dispatch.pending[get_instance_id()] = true
+		dispatch.delivered[get_instance_id()] = false
 
 
 	func _dispatch_for(event: InputEvent) -> _GuiDispatch:
@@ -4434,17 +4435,34 @@ class _GuiPointerWatch extends Node:
 		return metadata if metadata is _GuiDispatch else null
 
 
-	func take_original(local: InputEvent) -> InputEvent:
+	# Control 的信号与虚方法各自投递。子类可自行转发或忽略，是否调用父类不代表送达。
+	func mark_delivered(local: InputEvent) -> void:
 		var dispatch: _GuiDispatch = _dispatch_for(local)
-		if dispatch == null or not dispatch.pending.erase(get_instance_id()):
+		if dispatch != null and dispatch.delivered.has(get_instance_id()):
+			dispatch.delivered[get_instance_id()] = true
+
+
+	func original_for(local: InputEvent) -> InputEvent:
+		var dispatch: _GuiDispatch = _dispatch_for(local)
+		if dispatch == null or not dispatch.delivered.has(get_instance_id()):
 			return null
 		var original: Variant = dispatch.origin.get_ref()
 		return original if original is InputEvent else null
 
 
 	func _unhandled_input(event: InputEvent) -> void:
-		if take_original(event) != event or not canvas._owns_pointer(event):
+		var dispatch: _GuiDispatch = _dispatch_for(event)
+		if (
+			dispatch == null
+			or dispatch.delivered.get(
+				get_instance_id(),
+				true
+			)
+			or dispatch.origin.get_ref() != event
+			or not canvas._owns_pointer(event)
+		):
 			return
+		mark_delivered(event)
 		var viewport: Viewport = get_viewport()
 		var disposition: InputDisposition = canvas.handle_screen_input_event(event)
 		if disposition == InputDisposition.CONSUMED and is_instance_valid(viewport):
