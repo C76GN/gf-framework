@@ -14,11 +14,6 @@ extends RefCounted
 
 # --- 常量 ---
 
-## 统一辨别封存后取用元数据时发生的复制失败。
-## [br]
-## @api private
-const _FIELDS = preload("gf_config_compiler_fields.gd")
-
 ## Target 阶段的稳定实现标识。
 ## [br]
 ## @api public
@@ -186,9 +181,10 @@ func materialize_table(table_ir: GFConfigPipelineTableIR, options: Dictionary = 
 	table.table_name = table_ir.get_table_name()
 	table.schema = table_ir.get_schema()
 	table.records = table_ir.get_records()
-	table.metadata = table_ir.get_metadata()
-	if _FIELDS.failed(table.metadata):
+	var metadata: Variant = table_ir._materialize_metadata()
+	if not metadata is Dictionary:
 		return _make_table_failure("invalid_ir_metadata", "invalid_ir_metadata")
+	table.metadata = metadata
 	if GFVariantData.get_option_bool(
 		options,
 		"rebuild_indexes",
@@ -264,13 +260,14 @@ func materialize_database(compilation_ir: GFConfigPipelineIR, options: Dictionar
 	var database: GFConfigDatabaseResource = GFConfigDatabaseResource.new()
 	database.database_id = compilation_ir.get_database_id()
 	database.version = compilation_ir.get_version()
-	database.metadata = compilation_ir.get_metadata()
-	if _FIELDS.failed(database.metadata):
+	var metadata: Variant = compilation_ir._materialize_metadata()
+	if not metadata is Dictionary:
 		return _make_database_failure(
 			"invalid_ir_metadata",
 			"invalid_ir_metadata",
 			compilation_ir
 		)
+	database.metadata = metadata
 	for table_ir: GFConfigPipelineTableIR in compilation_ir.get_tables():
 		var table_result: Dictionary = materialize_table(table_ir, options)
 		if not GFVariantData.get_option_bool(table_result, "success"):

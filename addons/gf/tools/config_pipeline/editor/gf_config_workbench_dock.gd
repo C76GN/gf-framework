@@ -1301,12 +1301,14 @@ func _start_preview() -> void:
 			"error"
 		)
 		return
-	var effective_parse: Dictionary = _FIELDS.parse_settings(
-		source.parse_options,
-		_session.get_profile().make_build_options()
+	var settings: GFConfigOptionsResult = _session.get_profile()._resolve_options(
+		null,
+		"build_options",
+		{}
 	)
+	var parsed: GFConfigOptionsResult = _preview_options(source, settings)
 	# 只传 JSON 纯值。禁止共享 Resource/Callable 进入解析 worker。
-	if _FIELDS.failed(effective_parse) or not _is_pure_value(effective_parse, 0):
+	if not parsed.success:
 		_preview_status.text = GFEditorText.text("config_pipeline.the_preview_accepts_plain_data_parser_options_only")
 		return
 	_generation += 1
@@ -1318,7 +1320,7 @@ func _start_preview() -> void:
 			"source_path": source.source_path,
 			"table_name": source.table_name,
 			"source_format": source.source_format,
-			"parse_options": effective_parse,
+			"parse_options": parsed.options,
 		}
 	)
 	var start_error: Error = _task.start()
@@ -1458,6 +1460,19 @@ func _receipt_matches_disk(receipt: Dictionary) -> bool:
 	return hashing.finish().hex_encode() == GFVariantData.get_option_string(receipt, "sha256")
 
 
+## 单表预览和工作台预检只发送成功合成的纯数据。
+## [br]
+## @api private
+func _preview_options(source: GFConfigPipelineTableSource, settings: GFConfigOptionsResult) -> GFConfigOptionsResult:
+	if settings == null or not settings.success:
+		return GFConfigOptionsResult.rejected()
+	var options: Dictionary = settings.options
+	var parsed: GFConfigOptionsResult = _FIELDS.parse_settings(source.parse_options, options)
+	if not parsed.success or not _is_pure_value(parsed.options, 0):
+		return GFConfigOptionsResult.rejected()
+	return parsed
+
+
 ## 递归限制解析选项的类型、容器长度和嵌套深度，拒绝 Resource、Callable 等对象进入后台请求。
 ## [br]
 ## @api private
@@ -1558,10 +1573,14 @@ func _run_saved() -> void:
 		_execute_saved()
 		return
 	var sources: Array[Dictionary] = []
-	var settings: Dictionary = profile.make_build_options()
+	var settings: GFConfigOptionsResult = profile._resolve_options(
+		null,
+		"build_options",
+		{}
+	)
 	for source: GFConfigPipelineTableSource in profile.sources:
-		var effective_parse: Dictionary = _FIELDS.parse_settings(source.parse_options, settings)
-		if _FIELDS.failed(effective_parse) or not _is_pure_value(effective_parse, 0):
+		var parsed: GFConfigOptionsResult = _preview_options(source, settings)
+		if not parsed.success:
 			_report.text = GFEditorText.text("config_pipeline.the_workbench_preflight_supports_plain_data_parser_options")
 			return
 		sources.append(
@@ -1569,7 +1588,7 @@ func _run_saved() -> void:
 				"source_path": source.source_path,
 				"table_name": source.table_name,
 				"source_format": source.source_format,
-				"parse_options": effective_parse,
+				"parse_options": parsed.options,
 			}
 		)
 	_generation += 1

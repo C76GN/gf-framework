@@ -1202,7 +1202,7 @@ func test_generated_root_applies_allowed_roots_before_dispatching_a_custom_write
 		"allowed_roots": [profile.generated_root.path_join("restricted")],
 	}
 	for preview: bool in [true, false]:
-		var options: Dictionary = profile.make_save_options()
+		var options: Dictionary = profile.make_save_options().options
 		options["dry_run"] = preview
 		var direct: Dictionary = pipeline.save_database(
 			_resource_publication_input(),
@@ -8463,7 +8463,7 @@ func test_pipeline_profile_build_options_do_not_include_runner_options() -> void
 			"database_id": &"override",
 			"metadata": { "owner": "override" },
 		}
-	)
+	).options
 	var metadata: Dictionary = GFVariantData.get_option_dictionary(build_options, "metadata")
 
 	assert_eq(
@@ -11506,7 +11506,7 @@ func test_pipeline_profile_work_limits_match_composed_build_options() -> void:
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	for index: int in range(overrides_list.size()):
 		var overrides: Dictionary = overrides_list[index]
-		var composed_options: Dictionary = profile.make_build_options(overrides)
+		var composed_options: Dictionary = profile.make_build_options(overrides).options
 		var from_profile: Dictionary = pipeline.build_profile(profile, overrides)
 		var from_options: Dictionary = pipeline.build_database(profile.sources, composed_options)
 		assert_eq(
@@ -12265,12 +12265,12 @@ class _BudgetExportCopyCountingProfile extends GFConfigPipelineProfile:
 	var access_copy_count: int = 0
 
 
-	func make_save_options(overrides: Dictionary = {}) -> Dictionary:
+	func make_save_options(overrides: Dictionary = {}) -> GFConfigOptionsResult:
 		save_copy_count += 1
 		return super.make_save_options(overrides)
 
 
-	func make_access_options(overrides: Dictionary = {}) -> Dictionary:
+	func make_access_options(overrides: Dictionary = {}) -> GFConfigOptionsResult:
 		access_copy_count += 1
 		return super.make_access_options(overrides)
 

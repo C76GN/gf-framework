@@ -28,7 +28,7 @@
 | Physics | 4 | 50 | [Physics](#module-extensions-physics) |
 | Save | 61 | 751 | [Save](#module-extensions-save) |
 | Turn Based | 5 | 50 | [Turn Based](#module-extensions-turn_based) |
-| Tools | 30 | 255 | [Tools](#module-tools) |
+| Tools | 31 | 260 | [Tools](#module-tools) |
 
 ## 模块索引
 
@@ -1166,6 +1166,7 @@
 | [`GFAssetImportPreview`](GFAssetImportPreview.md#gfassetimportpreview) | 工具 API (`tool_api`) | `RefCounted` | 3 | `addons/gf/tools/asset_browser/gf_asset_import_preview.gd` |
 | [`GFCodeQualityAnalyzer`](GFCodeQualityAnalyzer.md#gfcodequalityanalyzer) | 工具 API (`tool_api`) | `RefCounted` | 4 | `addons/gf/tools/code_quality/gf_code_quality_analyzer.gd` |
 | [`GFConfigAccessGenerator`](GFConfigAccessGenerator.md#gfconfigaccessgenerator) | 工具 API (`tool_api`) | `RefCounted` | 14 | `addons/gf/tools/config_pipeline/gf_config_access_generator.gd` |
+| [`GFConfigOptionsResult`](GFConfigOptionsResult.md#gfconfigoptionsresult) | 工具 API (`tool_api`) | `RefCounted` | 5 | `addons/gf/tools/config_pipeline/gf_config_options_result.gd` |
 | [`GFConfigPipeline`](GFConfigPipeline.md#gfconfigpipeline) | 工具 API (`tool_api`) | `RefCounted` | 15 | `addons/gf/tools/config_pipeline/gf_config_pipeline.gd` |
 | [`GFConfigPipelineArtifactManifest`](GFConfigPipelineArtifactManifest.md#gfconfigpipelineartifactmanifest) | 工具 API (`tool_api`) | `RefCounted` | 8 | `addons/gf/tools/config_pipeline/gf_config_pipeline_artifact_manifest.gd` |
 | [`GFConfigPipelineCommand`](GFConfigPipelineCommand.md#gfconfigpipelinecommand) | 工具 API (`tool_api`) | `RefCounted` | 3 | `addons/gf/tools/config_pipeline/gf_config_pipeline_command.gd` |

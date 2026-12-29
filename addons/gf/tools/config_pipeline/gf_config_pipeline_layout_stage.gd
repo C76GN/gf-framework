@@ -219,14 +219,15 @@ func decode_source(
 			GFVariantData.get_option_dictionary(read_result, "context")
 		)
 
-	var parse_options: Dictionary = _FIELDS.parse_settings(source.parse_options, options)
-	if _FIELDS.failed(parse_options):
+	var parsed_options: GFConfigOptionsResult = _FIELDS.parse_settings(source.parse_options, options)
+	if not parsed_options.success:
 		return _make_layout_failure(
 			"invalid_option_composition",
-			parse_options.error,
+			parsed_options.error,
 			source_path,
 			resolved_format
 		)
+	var parse_options: Dictionary = parsed_options.options
 	if GFVariantData.get_option_bool(options, "strict") and not parse_options.has("strict_row_width"):
 		parse_options["strict_row_width"] = true
 	if parse_options.has("layout") and not parse_options["layout"] is Dictionary:

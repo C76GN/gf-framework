@@ -38,14 +38,14 @@ func resolve_consumer(options: Dictionary = {}) -> Dictionary:
 	return result
 
 
-func make_build_options(overrides: Dictionary = {}) -> Dictionary:
+func make_build_options(overrides: Dictionary = {}) -> GFConfigOptionsResult:
 	previous_options = overrides
 	var key: String = "build_" + str(overrides.get("target", ""))
 	calls[key] = GFVariantData.get_option_int(calls, key) + 1
 	return super.make_build_options(overrides)
 
 
-func make_save_options(overrides: Dictionary = {}) -> Dictionary:
+func make_save_options(overrides: Dictionary = {}) -> GFConfigOptionsResult:
 	var key: String = "save_" + str(overrides.get("target", ""))
 	calls[key] = GFVariantData.get_option_int(calls, key) + 1
 	return super.make_save_options(overrides)

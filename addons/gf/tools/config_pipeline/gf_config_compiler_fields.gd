@@ -5,15 +5,6 @@ extends RefCounted
 
 # --- 常量 ---
 
-## 空字典和业务的 success、error 都可能是有效设置。只有框架返回这个只读对象才表示合成失败。
-## [br]
-## @api private
-const _INVALID_OPTIONS: Dictionary = {
-	"success": false,
-	"error": "invalid_option_composition",
-	"error_code": ERR_INVALID_PARAMETER,
-}
-
 ## Packed 数组沿用内核的分类型复制。
 ## [br]
 ## @api private
@@ -30,7 +21,7 @@ var _links: CandidateIndex = CandidateIndex.new()
 ## 合成过程遇到的首个失败会传递到最外层，禁止交付部分结果。
 ## [br]
 ## @api private
-var _failure: Dictionary = {}
+var _failed: bool = false
 
 ## 按声明层的身份组合索引已生成的字典。
 ## [br]
@@ -73,28 +64,15 @@ static func envelope(values: Dictionary) -> Dictionary:
 	return result
 
 
-## 在声明脚本内取得失败凭据。跨脚本直接读取 Dictionary 常量可能得到内容相同的不同实例。
-## [br]
-## @api framework_internal
-static func invalid_options() -> Dictionary:
-	return _INVALID_OPTIONS
-
-
-## make_*_options 的字典返回契约保留明确失败，空字典仍是合法参数。
-## [br]
-## @api framework_internal
-static func failed(values: Dictionary) -> bool:
-	return is_same(values, _INVALID_OPTIONS)
-
-
 ## 缺省层不参与合成。已提供的层必须符合选项字典契约。
 ## [br]
 ## @api framework_internal
-static func option_layer(values: Dictionary, key: String) -> Dictionary:
-	if not values.has(key):
-		return {}
-	var value: Variant = values[key]
-	return value if value is Dictionary else _INVALID_OPTIONS
+static func option_layer(values: Dictionary, key: String) -> GFConfigOptionsResult:
+	var value: Variant = values.get(key, {})
+	if not value is Dictionary:
+		return GFConfigOptionsResult.rejected()
+	var layer: Dictionary = value
+	return GFConfigOptionsResult.accepted(layer)
 
 
 ## 按引用读取一个声明层，交给参数图一次性复制。一般选项读取器会逐层深复制。
@@ -114,14 +92,16 @@ static func declared_options(
 ## 布局、校验和编辑器预览均在本来源的解析默认值上合成公共参数。
 ## [br]
 ## @api framework_internal
-static func parse_settings(defaults: Dictionary, settings: Dictionary) -> Dictionary:
-	if failed(settings):
-		return settings
-	var result: Dictionary = new().overlay(
+static func parse_settings(defaults: Dictionary, settings: Dictionary) -> GFConfigOptionsResult:
+	var result: GFConfigOptionsResult = new().compose(
 		defaults,
-		option_layer(settings, "parse_options")
+		settings,
+		"parse_options"
 	)
-	return result if failed(result) else envelope(result)
+	if not result.success:
+		return result
+	var parsed: Dictionary = result.options
+	return GFConfigOptionsResult.accepted(envelope(parsed))
 
 
 ## 按一次参数图复制所有字段。外层选项供框架合成，参数内部保持别名和只读约束。
@@ -147,14 +127,35 @@ func _copy_options(values: Dictionary, mutable_root: bool) -> Dictionary:
 ## 每条路径只覆盖明确提供的字段。顶层由调用方继续设置运行参数。
 ## [br]
 ## @api framework_internal
+func compose(
+	defaults: Dictionary,
+	overrides: Dictionary,
+	key: String,
+	profile_layer: Dictionary = {},
+	replacements: Dictionary = {}
+) -> GFConfigOptionsResult:
+	var layer: GFConfigOptionsResult = option_layer(overrides, key)
+	if not layer.success:
+		_failed = true
+		return layer
+	var applied: Dictionary = layer.options
+	return overlay(
+		defaults,
+		applied,
+		profile_layer,
+		replacements
+	)
+
+
+## 在同一张参数图中合成已确认的层。不能向扩展暴露部分结果。
+## [br]
+## @api framework_internal
 func overlay(
 	defaults: Dictionary,
 	layer: Dictionary,
 	profile_layer: Dictionary = {},
 	replacements: Dictionary = {}
-) -> Dictionary:
-	if failed(layer):
-		return _INVALID_OPTIONS
+) -> GFConfigOptionsResult:
 	var layers: Array[Dictionary] = [defaults]
 	for extra: Dictionary in [profile_layer, layer]:
 		if not extra.is_empty():
@@ -164,8 +165,8 @@ func overlay(
 	_collect_resources(layers, seen)
 	_collect_resources(replacements, seen)
 	var result: Dictionary = _compose(layers)
-	if not _failure.is_empty():
-		return _failure
+	if _failed:
+		return GFConfigOptionsResult.rejected()
 	# 每个阶段拥有自己的外层选项。同一声明可以供多个阶段使用，顶层覆盖不得写回共享的合成结果。
 	result = result.duplicate(false)
 	for key: Variant in replacements:
@@ -174,8 +175,9 @@ func overlay(
 			key,
 			copy(replacements[key])
 		):
-			return _INVALID_OPTIONS
-	return result
+			_failed = true
+			return GFConfigOptionsResult.rejected()
+	return GFConfigOptionsResult.accepted(result)
 
 
 ## 借用资源时它的存储字段也必须留在原图中，不能只复制另一条路径下的同一容器。
@@ -443,9 +445,9 @@ func _compose(layers: Array[Dictionary]) -> Dictionary:
 		# Dictionary 合并时同名 String 和 StringName 会复用旧键。先校验每一层原始键。
 		for key: Variant in layer:
 			if not _accepts_key(defaults, key):
-				_failure = _INVALID_OPTIONS
+				_failed = true
 				_ancestors.remove_at(_ancestors.size() - 1)
-				return _failure
+				return {}
 		fields.merge(layer, true)
 	for field: Variant in fields:
 		var value: Variant = fields[field]
@@ -463,12 +465,12 @@ func _compose(layers: Array[Dictionary]) -> Dictionary:
 			selected = _compose(nested)
 		else:
 			selected = copy(value)
-		if not _failure.is_empty() or not _assign(
+		if _failed or not _assign(
 			result,
 			copy(field),
 			selected
 		):
-			_failure = _INVALID_OPTIONS
+			_failed = true
 			break
 	_ancestors.remove_at(_ancestors.size() - 1)
 	if defaults.is_read_only():

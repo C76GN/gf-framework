@@ -19,11 +19,6 @@ extends RefCounted
 ## @api private
 const _EVIDENCE = preload("gf_config_declaration_evidence.gd")
 
-## 校验元数据快照是否完整。
-## [br]
-## @api private
-const _FIELDS = preload("gf_config_compiler_fields.gd")
-
 ## 单表 IR 的稳定格式标识。
 ## [br]
 ## @api public
@@ -91,7 +86,7 @@ var _declarations: Dictionary = {}
 ## [br]
 ## @api private
 ## [br]
-var _metadata: Dictionary = {}
+var _metadata: Variant = {}
 
 ## 来源是编译事实。投影和检查结构不复制业务元数据，也不执行资源 setter。
 ## [br]
@@ -163,7 +158,7 @@ static func create(
 ## [br]
 ## @schema return: Dictionary，包含 success、error_code、error_kind 和 error。
 func validate_contract() -> Dictionary:
-	if _FIELDS.failed(_metadata):
+	if _metadata == null:
 		return _make_contract_failure("invalid_ir_metadata", "invalid_ir_metadata")
 	if _schema_copy_failed:
 		return _make_contract_failure(
@@ -345,6 +340,13 @@ func get_declaration_location(field: StringName = &"") -> Dictionary:
 ## [br]
 ## @schema return: Dictionary，保存来源摘要和调用方附加元数据。
 func get_metadata() -> Dictionary:
+	return _EVIDENCE.metadata_view(_metadata)
+
+
+## 物化只接受完整字典。复制失败返回 null，任何业务键值都不能代表失败状态。
+## [br]
+## @api framework_internal
+func _materialize_metadata() -> Variant:
 	return _EVIDENCE.copy_metadata(_metadata)
 
 
@@ -363,9 +365,11 @@ func duplicate_ir() -> GFConfigPipelineTableIR:
 		_records,
 		_schema,
 		_source_map,
-		_metadata,
+		GFVariantData.as_dictionary(_metadata),
 		_schema_origin
 	)
+	if _metadata == null:
+		copied._metadata = null
 	copied._schema_copy_failed = copied._schema_copy_failed or _schema_copy_failed
 	return copied
 

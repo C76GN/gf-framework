@@ -6,11 +6,6 @@ extends RefCounted
 
 # --- 常量 ---
 
-## 单文件写入与 Profile 导出拒绝同一类合成失败。
-## [br]
-## @api private
-const _FIELDS = preload("gf_config_compiler_fields.gd")
-
 ## 提供 resource URI 规范化实现的路径工具脚本。
 ## [br]
 ## @api private
@@ -42,8 +37,6 @@ static func resolve_output_path(
 	options: Dictionary,
 	artifact_label: String
 ) -> Dictionary:
-	if _FIELDS.failed(options):
-		return _make_failure(output_path, options.error)
 	var raw_path: String = output_path.strip_edges().replace("\\", "/")
 	if raw_path.is_empty():
 		return _make_failure(

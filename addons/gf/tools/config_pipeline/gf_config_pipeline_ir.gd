@@ -14,11 +14,6 @@ extends RefCounted
 
 # --- 常量 ---
 
-## 校验元数据快照是否完整。
-## [br]
-## @api private
-const _FIELDS = preload("gf_config_compiler_fields.gd")
-
 ## 封存和提取元数据使用同一所有权规则。
 ## [br]
 ## @api private
@@ -57,7 +52,7 @@ var _version: String = ""
 ## [br]
 ## @api private
 ## [br]
-var _metadata: Dictionary = {}
+var _metadata: Variant = {}
 
 ## 按注册顺序保存的单表 IR。
 ## [br]
@@ -245,6 +240,13 @@ func get_version() -> String:
 ## [br]
 ## @schema return: Dictionary，保存构建上下文或项目侧附加元数据。
 func get_metadata() -> Dictionary:
+	return _EVIDENCE.metadata_view(_metadata)
+
+
+## 物化只接受完整字典。复制失败返回 null，任何业务键值都不能代表失败状态。
+## [br]
+## @api framework_internal
+func _materialize_metadata() -> Variant:
 	return _EVIDENCE.copy_metadata(_metadata)
 
 
@@ -288,8 +290,10 @@ func duplicate_ir() -> GFConfigPipelineIR:
 	var result: GFConfigPipelineIR = create(
 		_database_id,
 		_version,
-		_metadata
+		GFVariantData.as_dictionary(_metadata)
 	)
+	if _metadata == null:
+		result._metadata = null
 	for table_ir: GFConfigPipelineTableIR in _tables:
 		var _add_result: Dictionary = result.add_table(table_ir)
 	if _sealed:
@@ -329,7 +333,7 @@ func describe() -> Dictionary:
 ## @api private
 ## [br]
 func _validate_structure() -> Dictionary:
-	if _FIELDS.failed(_metadata):
+	if _metadata == null:
 		return _make_add_failure(
 			&"",
 			"invalid_ir_metadata",

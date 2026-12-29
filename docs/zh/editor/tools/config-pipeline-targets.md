@@ -115,7 +115,7 @@ godot --headless --path . -s res://addons/gf/tools/config_pipeline/gf_config_pip
 
 ### 迁移到显式来源标识
 
-编译器契约升级到 **14**。请重新生成旧清单并重新取得作者输入凭据。接收表来源的项目 Reader、Layout 和 Validation 在参与 Profile 构建或导出前，需要检查选表条件并在自定义类中声明 `const GF_CONFIG_SOURCE_KEYS: bool = true`。缺少声明时返回 `source_key_migration_required`。这是扩展作者对输入语义的确认，GF 无法证明任意项目代码都遵守约定。不要只加声明而保留旧的身份比较。
+编译器契约升级到 **15**。请重新生成旧清单并重新取得作者输入凭据。接收表来源的项目 Reader、Layout 和 Validation 在参与 Profile 构建或导出前，需要检查选表条件并在自定义类中声明 `const GF_CONFIG_SOURCE_KEYS: bool = true`。缺少声明时返回 `source_key_migration_required`。这是扩展作者对输入语义的确认，GF 无法证明任意项目代码都遵守约定。不要只加声明而保留旧的身份比较。
 
 例如，原来通过 `english_sources.has(source)` 或 `is_same(source.schema, options.english_schema)` 选列的项目，可直接使用 `source.table_name`，或为共用同一套翻译规则的表声明相同的 `source.metadata.translation_key`。使用稳定的字符串映射，即使重新打开 Profile 或在后台运行，也能找到同一条规则。
 
@@ -140,7 +140,28 @@ Reader、布局和作者校验使用项目声明的读取参数。框架不向�
 
 默认值、Profile 字段和调用方覆盖值共同合成有效参数。自定义 Profile 在解析期间应只读借用传入的声明，在合成成功的结果上做本次调整。框架使用独立的外层字典附加路径、预算和运行标志。
 
-显式提供的选项层必须是字典。若覆盖值不满足默认字典的键值类型约束，构建、预检和导出都会拒绝该次合成。直接调用 `make_build_options()`、`make_save_options()` 或 `make_access_options()` 时，应先检查返回结果。合成失败会返回只读的 `success = false`、`error = invalid_option_composition`，不得用空选项继续写入。 例如，`Dictionary[String, String]` 的补丁必须使用 String 键。即使默认字典已包含同名键，StringName 键也会在合并前被拒绝。
+显式提供的选项层必须是字典。若覆盖值不满足默认字典的键值类型约束，构建、预检和导出都会拒绝该次合成。例如，`Dictionary[String, String]` 的补丁必须使用 String 键。即使默认字典已包含同名键，StringName 键也会在合并前被拒绝。
+
+#### 迁移 Profile 选项回调
+
+`make_build_options()`、`make_save_options()` 和 `make_access_options()` 现在返回 `GFConfigOptionsResult`。调用方先检查 `success`。成功时 `options` 是有效字典，失败时 `options` 为 `null`，原因在 `error` 中。禁止在失败时改用空字典继续构建、保存或生成访问器。选项字典中的 `success`、`error` 和 `error_code` 可继续作为业务字段。
+
+覆盖回调时同步修改返回类型并传递父类失败。下面的例子要求项目提供发布渠道。扩展只在有效字典上追加参数。
+
+```gdscript
+func make_save_options(overrides: Dictionary = {}) -> GFConfigOptionsResult:
+    var result: GFConfigOptionsResult = super.make_save_options(overrides)
+    if not result.success:
+        return result
+    var channel: String = overrides.get("channel", "")
+    if channel.is_empty():
+        return GFConfigOptionsResult.rejected("missing_channel")
+    var settings: Dictionary = result.options.duplicate(false)
+    settings["channel"] = channel
+    return GFConfigOptionsResult.accepted(settings)
+```
+
+若默认选项是强类型字典，新增字段必须符合其键值类型。项目自定义回调也应在赋值前核对约束。
 
 扩展实例字段恢复、设置摘要和快照校验保留浮点零的符号，包含向量、变换和 Packed 数组中的分量。例如方向角可区分 `Vector2(-1, +0.0)` 和 `Vector2(-1, -0.0)`。通用确定性序列化接口保持原有零值规则。
 
@@ -166,7 +187,7 @@ Reader、布局和作者校验使用项目声明的读取参数。框架不向�
 
 复制设置时，遇到外部文件引用就停止向内复制。独立保存的 `GradientTexture1D` 可以在同一份文件中内嵌 `Gradient`。数据库保留纹理路径，渐变继续由纹理文件管理。校验仍覆盖整个资源图，包括渐变内容。
 
-导出前请保存外部资源的改动。计划会独立加载外部资源，核对存储内容并登记文件依赖。内存与磁盘不一致、无法完整读取或本轮交付期间依赖发生变化时，该目标拒绝发布。项目扩展应将外部引用视为只读。上述核验会额外读取资源和依赖，文件计入摘要扫描限额。
+导出前请保存外部资源的改动。计划从有效参数和每张表的来源声明登记外部资源，包括藏在表级元数据的数组、字典和内嵌资源中的引用。独立清单、预检与交付都要核对内存中的存储内容和绕过缓存加载的磁盘版本。更新输入摘要无法跳过该检查。批量导出在全部预检结束后、首份文件写入前还会复核整批输入。内存与磁盘不一致、无法完整读取或本轮交付期间依赖发生变化时，该目标拒绝发布。项目扩展应将外部引用视为只读。上述核验会额外读取资源和依赖，文件计入摘要扫描限额。
 
 生成目录应与运行中服务的配置目录分开。单个目标的数据库、访问器和可选产物清单沿用文件事务。某个目标生成失败时，之前成功目标的文件可能已写入制作目录，例如 client 已写入新文件，而 server 仍是旧文件。需要两端同步启用时，项目应为每次导出创建独立暂存目录。所有目标成功并通过验收后再部署，失败时丢弃本轮暂存结果。普通的产物清单可记录本次使用的输入、编译来源和输出摘要，游戏无需读取。
 

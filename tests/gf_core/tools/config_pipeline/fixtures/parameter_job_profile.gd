@@ -11,13 +11,16 @@ func create_pipeline() -> GFConfigPipeline:
 	)
 
 
-func make_save_options(overrides: Dictionary = {}) -> Dictionary:
-	var result: Dictionary = super.make_save_options(overrides)
+func make_save_options(overrides: Dictionary = {}) -> GFConfigOptionsResult:
+	var outcome: GFConfigOptionsResult = super.make_save_options(overrides)
+	if not outcome.success:
+		return outcome
+	var result: Dictionary = outcome.options
 	var columns: Array[String] = ["id", "name"]
 	columns.make_read_only()
 	result["left"] = columns
 	result["right"] = columns
-	return result
+	return outcome
 
 
 class Target extends GFConfigPipelineTargetStage:

@@ -119,19 +119,36 @@ static func can_construct(script: Script) -> bool:
 ## 封存和发放元数据时隔离可写资源和容器。外部资源只保留文件引用语义，不借用缓存对象。
 ## [br]
 ## @api framework_internal
-static func copy_metadata(values: Dictionary) -> Dictionary:
-	if values.is_empty() or _FIELDS.failed(values):
-		return values.duplicate(false) if values.is_empty() else values
+static func copy_metadata(values: Variant) -> Variant:
+	if not values is Dictionary:
+		return null
+	var fields: Dictionary = values
+	if fields.is_empty():
+		return fields.duplicate(false)
 	var snapshot: Resource = new(
-		_settings_root(values),
+		_settings_root(fields),
 		"",
 		null,
 		true
 	).copy_internal(true)
 	if snapshot == null:
-		return _FIELDS.invalid_options()
+		return null
 	var metadata: Dictionary = snapshot.get_meta(&"settings")
 	return metadata.duplicate(false) if metadata.is_read_only() else metadata
+
+
+## 公开字典视图仅供读取。物化和再次复制直接检查可空快照，不将诊断字典用作业务输入。
+## [br]
+## @api framework_internal
+static func metadata_view(values: Variant) -> Dictionary:
+	var copy: Variant = copy_metadata(values)
+	if copy is Dictionary:
+		return copy
+	return {
+		"success": false,
+		"error": "invalid_ir_metadata",
+		"error_code": ERR_INVALID_PARAMETER,
+	}
 
 
 ## 复制前检查脚本构造要求，复制后核对全部存储字段、脚本、共享边和外部资源身份。
@@ -237,6 +254,44 @@ func get_external_resources() -> Array[Resource]:
 		if not node.is_built_in() and not node is Script:
 			result.append(node)
 	return result
+
+
+## 从已经捕获的来源声明向下登记交付依赖。来源本身可临时换表，其存储字段引用的外部值须与磁盘相符。
+## [br]
+## @api framework_internal
+func register_source_dependencies(settings: Dictionary) -> bool:
+	if _declaration.is_empty():
+		return false
+	var indices: Array[int] = []
+	for index: int in _nodes.size():
+		if _nodes[index] is GFConfigPipelineTableSource:
+			_append_children(
+				_declaration[index],
+				indices
+			)
+	var seen: Dictionary[int, bool] = {}
+	var resources: Array[Resource] = []
+	var cursor: int = 0
+	while cursor < indices.size():
+		var index: int = indices[cursor]
+		cursor += 1
+		if index < 0 or seen.has(index):
+			continue
+		seen[index] = true
+		var node: Resource = _nodes[index]
+		if node is Script:
+			continue
+		if not node.is_built_in():
+			# 外部节点的全部子依赖由同一次参数取证展开，含文件中的内嵌资源。
+			resources.append(node)
+		else:
+			_append_children(
+				_declaration[index],
+				indices
+			)
+	if not resources.is_empty():
+		settings["source_dependencies"] = resources
+	return true
 
 
 ## 收集扩展字段引用的原表。已存在编译收据的主表不再重复计费。

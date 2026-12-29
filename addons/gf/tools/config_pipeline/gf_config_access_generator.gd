@@ -542,14 +542,6 @@ func save_source_with_report(
 	source: String,
 	options: Dictionary = {}
 ) -> Dictionary:
-	if _FIELDS.failed(options):
-		return _GENERATED_ARTIFACT_REPORT_SCRIPT.make_report(
-			output_path,
-			_GENERATED_ARTIFACT_REPORT_SCRIPT.STATUS_FAILED,
-			ERR_INVALID_PARAMETER,
-			options.error,
-			{}
-		)
 	var save_options: Dictionary = _FIELDS.envelope(options)
 	save_options["label"] = "GFConfigAccessGenerator"
 	if not GFVariantData.get_option_bool(options, "dry_run") and not preload("gf_config_export_recovery.gd").find([output_path]).is_empty():
@@ -870,8 +862,6 @@ func _get_legacy_error_code(report: Dictionary) -> Error:
 ## @api private
 ## [br]
 func _merge_generation_save_options(options: Dictionary, overwrite_existing: bool) -> Dictionary:
-	if _FIELDS.failed(options):
-		return options
 	var save_options: Dictionary = _FIELDS.envelope(options)
 	save_options["overwrite_existing"] = overwrite_existing
 	return save_options

@@ -375,12 +375,6 @@ func build_table_from_text(
 ## [br]
 ## @schema return: Dictionary，包含 success、database、ir、report、table_results、error 和 budget_report；任一表失败时 database 和 ir 均为空，table_results 只保留诊断和来源收据。预算失败立即终止并保留 error_kind。成功另含 author_ir:GFConfigPipelineIR（完整作者IR），ir为最终消费目标IR；无消费目标时两者相同。
 func build_database(sources: Array, options: Dictionary = {}) -> Dictionary:
-	if _FIELDS.failed(options):
-		return _make_profile_failure(
-			&"",
-			"invalid_option_composition",
-			options.error
-		)
 	var session_options: Dictionary = _make_build_session(options)
 	var budget: GFConfigWorkBudget = GFConfigWorkBudget.from_options(session_options)
 	if not budget.is_ok():
@@ -510,22 +504,26 @@ func resolve_export_consumer(profile: GFConfigPipelineProfile, options: Dictiona
 			return consumer
 		seen[symbol] = true
 	consumer["global_classes"] = names.duplicate()
-	var build: Dictionary = _make_profile_build_session(
+	var session: GFConfigOptionsResult = _make_profile_build_session(
 		profile,
 		effective,
 		true,
 		fields
 	)
 	# 项目扩展可能保留调用参数。只把独立的设置值交给计划，各轮单独创建预算。
-	if _FIELDS.failed(build):
-		return build
+	if not session.success:
+		return session._failure_report()
+	var build: Dictionary = session.options
 	var _removed: bool = build.erase("work_budget")
 	consumer["build_options"] = build
 	if build.has("export_progress"):
 		return { "success": false, "error": "reserved_export_progress" }
 	# 来源随本目标的有效配置一起封存。发布前继续用原始 Profile 核验磁盘与声明。
 	consumer["sources"] = profile.sources
-	consumer["tracked_options"] = helper._track_consumer(profile, consumer)
+	var tracked: Dictionary = helper._track_consumer(profile, consumer)
+	if tracked.is_empty():
+		return { "success": false, "error": "input_digest_unavailable" }
+	consumer["tracked_options"] = tracked
 	consumer = _copy_settings(consumer)
 	if consumer.is_empty():
 		return { "success": false, "error": "invalid_export_snapshot" }
@@ -666,6 +664,16 @@ func _export_batch(
 			if not path_issue.is_empty():
 				report.error = path_issue
 				return report
+			# 后面的预检回调可改变已经检查过的输入。在首个任务提交前重验整批。
+			for index: int in jobs.size():
+				var job: Dictionary = jobs[index]
+				var pipeline: GFConfigPipeline = job.pipeline
+				var profile: GFConfigPipelineProfile = job.profile
+				var plan: Dictionary = job.plan
+				if pipeline._verified_export_inputs(profile, plan).is_empty():
+					report.failed_index = index
+					report.error = pipeline._stale_export(profile).error
+					return report
 			if preview_only:
 				break
 	report.failed_index = -1
@@ -1390,7 +1398,7 @@ func _plan_profile_export(
 		var reason: Variant = GFDiagnosticMessage.get_field(plan, "error")
 		var artifact: String = GFVariantData.get_option_string(plan, "artifact")
 		var kind: String = "invalid_output_path" if not artifact.is_empty() else "invalid_consumer_target"
-		if _FIELDS.failed(plan):
+		if plan.get("error_kind") == "invalid_option_composition":
 			kind = "invalid_option_composition"
 		var invalid: Dictionary = _make_profile_failure(
 			profile.profile_id,
@@ -1480,6 +1488,24 @@ func _copy_settings(settings: Dictionary, budget: GFConfigWorkBudget = null) -> 
 	return result.duplicate(false) if result.is_read_only() else result
 
 
+## 复核同一份计划登记的作者输入和全部目标依赖，不重新解析项目配置。
+## [br]
+## @api private
+func _verified_export_inputs(profile: GFConfigPipelineProfile, job: Dictionary) -> Dictionary:
+	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+	var options: Dictionary = job.options
+	var capture: Dictionary = helper.capture_inputs(profile, options)
+	if not GFVariantData.get_option_bool(capture, "success") or capture.get("digest") != job.digest:
+		return {}
+	var plans: Dictionary = job.plans
+	for id: String in plans:
+		var original: Dictionary = plans[id]
+		var compiler: GFConfigPipelineArtifactManifest = original.compiler
+		if not compiler._settings_match(_FIELDS.declared_options(original, "options")):
+			return {}
+	return capture
+
+
 ## 一项计划只启动一次。批次预检和交付共享目标的编译结果及预算，交付前复核原始输入。
 ## [br]
 ## @api private
@@ -1489,19 +1515,14 @@ func _execute_export_plan(
 	admission: _ADMISSION,
 	preview: bool
 ) -> Dictionary:
-	var options: Dictionary = job.options
-	var digest: String = job.digest
-	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
-	var capture: Dictionary = helper.capture_inputs(profile, options)
-	if not GFVariantData.get_option_bool(capture, "success") or capture.get("digest") != digest:
+	var capture: Dictionary = _verified_export_inputs(profile, job)
+	if capture.is_empty():
 		return _stale_export(profile)
+	var digest: String = job.digest
 	var frozen: Dictionary = job.plans
 	var sessions: Dictionary = job.sessions
 	for id: String in frozen:
 		var original: Dictionary = frozen[id]
-		var compiler: GFConfigPipelineArtifactManifest = original.compiler
-		if not compiler._settings_match(_FIELDS.declared_options(original, "options")):
-			return _stale_export(profile)
 		if sessions.has(id):
 			continue
 		var plan: Dictionary = _copy_settings(original)
@@ -1967,17 +1988,18 @@ func _build_profile(
 			"empty_pipeline_sources",
 			GFDiagnosticMessage.create("config_pipeline.the_table_import_profile_has_no_table_sources", "导表 Profile 没有配置表来源。")
 		)
-	var build_options: Dictionary = _make_profile_build_session(
+	var session: GFConfigOptionsResult = _make_profile_build_session(
 		profile,
 		effective,
 		include_export_options
 	)
-	if _FIELDS.failed(build_options):
+	if not session.success:
 		return _make_profile_failure(
 			profile_id,
 			"invalid_option_composition",
-			build_options.error
+			session.error
 		)
+	var build_options: Dictionary = session.options
 	var budget: GFConfigWorkBudget = GFConfigWorkBudget.from_options(build_options)
 	var build_result: Dictionary = (
 		_build_database(
@@ -2002,23 +2024,24 @@ func _make_profile_build_session(
 	options: Dictionary,
 	include_export_options: bool,
 	fields: _FIELDS = null
-) -> Dictionary:
+) -> GFConfigOptionsResult:
 	var budget: GFConfigWorkBudget = _admit_profile_options(
 		profile,
 		options,
 		include_export_options
 	)
 	if not budget.is_ok():
-		return { "work_budget": budget }
+		return GFConfigOptionsResult.accepted({ "work_budget": budget })
 	# 先保留回调返回的参数图，外层只负责分离预算。计划在校验参数后统一冻结。
-	var resolved: Dictionary = profile._resolve_options(
+	var resolved: GFConfigOptionsResult = profile._resolve_options(
 		fields,
-		profile.make_build_options,
+		"build_options",
 		options
 	)
-	if _FIELDS.failed(resolved):
+	if not resolved.success:
 		return resolved
-	return _author_session(resolved, budget)
+	var settings: Dictionary = resolved.options
+	return GFConfigOptionsResult.accepted(_author_session(settings, budget))
 
 
 ## 在执行项目回调或复制声明前检查整个输入选项的工作预算。

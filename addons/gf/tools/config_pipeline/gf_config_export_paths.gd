@@ -191,9 +191,9 @@ static func _resolve_products(
 	manifest_helper: GFConfigPipelineArtifactManifest,
 	fields: _FIELDS = null
 ) -> Dictionary:
-	var manifest_layer: Dictionary = _FIELDS.option_layer(options, "manifest_options")
-	if _FIELDS.failed(manifest_layer):
-		return manifest_layer
+	var manifest_layer: GFConfigOptionsResult = _FIELDS.option_layer(options, "manifest_options")
+	if not manifest_layer.success:
+		return manifest_layer._failure_report()
 	var effective_options: Dictionary = _FIELDS.envelope(options)
 	var output_path: String = profile.resolve_output_path(options) if profile != null else ""
 	var output_options: Dictionary = {}
@@ -201,19 +201,22 @@ static func _resolve_products(
 	if profile != null:
 		if fields == null:
 			fields = profile._prepare_options(options)
-		output_options = profile._resolve_options(
+		var output: GFConfigOptionsResult = profile._resolve_options(
 			fields,
-			profile.make_save_options,
+			"save_options",
 			options
 		)
-		access_options = profile._resolve_options(
+		if not output.success:
+			return output._failure_report()
+		output_options = output.options
+		var access: GFConfigOptionsResult = profile._resolve_options(
 			fields,
-			profile.make_access_options,
+			"access_options",
 			options
 		)
-	for layer: Dictionary in [output_options, access_options]:
-		if _FIELDS.failed(layer):
-			return layer
+		if not access.success:
+			return access._failure_report()
+		access_options = access.options
 	var output_result: Dictionary = _OUTPUT_PATH_POLICY_SCRIPT.resolve_output_path(
 		output_path,
 		output_options,

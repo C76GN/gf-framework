@@ -2,11 +2,14 @@
 extends GFConfigPipelineProfile
 
 
-func make_build_options(overrides: Dictionary = {}) -> Dictionary:
-	var settings: Dictionary = super.make_build_options(overrides)
+func make_build_options(overrides: Dictionary = {}) -> GFConfigOptionsResult:
+	var outcome: GFConfigOptionsResult = super.make_build_options(overrides)
+	if not outcome.success:
+		return outcome
+	var settings: Dictionary = outcome.options
 	settings["language"] = "fr" if overrides.get("target") == "server" else "en"
 	settings["delivery_manifest"] = overrides.get("manifest_path", "")
-	return settings
+	return outcome
 
 
 func create_pipeline() -> GFConfigPipeline:

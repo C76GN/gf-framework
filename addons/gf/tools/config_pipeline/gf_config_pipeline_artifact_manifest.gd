@@ -82,7 +82,7 @@ const _DIGEST_CHUNK_BYTES: int = 64 * 1024
 ## [br]
 ## @api private
 ## [br]
-const _COMPILER_CONTRACT_VERSION: int = 14
+const _COMPILER_CONTRACT_VERSION: int = 15
 
 ## source receipt 格式标识。
 ## [br]
@@ -190,6 +190,7 @@ const _COMPILER_STAGE_DEFINITIONS: Array[Dictionary] = [
 			"res://addons/gf/tools/config_pipeline/gf_config_declaration_evidence.gd",
 			"res://addons/gf/tools/config_pipeline/gf_config_compiler_loader.gd",
 			"res://addons/gf/tools/config_pipeline/gf_config_compiler_fields.gd",
+			"res://addons/gf/tools/config_pipeline/gf_config_options_result.gd",
 			"res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd",
 		],
 	},
@@ -429,13 +430,7 @@ func make_manifest(
 		)
 	else:
 		tracked_options = _FIELDS.declared_options(_plan, "tracked_options")
-	if _FIELDS.failed(tracked_options):
-		_set_digest_budget_failure(
-			budget_state,
-			"invalid_option_composition",
-			tracked_options.error
-		)
-	if _FIELDS.failed(tracked_options) or tracked_options.is_empty():
+	if tracked_options.is_empty():
 		return _failed_query(budget_state)
 	var files: Dictionary = {}
 	var compiler_fingerprint: Dictionary = _compiled_fingerprint.duplicate(true) if not _compiled_fingerprint.is_empty() else _make_compiler_fingerprint(
@@ -445,11 +440,16 @@ func make_manifest(
 		files,
 		pipeline
 	)
-	var options_digest: String = _options_digest(
-		tracked_options,
-		budget_state,
-		files
-	)
+	var options_digest: String = _settings_digest
+	if options_digest.is_empty():
+		options_digest = _capture_settings(
+			tracked_options,
+			budget_state,
+			files,
+			true
+		)
+		if options_digest.is_empty():
+			return _failed_query(budget_state)
 	if admission != null:
 		var conflict: String = admission.admit_compiler(files)
 		if not conflict.is_empty():
@@ -1074,6 +1074,7 @@ func _settings_match(options: Dictionary) -> bool:
 		return true
 	var budget: Dictionary = _make_digest_budget_state(options)
 	var current: String = _capture_settings(
+		_FIELDS.declared_options(_plan, "tracked_options"),
 		budget,
 		{},
 		false
@@ -1085,6 +1086,7 @@ func _settings_match(options: Dictionary) -> bool:
 ## [br]
 ## @api private
 func _capture_settings(
+	settings: Dictionary,
 	budget: Dictionary,
 	files: Dictionary,
 	initial: bool
@@ -1093,7 +1095,7 @@ func _capture_settings(
 		return ""
 	if not GFVariantData.get_option_bool(budget, "success"):
 		return ""
-	var evidence: _DECLARATION_EVIDENCE = _settings_evidence(_FIELDS.declared_options(_plan, "tracked_options"))
+	var evidence: _DECLARATION_EVIDENCE = _settings_evidence(settings)
 	var entries: Array[Dictionary] = _make_profile_resource_entries(
 		"",
 		budget,
@@ -1171,6 +1173,7 @@ func _pin_compiler(
 		_compiled_files
 	)
 	_settings_digest = _capture_settings(
+		_FIELDS.declared_options(_plan, "tracked_options"),
 		_compiled_budget,
 		_compiled_files,
 		true
@@ -1196,6 +1199,7 @@ func _compiler_matches(
 		files
 	)
 	var settings: String = _capture_settings(
+		_FIELDS.declared_options(_plan, "tracked_options"),
 		budget,
 		files,
 		false
@@ -2003,12 +2007,14 @@ func _make_tracked_options(
 		self,
 		fields
 	)
-	if _FIELDS.failed(products):
-		return products
 	if not GFVariantData.get_option_bool(products, "success"):
 		_set_digest_budget_failure(
 			budget,
-			"invalid_output_path",
+			GFVariantData.get_option_string(
+				products,
+				"error_kind",
+				"invalid_output_path"
+			),
 			GFDiagnosticMessage.get_field(products, "error")
 		)
 		return {}
@@ -2031,15 +2037,27 @@ func _make_tracked_options(
 	var resolved: Dictionary = consumer.options
 	consumer["access_class_name"] = profile.resolve_access_class_name(resolved)
 	consumer["access_provider_accessor"] = profile.resolve_access_provider_accessor(resolved)
-	var build: Dictionary = profile._resolve_options(
+	var build: GFConfigOptionsResult = profile._resolve_options(
 		fields,
-		profile.make_build_options,
+		"build_options",
 		resolved
 	)
-	if _FIELDS.failed(build):
-		return build
-	consumer["build_options"] = build
-	return _track_consumer(profile, consumer)
+	if not build.success:
+		_set_digest_budget_failure(
+			budget,
+			"invalid_option_composition",
+			build.error
+		)
+		return {}
+	consumer["build_options"] = build.options
+	var tracked: Dictionary = _track_consumer(profile, consumer)
+	if tracked.is_empty():
+		_set_digest_budget_failure(
+			budget,
+			"input_digest_unavailable",
+			"input_digest_unavailable"
+		)
+	return tracked
 
 
 ## 独立查询和已冻结的计划共用同一种选项投影。实际交付只读取解析结果，不重新执行项目回调。
@@ -2055,7 +2073,7 @@ func _track_consumer(profile: GFConfigPipelineProfile, consumer: Dictionary) -> 
 		"work_limits",
 	]:
 		var _removed: bool = build.erase(key)
-	return {
+	var tracked: Dictionary = {
 		"consumer_target": target.capture().get("target", {}) if target != null else {},
 		"input_roots": Array(profile.input_roots),
 		"generated_root": profile.generated_root,
@@ -2067,31 +2085,8 @@ func _track_consumer(profile: GFConfigPipelineProfile, consumer: Dictionary) -> 
 		"save_options": consumer.save_options,
 		"access_options": consumer.access_options,
 	}
-
-
-## 清单和独立 freshness 查询按相同规则读取可选的资源图。
-## [br]
-## @api private
-func _options_digest(
-	settings: Dictionary,
-	budget: Dictionary,
-	files: Dictionary
-) -> String:
-	if not _settings_digest.is_empty():
-		return _settings_digest
-	var evidence: _DECLARATION_EVIDENCE = _settings_evidence(settings)
-	var entries: Array[Dictionary] = _make_profile_resource_entries(
-		"",
-		budget,
-		evidence
-	)
-	for entry: Dictionary in entries:
-		files[entry.path] = entry.sha256
-	return _profile_digest(
-		evidence,
-		entries,
-		budget
-	)
+	var sources: _DECLARATION_EVIDENCE = _settings_evidence({ "sources": profile.sources })
+	return tracked if sources.register_source_dependencies(tracked) else {}
 
 
 ## 复制选项并删除明确列出的缓存、展示、运行开关和 manifest 管理字段；其余未知键也保留在语义投影中。

@@ -222,9 +222,10 @@ func build_profile_path(profile_path: String, options: Dictionary = {}) -> Dicti
 func inspect_profile_path(profile_path: String, options: Dictionary = {}) -> Dictionary:
 	# 只复制需要覆盖的外层；嵌套输入由既有构建链先做循环与预算准入。
 	var inspection_options: Dictionary = _FIELDS.envelope(options)
-	var layer: Dictionary = _FIELDS.option_layer(inspection_options, "build_options")
-	if not _FIELDS.failed(layer):
-		var build_options: Dictionary = _FIELDS.envelope(layer)
+	var layer: GFConfigOptionsResult = _FIELDS.option_layer(inspection_options, "build_options")
+	if layer.success:
+		var values: Dictionary = layer.options
+		var build_options: Dictionary = _FIELDS.envelope(values)
 		build_options["validate_database"] = true
 		build_options["validate_schema"] = true
 		inspection_options["build_options"] = build_options

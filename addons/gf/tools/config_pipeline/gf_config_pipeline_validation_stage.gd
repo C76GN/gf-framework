@@ -554,8 +554,8 @@ func _validate_table_source(
 		report_builder.finalize_report(report)
 		return report
 
-	var validation_options: Dictionary = _FIELDS.parse_settings(source.parse_options, options)
-	if _FIELDS.failed(validation_options):
+	var parsed_options: GFConfigOptionsResult = _FIELDS.parse_settings(source.parse_options, options)
+	if not parsed_options.success:
 		report_builder.add_issue(
 			report,
 			"error",
@@ -563,10 +563,11 @@ func _validate_table_source(
 			table_name,
 			null,
 			&"",
-			validation_options.error
+			parsed_options.error
 		)
 		report_builder.finalize_report(report)
 		return report
+	var validation_options: Dictionary = parsed_options.options
 	if _report_rule_source or GFVariantData.get_option_bool(options, "include_rule_source"):
 		validation_options["include_rule_source"] = true
 	if not source.source_path.is_empty():

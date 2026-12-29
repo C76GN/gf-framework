@@ -1994,58 +1994,114 @@ func test_parameter_rejection_reaches_standalone_operations_before_any_file_writ
 	profile.save_options = typed
 	profile.access_options = typed
 	profile.build_options = typed
-	var rejected: Dictionary = profile.make_save_options(
-		{
-			"save_options": { "dry_run": true },
-		}
-	)
-	assert_eq(
-		GFVariantData.get_option_string(rejected, "error"),
-		"invalid_option_composition"
-	)
-	assert_false(
-		GFVariantData.get_option_bool(
-			pipeline.save_database(
-				database,
-				output,
-				rejected
-			),
-			"success"
-		)
-	)
-	assert_eq(
-		FileAccess.get_sha256(output),
-		previous
-	)
-	var access: Dictionary = profile.make_access_options(
-		{
-			"access_options": { "overwrite_existing": false },
-		}
-	)
 	var path: String = _track_path(output.get_basename() + "_access.gd")
 	var _existing: String = _write_text(path, "keep")
-	var generator: GFConfigAccessGenerator = GFConfigAccessGenerator.new()
-	assert_false(
-		GFVariantData.get_option_bool(
-			generator.save_source_with_report(
-				path,
-				"replace",
-				access
-			),
-			"success"
+	profile.consumer_targets[0].access_output_path = path
+	for key: String in [
+		"build_options",
+		"save_options",
+		"access_options",
+	]:
+		var invalid: Dictionary = {
+			key: { "bad": true },
+			"target": "client",
+		}
+		var composed: GFConfigOptionsResult
+		match key:
+			"build_options":
+				composed = profile.make_build_options(invalid)
+			"save_options":
+				composed = profile.make_save_options(invalid)
+			"access_options":
+				composed = profile.make_access_options(invalid)
+		assert_false(composed.success)
+		assert_true(composed.options == null)
+		assert_eq(composed.error, "invalid_option_composition")
+		_assert_resource_option_rejected(
+			pipeline.export_profile(profile, invalid),
+			output,
+			previous
 		)
+		assert_eq(
+			_read_text(path),
+			"keep"
+		)
+
+
+func test_option_results_reject_masked_errors_and_isolate_nested_calls() -> void:
+	const ReentrantProfile = preload("fixtures/reentrant_profile.gd")
+	var profile: ReentrantProfile = ReentrantProfile.new()
+	var typed: Dictionary[String, String] = {}
+	profile.build_options = typed
+	profile.save_options = { "success": false }
+	var invalid: Dictionary = { "save_options": 17 }
+	for mode: String in [
+		"ignore",
+		"null",
+		"recover",
+		"reject",
+		"nested",
+	]:
+		profile.mode = mode
+		var input: Dictionary = invalid if mode == "ignore" else {}
+		var outcome: GFConfigOptionsResult = profile._resolve_options(
+			null,
+			"save_options",
+			input
+		)
+		if mode == "nested":
+			assert_true(outcome.success)
+			var values: Dictionary = outcome.options
+			assert_eq(
+				values,
+				{ "success": false }
+			)
+			assert_true(values.is_read_only())
+			assert_true(profile.nested_rejection)
+		else:
+			assert_false(outcome.success, mode)
+			assert_true(outcome.options == null)
+			assert_eq(
+				outcome.error,
+				"blocked" if mode == "reject" else "invalid_option_composition"
+			)
+		var next: GFConfigOptionsResult = profile.make_build_options()
+		assert_true(next.success)
+
+
+func test_batch_rechecks_earlier_dependencies_after_the_last_preview() -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var first: GFConfigPipelineProfile = _resource_option_profile(".json")
+	var second: GFConfigPipelineProfile = _resource_option_profile(".res")
+	var palette: Gradient = ResourceLoader.load(_save_palette(Color.RED))
+	second.sources[0].metadata["palette"] = palette
+	const FinalPreviewProfile = preload("fixtures/final_preview_profile.gd")
+	var last: FinalPreviewProfile = FinalPreviewProfile.new()
+	_setup_consumer_profile(
+		last,
+		["client"]
+	)
+	last.default_consumer_target = &"client"
+	last.after_preview = func() -> void:
+		palette.set_color(0, Color.BLUE)
+	var batch: Dictionary = pipeline.export_profiles(
+		[
+			first,
+			second,
+			last,
+		],
+		{ "scan_filesystem": false }
 	)
 	assert_eq(
-		_read_text(path),
-		"keep"
+		palette.get_color(0),
+		Color.BLUE
 	)
-	var build: Dictionary = profile.make_build_options({ "strict": true })
-	assert_false(
-		GFVariantData.get_option_bool(
-			pipeline.build_database(profile.sources, build),
-			"success"
-		)
-	)
+	assert_false(GFVariantData.get_option_bool(batch, "success"))
+	var failed_index: int = batch.failed_index
+	assert_eq(failed_index, 1)
+	assert_false(FileAccess.file_exists(first.output_path))
+	assert_false(FileAccess.file_exists(second.output_path))
+	assert_false(FileAccess.file_exists(last.consumer_targets[0].output_path))
 
 
 func test_parameter_constraints_are_checked_in_nested_and_direct_overrides() -> void:
@@ -2144,7 +2200,7 @@ func test_parameter_graph_keeps_identity_across_declaration_layers_and_target_se
 				"scan_filesystem": false,
 			}
 			var expected: String = "Apple" if shared else "Pomme"
-			var composed: Dictionary = profile.make_build_options(options)
+			var composed: Dictionary = profile.make_build_options(options).options
 			assert_eq(
 				is_same(composed.base_columns, composed.variant_columns),
 				shared
@@ -2387,7 +2443,7 @@ func test_setting_graph_preserves_aliases_across_resource_fields_and_layers() ->
 			else:
 				profile.build_options = { "columns": columns, "translation": translation }
 			profile.build_options["language"] = "en" if shared else "fr"
-			var composed: Dictionary = profile.make_build_options(options)
+			var composed: Dictionary = profile.make_build_options(options).options
 			var item: Resource = composed.translation
 			assert_eq(
 				is_same(
@@ -3109,10 +3165,10 @@ func test_parameter_composition_keeps_defaults_local_and_preserves_actual_sharin
 			"parse_options": patch,
 		}
 		for actual: Dictionary in [
-			profile.make_build_options(options),
-			profile.make_save_options(options),
-			profile.make_access_options(options),
-			Fields.parse_settings(defaults, options),
+			profile.make_build_options(options).options,
+			profile.make_save_options(options).options,
+			profile.make_access_options(options).options,
+			Fields.parse_settings(defaults, options).options,
 		]:
 			var first_language: String = actual.a.language
 			var second_language: String = actual.b.language
@@ -3152,7 +3208,7 @@ func test_parameter_composition_redirects_back_edges_to_the_correct_field() -> v
 				"a": { "power": 2 },
 			},
 		}
-	)
+	).options
 	var first: Dictionary = merged.a
 	var second: Dictionary = merged.b
 	assert_eq(
@@ -3319,7 +3375,7 @@ func test_parameter_copy_common_prefix_preserves_nested_aliases_and_exact_collis
 			)
 		)
 	var composition: Fields = Fields.new()
-	var result: Dictionary = composition.overlay(defaults, patches)
+	var result: Dictionary = composition.overlay(defaults, patches).options
 	assert_eq(
 		result.size(),
 		defaults.size()
@@ -3552,9 +3608,9 @@ func test_parameter_graph_records_script_types_on_both_sides_and_keeps_shared_re
 		"access_options": profile.build_options,
 	}
 	for layered: Dictionary in [
-		other_profile.make_build_options(overrides),
-		other_profile.make_save_options(overrides),
-		other_profile.make_access_options(overrides),
+		other_profile.make_build_options(overrides).options,
+		other_profile.make_save_options(overrides).options,
+		other_profile.make_access_options(overrides).options,
 	]:
 		assert_eq(
 			frozen,
@@ -3562,7 +3618,8 @@ func test_parameter_graph_records_script_types_on_both_sides_and_keeps_shared_re
 		)
 		var layered_rows: Array = layered.left
 		assert_not_same(layered_rows, rows)
-	var copy: Dictionary = pipeline._copy_settings(profile.make_build_options())
+	var composed: Dictionary = profile.make_build_options().options
+	var copy: Dictionary = pipeline._copy_settings(composed)
 	assert_false(copy.is_empty())
 	if copy.is_empty():
 		return
@@ -3815,6 +3872,184 @@ func test_resource_metadata_keeps_external_references_and_embeds_explicit_copies
 			palette.get_color(0),
 			Color.RED
 		)
+
+
+func test_delivery_contract_rejects_invalid_layers_before_overriding_outputs() -> void:
+	const Profile = preload("fixtures/parameter_job_profile.gd")
+	var profile: Profile = Profile.new()
+	_setup_consumer_profile(profile, [])
+	profile.default_consumer_target = &""
+	var _created: Error = DirAccess.make_dir_recursive_absolute(profile.generated_root)
+	var filename: String = profile.sources[0].source_path.get_file() + ".json"
+	profile.output_path = _write_text(
+		profile.generated_root.path_join(filename),
+		"previous"
+	)
+	var previous: String = FileAccess.get_sha256(profile.output_path)
+	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+	var pipeline: GFConfigPipeline = profile.create_pipeline()
+	var typed: Dictionary[String, String] = { "locale": "en" }
+	profile.save_options = { "overwrite_existing": false, "params": typed, }
+	for layer: Variant in [
+		17,
+		{
+			"params": { &"locale": "fr" },
+		},
+	]:
+		var options: Dictionary = { "save_options": layer, "scan_filesystem": false, }
+		var query: Dictionary = helper.make_manifest(
+			"",
+			profile,
+			options
+		)
+		var scan: Dictionary = query.scan_report
+		assert_false(GFVariantData.get_option_bool(scan, "success"))
+		for preview: bool in [true, false]:
+			options["dry_run"] = preview
+			_assert_resource_option_rejected(
+				pipeline.export_profile(profile, options),
+				profile.output_path,
+				previous
+			)
+	# 合法业务数据可以与过去的错误字典逐项相同。
+	profile.save_options = {
+		"success": false,
+		"error": "invalid_option_composition",
+		"error_code": ERR_INVALID_PARAMETER,
+	}
+	profile.save_options.make_read_only()
+	var published: Dictionary = pipeline.export_profile(profile)
+	assert_true(
+		GFVariantData.get_option_bool(published, "success"),
+		str(published.get("error"))
+	)
+	assert_ne(
+		FileAccess.get_sha256(profile.output_path),
+		previous
+	)
+
+
+func test_delivery_contract_verifies_source_resources_before_first_batch_write() -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+	var first: GFConfigPipelineProfile = _resource_option_profile(".json")
+	var second: GFConfigPipelineProfile = _resource_option_profile(".res")
+	var palette: Gradient = ResourceLoader.load(_save_palette(Color.RED))
+	var source: GFConfigPipelineTableSource = second.sources[0]
+	source.metadata = {
+		"layers": [
+			{ "palette": palette },
+		],
+	}
+	var options: Dictionary = { "scan_filesystem": false }
+	var published: Dictionary = pipeline.export_profile(second, options)
+	assert_true(
+		GFVariantData.get_option_bool(published, "success"),
+		str(published.get("error"))
+	)
+	var previous: String = FileAccess.get_sha256(second.output_path)
+	palette.set_color(0, Color.BLUE)
+	var capture: Dictionary = helper.capture_inputs(second, options)
+	var current: String = GFVariantData.get_option_string(capture, "digest")
+	assert_false(current.is_empty())
+	var query: Dictionary = helper.make_manifest(
+		"",
+		second,
+		options
+	)
+	var scan: Dictionary = query.scan_report
+	assert_false(GFVariantData.get_option_bool(scan, "success"))
+	assert_true(GFVariantData.get_option_array(query, "output_entries").is_empty())
+	for preview: bool in [true, false]:
+		options["dry_run"] = preview
+		var one: Dictionary = options.merged({ "expected_input_digest": current })
+		_assert_resource_option_rejected(
+			pipeline.export_profile(second, one),
+			second.output_path,
+			previous
+		)
+		var batch: Dictionary = pipeline.export_profiles(
+			[first, second],
+			options
+		)
+		_assert_resource_option_rejected(
+			batch,
+			second.output_path,
+			previous
+		)
+		assert_false(FileAccess.file_exists(first.output_path))
+	assert_eq(
+		palette.get_color(0),
+		Color.BLUE
+	)
+	palette.set_color(0, Color.RED)
+	var recovered: Dictionary = pipeline.export_profiles(
+		[first, second],
+		options
+	)
+	assert_true(
+		GFVariantData.get_option_bool(recovered, "success"),
+		str(recovered.get("error"))
+	)
+	assert_true(FileAccess.file_exists(first.output_path))
+
+
+func test_delivery_contract_checks_writer_inputs_with_fresh_receipts() -> void:
+	const Profile = preload("fixtures/palette_profile.gd")
+	var profile: Profile = Profile.new()
+	_setup_consumer_profile(profile, [])
+	profile.default_consumer_target = &""
+	var basename: String = profile.sources[0].source_path.get_file()
+	profile.output_path = _track_path(profile.generated_root.path_join(basename + ".palette"))
+	var manifest_path: String = _track_path(profile.output_path + ".manifest.json")
+	profile.save_options = { "output_format": &"palette" }
+	var source: GFConfigPipelineTableSource = profile.sources[0]
+	var palette: Gradient = ResourceLoader.load(_save_palette(Color.RED))
+	source.metadata = { "palette": palette }
+	var pipeline: GFConfigPipeline = profile.create_pipeline()
+	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+	var options: Dictionary = { "scan_filesystem": false, "write_manifest": true, }
+	var first: Dictionary = pipeline.export_profile(profile, options)
+	assert_true(
+		GFVariantData.get_option_bool(first, "success"),
+		str(first.get("error"))
+	)
+	var previous: String = FileAccess.get_sha256(profile.output_path)
+	var previous_manifest: String = FileAccess.get_sha256(manifest_path)
+	palette.set_color(0, Color.BLUE)
+	var current: Dictionary = helper.capture_inputs(profile, options)
+	options["expected_input_digest"] = current.digest
+	assert_false(GFVariantData.get_option_string(current, "digest").is_empty())
+	for preview: bool in [true, false]:
+		options["dry_run"] = preview
+		_assert_resource_option_rejected(
+			pipeline.export_profile(profile, options),
+			profile.output_path,
+			previous
+		)
+		assert_eq(
+			FileAccess.get_sha256(manifest_path),
+			previous_manifest
+		)
+		assert_eq(
+			_read_text(profile.output_path).strip_edges(),
+			"ff0000"
+		)
+	assert_eq(
+		ResourceSaver.save(palette, palette.resource_path),
+		OK
+	)
+	var saved: Dictionary = helper.capture_inputs(profile, options)
+	options["expected_input_digest"] = saved.digest
+	var final: Dictionary = pipeline.export_profile(profile, options)
+	assert_true(
+		GFVariantData.get_option_bool(final, "success"),
+		str(final.get("error"))
+	)
+	assert_eq(
+		_read_text(profile.output_path).strip_edges(),
+		"0000ff"
+	)
 
 
 func test_resource_metadata_rejects_unsaved_edits_before_replacing_a_database() -> void:

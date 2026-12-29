@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFConfigOptionsResult" path="addons/gf/tools/config_pipeline/gf_config_options_result.gd" module="tools" extends="RefCounted" classDigest="ce63a3b9e8b1d80c3c563863d7d5cb70440c6f055cc28ffbede489a073c86988">
+	<description>GFConfigOptionsResult: 一次配置选项合成的结果。
+先检查 success。失败时 options 为 null，不能传给构建、生成或写入入口。
+成功的选项字典可自由使用 success、error、error_code 等业务字段。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">tool_api</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties>
+		<member kind="property" name="success">
+			<signature>var success: bool:</signature>
+			<description>本次合成是否成功。只读。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="property" name="options">
+			<signature>var options: Variant:</signature>
+			<description>成功时为本次合成的 Dictionary，失败时为 null。仅在确认 success 后读取。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="schema">options: Dictionary containing the effective stage settings, or null on failure.</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="property" name="error">
+			<signature>var error: String:</signature>
+			<description>失败的原因。成功时为空字符串。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</properties>
+	<methods>
+		<member kind="method" name="accepted">
+			<signature>static func accepted(values: Dictionary) -&gt; GFConfigOptionsResult:</signature>
+			<description>封装已成功合成的选项。允许空字典、只读字典和强类型字典。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">values: 本次执行的有效参数。</tag>
+				<tag name="return">持有该字典的成功结果。</tag>
+				<tag name="schema">values: Dictionary of project and framework options for one stage.</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="rejected">
+			<signature>static func rejected(reason: String = "") -&gt; GFConfigOptionsResult:</signature>
+			<description>拒绝本次合成。自定义扩展可提供项目诊断。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">reason: 失败原因。留空时报告 invalid_option_composition。</tag>
+				<tag name="return">不携带选项的失败结果。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

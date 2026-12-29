@@ -310,18 +310,34 @@ func _prepare_options(overrides: Dictionary) -> _FIELDS:
 	return fields
 
 
-## 允许项目照常覆盖 make_*_options。只有本次合成的字段共享复制表，独立调用始终使用新表。
+## 回调返回的结果与业务字典分离。嵌套解析离开时恢复外层的字段图。
 ## [br]
 ## @api framework_internal
 func _resolve_options(
 	fields: _FIELDS,
-	resolve: Callable,
+	key: String,
 	overrides: Dictionary
-) -> Dictionary:
+) -> GFConfigOptionsResult:
+	# 项目可以自行实现某一层。声明的入参契约仍由框架把关。
+	var layer: GFConfigOptionsResult = _FIELDS.option_layer(overrides, key)
+	if not layer.success:
+		return layer
 	var previous: _FIELDS = _composition
-	_composition = fields
-	var resolved: Variant = resolve.call(overrides)
+	var current: _FIELDS = fields if fields != null else _FIELDS.new()
+	_composition = current
+	var resolved: GFConfigOptionsResult
+	match key:
+		"build_options":
+			resolved = make_build_options(overrides)
+		"save_options":
+			resolved = make_save_options(overrides)
+		"access_options":
+			resolved = make_access_options(overrides)
 	_composition = previous
+	if resolved == null:
+		return GFConfigOptionsResult.rejected()
+	if current._failed and resolved.success:
+		return GFConfigOptionsResult.rejected()
 	return resolved
 
 
@@ -335,10 +351,8 @@ func _resolve_options(
 ## [br]
 ## @schema overrides: Dictionary，可包含 build_options、database_id、version、metadata、validate_database、validate_schema、parse_options、rebuild_indexes、max_validation_cells、max_source_file_bytes、max_xlsx_file_bytes 和 work_limits；直接字段覆盖 Profile 同名选项。work_limits 由 Pipeline 在复制前解析为本次新会话，parse_options 不得设置预算。
 ## [br]
-## @return: 传给 GFConfigPipeline.build_database() 的选项。
-## [br]
-## @schema return: Dictionary，包含合成后的构建选项。声明层无法无损合成时返回只读失败结果，success 为 false，error 为 invalid_option_composition。
-func make_build_options(overrides: Dictionary = {}) -> Dictionary:
+## @return: 合成结果。先检查 success，只有成功时 options 才是可用字典。项目扩展须原样返回父类失败。
+func make_build_options(overrides: Dictionary = {}) -> GFConfigOptionsResult:
 	var profile_layer: Dictionary = {}
 	if database_id != &"":
 		profile_layer["database_id"] = database_id
@@ -350,9 +364,10 @@ func make_build_options(overrides: Dictionary = {}) -> Dictionary:
 	for key: String in _BUILD_OPTION_KEYS:
 		if overrides.has(key):
 			replacements[key] = overrides[key]
-	return _option_fields().overlay(
+	return _option_fields().compose(
 		build_options,
-		_FIELDS.option_layer(overrides, "build_options"),
+		overrides,
+		"build_options",
 		profile_layer,
 		replacements
 	)
@@ -368,13 +383,12 @@ func make_build_options(overrides: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @schema overrides: Dictionary，可包含 save_options；save_options 可包含 output_format、include_schema、include_indexes、indent、sort_keys、overwrite_existing、allow_parent_output_path、allowed_roots 和 dry_run。
 ## [br]
-## @return: 传给 GFConfigPipeline.save_database() 的选项。
-## [br]
-## @schema return: Dictionary，包含合成后的保存选项。声明层无法无损合成时返回只读失败结果，success 为 false，error 为 invalid_option_composition。
-func make_save_options(overrides: Dictionary = {}) -> Dictionary:
-	return _option_fields().overlay(
+## @return: 合成结果。先检查 success，只有成功时 options 才是可用字典。项目扩展须原样返回父类失败。
+func make_save_options(overrides: Dictionary = {}) -> GFConfigOptionsResult:
+	return _option_fields().compose(
 		save_options,
-		_FIELDS.option_layer(overrides, "save_options")
+		overrides,
+		"save_options"
 	)
 
 
@@ -388,13 +402,12 @@ func make_save_options(overrides: Dictionary = {}) -> Dictionary:
 ## [br]
 ## @schema overrides: Dictionary，可包含 access_options；access_options 可包含生成器选项、overwrite_existing、allow_parent_output_path、allowed_roots 和 dry_run。
 ## [br]
-## @return: 传给 GFConfigAccessGenerator 的生成选项。
-## [br]
-## @schema return: Dictionary，包含合成后的访问器生成选项。声明层无法无损合成时返回只读失败结果，success 为 false，error 为 invalid_option_composition。
-func make_access_options(overrides: Dictionary = {}) -> Dictionary:
-	return _option_fields().overlay(
+## @return: 合成结果。先检查 success，只有成功时 options 才是可用字典。项目扩展须原样返回父类失败。
+func make_access_options(overrides: Dictionary = {}) -> GFConfigOptionsResult:
+	return _option_fields().compose(
 		access_options,
-		_FIELDS.option_layer(overrides, "access_options")
+		overrides,
+		"access_options"
 	)
 
 
@@ -559,9 +572,10 @@ func _option_fields() -> _FIELDS:
 static func _target_options(target: GFConfigPipelineConsumerTarget, options: Dictionary) -> Dictionary:
 	var effective: Dictionary = _FIELDS.envelope(options)
 	effective["target"] = String(target.target_id)
-	var save_layer: Dictionary = _FIELDS.option_layer(effective, "save_options")
-	if target.output_format != &"" and not _FIELDS.failed(save_layer):
-		var save_overrides: Dictionary = _FIELDS.envelope(save_layer)
+	var save_layer: GFConfigOptionsResult = _FIELDS.option_layer(effective, "save_options")
+	if target.output_format != &"" and save_layer.success:
+		var values: Dictionary = save_layer.options
+		var save_overrides: Dictionary = _FIELDS.envelope(values)
 		if not save_overrides.has("output_format"):
 			save_overrides["output_format"] = target.output_format
 		effective["save_options"] = save_overrides
