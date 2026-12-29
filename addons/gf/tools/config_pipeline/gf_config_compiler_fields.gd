@@ -77,6 +77,13 @@ static func envelope(values: Dictionary) -> Dictionary:
 	return result
 
 
+## 在声明脚本内取得失败凭据。跨脚本直接读取 Dictionary 常量可能得到内容相同的不同实例。
+## [br]
+## @api framework_internal
+static func invalid_options() -> Dictionary:
+	return _INVALID_OPTIONS
+
+
 ## make_*_options 的字典返回契约保留明确失败，空字典仍是合法参数。
 ## [br]
 ## @api framework_internal

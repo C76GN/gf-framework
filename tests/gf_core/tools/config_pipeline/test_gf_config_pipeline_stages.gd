@@ -40,6 +40,112 @@ func after_each() -> void:
 
 # --- 测试 ---
 
+func test_target_context_rejects_lossy_ir_without_reserving_business_metadata_keys() -> void:
+	var valid: Dictionary = {
+		"success": false,
+		"error": "invalid_option_composition",
+		"error_code": ERR_INVALID_PARAMETER,
+	}
+	var broken: Dictionary = {}
+	broken["self"] = broken
+	for source: Dictionary in [valid, broken]:
+		var accepted: bool = is_same(source, valid)
+		var table: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+			&"items",
+			"res://items.csv",
+			&"csv",
+			[],
+			null,
+			{},
+			source
+		)
+		var ir: GFConfigPipelineIR = GFConfigPipelineIR.create(
+			&"db",
+			"",
+			source
+		)
+		assert_eq(
+			GFVariantData.get_option_bool(
+				table.validate_contract(),
+				"success"
+			),
+			accepted
+		)
+		assert_eq(
+			GFVariantData.get_option_bool(
+				ir.seal(),
+				"success"
+			),
+			accepted
+		)
+		if accepted:
+			assert_eq(
+				table.get_metadata(),
+				valid
+			)
+			assert_eq(
+				ir.get_metadata(),
+				valid
+			)
+		else:
+			assert_false(ir.is_sealed())
+	broken.clear()
+
+
+func test_target_context_rejects_metadata_that_becomes_lossy_after_sealing() -> void:
+	const SETTING: String = """extends Resource
+static var discard: bool = false
+@export var tag: String:
+	set(value):
+		if not discard:
+			tag = value
+"""
+	var path: String = _write_text(
+		"user://gf-author/" + GFUuid.generate_v4() + ".gd",
+		SETTING
+	)
+	var setting: GDScript = ResourceLoader.load(path)
+	var value: Resource = setting.new()
+	value.set(&"tag", "server-beta")
+	var metadata: Dictionary = { "season": value }
+	var ir: GFConfigPipelineIR = GFConfigPipelineIR.create(
+		&"db",
+		"",
+		metadata
+	)
+	var table: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+		&"items",
+		"res://items.csv",
+		&"csv",
+		[],
+		null,
+		{},
+		metadata
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			ir.seal(),
+			"success"
+		)
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			table.validate_contract(),
+			"success"
+		)
+	)
+	setting.set(&"discard", true)
+	var target: GFConfigPipelineTargetStage = GFConfigPipelineTargetStage.new()
+	for result: Dictionary in [target.materialize_database(ir), target.materialize_table(table)]:
+		assert_false(GFVariantData.get_option_bool(result, "success"))
+		assert_eq(
+			GFVariantData.get_option_string(result, "error_kind"),
+			"invalid_ir_metadata"
+		)
+	var preserved: String = value.get(&"tag")
+	assert_eq(preserved, "server-beta")
+
+
 func test_target_context_isolates_writable_external_metadata_without_replacing_the_file_reference() -> void:
 	var path: String = _track_path("user://gf-author/labels.tres")
 	var source: Resource = Resource.new()

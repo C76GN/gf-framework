@@ -129,7 +129,7 @@ static func copy_metadata(values: Dictionary) -> Dictionary:
 		true
 	).copy_internal(true)
 	if snapshot == null:
-		return _FIELDS._INVALID_OPTIONS
+		return _FIELDS.invalid_options()
 	var metadata: Dictionary = snapshot.get_meta(&"settings")
 	return metadata.duplicate(false) if metadata.is_read_only() else metadata
 
@@ -386,8 +386,8 @@ func _copy_parameters(owned: Dictionary[int, bool], isolate_files: bool) -> Reso
 				or replacements.has(pool[i])
 			):
 				return null
-			if not pool[i].is_built_in():
-				# 保留交付时的外部引用，但不向缓存注册副本或夺取原资源路径。
+			if isolate_files and not pool[i].resource_path.is_empty():
+				# 保留文件引用及其子资源的宿主路径，不向缓存注册副本。
 				target.set_path_cache(pool[i].resource_path)
 			replacements[pool[i]] = target
 		# 引擎负责创建资源对象。存储容器必须使用同一张映射重建，尤其是记录及其索引。
