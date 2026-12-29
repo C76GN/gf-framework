@@ -9421,7 +9421,29 @@ func test_pipeline_runner_validates_output_uri_before_skip() -> void:
 	var profile_path: String = _track_path("user://gf_config_pipeline_relative_skip_profile_%d.tres" % suffix)
 	var manifest_path: String = _track_path("user://gf-output/gf_config_pipeline_relative_skip_%d.manifest.json" % suffix)
 	var relative_output_path: String = "gf_config_pipeline_relative_skip_%d.json" % suffix
-	var _legacy_output_path: String = _write_text(
+	var output_path: String = _track_path("user://gf-output/%s" % relative_output_path)
+	var options: Dictionary = { "write_manifest": true, "manifest_path": manifest_path, }
+	_save_runner_profile(
+		&"relative_skip",
+		csv_path,
+		profile_path,
+		output_path
+	)
+	var published: Dictionary = _call_runner(
+		&"export_profile_path",
+		[profile_path, options]
+	)
+	assert_true(
+		GFVariantData.get_option_bool(published, "success"),
+		str(published)
+	)
+	var previous_manifest: String = FileAccess.get_sha256(manifest_path)
+	var previous_database: String = FileAccess.get_sha256(output_path)
+	assert_false(previous_manifest.is_empty())
+	assert_false(previous_database.is_empty())
+
+	# 旧清单与同名文件都存在时，改成相对路径仍须在复用或写入前拒绝。
+	var legacy_output_path: String = _write_text(
 		"res://%s" % relative_output_path,
 		"{}\n"
 	)
@@ -9444,17 +9466,32 @@ func test_pipeline_runner_validates_output_uri_before_skip() -> void:
 	if not (loaded_resource is GFConfigPipelineProfile):
 		return
 	var profile: GFConfigPipelineProfile = loaded_resource
-	var options: Dictionary = { "write_manifest": true, "manifest_path": manifest_path, }
 	var manifest_helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
-	var legacy_manifest: Dictionary = manifest_helper.make_manifest(
+	var rejected: Dictionary = manifest_helper.make_manifest(
 		profile_path,
 		profile,
 		options
 	)
-	var legacy_manifest_result: Dictionary = manifest_helper.save_manifest(manifest_path, legacy_manifest)
-	assert_true(
-		GFVariantData.get_option_bool(legacy_manifest_result, "success"),
-		"测试应能建立旧合同下的 fresh manifest。"
+	var scan: Dictionary = GFVariantData.get_option_dictionary(rejected, "scan_report")
+	assert_false(
+		GFVariantData.get_option_bool(
+			scan,
+			"success",
+			true
+		)
+	)
+	assert_true(GFVariantData.get_option_array(rejected, "output_entries").is_empty())
+	var rejected_save: Dictionary = manifest_helper.save_manifest(manifest_path, rejected)
+	assert_false(
+		GFVariantData.get_option_bool(
+			rejected_save,
+			"success",
+			true
+		)
+	)
+	assert_eq(
+		FileAccess.get_sha256(manifest_path),
+		previous_manifest
 	)
 
 	var run_result: Dictionary = _call_runner(
@@ -9474,6 +9511,18 @@ func test_pipeline_runner_validates_output_uri_before_skip() -> void:
 	assert_true(
 		GFVariantData.get_option_string(run_result, "error").contains("res:// 或 user://"),
 		"Runner 应返回 URI 迁移提示。"
+	)
+	assert_eq(
+		FileAccess.get_sha256(manifest_path),
+		previous_manifest
+	)
+	assert_eq(
+		FileAccess.get_sha256(output_path),
+		previous_database
+	)
+	assert_eq(
+		FileAccess.get_file_as_string(legacy_output_path),
+		"{}\n"
 	)
 
 
