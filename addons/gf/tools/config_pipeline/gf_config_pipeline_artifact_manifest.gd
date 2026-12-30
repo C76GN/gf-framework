@@ -82,7 +82,7 @@ const _DIGEST_CHUNK_BYTES: int = 64 * 1024
 ## [br]
 ## @api private
 ## [br]
-const _COMPILER_CONTRACT_VERSION: int = 16
+const _COMPILER_CONTRACT_VERSION: int = 17
 
 ## source receipt 格式标识。
 ## [br]
@@ -2090,18 +2090,19 @@ func _make_tracked_options(
 		)
 		return {}
 	consumer["build_options"] = build.options
-	var tracked: Dictionary = _track_consumer(
+	var tracked: GFConfigOptionsResult = _track_consumer(
 		profile,
 		consumer,
 		fields
 	)
-	if tracked.is_empty():
+	if not tracked.success:
 		_set_digest_budget_failure(
 			budget,
-			"input_digest_unavailable",
-			"input_digest_unavailable"
+			tracked.error,
+			tracked.error
 		)
-	return tracked
+		return {}
+	return tracked.options
 
 
 ## 独立查询和已冻结的计划共用同一种选项投影。实际交付只读取解析结果，不重新执行项目回调。
@@ -2111,7 +2112,7 @@ func _track_consumer(
 	profile: GFConfigPipelineProfile,
 	consumer: Dictionary,
 	fields: _FIELDS
-) -> Dictionary:
+) -> GFConfigOptionsResult:
 	_file_origins = fields.file_origins
 	var target: GFConfigPipelineConsumerTarget = consumer.get("target")
 	var build: Dictionary = _FIELDS.envelope(_FIELDS.declared_options(consumer, "build_options"))
@@ -2135,7 +2136,13 @@ func _track_consumer(
 		"access_options": consumer.access_options,
 	}
 	var sources: _DECLARATION_EVIDENCE = _settings_evidence({ "sources": profile.sources })
-	return tracked if sources.register_source_dependencies(tracked) else {}
+	if not sources.register_source_dependencies(tracked):
+		return GFConfigOptionsResult.rejected("input_digest_unavailable")
+	# 声明图先于冻结。参数指纹会归一化内嵌资源路径，不能用它代替宿主核验。
+	for evidence: _DECLARATION_EVIDENCE in [sources, _settings_evidence(tracked)]:
+		if not evidence.unbound_subresource(profile.resource_path).is_empty():
+			return GFConfigOptionsResult.rejected("unbound_config_subresource")
+	return GFConfigOptionsResult.accepted(tracked)
 
 
 ## 复制选项并删除明确列出的缓存、展示、运行开关和 manifest 管理字段；其余未知键也保留在语义投影中。

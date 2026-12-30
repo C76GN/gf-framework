@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipelineTableIR" path="addons/gf/tools/config_pipeline/gf_config_pipeline_table_ir.gd" module="tools" extends="RefCounted" classDigest="db3f3f5cf7c7d82b730f0230ac367bb85397a13e97127bd4c113ee6811f2bfb4">
+<class name="GFConfigPipelineTableIR" path="addons/gf/tools/config_pipeline/gf_config_pipeline_table_ir.gd" module="tools" extends="RefCounted" classDigest="76e4533991501a13eccf18eb4daa49aaa3ad71ed6cbffa037f21595a54b3a465">
 	<description>GFConfigPipelineTableIR: Config Pipeline 的版本化单表中间表示。
 保存布局解析与语义校验后的规范记录、schema、来源映射和元数据。
 IR 只描述可物化的数据，不负责读取来源、生成 Resource 或提交文件。</description>
@@ -87,53 +87,49 @@ IR 只描述可物化的数据，不负责读取来源、生成 Resource 或提�
 			</tags>
 		</member>
 		<member kind="method" name="get_records">
-			<signature>func get_records() -&gt; Array[Dictionary]:</signature>
+			<signature>func get_records() -&gt; GFConfigIRReadResult:</signature>
 			<description>获取规范记录。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="return">规范记录列表。</tag>
-				<tag name="schema">return: Array[Dictionary]，每个 Dictionary 是一条规范配置记录。</tag>
-				<tag name="since">9.0.0</tag>
+				<tag name="return">读取结果。成功时 value 为独立的规范记录数组。失败时只提供 error。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="get_schema">
-			<signature>func get_schema() -&gt; GFConfigTableSchema:</signature>
+			<signature>func get_schema() -&gt; GFConfigIRReadResult:</signature>
 			<description>获取表结构。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="return">表结构；未声明时返回 null。</tag>
-				<tag name="since">9.0.0</tag>
+				<tag name="return">读取结果。成功时 value 为独立的 Schema 或未声明时的 null。失败时只提供 error。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="get_source_map">
-			<signature>func get_source_map() -&gt; Dictionary:</signature>
+			<signature>func get_source_map() -&gt; GFConfigIRReadResult:</signature>
 			<description>获取来源定位映射。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="return">来源定位映射的深拷贝。</tag>
-				<tag name="schema">return: Dictionary，可包含 header、row_locations、source 和格式专属定位数据。</tag>
-				<tag name="since">9.0.0</tag>
+				<tag name="return">读取结果。成功时 value 为独立的来源映射字典。失败时只提供 error。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="get_declaration_location">
-			<signature>func get_declaration_location(field: StringName = &amp;"") -&gt; Dictionary:</signature>
+			<signature>func get_declaration_location(field: StringName = &amp;"") -&gt; GFConfigIRReadResult:</signature>
 			<description>只读取声明位置，不复制逐行来源或记录。类型化表头按原始列名反查。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">field: 逻辑字段名。留空时只返回表头位置。</tag>
-				<tag name="return">有唯一声明时附上字段位置。结构化布局按完整的单个顶层字段匹配，保留字面点号。合并多张工作表时不猜测单元格。</tag>
-				<tag name="schema">return: Dictionary，含 sheet_name、sheet_names、sheet_index、header_row 和可用时的 declaration。合并时 sheet_index 为 null，无法确认工作表时返回空字典。</tag>
+				<tag name="return">读取结果。成功时 value 为定位字典，未找到时为空字典。失败时只提供 error。</tag>
 				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="get_metadata">
-			<signature>func get_metadata() -&gt; Dictionary:</signature>
+			<signature>func get_metadata() -&gt; GFConfigIRReadResult:</signature>
 			<description>获取表元数据。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="return">表元数据的深拷贝。</tag>
-				<tag name="schema">return: Dictionary，保存来源摘要和调用方附加元数据。</tag>
-				<tag name="since">9.0.0</tag>
+				<tag name="return">读取结果。成功时 value 为独立的表元数据字典。失败时只提供 error。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="duplicate_ir">
@@ -146,13 +142,12 @@ IR 只描述可物化的数据，不负责读取来源、生成 Resource 或提�
 			</tags>
 		</member>
 		<member kind="method" name="describe">
-			<signature>func describe() -&gt; Dictionary:</signature>
+			<signature>func describe() -&gt; GFConfigIRReadResult:</signature>
 			<description>导出不包含完整记录载荷的稳定摘要。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="return">IR 摘要。</tag>
-				<tag name="schema">return: Dictionary，包含 format、format_version、table_name、source_path、source_format、record_count、schema、source_map 和 metadata。</tag>
-				<tag name="since">9.0.0</tag>
+				<tag name="return">读取结果。成功时 value 为含 schema、source_map 和 metadata 的表描述字典。失败时只提供 error。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 	</methods>

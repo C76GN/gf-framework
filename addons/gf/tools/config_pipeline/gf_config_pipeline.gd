@@ -543,14 +543,14 @@ func resolve_export_consumer(profile: GFConfigPipelineProfile, options: Dictiona
 		return { "success": false, "error": "reserved_export_progress" }
 	# 来源随本目标的有效配置一起封存。发布前继续用原始 Profile 核验磁盘与声明。
 	consumer["sources"] = profile.sources
-	var tracked: Dictionary = helper._track_consumer(
+	var tracked: GFConfigOptionsResult = helper._track_consumer(
 		profile,
 		consumer,
 		fields
 	)
-	if tracked.is_empty():
-		return { "success": false, "error": "input_digest_unavailable" }
-	consumer["tracked_options"] = tracked
+	if not tracked.success:
+		return { "success": false, "error": tracked.error }
+	consumer["tracked_options"] = tracked.options
 	consumer = _copy_settings(consumer)
 	if consumer.is_empty():
 		return { "success": false, "error": "invalid_export_snapshot" }
@@ -3189,7 +3189,14 @@ static func _resolve_trace_location(ir: GFConfigPipelineIR, location: Dictionary
 	var source_path: String = location.source_path
 	if table == null or table.get_source_path().simplify_path() != source_path.simplify_path():
 		return { "ok": false, "status": &"unavailable" }
-	var origin: Dictionary = table.get_declaration_location(GFVariantData.get_option_string_name(location, "field"))
+	var read: GFConfigIRReadResult = table.get_declaration_location(GFVariantData.get_option_string_name(location, "field"))
+	if not read.success:
+		return {
+			"ok": false,
+			"status": &"unavailable",
+			"error": read.error,
+		}
+	var origin: Dictionary = read.value
 	if origin.is_empty():
 		return { "ok": false, "status": &"unavailable" }
 	# 工作表选择来自本次构建的物理来源，连同空值一起覆盖来源声明中的默认选项。

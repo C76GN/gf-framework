@@ -40,6 +40,358 @@ func after_each() -> void:
 
 # --- 测试 ---
 
+func test_ir_boundary_isolates_each_read_and_preserves_aliases_within_one_product() -> void:
+	# 同一值从不同入口可达。颜色和标签是独立于复制实现的观察量。
+	var target: GFConfigPipelineTargetStage = GFConfigPipelineTargetStage.new()
+	for depth: int in range(4):
+		var gradient: Gradient = Gradient.new()
+		gradient.set_color(0, Color.RED)
+		var labels: Array[String] = ["original"]
+		var palette: Resource = Resource.new()
+		palette.set_meta(&"labels", labels)
+		var data: Dictionary = {
+			"ink": gradient,
+			"owner": palette,
+			"labels": labels,
+		}
+		var field: Dictionary = data
+		for index: int in depth:
+			field = {
+				"next": [field],
+			}
+		var schema: GFConfigTableSchema = _make_item_schema()
+		schema.metadata = field
+		schema.columns[0].metadata = field
+		var rows: Array[Dictionary] = [
+			{ "id": 1, "payload": field },
+		]
+		var table: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+			schema.table_name,
+			"res://items.csv",
+			&"csv",
+			rows,
+			schema,
+			field,
+			field
+		)
+		var database: GFConfigPipelineIR = GFConfigPipelineIR.create(
+			&"inventory",
+			"",
+			field
+		)
+		_assert_outcome(
+			database.add_table(table),
+			true
+		)
+		_assert_outcome(
+			database.seal(),
+			true
+		)
+		gradient.set_color(0, Color.GREEN)
+		labels.append("author")
+		var copy: GFConfigPipelineTableIR = database.duplicate_ir().get_table(schema.table_name).duplicate_ir()
+		var described: Dictionary = database.describe().value
+		var item: Dictionary = described.tables[0]
+		var product: GFConfigTableResource = target.materialize_table(copy).table
+		var views: Array[Dictionary] = [
+			described.metadata,
+			item.schema.metadata,
+			item.schema.columns[0].metadata,
+			item.source_map,
+			copy.get_schema().value.columns[0].metadata,
+			copy.get_records().value[0].payload,
+			copy.get_source_map().value,
+			product.metadata,
+		]
+		for view: Dictionary in views:
+			var nested: Dictionary = _nested_value(view, depth)
+			var ink: Gradient = nested.ink
+			ink.set_color(0, Color.BLUE)
+			var mutable_labels: Array = nested.labels
+			mutable_labels.append("reader")
+		var again: GFConfigTableResource = target.materialize_table(table).table
+		var fresh: Dictionary = _nested_value(again.metadata, depth)
+		for location: Dictionary in [
+			again.records[0].payload,
+			again.schema.metadata,
+			again.schema.columns[0].metadata,
+		]:
+			var other: Dictionary = _nested_value(location, depth)
+			assert_true(is_same(fresh.ink, other.ink))
+			assert_true(is_same(fresh.labels, other.labels))
+		var stored_owner: Resource = fresh.owner
+		assert_true(
+			is_same(
+				fresh.labels,
+				stored_owner.get_meta(&"labels")
+			)
+		)
+		for pristine: Dictionary in [
+			fresh,
+			_nested_value(
+				_read_ir_dictionary(database.get_metadata()),
+				depth
+			),
+			_nested_value(
+				_read_ir_dictionary(table.get_source_map()),
+				depth
+			),
+		]:
+			var saved_labels: Array = pristine.labels
+			var sealed_ink: Gradient = pristine.ink
+			assert_eq(
+				sealed_ink.get_color(0),
+				Color.RED
+			)
+			assert_eq(
+				saved_labels,
+				["original"]
+			)
+		assert_eq(
+			gradient.get_color(0),
+			Color.GREEN
+		)
+		assert_eq(
+			labels,
+			["original", "author"]
+		)
+
+
+func _assert_outcome(
+	result: Dictionary,
+	expected: bool,
+	context: String = ""
+) -> void:
+	var state: Variant = result.get("success")
+	assert_true(
+		state is bool,
+		context
+	)
+	if state is bool:
+		var actual: bool = state
+		assert_eq(
+			actual,
+			expected,
+			context
+		)
+
+
+func _read_ir_dictionary(read: GFConfigIRReadResult) -> Dictionary:
+	assert_true(read.success, read.error)
+	assert_true(read.value is Dictionary)
+	if not read.value is Dictionary:
+		return {}
+	return read.value
+
+
+func _nested_value(field: Dictionary, depth: int) -> Dictionary:
+	var data: Dictionary = field
+	for index: int in depth:
+		data = data.next[0]
+	return data
+
+
+func test_ir_boundary_propagates_nested_failures_without_reserving_business_keys() -> void:
+	const SOURCE: String = """extends Resource
+static var discard: bool = false
+@export var tag: String:
+	set(value):
+		if not discard:
+			tag = value
+"""
+	var path: String = _write_text(
+		"user://gf-author/" + GFUuid.generate_v4() + ".gd",
+		SOURCE
+	)
+	var script: GDScript = ResourceLoader.load(path)
+	var setting: Resource = script.new()
+	setting.set(&"tag", "preserved")
+	var keys: Dictionary = {
+		"success": false,
+		"error": "invalid_ir_metadata",
+		"error_code": ERR_INVALID_PARAMETER,
+	}
+	var schema: GFConfigTableSchema = _make_item_schema()
+	schema.columns[0].metadata = { "setting": setting }
+	var table: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+		schema.table_name,
+		"res://items.csv",
+		&"csv",
+		[],
+		schema,
+		{},
+		keys
+	)
+	var database: GFConfigPipelineIR = GFConfigPipelineIR.create(
+		&"inventory",
+		"",
+		keys
+	)
+	_assert_outcome(
+		database.add_table(table),
+		true
+	)
+	_assert_outcome(
+		database.seal(),
+		true
+	)
+	var target: GFConfigPipelineTargetStage = GFConfigPipelineTargetStage.new()
+	for discard: bool in [
+		false,
+		true,
+		false,
+	]:
+		script.set(&"discard", discard)
+		for read: GFConfigIRReadResult in [database.get_metadata(), table.get_metadata()]:
+			assert_true(read.success)
+			assert_eq(
+				_read_ir_dictionary(read),
+				keys
+			)
+		for read: GFConfigIRReadResult in [
+			table.get_schema(),
+			table.describe(),
+			database.describe(),
+			database.duplicate_ir().describe(),
+		]:
+			assert_eq(read.success, not discard)
+			if discard:
+				assert_false(read.error.is_empty())
+				assert_true(read.value == null)
+		var output: Dictionary = target.materialize_database(database)
+		var succeeded: bool = output.success
+		assert_eq(succeeded, not discard)
+		if not discard:
+			var saved: Resource = output.database.tables[0].schema.columns[0].metadata.setting
+			assert_eq(
+				str(saved.get(&"tag")),
+				"preserved"
+			)
+	var absent: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+		&"x",
+		"",
+		&"csv",
+		[]
+	)
+	var missing: GFConfigIRReadResult = absent.get_schema()
+	assert_true(missing.success)
+	assert_true(missing.value == null)
+
+
+func test_ir_boundary_rejects_setters_that_split_shared_containers() -> void:
+	const SOURCE: String = """extends Resource
+static var split: bool = false
+@export var labels: Array[String]:
+	set(value):
+		labels = value.duplicate() if split else value
+"""
+	var path: String = _write_text(
+		"user://gf-author/" + GFUuid.generate_v4() + ".gd",
+		SOURCE
+	)
+	var script: GDScript = ResourceLoader.load(path)
+	var holder: Resource = script.new()
+	var labels: Array[String] = ["same"]
+	holder.set(&"labels", labels)
+	var ir: GFConfigPipelineIR = GFConfigPipelineIR.create(
+		&"inventory",
+		"",
+		{ "owner": holder, "labels": labels }
+	)
+	_assert_outcome(
+		ir.seal(),
+		true
+	)
+	script.set(&"split", true)
+	var failed: GFConfigIRReadResult = ir.get_metadata()
+	script.set(&"split", false)
+	assert_false(failed.success)
+	assert_true(failed.value == null)
+	var read: GFConfigIRReadResult = ir.get_metadata()
+	assert_true(read.success)
+	var copied_owner: Resource = read.value.owner
+	assert_true(
+		is_same(
+			read.value.labels,
+			copied_owner.get(&"labels")
+		)
+	)
+	assert_false(is_same(labels, read.value.labels))
+
+
+func test_ir_boundary_requires_the_complete_external_owner_or_an_explicit_snapshot() -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	for site: String in [
+		"profile",
+		"table",
+		"options",
+	]:
+		var profile: GFConfigPipelineProfile = _resource_option_profile(".res")
+		var path: String = _track_path("user://gf-author/" + GFUuid.generate_v4() + ".tres")
+		var texture: GradientTexture1D = GradientTexture1D.new()
+		texture.gradient = Gradient.new()
+		texture.gradient.set_color(0, Color.RED)
+		assert_eq(
+			ResourceSaver.save(texture, path),
+			OK
+		)
+		var file: GradientTexture1D = ResourceLoader.load(path)
+		var options: Dictionary = { "scan_filesystem": false }
+		var metadata: Dictionary = { "color": file }
+		match site:
+			"profile":
+				profile.metadata = metadata
+			"table":
+				profile.sources[0].metadata = metadata
+			"options":
+				options["metadata"] = metadata
+		_assert_outcome(
+			pipeline.export_profile(profile, options),
+			true
+		)
+		var original: String = FileAccess.get_sha256(profile.output_path)
+		metadata.color = file.gradient
+		assert_true(file.gradient.resource_path.contains("::"))
+		for changed: bool in [false, true]:
+			if changed:
+				file.gradient.set_color(0, Color.BLUE)
+			var query: Dictionary = GFConfigPipelineArtifactManifest.new().make_manifest(
+				"",
+				profile,
+				options
+			)
+			var scan: Dictionary = query.scan_report
+			_assert_outcome(scan, false)
+			for preview: bool in [true, false]:
+				options["dry_run"] = preview
+				var result: Dictionary = pipeline.export_profile(profile, options)
+				_assert_outcome(
+					result,
+					false,
+					site
+				)
+				assert_eq(
+					FileAccess.get_sha256(profile.output_path),
+					original
+				)
+		metadata.color = file.gradient.duplicate()
+		_assert_outcome(
+			pipeline.export_profile(profile, options),
+			true
+		)
+		var fresh: GFConfigDatabaseResource = ResourceLoader.load(
+			profile.output_path,
+			"",
+			ResourceLoader.CACHE_MODE_IGNORE_DEEP
+		)
+		var delivered: Dictionary = fresh.tables[0].metadata if site == "table" else fresh.metadata
+		var ink: Gradient = delivered.color
+		assert_eq(
+			ink.get_color(0),
+			Color.BLUE
+		)
+
+
 func test_target_context_rejects_lossy_ir_without_reserving_business_metadata_keys() -> void:
 	var valid: Dictionary = {
 		"success": false,
@@ -80,11 +432,11 @@ func test_target_context_rejects_lossy_ir_without_reserving_business_metadata_ke
 		)
 		if accepted:
 			assert_eq(
-				table.get_metadata(),
+				_read_ir_dictionary(table.get_metadata()),
 				valid
 			)
 			assert_eq(
-				ir.get_metadata(),
+				_read_ir_dictionary(ir.get_metadata()),
 				valid
 			)
 		else:
@@ -170,7 +522,7 @@ func test_target_context_isolates_writable_external_metadata_without_replacing_t
 			"success"
 		)
 	)
-	var view: Dictionary = ir.get_metadata()
+	var view: Dictionary = ir.get_metadata().value
 	var holder: Resource = view.holder
 	var editable: Array = view.labels
 	assert_false(is_same(holder, live))
@@ -186,7 +538,7 @@ func test_target_context_isolates_writable_external_metadata_without_replacing_t
 		labels,
 		["common"]
 	)
-	var sealed: Array = ir.get_metadata().labels
+	var sealed: Array = ir.get_metadata().value.labels
 	assert_eq(
 		sealed,
 		["common"]
@@ -231,12 +583,12 @@ func test_target_context_isolates_sealed_metadata_from_every_writable_view() -> 
 		)
 	)
 	for copy: Dictionary in [
-		ir.get_metadata(),
-		ir.describe().metadata,
-		ir.duplicate_ir().get_metadata(),
-		table.get_metadata(),
-		table.describe().metadata,
-		table.duplicate_ir().get_metadata(),
+		_read_ir_dictionary(ir.get_metadata()),
+		ir.describe().value.metadata,
+		ir.duplicate_ir().get_metadata().value,
+		_read_ir_dictionary(table.get_metadata()),
+		table.describe().value.metadata,
+		table.duplicate_ir().get_metadata().value,
 	]:
 		var owned: Resource = copy.holder
 		assert_false(is_same(holder, owned))
@@ -254,14 +606,14 @@ func test_target_context_isolates_sealed_metadata_from_every_writable_view() -> 
 		)
 		assert_eq(
 			GFVariantData.get_option_array(
-				ir.get_metadata(),
+				_read_ir_dictionary(ir.get_metadata()),
 				"labels"
 			),
 			["common"]
 		)
 		assert_eq(
 			GFVariantData.get_option_array(
-				table.get_metadata(),
+				_read_ir_dictionary(table.get_metadata()),
 				"labels"
 			),
 			["common"]
@@ -511,9 +863,9 @@ func test_pipeline_ir_has_versioned_contract_and_rejects_duplicate_tables() -> v
 	var unsealed_contract: Dictionary = compilation_ir.validate_contract()
 	var seal_result: Dictionary = compilation_ir.seal()
 	var sealed_add: Dictionary = compilation_ir.add_table(table_ir)
-	var records_copy: Array[Dictionary] = table_ir.get_records()
+	var records_copy: Array[Dictionary] = table_ir.get_records().value
 	records_copy[0][&"name"] = "Changed"
-	var description: Dictionary = compilation_ir.describe()
+	var description: Dictionary = compilation_ir.describe().value
 
 	assert_true(
 		GFVariantData.get_option_bool(contract, "success"),
@@ -568,9 +920,10 @@ func test_pipeline_ir_has_versioned_contract_and_rejects_duplicate_tables() -> v
 		"ir_sealed",
 		"封存写入应返回稳定错误类型。"
 	)
+	var copied_rows: Array[Dictionary] = table_ir.get_records().value
 	assert_eq(
 		GFVariantData.get_option_string(
-			table_ir.get_records()[0],
+			copied_rows[0],
 			"name"
 		),
 		"Potion",
@@ -1081,7 +1434,7 @@ func test_validation_stage_compiles_layout_result_into_typed_table_ir() -> void:
 	)
 	if ir_value is GFConfigPipelineTableIR:
 		var table_ir: GFConfigPipelineTableIR = ir_value
-		var records: Array[Dictionary] = table_ir.get_records()
+		var records: Array[Dictionary] = table_ir.get_records().value
 		assert_eq(
 			GFVariantData.get_option_int(
 				records[0],
@@ -1100,7 +1453,7 @@ func test_validation_stage_compiles_layout_result_into_typed_table_ir() -> void:
 		)
 		assert_eq(
 			GFVariantData.get_option_string(
-				table_ir.get_metadata(),
+				_read_ir_dictionary(table_ir.get_metadata()),
 				"source_format"
 			),
 			"csv",
@@ -3705,6 +4058,30 @@ func test_parameter_copy_common_prefix_preserves_nested_aliases_and_exact_collis
 		rows.size()
 	)
 	assert_true(_is_parameter_copy(rows, copied))
+
+	# 来源映射每行都有相同的短键集合，行号在下一层。读取同一字段的两种写法应指向同一份副本。
+	var locations: Array[Dictionary] = []
+	for line: int in 1024:
+		var cell: Dictionary = { "line": line }
+		locations.append({ "id": cell, "primary": cell })
+	var source_graph: Fields = Fields.new()
+	var projected: Array[Dictionary] = source_graph.copy(locations)
+	_assert_sparse_rule_candidates(
+		source_graph._links.values(),
+		locations.size()
+	)
+	for line: int in locations.size():
+		var row: Dictionary = projected[line]
+		if (
+			not is_same(row.id, row.primary)
+			or is_same(
+				row.id,
+				locations[line].id
+			)
+			or row.id.line != line
+		):
+			fail_test("Source location alias or row mismatch at %d" % line)
+			break
 
 	# 当前层信息完全相同。细分后仍要逐一核对原引用、独立副本和跨行误共享。
 	var collision: Array = []

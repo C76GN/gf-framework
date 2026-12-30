@@ -7824,7 +7824,10 @@ func test_trace_rejects_missing_or_ambiguous_xlsx_sheet_evidence() -> void:
 			null,
 			{ "sheets": origins }
 		)
-		assert_true(table.get_declaration_location(&"power").is_empty())
+		var read_location: GFConfigIRReadResult = table.get_declaration_location(&"power")
+		assert_true(read_location.success, read_location.error)
+		var checked_location: Dictionary = read_location.value
+		assert_true(checked_location.is_empty())
 
 
 func test_trace_uses_physical_header_key_for_separate_type_rows() -> void:
@@ -7949,7 +7952,10 @@ func test_review_trace_omits_ambiguous_or_nested_only_declarations() -> void:
 				"header_location": { "fields": fields },
 			}
 		)
-		assert_false(table.get_declaration_location(&"stats.hp").has("declaration"))
+		var read_location: GFConfigIRReadResult = table.get_declaration_location(&"stats.hp")
+		assert_true(read_location.success, read_location.error)
+		var checked_location: Dictionary = read_location.value
+		assert_false(checked_location.has("declaration"))
 
 
 func _trace_profile(source: GFConfigPipelineTableSource) -> GFConfigPipelineProfile:

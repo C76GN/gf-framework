@@ -19,7 +19,10 @@ class ColumnWriter extends GFConfigPipelineTargetStage:
 		var result: Dictionary = super.materialize_database(compilation_ir, options)
 		if GFVariantData.get_option_bool(result, "success"):
 			var database: GFConfigDatabaseResource = result.database
-			database.metadata["column_key"] = compilation_ir.get_metadata().column_key
+			var read: GFConfigIRReadResult = compilation_ir.get_metadata()
+			if not read.success:
+				return { "success": false, "error": read.error }
+			database.metadata["column_key"] = read.value.column_key
 		return result
 
 
@@ -147,7 +150,10 @@ class LabelTarget extends GFConfigPipelineTargetStage:
 		var result: Dictionary = super.materialize_database(compilation_ir, options)
 		var target: GFConfigPipelineConsumerTarget = options.get("consumer_target")
 		if target != null and GFVariantData.get_option_bool(result, "success"):
-			var labels: Array = compilation_ir.get_metadata().labels
+			var read: GFConfigIRReadResult = compilation_ir.get_metadata()
+			if not read.success:
+				return { "success": false, "error": read.error }
+			var labels: Array = read.value.labels
 			labels.append(String(target.target_id))
 			var database: GFConfigDatabaseResource = result.database
 			database.metadata["labels"] = labels

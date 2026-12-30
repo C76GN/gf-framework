@@ -116,39 +116,15 @@ static func can_construct(script: Script) -> bool:
 	return true
 
 
-## 封存和发放元数据时隔离可写资源和容器。外部资源只保留文件引用语义，不借用缓存对象。
+## 先为 IR 数据中的所有资源建立一一对应的副本，外层容器随后复用同一会话。
 ## [br]
 ## @api framework_internal
-static func copy_metadata(values: Variant) -> Variant:
-	if not values is Dictionary:
-		return null
-	var fields: Dictionary = values
-	if fields.is_empty():
-		return fields.duplicate(false)
-	var snapshot: Resource = new(
-		_settings_root(fields),
-		"",
-		null,
-		true
-	).copy_internal(true)
-	if snapshot == null:
-		return null
-	var metadata: Dictionary = snapshot.get_meta(&"settings")
-	return metadata.duplicate(false) if metadata.is_read_only() else metadata
-
-
-## 公开字典视图仅供读取。物化和再次复制直接检查可空快照，不将诊断字典用作业务输入。
-## [br]
-## @api framework_internal
-static func metadata_view(values: Variant) -> Dictionary:
-	var copy: Variant = copy_metadata(values)
-	if copy is Dictionary:
-		return copy
-	return {
-		"success": false,
-		"error": "invalid_ir_metadata",
-		"error_code": ERR_INVALID_PARAMETER,
-	}
+func isolate_resources(graph: _FIELDS) -> bool:
+	return _copy_into(
+		graph,
+		true,
+		{}
+	) != null
 
 
 ## 复制前检查脚本构造要求，复制后核对全部存储字段、脚本、共享边和外部资源身份。
@@ -163,6 +139,21 @@ static func metadata_view(values: Variant) -> Dictionary:
 ## [br]
 ## @schema origins: Dictionary of detached file resources to their original references.
 func copy_internal(isolate_files: bool = false, origins: Dictionary[Resource, Resource] = {}) -> Resource:
+	return _copy_into(
+		_FIELDS.new(),
+		isolate_files,
+		origins
+	)
+
+
+## 核验与调用方共享一次复制会话，失败时整份会话废弃。
+## [br]
+## @api private
+func _copy_into(
+	graph: _FIELDS,
+	isolate_files: bool,
+	origins: Dictionary[Resource, Resource]
+) -> Resource:
 	if _declaration.is_empty():
 		return null
 	var owned: Dictionary[int, bool] = _snapshot_nodes(isolate_files)
@@ -171,6 +162,7 @@ func copy_internal(isolate_files: bool = false, origins: Dictionary[Resource, Re
 		if not can_construct(script):
 			return null
 	var copy: Resource = _copy_parameters(
+		graph,
 		owned,
 		isolate_files,
 		origins
@@ -262,6 +254,49 @@ func get_external_resources() -> Array[Resource]:
 		if not node.is_built_in() and not node is Script:
 			result.append(node)
 	return result
+
+
+## 子资源必须属于正在编译的任务，或从参数中完整的文件资源可达。
+## 一并传入同路径的另一份实例不能证明这个子对象也经过了磁盘核验。
+## [br]
+## @api framework_internal
+func unbound_subresource(profile_path: String) -> String:
+	var own_host: String = profile_path.get_slice("::", 0)
+	var pending: Array[int] = []
+	var unbound: Dictionary[int, String] = {}
+	for index: int in _declaration.size():
+		var resource: Resource = _nodes[index]
+		if resource is Script:
+			continue
+		var path: String = resource.resource_path
+		if not resource.is_built_in():
+			pending.append(index)
+		elif path.contains("::") and path.get_slice("::", 0) != own_host:
+			unbound[index] = path
+	if unbound.is_empty():
+		return ""
+	# 只沿同一文件的真实存储边传递归属。另一文件中的子资源要由它自己的宿主负责。
+	var visited: Dictionary[int, bool] = {}
+	var cursor: int = 0
+	while cursor < pending.size():
+		var current: int = pending[cursor]
+		cursor += 1
+		if visited.has(current):
+			continue
+		visited[current] = true
+		var host: String = _nodes[current].resource_path.get_slice("::", 0)
+		var children: Array[int] = []
+		_append_children(
+			_declaration[current],
+			children
+		)
+		for child: int in children:
+			if child < 0 or not unbound.has(child):
+				continue
+			if unbound[child].get_slice("::", 0) == host:
+				var _removed: bool = unbound.erase(child)
+				pending.append(child)
+	return "" if unbound.is_empty() else unbound.values()[0]
 
 
 ## 从已经捕获的来源声明向下登记交付依赖。来源本身可临时换表，其存储字段引用的外部值须与磁盘相符。
@@ -419,13 +454,13 @@ static func _scalar_fields(entry: Dictionary) -> Dictionary:
 ## [br]
 ## @api private
 func _copy_parameters(
+	graph: _FIELDS,
 	owned: Dictionary[int, bool],
 	isolate_files: bool,
 	origins: Dictionary[Resource, Resource]
 ) -> Resource:
 	var pool: Array[Resource] = []
-	var replacements: Dictionary = {}
-	var graph: _FIELDS = _FIELDS.new(replacements)
+	var replacements: Dictionary = graph._resources
 	for index: int in range(
 		1,
 		_nodes.size()

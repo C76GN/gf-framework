@@ -538,7 +538,7 @@ class CandidateIndex extends RefCounted:
 			width = 0
 			for layer: Dictionary in layers:
 				width += layer.size()
-		if width <= _SAMPLE_COUNT or width > entries.size():
+		if width == 0 or width > entries.size():
 			return entries
 		var parts: Dictionary[int, Array] = {}
 		_split[key] = parts
@@ -594,7 +594,15 @@ class CandidateIndex extends RefCounted:
 		)
 
 
-	# 只细分发生拥挤的前缀。扫描当前层的标量，容器只记类型，禁止递归哈希和沿回边展开。
+	# 拥挤时，即使是短容器也可能需要区分下一层的行号等标量。
+	# 仅向下取一次有界样本。第二次进入时 full 为 false，遇到回边也不会无限展开。
+	static func _sample(value: Variant, full: bool) -> Variant:
+		if not is_container(value):
+			return value
+		return _fingerprint(value, false) if full else typeof(value)
+
+
+	# 初筛最多取固定前缀。二次分桶才扫描整层，最终仍由调用方比较身份。
 	static func _fingerprint(value: Variant, full: bool) -> int:
 		if full and typeof(value) >= TYPE_PACKED_BYTE_ARRAY:
 			return hash(value)
@@ -603,13 +611,13 @@ class CandidateIndex extends RefCounted:
 			var mapping: Dictionary = value
 			for key: Variant in mapping:
 				var item: Variant = mapping[key]
-				sample.append(typeof(key) if is_container(key) else key)
-				sample.append(typeof(item) if is_container(item) else item)
+				sample.append(_sample(key, full))
+				sample.append(_sample(item, full))
 				if not full and sample.size() >= 2 + _SAMPLE_COUNT * 2:
 					break
 		else:
 			for item: Variant in value:
-				sample.append(typeof(item) if is_container(item) else item)
+				sample.append(_sample(item, full))
 				if not full and sample.size() >= 2 + _SAMPLE_COUNT:
 					break
 		return hash(sample)

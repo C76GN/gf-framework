@@ -53,11 +53,14 @@ func test_multiline_csv_build_normalizes_nested_polymorphic_values_and_keeps_ori
 	assert_not_null(ir)
 	if ir == null:
 		return
+	var read_rows: GFConfigIRReadResult = ir.get_records()
+	assert_true(read_rows.success, read_rows.error)
+	var checked_rows: Array[Dictionary] = read_rows.value
 	assert_eq(
-		ir.get_records(),
+		checked_rows,
 		_expected_records()
 	)
-	var source_map: Dictionary = ir.get_source_map()
+	var source_map: Dictionary = ir.get_source_map().value
 	var locations: Array = GFVariantData.get_option_array(source_map, "row_locations")
 	assert_eq(
 		locations.size(),
@@ -111,8 +114,11 @@ func test_multiline_csv_build_normalizes_nested_polymorphic_values_and_keeps_ori
 		_expected_records(),
 		"Caller-owned record copies cannot mutate the built resource."
 	)
+	read_rows = ir.get_records()
+	assert_true(read_rows.success, read_rows.error)
+	checked_rows = read_rows.value
 	assert_eq(
-		ir.get_records(),
+		checked_rows,
 		_expected_records(),
 		"The build IR remains independent from consumer copies."
 	)

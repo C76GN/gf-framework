@@ -59,9 +59,11 @@ func test_empty_tables_still_require_authorized_reference_closure() -> void:
 		PackedStringArray(["categories", "items"])
 	)
 	var projected: GFConfigPipelineIR = result["ir"]
-	assert_null(projected.get_table(&"items").get_schema().get_column(&"secret"))
+	var products: GFConfigTableSchema = projected.get_table(&"items").get_schema().value
+	var visible_categories: GFConfigTableSchema = projected.get_table(&"categories").get_schema().value
+	assert_null(products.get_column(&"secret"))
 	assert_eq(
-		projected.get_table(&"categories").get_schema().references.size(),
+		visible_categories.references.size(),
 		0
 	)
 
@@ -137,10 +139,10 @@ func test_hidden_reference_does_not_authorize_table_or_values() -> void:
 	)
 	assert_false(table.metadata.has("private"))
 	assert_false(database.metadata.has("private"))
-	assert_eq(
-		ir.get_table(&"items").get_records(),
-		rows
-	)
+	var read_rows: GFConfigIRReadResult = ir.get_table(&"items").get_records()
+	assert_true(read_rows.success, read_rows.error)
+	var checked_rows: Array[Dictionary] = read_rows.value
+	assert_eq(checked_rows, rows)
 
 
 func test_partial_composite_reference_and_hidden_target_key_fail() -> void:
@@ -670,7 +672,7 @@ func test_projection_requires_a_recognized_origin_and_preserves_it_in_nested_pro
 			{},
 			{ "schema_origin": origin }
 		)
-		var view: Dictionary = table.get_metadata()
+		var view: Dictionary = table.get_metadata().value
 		view["schema_origin"] = "explicit"
 		var ir: GFConfigPipelineIR = GFConfigPipelineIR.create()
 		assert_true(
@@ -936,8 +938,11 @@ func _check_projection(result: Dictionary, expected_name: String) -> void:
 	assert_not_null(author)
 	assert_not_null(database)
 	if author != null and database != null:
+		var read_rows: GFConfigIRReadResult = author.get_table(&"items").get_records()
+		assert_true(read_rows.success, read_rows.error)
+		var checked_rows: Array[Dictionary] = read_rows.value
 		assert_eq(
-			author.get_table(&"items").get_records(),
+			checked_rows,
 			[
 				{
 					"id": 1,

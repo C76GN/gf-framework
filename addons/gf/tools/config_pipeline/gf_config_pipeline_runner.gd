@@ -444,7 +444,10 @@ func _describe_validated_build(run_result: Dictionary) -> Dictionary:
 		results_by_table[author_tables[source_index].get_table_name()] = table_results[source_index]
 	var tables: Array[Dictionary] = []
 	for table: GFConfigPipelineTableIR in pipeline_ir.get_tables():
-		var table_description: Dictionary = table._describe_structure()
+		var read: GFConfigIRReadResult = table._describe_structure()
+		if not read.success:
+			return {}
+		var table_description: Dictionary = read.value
 		var table_key: StringName = GFVariantData.get_option_string_name(table_description, "table_name")
 		if not results_by_table.has(table_key):
 			return {}

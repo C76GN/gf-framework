@@ -2,8 +2,8 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "5cdaa9ef9a7c08f3f0e2687a6fd69ceb2475bac099a01b45112a800adef97407",
-  "class_count": 971,
+  "source_digest": "edc998ed1de3f3416e5179382761ccbb6212a52305a477b5328b88a7a3b609ba",
+  "class_count": 972,
   "autoload_count": 1,
   "package_count": 64,
   "packages": [
@@ -19899,6 +19899,40 @@
         }
       ]
     },
+    "GFConfigIRReadResult": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "tools",
+      "package_id": "gf.tool.config_pipeline",
+      "path": "addons/gf/tools/config_pipeline/gf_config_ir_read_result.gd",
+      "summary": "GFConfigIRReadResult: 仅在成功时提供独立的 IR 读取值。 未声明的可选 Schema 是合法的空值。错误和任意业务键都不参与成功判定。",
+      "visibility": "public",
+      "category": "tool_api",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "var",
+          "name": "success",
+          "signature": "var success: bool",
+          "summary": "读取本身是否成功。请在访问 value 前先检查。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "value",
+          "signature": "var value: Variant",
+          "summary": "本次读取的独立值。失败时为 null。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "error",
+          "signature": "var error: String",
+          "summary": "失败原因，成功时为空字符串。",
+          "visibility": "public"
+        }
+      ]
+    },
     "GFConfigLocalizationKeyValidationRule": {
       "owner_kind": "class",
       "extends": "GFConfigValidationRule",
@@ -20507,7 +20541,7 @@
         {
           "kind": "func",
           "name": "get_metadata",
-          "signature": "func get_metadata() -> Dictionary",
+          "signature": "func get_metadata() -> GFConfigIRReadResult",
           "summary": "获取数据库元数据。",
           "visibility": "public"
         },
@@ -20535,7 +20569,7 @@
         {
           "kind": "func",
           "name": "describe",
-          "signature": "func describe() -> Dictionary",
+          "signature": "func describe() -> GFConfigIRReadResult",
           "summary": "导出不包含完整记录载荷的稳定摘要。",
           "visibility": "public"
         }
@@ -20943,35 +20977,35 @@
         {
           "kind": "func",
           "name": "get_records",
-          "signature": "func get_records() -> Array[Dictionary]",
+          "signature": "func get_records() -> GFConfigIRReadResult",
           "summary": "获取规范记录。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "get_schema",
-          "signature": "func get_schema() -> GFConfigTableSchema",
+          "signature": "func get_schema() -> GFConfigIRReadResult",
           "summary": "获取表结构。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "get_source_map",
-          "signature": "func get_source_map() -> Dictionary",
+          "signature": "func get_source_map() -> GFConfigIRReadResult",
           "summary": "获取来源定位映射。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "get_declaration_location",
-          "signature": "func get_declaration_location(field: StringName = &\"\") -> Dictionary",
+          "signature": "func get_declaration_location(field: StringName = &\"\") -> GFConfigIRReadResult",
           "summary": "只读取声明位置，不复制逐行来源或记录。类型化表头按原始列名反查。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "get_metadata",
-          "signature": "func get_metadata() -> Dictionary",
+          "signature": "func get_metadata() -> GFConfigIRReadResult",
           "summary": "获取表元数据。",
           "visibility": "public"
         },
@@ -20985,7 +21019,7 @@
         {
           "kind": "func",
           "name": "describe",
-          "signature": "func describe() -> Dictionary",
+          "signature": "func describe() -> GFConfigIRReadResult",
           "summary": "导出不包含完整记录载荷的稳定摘要。",
           "visibility": "public"
         }

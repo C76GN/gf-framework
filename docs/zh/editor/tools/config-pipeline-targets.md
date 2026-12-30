@@ -116,7 +116,7 @@ godot --headless --path . -s res://addons/gf/tools/config_pipeline/gf_config_pip
 
 ### 迁移到显式来源标识
 
-编译器契约升级到 **16**。请重新生成旧清单并重新取得作者输入凭据。项目工厂通过 `confirm_source_keys` 登记使用稳定来源键的 Reader、Layout 和 Validation 具体脚本。删除旧的类常量。登记父类不会自动放行子类，替换实现后应在工厂中明确登记新脚本。未登记时，Profile 构建、导出和独立清单查询都会报告 `source_key_migration_required`。
+编译器契约升级到 **17**。请重新生成旧清单并重新取得作者输入凭据。项目工厂通过 `confirm_source_keys` 登记使用稳定来源键的 Reader、Layout 和 Validation 具体脚本。删除旧的类常量。登记父类不会自动放行子类，替换实现后应在工厂中明确登记新脚本。未登记时，Profile 构建、导出和独立清单查询都会报告 `source_key_migration_required`。
 
 登记表示项目已核对选表逻辑，GF 无法据此证明实现遵守约定。工厂应直接列出审核过的具体脚本，避免对未知实例调用 `get_script()` 后自动放行。工具在重新加载阶段时按角色把登记转交给对应的实际实现。
 
@@ -180,7 +180,7 @@ func make_save_options(overrides: Dictionary = {}) -> GFConfigOptionsResult:
 
 需要表达优先级时，请使用 Array 或按插入顺序构造 Dictionary。编译器会核对本次实际观察到的资源存储字段和元数据枚举顺序，避免给不同输入出具相同的摘要。GF 不承诺引擎的资源枚举顺序在不同版本或重新保存后保持稳定。
 
-每份封存结果只用于所属目标。通过 `get_metadata()`、`describe()` 或 IR 副本修改内嵌数据，不会改写原始元数据或另一目标的文件。外部资源仍按文件引用交付，应视为只读依赖。需要修改时请先创建独立副本。
+每份封存结果只用于所属目标。通过 [IR 读取结果](config-pipeline.md) 的 `value` 修改资源或容器，只影响本次读取。外部资源按文件引用交付，编译时需要核对磁盘内容。例如调色板保存在 `res://art/palette.tres`，渐变是该文件的内嵌子资源。希望保留文件依赖时，传入完整调色板并保存修改。只传 `palette.gradient` 会丢失可核验的宿主，预检及发布会拒绝。若要发布当前内存中的颜色，显式传入 `palette.gradient.duplicate(true)` 并确认它是没有文件路径的独立副本。任务自身的内嵌数据以及通过完整宿主可达的同一子资源仍可使用。
 
 参数摘要按内嵌资源在参数图中的位置、内容及引用关系识别它，忽略保存 Profile 时分配的局部路径。发布后使用已保存的 Profile 或无缓存重读的 Profile 复算，结果一致。Profile 文件本身和外部依赖仍由来源检查保护。
 

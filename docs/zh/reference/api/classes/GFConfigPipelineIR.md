@@ -24,11 +24,11 @@ Config Pipeline 的版本化数据库中间表示。 聚合已经通过单表语
 | 方法 | [`validate_contract`](#member-gfconfigpipelineir-methods-validate_contract) | `func validate_contract() -> Dictionary:` |
 | 方法 | [`get_database_id`](#member-gfconfigpipelineir-methods-get_database_id) | `func get_database_id() -> StringName:` |
 | 方法 | [`get_version`](#member-gfconfigpipelineir-methods-get_version) | `func get_version() -> String:` |
-| 方法 | [`get_metadata`](#member-gfconfigpipelineir-methods-get_metadata) | `func get_metadata() -> Dictionary:` |
+| 方法 | [`get_metadata`](#member-gfconfigpipelineir-methods-get_metadata) | `func get_metadata() -> GFConfigIRReadResult:` |
 | 方法 | [`get_table`](#member-gfconfigpipelineir-methods-get_table) | `func get_table(table_name: StringName) -> GFConfigPipelineTableIR:` |
 | 方法 | [`get_tables`](#member-gfconfigpipelineir-methods-get_tables) | `func get_tables() -> Array[GFConfigPipelineTableIR]:` |
 | 方法 | [`duplicate_ir`](#member-gfconfigpipelineir-methods-duplicate_ir) | `func duplicate_ir() -> GFConfigPipelineIR:` |
-| 方法 | [`describe`](#member-gfconfigpipelineir-methods-describe) | `func describe() -> Dictionary:` |
+| 方法 | [`describe`](#member-gfconfigpipelineir-methods-describe) | `func describe() -> GFConfigIRReadResult:` |
 
 ## 常量
 
@@ -200,19 +200,15 @@ func get_version() -> String:
 ### `get_metadata`
 
 - API：`public`
-- 首次版本：`9.0.0`
+- 首次版本：`unreleased`
 
 ```gdscript
-func get_metadata() -> Dictionary:
+func get_metadata() -> GFConfigIRReadResult:
 ```
 
 获取数据库元数据。
 
-返回：数据库元数据的深拷贝。
-
-结构：
-
-- `return`: Dictionary，保存构建上下文或项目侧附加元数据。
+返回：读取结果。成功时 value 为本次读取独有的数据库元数据字典。失败时只提供 error。
 
 <a id="member-gfconfigpipelineir-methods-get_table"></a>
 
@@ -274,16 +270,12 @@ func duplicate_ir() -> GFConfigPipelineIR:
 ### `describe`
 
 - API：`public`
-- 首次版本：`9.0.0`
+- 首次版本：`unreleased`
 
 ```gdscript
-func describe() -> Dictionary:
+func describe() -> GFConfigIRReadResult:
 ```
 
 导出不包含完整记录载荷的稳定摘要。
 
-返回：IR 摘要。
-
-结构：
-
-- `return`: Dictionary，包含 format、format_version、database_id、version、sealed、metadata、table_count 和 tables。
+返回：读取结果。成功时 value 为含 metadata、tables 和版本的完整描述字典。失败时只提供 error。

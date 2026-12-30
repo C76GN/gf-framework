@@ -17,7 +17,7 @@ extends RefCounted
 ## 封存和提取元数据使用同一所有权规则。
 ## [br]
 ## @api private
-const _EVIDENCE = preload("gf_config_declaration_evidence.gd")
+const _SNAPSHOT = preload("gf_config_ir_snapshot.gd")
 
 ## 数据库 IR 的稳定格式标识。
 ## [br]
@@ -52,7 +52,7 @@ var _version: String = ""
 ## [br]
 ## @api private
 ## [br]
-var _metadata: Variant = {}
+var _metadata: GFConfigIRReadResult = GFConfigIRReadResult.accepted({})
 
 ## 按注册顺序保存的单表 IR。
 ## [br]
@@ -98,7 +98,7 @@ static func create(
 	var compilation_ir: GFConfigPipelineIR = GFConfigPipelineIR.new()
 	compilation_ir._database_id = database_id
 	compilation_ir._version = version
-	compilation_ir._metadata = _EVIDENCE.copy_metadata(metadata)
+	compilation_ir._metadata = _SNAPSHOT.read(metadata)
 	return compilation_ir
 
 
@@ -234,20 +234,13 @@ func get_version() -> String:
 ## [br]
 ## @api public
 ## [br]
-## @since 9.0.0
+## @since unreleased
 ## [br]
-## @return: 数据库元数据的深拷贝。
-## [br]
-## @schema return: Dictionary，保存构建上下文或项目侧附加元数据。
-func get_metadata() -> Dictionary:
-	return _EVIDENCE.metadata_view(_metadata)
-
-
-## 物化只接受完整字典。复制失败返回 null，任何业务键值都不能代表失败状态。
-## [br]
-## @api framework_internal
-func _materialize_metadata() -> Variant:
-	return _EVIDENCE.copy_metadata(_metadata)
+## @return: 读取结果。成功时 value 为本次读取独有的数据库元数据字典。失败时只提供 error。
+func get_metadata() -> GFConfigIRReadResult:
+	if not _metadata.success:
+		return GFConfigIRReadResult.rejected(_metadata.error)
+	return _SNAPSHOT.read(_metadata.value)
 
 
 ## 获取不可变单表 IR。
@@ -287,17 +280,13 @@ func get_tables() -> Array[GFConfigPipelineTableIR]:
 ## [br]
 ## @return: 数据库 IR 副本；原 IR 已封存时，副本也会封存。
 func duplicate_ir() -> GFConfigPipelineIR:
-	var result: GFConfigPipelineIR = create(
-		_database_id,
-		_version,
-		GFVariantData.as_dictionary(_metadata)
-	)
-	if _metadata == null:
-		result._metadata = null
-	for table_ir: GFConfigPipelineTableIR in _tables:
-		var _add_result: Dictionary = result.add_table(table_ir)
-	if _sealed:
-		var _seal_result: Dictionary = result.seal()
+	var result: GFConfigPipelineIR = GFConfigPipelineIR.new()
+	result._database_id = _database_id
+	result._version = _version
+	result._metadata = _metadata
+	result._tables = _tables.duplicate()
+	result._table_lookup = _table_lookup.duplicate()
+	result._sealed = _sealed
 	return result
 
 
@@ -305,25 +294,31 @@ func duplicate_ir() -> GFConfigPipelineIR:
 ## [br]
 ## @api public
 ## [br]
-## @since 9.0.0
+## @since unreleased
 ## [br]
-## @return: IR 摘要。
-## [br]
-## @schema return: Dictionary，包含 format、format_version、database_id、version、sealed、metadata、table_count 和 tables。
-func describe() -> Dictionary:
+## @return: 读取结果。成功时 value 为含 metadata、tables 和版本的完整描述字典。失败时只提供 error。
+func describe() -> GFConfigIRReadResult:
+	var metadata: GFConfigIRReadResult = get_metadata()
+	if not metadata.success:
+		return metadata
 	var table_descriptions: Array[Dictionary] = []
 	for table_ir: GFConfigPipelineTableIR in _tables:
-		table_descriptions.append(table_ir.describe())
-	return {
-		"format": FORMAT,
-		"format_version": FORMAT_VERSION,
-		"database_id": _database_id,
-		"version": _version,
-		"sealed": _sealed,
-		"metadata": get_metadata(),
-		"table_count": _tables.size(),
-		"tables": table_descriptions,
-	}
+		var description: GFConfigIRReadResult = table_ir.describe()
+		if not description.success:
+			return description
+		table_descriptions.append(description.value)
+	return GFConfigIRReadResult.accepted(
+		{
+			"format": FORMAT,
+			"format_version": FORMAT_VERSION,
+			"database_id": _database_id,
+			"version": _version,
+			"sealed": _sealed,
+			"metadata": metadata.value,
+			"table_count": _tables.size(),
+			"tables": table_descriptions,
+		}
+	)
 
 
 # --- 私有/辅助方法 ---
@@ -333,7 +328,7 @@ func describe() -> Dictionary:
 ## @api private
 ## [br]
 func _validate_structure() -> Dictionary:
-	if _metadata == null:
+	if not _metadata.success:
 		return _make_add_failure(
 			&"",
 			"invalid_ir_metadata",
