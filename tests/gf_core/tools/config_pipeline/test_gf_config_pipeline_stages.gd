@@ -2141,6 +2141,42 @@ func test_target_boundary_owns_parameters_before_selection_composition_and_query
 		)
 
 
+func test_target_boundary_retains_the_same_fields_after_an_earlier_callback_edits_them() -> void:
+	const Project = preload("fixtures/target_options_profile.gd")
+	var profile: Project = Project.new()
+	_setup_consumer_profile(
+		profile,
+		["client", "server"]
+	)
+	profile.write_in_save = true
+	var columns: Array[String] = ["id", "name"]
+	var context: Resource = Resource.new()
+	context.set_meta(&"columns", columns)
+	var options: Dictionary = {
+		"scan_filesystem": false,
+		"targets": ["server", "client"],
+		"build_options": { "fields": columns },
+		"save_options": { "context": context },
+	}
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var report: Dictionary = pipeline.export_profile(profile, options)
+	assert_true(
+		GFVariantData.get_option_bool(report, "success"),
+		str(report.get("error"))
+	)
+	assert_true(profile.shared_within_target)
+	assert_eq(
+		columns.size(),
+		2
+	)
+	assert_true(
+		is_same(
+			context.get_meta(&"columns"),
+			columns
+		)
+	)
+
+
 func test_target_boundary_rechecks_all_compiler_files_after_the_last_preview() -> void:
 	const Last = preload("fixtures/final_preview_profile.gd")
 	const Template = preload("fixtures/compiler_template_profile.gd")

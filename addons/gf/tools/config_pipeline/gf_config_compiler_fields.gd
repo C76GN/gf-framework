@@ -38,7 +38,12 @@ var _ancestors: Array[Array] = []
 ## @api private
 var _resources: Dictionary = {}
 
-## Profile 在调用项目代码前取得的独占声明。与合成期间的引用映射同生共灭。
+## 目标持有完整参数图时，各回调之间不能靠可变内容的指纹重新寻找同一容器。
+## [br]
+## @api private
+var _owned: bool = false
+
+## Profile 在调用项目代码前取得的声明。与合成期间的引用映射同生共灭。
 ## [br]
 ## @api framework_internal
 var declarations: Dictionary[String, Dictionary] = {}
@@ -134,6 +139,14 @@ func _copy_options(values: Dictionary, mutable_root: bool) -> Dictionary:
 	return result.duplicate(false) if mutable_root and result.is_read_only() else result
 
 
+## 接管已经无损隔离的目标声明。此后只分配实际叠加的字典和阶段外层命名空间。
+## [br]
+## @api framework_internal
+func own_declarations(values: Dictionary[String, Dictionary]) -> void:
+	declarations = values
+	_owned = true
+
+
 ## 每条路径只覆盖明确提供的字段。顶层由调用方继续设置运行参数。
 ## [br]
 ## @api framework_internal
@@ -170,10 +183,11 @@ func overlay(
 	for extra: Dictionary in [profile_layer, layer]:
 		if not extra.is_empty():
 			layers.append(extra)
-	# 合成时保留 Resource 引用，先登记随它借用的存储容器。声明顺序不决定哪个字段持有副本。
-	var seen: CandidateIndex = CandidateIndex.new()
-	_collect_resources(layers, seen)
-	_collect_resources(replacements, seen)
+	if not _owned:
+		# 单独合成借用的声明时，先登记资源持有的容器，避免拆散同一来源。
+		var seen: CandidateIndex = CandidateIndex.new()
+		_collect_resources(layers, seen)
+		_collect_resources(replacements, seen)
 	var result: Dictionary = _compose(layers)
 	if _failed:
 		return GFConfigOptionsResult.rejected()
@@ -183,7 +197,7 @@ func overlay(
 		if not _assign(
 			result,
 			key,
-			copy(replacements[key])
+			_selected_value(replacements[key])
 		):
 			_failed = true
 			return GFConfigOptionsResult.rejected()
@@ -439,13 +453,20 @@ func _collect_resources(value: Variant, visited: CandidateIndex) -> void:
 			)
 
 
+## 对已经隔离的值保留现有引用。只有借用调用方声明时才在合成过程中复制。
+## [br]
+## @api private
+func _selected_value(value: Variant) -> Variant:
+	return value if _owned else copy(value)
+
+
 ## 先按各层声明确定每个字段的最终来源，再复制到同一张图。中间层不创建执行副本。
 ## [br]
 ## @api private
 func _compose(layers: Array[Dictionary]) -> Dictionary:
 	var defaults: Dictionary = layers[0]
 	if layers.size() == 1:
-		return copy(defaults)
+		return _selected_value(defaults)
 	var candidates: Array = _compositions.bucket(layers)
 	for pair: Array in candidates:
 		var previous: Array[Dictionary] = pair[0]
@@ -481,10 +502,10 @@ func _compose(layers: Array[Dictionary]) -> Dictionary:
 					nested.append(part)
 			selected = _compose(nested)
 		else:
-			selected = copy(value)
+			selected = _selected_value(value)
 		if _failed or not _assign(
 			result,
-			copy(field),
+			_selected_value(field),
 			selected
 		):
 			_failed = true

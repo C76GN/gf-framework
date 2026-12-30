@@ -327,8 +327,8 @@ func _prepare_options(
 	var snapshot: Resource = evidence.copy_internal(true, fields.file_origins)
 	if snapshot == null:
 		return null
-	fields.declarations = snapshot.get_meta(&"settings")
-	fields.prepare(fields.declarations)
+	var owned: Dictionary[String, Dictionary] = snapshot.get_meta(&"settings")
+	fields.own_declarations(owned)
 	return fields
 
 
