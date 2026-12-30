@@ -494,7 +494,18 @@ class PointerStream extends RefCounted:
 		emulated_only: bool = false,
 		viewport_space: bool = true
 	) -> Route:
-		if event == null:
+		# 负编号由鼠标和空闲状态保留，非法触点也不能清掉正在配对的原始输入。
+		if (
+			event == null
+			or (
+				event is InputEventScreenTouch
+				and (event as InputEventScreenTouch).index < 0
+			)
+			or (
+				event is InputEventScreenDrag
+				and (event as InputEventScreenDrag).index < 0
+			)
+		):
 			return Route.SKIP
 		if (
 			not event is InputEventMouse
@@ -558,5 +569,4 @@ class PointerStream extends RefCounted:
 			and touch.pressed
 			and not touch.long_press
 			and not touch.is_canceled()
-			and touch.index >= 0
 		)

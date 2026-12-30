@@ -661,7 +661,11 @@ func _gui_input(event: InputEvent) -> void:
 	if _pointer_watch.was_forwarded(event):
 		return
 	var viewport: Viewport = get_viewport()
-	var disposition: InputDisposition = _dispatch_local_input(event, false)
+	var disposition: InputDisposition = _dispatch_local_input(
+		event,
+		false,
+		true
+	)
 	if disposition == InputDisposition.IGNORED:
 		return
 	if not is_inside_tree() or get_viewport() != viewport:
@@ -881,6 +885,7 @@ func resolve_wheel_zoom_target(
 	if (
 		not _can_receive_input(event)
 		or event.is_canceled()
+		or not _pointer_watch.has_usable_position(event)
 		or not _INPUT_EVENT_TOOLS.PointerStream.accepts_pointer_source(event, emulated_only)
 		or _input_capture_conflicts_with_event(event)
 	):
@@ -1003,8 +1008,7 @@ func screen_to_world(screen_position: Vector2) -> Vector2:
 	if not _is_finite_vector2(screen_position):
 		return Vector2.ZERO
 	var canvas_transform: Transform2D = get_global_transform_with_canvas()
-	var determinant: float = canvas_transform.determinant()
-	if not _is_finite_float(determinant) or is_zero_approx(determinant):
+	if not _can_project(canvas_transform):
 		return Vector2.ZERO
 	var canvas_position: Vector2 = canvas_transform.affine_inverse() * screen_position
 	if not _is_finite_vector2(canvas_position):
@@ -2105,13 +2109,8 @@ func handle_input_event(event: InputEvent, emulated_only: bool = false) -> Input
 func handle_screen_input_event(event: InputEvent, emulated_only: bool = false) -> InputDisposition:
 	if not _can_receive_input(event):
 		return InputDisposition.IGNORED
-	var canvas_transform: Transform2D = get_global_transform_with_canvas()
-	var determinant: float = canvas_transform.determinant()
-	var local_event: InputEvent
-	if _is_finite_float(determinant) and not is_zero_approx(determinant):
-		local_event = make_input_local(event)
 	return _dispatch_input(
-		local_event,
+		null,
 		event,
 		emulated_only,
 		false
@@ -3342,7 +3341,11 @@ func _wheel_zoom_multiplier(event: InputEventMouseButton) -> float:
 ## GUI 默认处理和子类局部转发共用坐标来源与漏投补收，只有默认处理会消费 GUI 事件。
 ## [br]
 ## @api private
-func _dispatch_local_input(event: InputEvent, emulated_only: bool) -> InputDisposition:
+func _dispatch_local_input(
+	event: InputEvent,
+	emulated_only: bool,
+	gui: bool = false
+) -> InputDisposition:
 	if not _can_receive_input(event):
 		return InputDisposition.IGNORED
 	var delivery: _GuiPointerSample = _pointer_watch.take_delivery(event)
@@ -3350,7 +3353,8 @@ func _dispatch_local_input(event: InputEvent, emulated_only: bool) -> InputDispo
 		event,
 		delivery.original if delivery != null else null,
 		emulated_only,
-		delivery != null
+		gui or delivery != null,
+		delivery == null or delivery.projected
 	)
 
 
@@ -3375,7 +3379,8 @@ func _dispatch_input(
 	event: InputEvent,
 	screen: InputEvent,
 	emulated_only: bool,
-	from_gui: bool
+	from_gui: bool,
+	projected: bool = true
 ) -> InputDisposition:
 	var source: InputEvent = screen if screen != null else event
 	var route: int = _stream.route(
@@ -3388,8 +3393,19 @@ func _dispatch_input(
 	if route == _INPUT_EVENT_TOOLS.PointerStream.Route.SKIP or _input_capture_conflicts_with_event(source):
 		return InputDisposition.IGNORED
 	# 原始事件决定触点归属。投影只决定本次事件能否提供新的局部位置。
+	# GUI 交付的局部坐标即使有限，也可能来自不可逆变换。直接局部转发由调用者提供坐标。
+	if not _is_pointer_action_event(source):
+		event = source
+	elif from_gui or screen != null:
+		if not projected or not _can_project(get_global_transform_with_canvas()):
+			event = null
+		elif not from_gui:
+			event = make_input_local(source)
+
 	var located: bool = event != null
-	if event is InputEventScreenTouch:
+	if event is InputEventMouse:
+		located = _is_finite_vector2((event as InputEventMouse).position)
+	elif event is InputEventScreenTouch:
 		located = _is_finite_vector2((event as InputEventScreenTouch).position)
 	elif event is InputEventScreenDrag:
 		located = _is_finite_vector2((event as InputEventScreenDrag).position)
@@ -4277,6 +4293,18 @@ func _normalize_rect(rect: Rect2) -> Rect2:
 	return _SPATIAL_BOUNDS_MATH.normalize_rect2(rect)
 
 
+## 统一屏幕输入、GUI 交付与焦点缩放使用的逆变换条件。
+## [br]
+## @api private
+func _can_project(projection: Transform2D) -> bool:
+	var determinant: float = projection.determinant()
+	return (
+		projection.is_finite()
+		and _is_finite_float(determinant)
+		and not is_zero_approx(determinant)
+	)
+
+
 ## 拒绝 NaN 和正负无穷浮点值。
 ## [br]
 ## @api private
@@ -4528,9 +4556,15 @@ func _on_focus_exited() -> void:
 class _GuiPointerSample extends RefCounted:
 	var original: InputEvent
 	var generation: int
+	var projected: bool
 
 
-	func _init(event: InputEvent, current: int) -> void:
+	func _init(
+		event: InputEvent,
+		current: int,
+		valid: bool
+	) -> void:
+		projected = valid
 		original = event
 		generation = current
 
@@ -4569,6 +4603,7 @@ class _GuiPointerWatch extends Node:
 		if not _tracks(local):
 			return
 		_queue_cleanup()
+		var projected: bool = canvas._can_project(canvas.get_global_transform_with_canvas())
 		var ordered: Array = _pending.keys()
 		for index: int in range(
 			ordered.size() - 1,
@@ -4579,12 +4614,17 @@ class _GuiPointerWatch extends Node:
 			if _same_pointer(original, local):
 				_delivered[local] = _GuiPointerSample.new(
 					original,
-					_pending[original]
+					_pending[original],
+					projected
 				)
 				var _received: bool = _pending.erase(original)
 				return
 		# 没有原始样本时只确认 GUI 送达，不将冒泡后的局部坐标冒充视口位置。
-		_delivered[local] = _GuiPointerSample.new(null, canvas._capture_generation)
+		_delivered[local] = _GuiPointerSample.new(
+			null,
+			canvas._capture_generation,
+			projected
+		)
 
 
 	func _same_pointer(original: InputEvent, local: InputEvent) -> bool:
@@ -4607,6 +4647,13 @@ class _GuiPointerWatch extends Node:
 	func is_current_delivery(local: InputEvent) -> bool:
 		var delivery: _GuiPointerSample = _delivered.get(local)
 		return delivery == null or delivery.generation == canvas._capture_generation
+
+
+	func has_usable_position(local: InputEvent) -> bool:
+		var delivery: _GuiPointerSample = _delivered.get(local)
+		if delivery == null:
+			return true
+		return delivery.projected and canvas._can_project(canvas.get_global_transform_with_canvas())
 
 
 	func take_delivery(local: InputEvent) -> _GuiPointerSample:

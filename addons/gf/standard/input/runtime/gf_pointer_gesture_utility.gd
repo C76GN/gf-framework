@@ -412,7 +412,7 @@ func handle_touch_contact(
 	as_mouse: bool = false,
 	located: bool = true
 ) -> bool:
-	if event == null:
+	if event == null or event.index < 0:
 		return false
 	var capture: _TOUCH_CAPTURE = _touches.get(event.index)
 	if event.pressed and not event.long_press:
@@ -470,7 +470,7 @@ func handle_touch_drag(
 	screen: InputEventScreenDrag = null,
 	located: bool = true
 ) -> bool:
-	if event == null:
+	if event == null or event.index < 0:
 		return false
 	var capture: _TOUCH_CAPTURE = _touches.get(event.index)
 	if capture == null or not capture.owns(event):

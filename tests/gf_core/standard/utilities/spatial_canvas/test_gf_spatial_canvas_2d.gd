@@ -3412,6 +3412,149 @@ func _canvas_has_capture(canvas: GFSpatialCanvas2D) -> bool:
 	)
 
 
+func test_projection_contract_gui_and_screen_agree_on_unavailable_positions() -> void:
+	for gui: bool in [false, true]:
+		for mouse: bool in [false, true]:
+			for finish: String in [
+				"release",
+				"recover",
+				"escape",
+			]:
+				await _check_projection_route(
+					gui,
+					mouse,
+					finish
+				)
+			if gui:
+				await _check_projection_route(
+					true,
+					mouse,
+					"callback"
+				)
+
+
+func _check_projection_route(
+	gui: bool,
+	mouse: bool,
+	finish: String
+) -> void:
+	var host: Control = Control.new()
+	host.size = Vector2(400, 400)
+	host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(host)
+	var canvas: GFSpatialCanvas2D = GFSpatialCanvas2D.new()
+	canvas.size = Vector2(200, 200)
+	host.add_child(canvas)
+	var policy: GFSpatialCanvasInputPolicy = canvas.get_input_policy()
+	policy.touch_primary_behavior = GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.SELECT
+	assert_true(canvas.set_input_policy(policy))
+	var previews: Array[float] = []
+	var history: Array[float] = []
+	var _preview: int = canvas.placement_preview_changed.connect(
+		func(op: Dictionary) -> void:
+			previews.append(GFVariantData.get_option_vector2(op, "world_position").x)
+	)
+	var _history: int = canvas.history_operation_requested.connect(
+		func(op: Dictionary) -> void:
+			history.append(GFVariantData.get_option_vector2(op, "world_position").x)
+	)
+	await get_tree().process_frame
+	assert_gt(
+		canvas.begin_placement(
+			&"tower",
+			Rect2(
+				0,
+				0,
+				2,
+				2
+			)
+		),
+		0
+	)
+	var start: Vector2 = Vector2(110, 100)
+	var middle: Vector2 = Vector2(118, 100)
+	var end: Vector2 = Vector2(120, 100)
+	var down: InputEvent = _touch_event(
+		3,
+		true,
+		start
+	)
+	var move: InputEvent = _touch_drag_event(3, middle)
+	var up: InputEvent = _touch_event(
+		3,
+		false,
+		end
+	)
+	if mouse:
+		down = _mouse_button(
+			MOUSE_BUTTON_LEFT,
+			start,
+			true
+		)
+		var motion: InputEventMouseMotion = InputEventMouseMotion.new()
+		motion.position = middle
+		motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+		move = motion
+		up = _mouse_button(
+			MOUSE_BUTTON_LEFT,
+			end,
+			false
+		)
+	var viewport: Viewport = get_viewport()
+	if gui:
+		viewport.push_input(down, true)
+	else:
+		var _started: int = canvas.handle_screen_input_event(down)
+	assert_true(_canvas_has_capture(canvas))
+	host.scale = Vector2.ONE * 0.001
+	if gui:
+		viewport.push_input(move, true)
+	else:
+		var _moved: int = canvas.handle_screen_input_event(move)
+	assert_eq(
+		previews,
+		[10.0]
+	)
+	if finish == "escape":
+		# 键盘按焦点派发。触摸按下本身不要求画布抢占焦点。
+		if gui:
+			canvas.grab_focus()
+			viewport.push_input(
+				_key_event(KEY_ESCAPE),
+				true
+			)
+		else:
+			assert_eq(
+				canvas.handle_screen_input_event(_key_event(KEY_ESCAPE)),
+				GFSpatialCanvas2D.InputDisposition.CONSUMED
+			)
+		assert_false(canvas.has_active_placement())
+	if finish == "callback":
+		var _restore: int = canvas.gui_input.connect(
+			func(event: InputEvent) -> void:
+				if not event.is_pressed():
+					host.scale = Vector2.ONE
+		)
+	elif finish != "release":
+		host.scale = Vector2.ONE
+	if gui:
+		viewport.push_input(up, true)
+	else:
+		var _released: int = canvas.handle_screen_input_event(up)
+	assert_false(_canvas_has_capture(canvas))
+	if finish == "callback":
+		assert_eq(host.scale, Vector2.ONE)
+	assert_eq(
+		history,
+		[20.0] if finish == "recover" else []
+	)
+	assert_eq(
+		previews,
+		[10.0, 20.0] if finish == "recover" else [10.0]
+	)
+	host.free()
+
+
 func test_contact_lifetime_observes_motion_before_projection() -> void:
 	for mode: String in [
 		"touch",

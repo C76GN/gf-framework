@@ -170,6 +170,55 @@ func test_changing_tracking_in_first_signal_keeps_one_physical_pointer() -> void
 		assert_false(activity.is_pointer_pressed)
 
 
+func test_projection_contract_negative_contacts_cannot_alias_a_mouse_or_empty_slot() -> void:
+	for index: int in [
+		-1,
+		-2,
+		-17,
+	]:
+		for simulated: bool in [false, true]:
+			var utility: GFPointerGestureUtility = GFPointerGestureUtility.new()
+			var activity: GFPointerActivityUtility = GFPointerActivityUtility.new()
+			var button: InputEventMouseButton = _make_mouse_button_event(true, Vector2.ONE)
+			button.device = InputEvent.DEVICE_ID_EMULATION if simulated else 2
+			assert_true(utility.handle_input_event(button, simulated))
+			var touch: InputEventScreenTouch = _make_touch_event(
+				index,
+				true,
+				Vector2(40, 90)
+			)
+			touch.device = InputEvent.DEVICE_ID_EMULATION if simulated else 7
+			assert_false(utility.handle_input_event(touch, simulated))
+			assert_false(utility.handle_touch_contact(touch))
+			assert_false(activity.handle_input_event(touch, simulated))
+			assert_false(activity.is_pointer_pressed)
+			assert_eq(
+				utility.get_active_pointer_count(),
+				1
+			)
+			touch.pressed = false
+			assert_false(utility.handle_input_event(touch, simulated))
+			assert_eq(
+				utility.get_active_pointer_count(),
+				1
+			)
+			button.pressed = false
+			assert_true(utility.handle_input_event(button, simulated))
+			assert_eq(
+				utility.get_active_pointer_count(),
+				0
+			)
+			touch.index = 0
+			touch.pressed = true
+			assert_true(utility.handle_input_event(touch, simulated))
+			touch.pressed = false
+			assert_true(utility.handle_input_event(touch, simulated))
+			assert_eq(
+				utility.get_active_pointer_count(),
+				0
+			)
+
+
 func test_foreign_touch_cannot_borrow_or_replace_an_active_capture() -> void:
 	var utility: Object = _make_utility()
 	var primary: InputEventScreenTouch = InputEventScreenTouch.new()
