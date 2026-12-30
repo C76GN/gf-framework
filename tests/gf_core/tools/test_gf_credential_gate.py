@@ -24,6 +24,8 @@ TOOLS_ROOT = ROOT / "tools"
 if str(TOOLS_ROOT) not in sys.path:
 	sys.path.insert(0, str(TOOLS_ROOT))
 
+from gf_test_environment import patched_environment  # noqa: E402
+
 import gf_credential_gate as credential_gate  # noqa: E402
 from gf_maintenance import create_directory_link_fixture  # noqa: E402
 
@@ -1641,7 +1643,7 @@ class CredentialGateTests(unittest.TestCase):
 				return result
 
 			with (
-				mock.patch.dict(os.environ, {}, clear=False),
+				patched_environment({}, clear=False),
 				mock.patch.object(
 					credential_gate.gf_process_supervisor,
 					"run_supervised_process_bytes",
@@ -1934,8 +1936,7 @@ class CredentialGateTests(unittest.TestCase):
 			secret = self._known_token()
 			(outside / "settings.txt").write_text(secret + "\n", encoding="utf-8")
 			self._git(outside, "add", "settings.txt")
-			with mock.patch.dict(
-				os.environ,
+			with patched_environment(
 				{
 					"GIT_DIR": str(outside / ".git"),
 					"GIT_WORK_TREE": str(outside),

@@ -21,6 +21,8 @@ TOOLS_ROOT = ROOT / "tools"
 if str(TOOLS_ROOT) not in sys.path:
 	sys.path.insert(0, str(TOOLS_ROOT))
 
+from gf_test_environment import patched_environment  # noqa: E402
+
 import gf_gut_shard_worker as worker  # noqa: E402
 import gf_maintenance  # noqa: E402
 from gf_process_authority import FrozenProcessAuthority  # noqa: E402
@@ -800,8 +802,7 @@ class GutShardWorkerTests(unittest.TestCase):
 			workspace.mkdir()
 			private_root = parent / "private-root"
 			nonce = "b" * 64
-			with mock.patch.dict(
-				os.environ,
+			with patched_environment(
 				{
 					"GODOT_USER_HOME": str(parent / "ambient-user-home"),
 					worker.OBSERVATION_NONCE_ENVIRONMENT: "ambient-nonce",
@@ -1095,8 +1096,7 @@ class GutShardWorkerTests(unittest.TestCase):
 			with (
 				mock.patch.object(worker, "_validate_workspace_binding"),
 				mock.patch.object(worker, "_validate_shard_binding"),
-				mock.patch.dict(
-					os.environ,
+				patched_environment(
 					self._fixture_godot_environment(root),
 				),
 			):
