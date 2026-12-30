@@ -2139,8 +2139,12 @@ func _track_consumer(
 	if not sources.register_source_dependencies(tracked):
 		return GFConfigOptionsResult.rejected("input_digest_unavailable")
 	# 声明图先于冻结。参数指纹会归一化内嵌资源路径，不能用它代替宿主核验。
+	var source_roots: Dictionary[Resource, bool] = {}
+	for declared: GFConfigPipelineTableSource in profile.sources:
+		if declared != null:
+			source_roots[declared] = true
 	for evidence: _DECLARATION_EVIDENCE in [sources, _settings_evidence(tracked)]:
-		if not evidence.unbound_subresource(profile.resource_path).is_empty():
+		if not evidence.unbound_subresource(profile.resource_path, source_roots).is_empty():
 			return GFConfigOptionsResult.rejected("unbound_config_subresource")
 	return GFConfigOptionsResult.accepted(tracked)
 

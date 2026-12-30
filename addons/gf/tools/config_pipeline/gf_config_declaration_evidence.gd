@@ -256,11 +256,11 @@ func get_external_resources() -> Array[Resource]:
 	return result
 
 
-## 子资源必须属于正在编译的任务，或从参数中完整的文件资源可达。
-## 一并传入同路径的另一份实例不能证明这个子对象也经过了磁盘核验。
+## 作者声明可以借用别的任务保存的完整表来源。只有显式登记的来源实例拥有这个身份。
+## 交付参数中的子资源仍须从实际宿主可达。路径相同的另一份实例不能替代它。
 ## [br]
 ## @api framework_internal
-func unbound_subresource(profile_path: String) -> String:
+func unbound_subresource(profile_path: String, source_roots: Dictionary[Resource, bool]) -> String:
 	var own_host: String = profile_path.get_slice("::", 0)
 	var pending: Array[int] = []
 	var unbound: Dictionary[int, String] = {}
@@ -269,7 +269,7 @@ func unbound_subresource(profile_path: String) -> String:
 		if resource is Script:
 			continue
 		var path: String = resource.resource_path
-		if not resource.is_built_in():
+		if not resource.is_built_in() or source_roots.has(resource):
 			pending.append(index)
 		elif path.contains("::") and path.get_slice("::", 0) != own_host:
 			unbound[index] = path

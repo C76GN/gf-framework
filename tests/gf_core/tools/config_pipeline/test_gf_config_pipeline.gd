@@ -506,6 +506,11 @@ func test_declared_directories_restore_the_entire_borrowed_source_host() -> void
 		assert_false(GFVariantData.get_option_bool(conflict, "success"))
 		assert_false(FileAccess.file_exists(saved_task.output_path))
 		task.output_path = _track_path("user://gf-output/" + tag + "-borrowed.json")
+		options["dry_run"] = true
+		var permitted: Dictionary = pipeline.export_profile(task, options)
+		assert_true(GFVariantData.get_option_bool(permitted, "success"))
+		assert_false(FileAccess.file_exists(task.output_path))
+		options["dry_run"] = false
 		assert_true(
 			GFVariantData.get_option_bool(
 				pipeline.export_profile(task, options),
