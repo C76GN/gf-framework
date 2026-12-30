@@ -77,7 +77,7 @@ python gf_verify_install.py verify --lock plugin.lock.json --project game --arch
 
 ### 自动检查与人工复核
 
-`test_quality` 通过验证目录进入 Draft quick、Ready 的 framework-static、完整与发布套件。它复用 `tests/gf_core` 声明清单，拒绝同一文件内重复的测试标识。在该目录的 `test_*.gd` 和 `test_*.py` 中检查可确定的字面量成功断言和简单空测试体，包括辅助函数内的断言。注释、示例字符串、动态条件和辅助函数转发不按缺少断言处理。
+`test_quality` 通过验证目录进入 Draft quick、Ready 的 framework-static、完整与发布套件。它复用 `tests/gf_core` 声明清单，拒绝同一文件内重复的测试标识。在该目录的 `test_*.gd` 和 `test_*.py` 中检查可确定的字面量成功断言和简单空测试体，包括辅助函数内的断言。GDScript 使用清单中的完整方法名，内部类的同名方法单独核算。只含 `pass` 的方法无论是否换行、采用 LF 或 CRLF，都按空测试体处理。注释、示例字符串、动态条件和辅助函数转发不按缺少断言处理。
 
 ```sh
 python tools/gf_test_quality.py --base origin/develop

@@ -51,6 +51,72 @@ func test_platform():
 """
 		self.assertEqual(quality.findings(source, "test_a.gd"), [("test_empty", "empty-test", 1)])
 
+	def test_pass_only_uses_the_same_declarations_as_gut_across_layouts(self):
+		for newline in ("\n", "\r\n"):
+			for body in (" pass", " pass;", "\n\t# only a placeholder\n\tpass", "\n\tpass; pass"):
+				for nested in (False, True):
+					with self.subTest(newline=newline, body=body, nested=nested):
+						method = '@warning_ignore("unused_parameter") func test_apply(\n\tdata = {"x": Vector2(1, 2)}\n) -> void:' + body
+						if nested:
+							method = "class TestShop extends GutTest:\n\t" + method.replace("\n", "\n\t")
+						method += "\n\nfunc _next(): check()\n"
+						qualified = "TestShop.test_apply" if nested else "test_apply"
+						self.assertEqual(quality.findings(method.replace("\n", newline), "test_shop.gd"),
+							[(qualified, "empty-test", 2 if nested else 1)])
+
+	def test_uncollected_helpers_and_delegation_are_not_empty_tests(self):
+		source = """class Parent extends GutTest:
+	func test_not_collected(): pass
+class TestChild extends Parent:
+	func test_delegates():
+		pass
+		await _verify()
+	func test_platform(): pass; pending("no display")
+	func _verify():
+		assert_true(true)
+	func test_empty(): pass
+"""
+		self.assertCountEqual(quality.findings(source, "test_child.gd"), [
+			("TestChild._verify", "literal-success", 9), ("TestChild.test_empty", "empty-test", 10)
+		])
+
+	def test_git_base_does_not_transfer_existing_debt_between_named_gut_classes(self):
+		with tempfile.TemporaryDirectory() as directory:
+			root = Path(directory).resolve()
+			tests = root / "tests/gf_core"
+			tests.mkdir(parents=True)
+			path = tests / "test_swap.gd"
+			template = """extends GutTest
+class TestShop extends GutTest:
+	func test_apply(): assert_true(%s)
+
+class TestBattle:
+	extends GutTest
+	func test_apply(): assert_true(%s)
+"""
+			def git(*args):
+				return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+
+			git("init", "-q")
+			path.write_text(template % ("true", "is_inside_tree()"), encoding="utf-8")
+			git("add", "tests")
+			git("-c", "user.name=GF", "-c", "user.email=gf@example.invalid", "-c", "commit.gpgSign=false",
+				"commit", "-qm", "baseline")
+			base = git("rev-parse", "HEAD")
+			event = root / "event.json"
+			event.write_text(json.dumps({"pull_request": {"base": {"sha": base}}}), encoding="utf-8")
+			env = {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_EVENT_PATH": str(event)}
+			path.write_text("\n" + template % ("true", "is_inside_tree()"), encoding="utf-8")
+			self.assertEqual(quality.audit(root, base), 0)
+			path.write_text(template % ("is_inside_tree()", "true"), encoding="utf-8")
+			with mock.patch.object(quality.os, "environ", env):
+				from_event = quality.comparison_ref()
+			for reference in (base, from_event, None):
+				output = io.StringIO()
+				with contextlib.redirect_stdout(output):
+					self.assertEqual(quality.audit(root, reference), 1)
+				self.assertIn("test_swap.gd:7: TestBattle.test_apply: literal-success", output.getvalue())
+
 	def test_python_scope_uses_real_syntax(self):
 		source = '''class Example:
     async def test_missing(self):

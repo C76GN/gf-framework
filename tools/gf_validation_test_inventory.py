@@ -31,8 +31,8 @@ TEST_ROOT_PARTS = ("tests", "gf_core")
 TEST_ROOT_LABEL = "tests/gf_core"
 FILE_ATTRIBUTE_REPARSE_POINT = 0x0400
 READ_CHUNK_BYTES = 1024 * 1024
-_GDSCRIPT_TEST_PATTERN = re.compile(
-	r"^(?P<indent>[\t ]*)func[\t ]+(?P<name>test_\w*)[\t ]*\(",
+_GDSCRIPT_METHOD_PATTERN = re.compile(
+	r"^(?P<indent>[\t ]*)(?P<static>static[\t ]+)?func[\t ]+(?P<name>\w+)[\t ]*\(",
 	re.UNICODE,
 )
 _GDSCRIPT_CLASS_PATTERN = re.compile(
@@ -663,13 +663,25 @@ def _strip_inline_annotations(masked: str, logical_path: str) -> str:
 	return "\n".join(out)
 
 
-def discover_gdscript_tests(text: str, logical_path: str) -> list[str]:
+@dataclass(frozen=True)
+class GDScriptDeclarations:
+	"""同一次词法扫描得到的代码、可收集测试及所有具名方法的限定名。"""
+
+	code: str
+	tests: list[str]
+	methods: dict[int, str]
+
+
+def scan_gdscript_declarations(text: str, logical_path: str) -> GDScriptDeclarations:
+	text = text.replace("\r\n", "\n").replace("\r", "\n")
 	masked = _strip_inline_annotations(mask_gdscript_non_code(text, logical_path), logical_path)
+	methods: dict[int, str] = {}
 	top_level_tests: list[str] = []
 	class_bases: dict[str, str] = {}
 	class_tests: dict[str, list[str]] = {}
 	class_stack: list[tuple[int, str]] = []
-	for source_line, masked_line in zip(text.splitlines(), masked.splitlines(), strict=True):
+	lines = zip(text.split("\n"), masked.split("\n"), strict=True)
+	for number, (source_line, masked_line) in enumerate(lines, 1):
 		if not masked_line.strip():
 			continue
 		indent_text = masked_line[:len(masked_line) - len(masked_line.lstrip("\t "))]
@@ -699,10 +711,13 @@ def discover_gdscript_tests(text: str, logical_path: str) -> list[str]:
 			)
 			class_bases[class_stack[0][1]] = base_name
 			continue
-		test_match = _GDSCRIPT_TEST_PATTERN.match(masked_line)
-		if test_match is None:
+		method = _GDSCRIPT_METHOD_PATTERN.match(masked_line)
+		if method is None:
 			continue
-		test_name = test_match.group("name")
+		test_name = method.group("name")
+		methods[number] = ".".join([name for _, name in class_stack] + [test_name])
+		if method.group("static") or not test_name.startswith("test_"):
+			continue
 		if indent == 0:
 			top_level_tests.append(test_name)
 		elif len(class_stack) == 1 and class_stack[0][0] == 0:
@@ -728,7 +743,11 @@ def discover_gdscript_tests(text: str, logical_path: str) -> list[str]:
 			raise TestInventoryInputError(
 				f"test_inventory.invalid_gdscript_test_name:{logical_path}"
 			)
-	return tests
+	return GDScriptDeclarations(masked, tests, methods)
+
+
+def discover_gdscript_tests(text: str, logical_path: str) -> list[str]:
+	return scan_gdscript_declarations(text, logical_path).tests
 
 
 def mask_gdscript_non_code(text: str, logical_path: str) -> str:

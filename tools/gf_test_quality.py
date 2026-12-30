@@ -15,17 +15,12 @@ from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
 
-from gf_validation_test_inventory import collect_test_inventory, mask_gdscript_non_code
+from gf_validation_test_inventory import collect_test_inventory, scan_gdscript_declarations
 
 
 ROOT = Path(__file__).resolve().parents[1]
-_GD_SITE = re.compile(
-	r"(?m)^[ \t]*(?:static[ \t]+)?func[ \t]+(?P<name>\w+)[ \t]*\("
-	r"|(?<![\w.])(?:self\.)?(?P<call>assert_true\s*\(\s*true|assert_false\s*\(\s*false)\s*(?=[,)])"
-)
-_EMPTY_GD_TEST = re.compile(
-	r"(?m)^func[ \t]+(?P<name>test_\w+)\([^:\n]*\)[ \t]*(?:->[ \t]*void[ \t]*)?:"
-	r"[ \t]*\n(?:[ \t]*\n)*[ \t]+pass[ \t]*(?:\n(?:[ \t]*\n)*(?=\S|\Z)|\Z)"
+_LITERAL_SUCCESS = re.compile(
+	r"(?<![\w.])(?:self\.)?(?:assert_true\s*\(\s*true|assert_false\s*\(\s*false)\s*(?=[,)])"
 )
 
 
@@ -37,18 +32,62 @@ class Finding(NamedTuple):
 	line: int
 
 
+def _pass_only(lines: list[str], start: int, end: int) -> bool:
+	"""Inspect the suite after the parameter list, including a same-line body."""
+	header = lines[start].expandtabs()
+	indent = len(header) - len(header.lstrip())
+	depth = 0
+	opened = False
+	seen_pass = False
+	in_body = False
+	for index in range(start, end):
+		line = lines[index].expandtabs()
+		if not in_body:
+			# Defaults can contain constructors, type hints and dictionary colons.
+			for pos, char in enumerate(line):
+				if char == "(":
+					opened = True
+					depth += 1
+				elif char == ")":
+					depth -= 1
+				elif char == ":" and opened and depth == 0:
+					in_body = True
+					line = line[pos + 1:]
+					break
+			if not in_body:
+				continue
+		elif line.strip() and len(line) - len(line.lstrip()) <= indent:
+			break
+		for statement in line.split(";"):
+			token = statement.strip()
+			if token == "pass":
+				seen_pass = True
+			elif token:
+				return False
+	return seen_pass
+
+
 def gdscript_findings(source: str, path: str) -> list[Finding]:
-	"""Ignore comments and literals, including multi-line embedded test programs."""
-	code = mask_gdscript_non_code(source, path)
-	function = "<script>"
+	"""Use the inventory's actual GUT identities, including inherited inner suites."""
+	scan = scan_gdscript_declarations(source, path)
+	lines = scan.code.split("\n")
+	tests = set(scan.tests)
 	result = []
-	for match in _GD_SITE.finditer(code):
-		if match["name"]:
-			function = match["name"]
-		else:
-			result.append(Finding(function, "literal-success", code.count("\n", 0, match.start()) + 1))
-	for match in _EMPTY_GD_TEST.finditer(code):
-		result.append(Finding(match["name"], "empty-test", code.count("\n", 0, match.start()) + 1))
+	function = "<script>"
+	starts = list(scan.methods)
+	matches = iter(_LITERAL_SUCCESS.finditer(scan.code))
+	match = next(matches, None)
+	offset = 0
+	for number, text in enumerate(lines, 1):
+		function = scan.methods.get(number, function)
+		offset += len(text) + 1
+		while match is not None and match.start() < offset:
+			result.append(Finding(function, "literal-success", number))
+			match = next(matches, None)
+	for number, following in zip(starts, starts[1:] + [len(lines) + 1]):
+		name = scan.methods[number]
+		if name in tests and _pass_only(lines, number - 1, following - 1):
+			result.append(Finding(name, "empty-test", number))
 	return result
 
 
