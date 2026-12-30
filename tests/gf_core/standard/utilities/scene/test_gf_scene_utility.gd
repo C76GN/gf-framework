@@ -4973,7 +4973,7 @@ func _typed_scene_contract_runtime_ready() -> bool:
 func _skip_typed_scene_runtime_scenario() -> bool:
 	if _typed_scene_contract_runtime_ready():
 		return false
-	assert_true(true, "公开契约缺失已由结构契约测试报告。")
+	fail_test("场景请求契约未就绪，无法验证本场景。请检查脚本、全局类和请求方法。")
 	return true
 
 
