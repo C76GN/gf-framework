@@ -134,6 +134,48 @@ print(observe())
 		)
 		self.assertEqual(output.splitlines(), ["''", "''", "'outer'", "''"])
 
+	def test_absent_empty_and_nonempty_variables_follow_both_sides_of_every_scope(self) -> None:
+		# Observe the process block with no explicit subprocess env on every transition.
+		program = """
+import json, os, subprocess, sys
+from gf_test_environment import patched_environment
+
+keys = ["GF_CASE_ABSENT", "GF_CASE_EMPTY", "GF_CASE_TEXT"]
+def read():
+    return [os.environ.get(key) for key in keys]
+
+def observe():
+    command = "import json, os; print(json.dumps([os.environ.get(k) for k in " + repr(keys) + "]))"
+    inherited = json.loads(subprocess.check_output([sys.executable, "-B", "-c", command]))
+    print(json.dumps([read(), inherited]))
+
+observe()
+try:
+    with patched_environment(dict.fromkeys(keys, "")):
+        observe()
+        with patched_environment({}, clear=True):
+            observe()
+            with patched_environment(dict.fromkeys(keys, "inside")):
+                observe()
+            observe()
+        observe()
+        raise RuntimeError("unwind")
+except RuntimeError as exc:
+    if str(exc) != "unwind":
+        raise
+observe()
+"""
+		env = dict(os.environ, GF_CASE_EMPTY="", GF_CASE_TEXT="before")
+		env.pop("GF_CASE_ABSENT", None)
+		result = subprocess.check_output(
+			[sys.executable, "-B", "-c", program], cwd=TOOLS_ROOT, env=env, text=True,
+		)
+		initial = [None, "", "before"]
+		empty = [""] * 3
+		missing = [None] * 3
+		states = [initial, empty, missing, ["inside"] * 3, missing, empty, initial]
+		self.assertEqual([json.loads(line) for line in result.splitlines()], [[state, state] for state in states])
+
 
 class BranchWorkflowTests(unittest.TestCase):
 	def setUp(self) -> None:
