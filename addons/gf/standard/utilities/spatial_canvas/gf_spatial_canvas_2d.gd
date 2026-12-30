@@ -3409,6 +3409,8 @@ func _dispatch_input(
 		located = _is_finite_vector2((event as InputEventScreenTouch).position)
 	elif event is InputEventScreenDrag:
 		located = _is_finite_vector2((event as InputEventScreenDrag).position)
+	elif event is InputEventGesture:
+		located = _is_finite_vector2((event as InputEventGesture).position)
 	if not located:
 		if not _owns_pointer(source):
 			return InputDisposition.IGNORED
@@ -4582,25 +4584,16 @@ class _GuiPointerWatch extends Node:
 
 	# 画布可能在其他节点的 _input 中启用。先保留视口原始按下，接纳和消费仍由画布决定。
 	func _input(event: InputEvent) -> void:
-		if not _tracks(event):
+		if not canvas._is_pointer_action_event(event):
 			return
 		_queue_cleanup()
 		var _previous: bool = _pending.erase(event)
 		_pending[event] = canvas._capture_generation
 
 
-	# 归属在两次回调间可能改变。只按事件类型记录送达，不再根据当前持有者筛掉旧事件。
-	func _tracks(event: InputEvent) -> bool:
-		return (
-			event is InputEventMouse
-			or event is InputEventScreenTouch
-			or event is InputEventScreenDrag
-		)
-
-
 	# Control 先发信号再调用虚方法。子类可以转发或忽略，不要求调用 super 或消费事件。
 	func mark_delivered(local: InputEvent) -> void:
-		if not _tracks(local):
+		if not canvas._is_pointer_action_event(local):
 			return
 		_queue_cleanup()
 		var projected: bool = canvas._can_project(canvas.get_global_transform_with_canvas())

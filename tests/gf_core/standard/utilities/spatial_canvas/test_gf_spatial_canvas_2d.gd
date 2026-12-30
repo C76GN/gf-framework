@@ -3412,6 +3412,66 @@ func _canvas_has_capture(canvas: GFSpatialCanvas2D) -> bool:
 	)
 
 
+func test_delivery_boundary_gestures_obey_the_original_projection_and_apply_once() -> void:
+	for pan: bool in [true, false]:
+		for mode: String in [
+			"direct",
+			"forward",
+			"restore",
+			"invalidate",
+		]:
+			var host: Control = Control.new()
+			host.size = Vector2(400, 400)
+			host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			add_child(host)
+			var canvas: GFSpatialCanvas2D = GFSpatialCanvas2D.new()
+			canvas.size = Vector2(200, 200)
+			host.add_child(canvas)
+			var received: Array[String] = []
+			var _connected: int = canvas.gui_input.connect(
+				func(local: InputEvent) -> void:
+					if local is InputEventGesture:
+						received.append(local.get_class())
+						if mode == "restore":
+							host.scale = Vector2.ONE
+						elif mode == "invalidate":
+							host.scale = Vector2.ONE * 0.001
+						elif mode == "forward":
+							var _result: int = canvas.handle_input_event(local)
+			)
+			await get_tree().process_frame
+			var event: InputEventGesture
+			if pan:
+				var motion: InputEventPanGesture = InputEventPanGesture.new()
+				motion.delta = Vector2(12, -8)
+				event = motion
+			else:
+				var pinch: InputEventMagnifyGesture = InputEventMagnifyGesture.new()
+				pinch.factor = 2.0
+				event = pinch
+			if mode == "restore":
+				host.scale = Vector2.ONE * 0.001
+			event.position = canvas.get_global_transform_with_canvas() * Vector2(100, 100)
+			get_viewport().push_input(event, true)
+			assert_eq(
+				received,
+				[event.get_class()],
+				mode
+			)
+			var apply: bool = mode == "direct" or mode == "forward"
+			assert_eq(
+				canvas.get_zoom(),
+				2.0 if not pan and apply else 1.0,
+				mode
+			)
+			assert_eq(
+				canvas.get_world_center(),
+				Vector2(-12, 8) if pan and apply else Vector2.ZERO,
+				mode
+			)
+			host.free()
+
+
 func test_projection_contract_gui_and_screen_agree_on_unavailable_positions() -> void:
 	for gui: bool in [false, true]:
 		for mouse: bool in [false, true]:

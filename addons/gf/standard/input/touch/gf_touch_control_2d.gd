@@ -307,7 +307,7 @@ func _touch_matches(event: InputEvent) -> bool:
 	return _touch_capture != null and _touch_capture.owns(event)
 
 
-## 将屏幕位置经当前 Viewport 的 canvas 逆变换换算到画布坐标；无 Viewport 时原样返回。
+## 将屏幕位置经控件所属画布层的逆变换换算到画布坐标；无 Viewport 时原样返回。
 ## [br]
 ## @api protected
 ## [br]
@@ -318,10 +318,9 @@ func _touch_matches(event: InputEvent) -> bool:
 ## @return 当前画布坐标；尚未取得 Viewport 时返回原坐标。
 ## [br]
 func _screen_to_global_position(screen_position: Vector2) -> Vector2:
-	var viewport: Viewport = get_viewport()
-	if viewport == null:
+	if not is_inside_tree():
 		return screen_position
-	return viewport.get_canvas_transform().affine_inverse() * screen_position
+	return get_canvas_transform().affine_inverse() * screen_position
 
 
 ## 若存在当前 Viewport，将本次输入标记为已处理。

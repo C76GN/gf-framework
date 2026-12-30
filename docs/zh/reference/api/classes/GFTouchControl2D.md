@@ -236,7 +236,7 @@ func _touch_matches(event: InputEvent) -> bool:
 func _screen_to_global_position(screen_position: Vector2) -> Vector2:
 ```
 
-将屏幕位置经当前 Viewport 的 canvas 逆变换换算到画布坐标；无 Viewport 时原样返回。
+将屏幕位置经控件所属画布层的逆变换换算到画布坐标；无 Viewport 时原样返回。
 
 参数：
 

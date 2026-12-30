@@ -122,6 +122,133 @@ func test_touch_button_mouse_and_action_bridges_are_opt_in_by_default() -> void:
 	assert_false(button.emit_joypad_button, "触屏按钮默认不应发送虚拟手柄事件。")
 
 
+func test_delivery_boundary_hud_uses_its_own_layer_in_both_routes() -> void:
+	var viewport: Viewport = get_viewport()
+	var original: Transform2D = viewport.canvas_transform
+	var layer: CanvasLayer = CanvasLayer.new()
+	add_child(layer)
+	var button: GFTouchButton = GFTouchButton.new()
+	button.position = Vector2(150, 150)
+	button.radius = 32
+	layer.add_child(button)
+	var stick: GFTouchJoystick = GFTouchJoystick.new()
+	stick.position = Vector2(150, 340)
+	stick.radius = 100
+	stick.deadzone = 0.0
+	layer.add_child(stick)
+	await get_tree().process_frame
+	for manual: bool in [true, false]:
+		button.set_process_input(not manual)
+		stick.set_process_input(not manual)
+		for move_world: bool in [true, false]:
+			viewport.canvas_transform = Transform2D(
+				0.0,
+				Vector2(140, 0)
+			) if move_world else Transform2D.IDENTITY
+			layer.offset = Vector2.ZERO if move_world else Vector2(140, 0)
+			layer.scale = Vector2.ONE if move_world else Vector2(1.5, 0.75)
+			await get_tree().process_frame
+			var center: Vector2 = button.get_global_transform_with_canvas().origin
+			var ghost: Vector2 = viewport.canvas_transform * button.global_position
+			for point: Vector2 in [center, ghost]:
+				var down: InputEventScreenTouch = _make_touch_event(
+					0,
+					true,
+					point
+				)
+				var up: InputEventScreenTouch = _make_touch_event(
+					0,
+					false,
+					point
+				)
+				if manual:
+					button.handle_pointer_input(down)
+				else:
+					viewport.push_input(down, true)
+				assert_eq(
+					button.is_pressed(),
+					point == center
+				)
+				if manual:
+					button.handle_pointer_input(up)
+				else:
+					viewport.push_input(up, true)
+				assert_false(button.is_pressed())
+			var start: Vector2 = stick.get_global_transform_with_canvas().origin
+			var press: InputEventScreenTouch = _make_touch_event(
+				1,
+				true,
+				start
+			)
+			var drag: InputEventScreenDrag = InputEventScreenDrag.new()
+			drag.index = 1
+			drag.position = stick.get_global_transform_with_canvas() * Vector2(50, 0)
+			if manual:
+				stick.handle_pointer_input(press)
+				stick.handle_pointer_input(drag)
+			else:
+				viewport.push_input(press, true)
+				viewport.push_input(drag, true)
+			assert_true(stick.is_touch_active())
+			assert_true(stick.get_direction().is_equal_approx(Vector2(0.5, 0)))
+			var release: InputEventScreenTouch = _make_touch_event(
+				1,
+				false,
+				drag.position
+			)
+			if manual:
+				stick.handle_pointer_input(release)
+			else:
+				viewport.push_input(release, true)
+			assert_false(stick.is_touch_active())
+	viewport.canvas_transform = original
+	layer.free()
+
+
+func test_delivery_boundary_newer_drag_supersedes_press_even_if_direction_is_unchanged() -> void:
+	for variant: String in [
+		"out",
+		"center",
+		"foreign",
+	]:
+		var stick: GFTouchJoystick = GFTouchJoystick.new()
+		stick.radius = 100
+		stick.deadzone = 0.0
+		add_child(stick)
+		var first: Vector2 = Vector2.ZERO if variant == "out" else Vector2(30, 0)
+		var drag: InputEventScreenDrag = InputEventScreenDrag.new()
+		drag.index = 3
+		drag.device = 9 if variant == "foreign" else 0
+		drag.position = Vector2.ZERO if variant == "center" else Vector2(50, 0)
+		var changes: Array[Vector2] = []
+		var _direction: int = stick.direction_changed.connect(
+			func(value: Vector2) -> void:
+				changes.append(value)
+		)
+		var _pressed: int = stick.joystick_pressed.connect(stick.handle_pointer_input.bind(drag))
+		stick.handle_pointer_input(
+			_make_touch_event(
+				3,
+				true,
+				first
+			)
+		)
+		var expected: Vector2 = (first if variant == "foreign" else drag.position) / 100.0
+		assert_true(stick.is_touch_active())
+		assert_eq(
+			stick.get_direction(),
+			expected,
+			variant
+		)
+		assert_eq(
+			changes,
+			[] if expected == Vector2.ZERO else [expected],
+			variant
+		)
+		stick.release()
+		stick.free()
+
+
 func test_joystick_callbacks_cannot_revive_or_release_gesture_twice() -> void:
 	var joystick: GFTouchJoystick = GFTouchJoystick.new()
 	joystick.radius = 100.0

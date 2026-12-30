@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFTouchControl2D" path="addons/gf/standard/input/touch/gf_touch_control_2d.gd" module="standard" extends="Node2D" classDigest="3094e401aea0a4710019a209d66271e42168a68f780db9308175b4b32ced88fb">
+<class name="GFTouchControl2D" path="addons/gf/standard/input/touch/gf_touch_control_2d.gd" module="standard" extends="Node2D" classDigest="1333682d705ac10b1d3c2a9d7454b724b1927e212a7a85ca6ffa37f7d78f1da6">
 	<description>GFTouchControl2D: 触屏 Node2D 控件共享底座。
 提供触点捕获、隐藏/离树/process mode 禁用释放、屏幕坐标到画布坐标转换和输入 handled 标记。
 具体按钮、摇杆、滑条或项目自定义触屏控件仍负责自己的形状、输出和业务无关配置。
@@ -121,7 +121,7 @@
 		</member>
 		<member kind="method" name="_screen_to_global_position">
 			<signature>func _screen_to_global_position(screen_position: Vector2) -&gt; Vector2:</signature>
-			<description>将屏幕位置经当前 Viewport 的 canvas 逆变换换算到画布坐标；无 Viewport 时原样返回。</description>
+			<description>将屏幕位置经控件所属画布层的逆变换换算到画布坐标；无 Viewport 时原样返回。</description>
 			<tags>
 				<tag name="api">protected</tag>
 				<tag name="param">screen_position: 输入事件在 Viewport 中的屏幕坐标。</tag>

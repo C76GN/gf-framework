@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "b29d4cc921ceee14e70c4aa9caa8877add46258fb3ee4101cf80c963392cb438",
+  "source_digest": "cd4ccf035cbf9355cb5829a23be8800923e31daf8ea619a3176129ba207d9fd9",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -98475,7 +98475,7 @@
           "kind": "func",
           "name": "_screen_to_global_position",
           "signature": "func _screen_to_global_position(screen_position: Vector2) -> Vector2",
-          "summary": "将屏幕位置经当前 Viewport 的 canvas 逆变换换算到画布坐标；无 Viewport 时原样返回。",
+          "summary": "将屏幕位置经控件所属画布层的逆变换换算到画布坐标；无 Viewport 时原样返回。",
           "visibility": "protected"
         },
         {

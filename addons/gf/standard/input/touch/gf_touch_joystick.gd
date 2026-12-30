@@ -252,11 +252,11 @@ var _empty_active_region_warning_emitted: bool = false
 ## [br]
 var _gesture_binding_active: bool = false
 
-## 手势代际；开始与释放时递增，用于识别信号重入导致的过期流程。
+## 按下、接纳拖动或释放时更新。即使新采样仍在死区内，旧按下也不能再次初始化方向。
 ## [br]
 ## @api private
 ## [br]
-var _gesture_generation: int = 0
+var _sample_revision: int = 0
 
 ## 同步输出时可能释放、重新捕获或更新同一手势。较新的方向更新接管后续输出。
 ## [br]
@@ -398,7 +398,7 @@ func release() -> void:
 	if not was_active:
 		return
 	_release_in_progress = true
-	_gesture_generation += 1
+	_sample_revision += 1
 	_set_direction(Vector2.ZERO, Vector2.ZERO)
 	if _gesture_binding_active and _position_mode_uses_touch_origin(_active_position_mode):
 		global_position = _rest_global_position
@@ -466,6 +466,7 @@ func _handle_drag(event: InputEventScreenDrag) -> void:
 		release()
 		return
 	_mark_input_as_handled()
+	_sample_revision += 1
 	_update_from_local_position(to_local(_screen_to_global_position(event.position)))
 
 
@@ -481,8 +482,8 @@ func _begin_touch(
 	if _release_in_progress or not _try_capture_touch(event):
 		return
 	_mark_input_as_handled()
-	_gesture_generation += 1
-	var generation: int = _gesture_generation
+	_sample_revision += 1
+	var revision: int = _sample_revision
 	_capture_gesture_binding()
 	if _position_mode_uses_touch_origin(_active_position_mode):
 		_rest_global_position = global_position
@@ -490,7 +491,7 @@ func _begin_touch(
 		local_pos = Vector2.ZERO
 	_knob_position = Vector2.ZERO
 	joystick_pressed.emit()
-	if generation != _gesture_generation or not _touch_matches(event):
+	if revision != _sample_revision or not _touch_matches(event):
 		return
 	_update_from_local_position(local_pos)
 
