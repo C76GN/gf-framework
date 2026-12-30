@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "c1f38eb22523aee483858f785006e58799fe443c6a65ca4470aedfd7764c4fbd",
+  "source_digest": "7597e0e6bb7448b82a8f53da7df7120f78d7e67503dcee951e5ac4257b099d93",
   "class_count": 971,
   "autoload_count": 1,
   "package_count": 64,
@@ -20075,6 +20075,13 @@
       "category": "tool_api",
       "since": "5.2.0",
       "members": [
+        {
+          "kind": "func",
+          "name": "confirm_source_keys",
+          "signature": "func confirm_source_keys(implementations: Array[Script]) -> GFConfigPipeline",
+          "summary": "登记已改用稳定来源键的具体阶段。逐个核对项目 Reader、Layout、Validation 的选表逻辑后，在创建管线时调用。",
+          "visibility": "public"
+        },
         {
           "kind": "func",
           "name": "configure_stages",

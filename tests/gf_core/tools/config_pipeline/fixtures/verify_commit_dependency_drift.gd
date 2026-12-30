@@ -5,7 +5,6 @@ const HELPER: String = "res://addons/gf/kernel/core/gf_file_operations.gd"
 
 
 class DriftReader extends GFConfigPipelineReaderStage:
-	const GF_CONFIG_SOURCE_KEYS: bool = true
 	var change_helper: bool = false
 	var changed: bool = false
 
@@ -53,7 +52,7 @@ func _initialize() -> void:
 	profile.database_id = &"main"
 	profile.sources = [source]
 	var reader: DriftReader = DriftReader.new()
-	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(reader)
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new().confirm_source_keys([DriftReader]).configure_stages(reader)
 	var digest: String = FileAccess.get_sha256(HELPER)
 	profile.output_path = "user://gf-output/control.tres"
 	var control: Dictionary = pipeline.export_profile(profile)

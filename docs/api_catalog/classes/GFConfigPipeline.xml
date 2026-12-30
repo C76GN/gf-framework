@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipeline" path="addons/gf/tools/config_pipeline/gf_config_pipeline.gd" module="tools" extends="RefCounted" classDigest="b239c695dd4e9166ef3c4eb8900fb7e121dacf5f5a26eb399bb808a5672f5d27">
+<class name="GFConfigPipeline" path="addons/gf/tools/config_pipeline/gf_config_pipeline.gd" module="tools" extends="RefCounted" classDigest="5d6479203431b9592713c4c7a6c3fb88d91262c49322b068ae0c1d5eb43eef49">
 	<description>GFConfigPipeline: 配置导表工具的资源构建入口。
 负责把 CSV / JSON / ConfigFile / XLSX 文件来源构建为 GFConfigTableResource 与 GFConfigDatabaseResource。
 该工具只处理通用导入、校验、索引重建和 Resource 保存，不绑定任何项目业务表或发布流程。</description>
@@ -13,6 +13,17 @@
 	<constants />
 	<properties />
 	<methods>
+		<member kind="method" name="confirm_source_keys">
+			<signature>func confirm_source_keys(implementations: Array[Script]) -&gt; GFConfigPipeline:</signature>
+			<description>登记已改用稳定来源键的具体阶段。逐个核对项目 Reader、Layout、Validation 的选表逻辑后，在创建管线时调用。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">implementations: 已按 table_name 或显式业务键选表的实现脚本。子类单独登记，支持内部类。</tag>
+				<tag name="return">当前 Pipeline，便于链式配置。</tag>
+				<tag name="schema">implementations: Array[Script] containing the exact implementations selected by the project.</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
 		<member kind="method" name="configure_stages">
 			<signature>func configure_stages( reader_stage: GFConfigPipelineReaderStage = null, layout_stage: GFConfigPipelineLayoutStage = null, validation_stage: GFConfigPipelineValidationStage = null, target_stage: GFConfigPipelineTargetStage = null, commit_stage: GFConfigPipelineCommitStage = null, access_generator: GFConfigAccessGenerator = null ) -&gt; GFConfigPipeline:</signature>
 			<description>替换 Pipeline 使用的阶段实现。传入 null 的阶段保持当前实现不变。

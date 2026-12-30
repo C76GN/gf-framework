@@ -1,6 +1,5 @@
 @tool
 extends GFConfigPipelineReaderStage
-const GF_CONFIG_SOURCE_KEYS: bool = true
 
 
 # 不同编译会话有各自的脚本静态状态，通过独立观察者统计真实调用次数。

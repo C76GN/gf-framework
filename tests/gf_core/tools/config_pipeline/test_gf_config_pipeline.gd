@@ -9971,7 +9971,7 @@ func test_pipeline_element_rules_keep_csv_and_json_locations_through_command_rep
 		source.schema.get_column(&"item_ids").element_validation_rules = [allowed]
 		var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 		if use_csv:
-			var _configured: GFConfigPipeline = pipeline.configure_stages(
+			var _configured: GFConfigPipeline = pipeline.confirm_source_keys([_ArrayCellLayoutStage]).configure_stages(
 				null,
 				_ArrayCellLayoutStage.new()
 			)
@@ -10089,7 +10089,7 @@ func test_pipeline_element_rule_failure_keeps_existing_artifact_unchanged() -> v
 func test_pipeline_array_reference_issues_keep_csv_adapter_source_positions() -> void:
 	var sources: Array[GFConfigPipelineTableSource] = _make_array_reference_sources("csv_locations")
 	# CSV 数组语法由项目 Layout 适配器解释，内置 CSV 继续只负责文本与真实来源位置。
-	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new().confirm_source_keys([_ArrayCellLayoutStage]).configure_stages(
 		null,
 		_ArrayCellLayoutStage.new()
 	)
@@ -10280,7 +10280,7 @@ func test_pipeline_array_reference_failure_does_not_publish_artifacts() -> void:
 	profile.sources = sources
 	profile.output_path = output_path
 	profile.access_output_path = access_path
-	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new().confirm_source_keys([_ArrayCellLayoutStage]).configure_stages(
 		null,
 		_ArrayCellLayoutStage.new()
 	)
@@ -12420,8 +12420,6 @@ class _BudgetCountingValidationStage extends GFConfigPipelineValidationStage:
 
 
 class _ArrayCellLayoutStage extends GFConfigPipelineLayoutStage:
-	const GF_CONFIG_SOURCE_KEYS: bool = true
-
 
 	func get_stage_descriptor() -> Dictionary:
 		var descriptor: Dictionary = super.get_stage_descriptor()
@@ -14195,6 +14193,59 @@ func _check_generator_host(mode: StringName, overlap: bool = false) -> void:
 		)
 
 
+func test_compiler_host_requires_exact_registration_after_inheritance_and_rebinding() -> void:
+	const Owner = preload("fixtures/compiler_host_profile.gd")
+	var profile: Owner = Owner.new()
+	var _configured: GFConfigPipelineProfile = _stage_host_task(profile)
+	profile.access_output_path = ""
+	var pipeline: GFConfigPipeline = profile.create_pipeline()
+	var initial: Dictionary = pipeline.export_profile(profile)
+	assert_true(GFVariantData.get_option_bool(initial, "success"))
+	var previous: String = FileAccess.get_sha256(profile.output_path)
+	for implementation: GDScript in [
+		Owner.ChildReader,
+		Owner.ChildLayout,
+		Owner.ChildValidation,
+	]:
+		var child: RefCounted = implementation.new()
+		var _changed: GFConfigPipeline = pipeline.configure_stages(
+			child as GFConfigPipelineReaderStage,
+			child as GFConfigPipelineLayoutStage,
+			child as GFConfigPipelineValidationStage
+		)
+		for result: Dictionary in [
+			pipeline.build_profile(profile),
+			pipeline.export_profile(
+				profile,
+				{ "dry_run": true }
+			),
+			pipeline.export_profile(profile),
+		]:
+			assert_false(GFVariantData.get_option_bool(result, "success"))
+			assert_string_contains(
+				str(result.error),
+				"source_key_migration_required"
+			)
+			assert_eq(
+				FileAccess.get_sha256(profile.output_path),
+				previous
+			)
+		var _registered: GFConfigPipeline = pipeline.confirm_source_keys([implementation])
+		for result: Dictionary in [
+			pipeline.build_profile(profile),
+			pipeline.export_profile(
+				profile,
+				{ "dry_run": true }
+			),
+			pipeline.export_profile(profile),
+		]:
+			assert_true(
+				GFVariantData.get_option_bool(result, "success"),
+				str(result.get("error"))
+			)
+		previous = FileAccess.get_sha256(profile.output_path)
+
+
 func test_compiler_host_confirms_the_profiles_own_classes_and_rejects_unrelated_instances() -> void:
 	const OWNER = preload("fixtures/compiler_host_profile.gd")
 	var profile: GFConfigPipelineProfile = _stage_host_task(OWNER.new())
@@ -14227,12 +14278,12 @@ func test_compiler_host_confirms_the_profiles_own_classes_and_rejects_unrelated_
 	var unrelated: GFConfigPipelineProfile = _stage_host_task(GFConfigPipelineProfile.new())
 	var stages: Array[GFConfigPipeline] = [
 		OWNER.ProjectPipeline.new(),
-		GFConfigPipeline.new().configure_stages(OWNER.Reader.new()),
-		GFConfigPipeline.new().configure_stages(
+		GFConfigPipeline.new().confirm_source_keys([OWNER.Reader]).configure_stages(OWNER.Reader.new()),
+		GFConfigPipeline.new().confirm_source_keys([OWNER.Layout]).configure_stages(
 			null,
 			OWNER.Layout.new()
 		),
-		GFConfigPipeline.new().configure_stages(
+		GFConfigPipeline.new().confirm_source_keys([OWNER.Validation]).configure_stages(
 			null,
 			null,
 			OWNER.Validation.new()
@@ -14286,7 +14337,7 @@ func test_compiler_host_rejects_an_imported_alias_even_with_a_sample_class_in_a_
 	var script: GDScript = ResourceLoader.load(path)
 	var instance: GFConfigPipelineProfile = script.new()
 	var profile: GFConfigPipelineProfile = _stage_host_task(instance)
-	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(OWNER.Reader.new())
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new().confirm_source_keys([OWNER.Reader]).configure_stages(OWNER.Reader.new())
 	for preview: bool in [true, false]:
 		var rejected: Dictionary = pipeline.export_profile(
 			profile,
@@ -14304,7 +14355,6 @@ func test_compiler_host_rejects_unloaded_edits_and_pins_explicit_reader_dependen
 	const DRIFT = preload("fixtures/compiler_generator_drift.gd")
 	const HOST: String = "extends RefCounted\nclass Reader extends GFConfigPipelineReaderStage:\n\tpass\n"
 	const CHILD: String = """extends "%s".Reader
-const GF_CONFIG_SOURCE_KEYS: bool = true
 func get_stage_descriptor() -> Dictionary:
 	var result: Dictionary = super.get_stage_descriptor()
 	result["required_implementation_dependencies"] = %s
@@ -14334,7 +14384,7 @@ func get_stage_descriptor() -> Dictionary:
 		var stage: GFConfigPipelineReaderStage = reader.new()
 		var commit: DRIFT = DRIFT.new()
 		commit.host_path = host
-		var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
+		var pipeline: GFConfigPipeline = GFConfigPipeline.new().confirm_source_keys([reader]).configure_stages(
 			stage,
 			null,
 			null,

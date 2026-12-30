@@ -39,7 +39,6 @@ class ColumnWriter extends GFConfigPipelineTargetStage:
 
 
 class ColumnReader extends GFConfigPipelineReaderStage:
-	const GF_CONFIG_SOURCE_KEYS: bool = true
 	var language: String = ""
 	var translation: Resource
 	var columns: Variant
@@ -70,7 +69,6 @@ class ColumnReader extends GFConfigPipelineReaderStage:
 
 
 class SignedReader extends GFConfigPipelineReaderStage:
-	const GF_CONFIG_SOURCE_KEYS: bool = true
 	var heading: Vector2 = Vector2(-1.0, 0.0)
 	var elevation: float = 0.0
 
@@ -111,7 +109,6 @@ class LegacyReader extends GFConfigPipelineReaderStage:
 
 
 class KeyReader extends GFConfigPipelineReaderStage:
-	const GF_CONFIG_SOURCE_KEYS: bool = true
 	const Observer = preload("project_export_observer.gd")
 	var languages: Dictionary = {}
 	var reads: int = 0

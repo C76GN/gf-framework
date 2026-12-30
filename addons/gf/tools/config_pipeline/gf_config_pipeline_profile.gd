@@ -21,6 +21,11 @@ extends Resource
 ## @api private
 const _FIELDS = preload("gf_config_compiler_fields.gd")
 
+## 在提供首份可变选项前核验并隔离声明。
+## [br]
+## @api private
+const _EVIDENCE = preload("gf_config_declaration_evidence.gd")
+
 ## 允许从 Profile 构建选项顶层覆盖的键名清单。
 ## [br]
 ## @api private
@@ -293,20 +298,37 @@ func resolve_consumer(options: Dictionary = {}) -> Dictionary:
 	}
 
 
-## 同一目标的读取、写入和生成选项先共同登记声明中的资源边。
+## 各层可能通过资源的存储字段共享容器。先一次性取得独占图，再向目标选择和合成回调开放写入。
 ## [br]
 ## @api framework_internal
-func _prepare_options(overrides: Dictionary) -> _FIELDS:
+func _prepare_options(
+	overrides: Dictionary,
+	only: String = "",
+	for_callback: bool = true
+) -> _FIELDS:
+	var layers: Dictionary[String, Dictionary] = { "overrides": overrides }
+	if only.is_empty() or only == "build_options":
+		layers["metadata"] = metadata
+		layers["build_options"] = build_options
+	if only.is_empty() or only == "save_options":
+		layers["save_options"] = save_options
+	if only.is_empty() or only == "access_options":
+		layers["access_options"] = access_options
+	# 直接合成普通容器时，合成器本身就能建立独占副本并重定向回边，无需创建中间副本。
+	# 交给业务回调的入参则必须在首次调用前隔离。资源需要额外核对 setter 和外部路径。
 	var fields: _FIELDS = _FIELDS.new()
-	fields.prepare(
-		[
-			metadata,
-			build_options,
-			save_options,
-			access_options,
-			overrides,
-		]
-	)
+	if not for_callback:
+		fields.prepare(layers)
+		if not fields.has_resources():
+			fields.declarations = layers
+			return fields
+		fields = _FIELDS.new()
+	var evidence: _EVIDENCE = _EVIDENCE.parameters_for(layers)
+	var snapshot: Resource = evidence.copy_internal(true, fields.file_origins)
+	if snapshot == null:
+		return null
+	fields.declarations = snapshot.get_meta(&"settings")
+	fields.prepare(fields.declarations)
 	return fields
 
 
@@ -323,7 +345,12 @@ func _resolve_options(
 	if not layer.success:
 		return layer
 	var previous: _FIELDS = _composition
-	var current: _FIELDS = fields if fields != null else _FIELDS.new()
+	var current: _FIELDS = fields
+	if current == null:
+		current = _prepare_options(overrides, key)
+		if current == null:
+			return GFConfigOptionsResult.rejected()
+		overrides = current.declarations.overrides
 	_composition = current
 	var resolved: GFConfigOptionsResult
 	match key:
@@ -353,19 +380,25 @@ func _resolve_options(
 ## [br]
 ## @return: 合成结果。先检查 success，只有成功时 options 才是可用字典。项目扩展须原样返回父类失败。
 func make_build_options(overrides: Dictionary = {}) -> GFConfigOptionsResult:
+	var fields: _FIELDS = _option_fields(overrides, "build_options")
+	if fields == null:
+		return GFConfigOptionsResult.rejected()
+	if _composition == null:
+		overrides = fields.declarations.overrides
 	var profile_layer: Dictionary = {}
 	if database_id != &"":
 		profile_layer["database_id"] = database_id
 	if not version.is_empty():
 		profile_layer["version"] = version
-	if not metadata.is_empty():
-		profile_layer["metadata"] = metadata
+	var defaults: Dictionary = fields.declarations.metadata
+	if not defaults.is_empty():
+		profile_layer["metadata"] = defaults
 	var replacements: Dictionary = {}
 	for key: String in _BUILD_OPTION_KEYS:
 		if overrides.has(key):
 			replacements[key] = overrides[key]
-	return _option_fields().compose(
-		build_options,
+	return fields.compose(
+		fields.declarations.build_options,
 		overrides,
 		"build_options",
 		profile_layer,
@@ -385,8 +418,13 @@ func make_build_options(overrides: Dictionary = {}) -> GFConfigOptionsResult:
 ## [br]
 ## @return: 合成结果。先检查 success，只有成功时 options 才是可用字典。项目扩展须原样返回父类失败。
 func make_save_options(overrides: Dictionary = {}) -> GFConfigOptionsResult:
-	return _option_fields().compose(
-		save_options,
+	var fields: _FIELDS = _option_fields(overrides, "save_options")
+	if fields == null:
+		return GFConfigOptionsResult.rejected()
+	if _composition == null:
+		overrides = fields.declarations.overrides
+	return fields.compose(
+		fields.declarations.save_options,
 		overrides,
 		"save_options"
 	)
@@ -404,8 +442,13 @@ func make_save_options(overrides: Dictionary = {}) -> GFConfigOptionsResult:
 ## [br]
 ## @return: 合成结果。先检查 success，只有成功时 options 才是可用字典。项目扩展须原样返回父类失败。
 func make_access_options(overrides: Dictionary = {}) -> GFConfigOptionsResult:
-	return _option_fields().compose(
-		access_options,
+	var fields: _FIELDS = _option_fields(overrides, "access_options")
+	if fields == null:
+		return GFConfigOptionsResult.rejected()
+	if _composition == null:
+		overrides = fields.declarations.overrides
+	return fields.compose(
+		fields.declarations.access_options,
 		overrides,
 		"access_options"
 	)
@@ -562,8 +605,12 @@ func describe() -> Dictionary:
 ## 单独合成一组参数时不与其他任务共享上下文。
 ## [br]
 ## @api private
-func _option_fields() -> _FIELDS:
-	return _composition if _composition != null else _FIELDS.new()
+func _option_fields(overrides: Dictionary, key: String) -> _FIELDS:
+	return _composition if _composition != null else _prepare_options(
+		overrides,
+		key,
+		false
+	)
 
 
 ## 只合成声明指定的产物选项。后台宿主也按此规则授权路径，不参与字段投影。

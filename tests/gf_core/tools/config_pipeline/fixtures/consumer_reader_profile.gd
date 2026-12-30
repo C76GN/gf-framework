@@ -13,11 +13,10 @@ func make_build_options(overrides: Dictionary = {}) -> GFConfigOptionsResult:
 
 
 func create_pipeline() -> GFConfigPipeline:
-	return GFConfigPipeline.new().configure_stages(Reader.new())
+	return GFConfigPipeline.new().confirm_source_keys([Reader]).configure_stages(Reader.new())
 
 
 class Reader extends GFConfigPipelineReaderStage:
-	const GF_CONFIG_SOURCE_KEYS: bool = true
 
 	func get_stage_descriptor() -> Dictionary:
 		var descriptor: Dictionary = super.get_stage_descriptor()

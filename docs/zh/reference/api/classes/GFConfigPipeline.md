@@ -15,6 +15,7 @@
 
 | 类型 | 名称 | 签名 |
 |---|---|---|
+| 方法 | [`confirm_source_keys`](#member-gfconfigpipeline-methods-confirm_source_keys) | `func confirm_source_keys(implementations: Array[Script]) -> GFConfigPipeline:` |
 | 方法 | [`configure_stages`](#member-gfconfigpipeline-methods-configure_stages) | `func configure_stages( reader_stage: GFConfigPipelineReaderStage = null, layout_stage: GFConfigPipelineLayoutStage = null, validation_stage: GFConfigPipelineValidationStage = null, target_stage: GFConfigPipelineTargetStage = null, commit_stage: GFConfigPipelineCommitStage = null, access_generator: GFConfigAccessGenerator = null ) -> GFConfigPipeline:` |
 | 方法 | [`get_stage_descriptors`](#member-gfconfigpipeline-methods-get_stage_descriptors) | `func get_stage_descriptors() -> Array[Dictionary]:` |
 | 方法 | [`get_implementation_descriptor`](#member-gfconfigpipeline-methods-get_implementation_descriptor) | `func get_implementation_descriptor() -> Dictionary:` |
@@ -32,6 +33,31 @@
 | 方法 | [`generate_access`](#member-gfconfigpipeline-methods-generate_access) | `func generate_access( database: GFConfigDatabaseResource, output_path: String, access_class_name: String = "GFConfigAccess", provider_accessor: String = "null", options: Dictionary = {} ) -> Dictionary:` |
 
 ## 方法
+
+<a id="member-gfconfigpipeline-methods-confirm_source_keys"></a>
+
+### `confirm_source_keys`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func confirm_source_keys(implementations: Array[Script]) -> GFConfigPipeline:
+```
+
+登记已改用稳定来源键的具体阶段。逐个核对项目 Reader、Layout、Validation 的选表逻辑后，在创建管线时调用。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `implementations` | 已按 table_name 或显式业务键选表的实现脚本。子类单独登记，支持内部类。 |
+
+返回：当前 Pipeline，便于链式配置。
+
+结构：
+
+- `implementations`: Array[Script] containing the exact implementations selected by the project.
 
 <a id="member-gfconfigpipeline-methods-configure_stages"></a>
 

@@ -137,6 +137,11 @@ var _staging: _STAGING
 ## @api private
 var _report_rule_source: bool = false
 
+## 只记录项目工厂选定的具体入口。父脚本不匹配子类，编译重绑时按阶段转交。
+## [br]
+## @api private
+var _source_key_scripts: Dictionary[Script, bool] = {}
+
 ## 读取配置源并生成 reader 报告的阶段实例。
 ## [br]
 ## @api private
@@ -189,6 +194,24 @@ var _generator_entry: GFConfigAccessGenerator
 
 
 # --- 公共方法 ---
+
+## 登记已改用稳定来源键的具体阶段。逐个核对项目 Reader、Layout、Validation 的选表逻辑后，在创建管线时调用。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param implementations: 已按 table_name 或显式业务键选表的实现脚本。子类单独登记，支持内部类。
+## [br]
+## @schema implementations: Array[Script] containing the exact implementations selected by the project.
+## [br]
+## @return: 当前 Pipeline，便于链式配置。
+func confirm_source_keys(implementations: Array[Script]) -> GFConfigPipeline:
+	for implementation: Script in implementations:
+		if implementation != null:
+			_source_key_scripts[implementation] = true
+	return self
+
 
 ## 替换 Pipeline 使用的阶段实现。传入 null 的阶段保持当前实现不变。
 ##
@@ -460,12 +483,12 @@ func is_export_preview(
 ## [br]
 ## @schema return: Dictionary，包含 success、error、target、options；成功时包含 global_classes:PackedStringArray。
 func resolve_export_consumer(profile: GFConfigPipelineProfile, options: Dictionary) -> Dictionary:
-	var consumer: Dictionary = _EXPORT_PATHS.resolve_selected(profile, options)
+	var fields: _FIELDS = profile._prepare_options(options)
+	var consumer: Dictionary = _EXPORT_PATHS.resolve_selected(profile, fields)
 	if not GFVariantData.get_option_bool(consumer, "success"):
 		return consumer
 	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
 	var selected: Dictionary = _FIELDS.declared_options(consumer, "options")
-	var fields: _FIELDS = profile._prepare_options(selected)
 	var destination: Dictionary = _EXPORT_PATHS.resolve(
 		profile,
 		selected,
@@ -520,7 +543,11 @@ func resolve_export_consumer(profile: GFConfigPipelineProfile, options: Dictiona
 		return { "success": false, "error": "reserved_export_progress" }
 	# 来源随本目标的有效配置一起封存。发布前继续用原始 Profile 核验磁盘与声明。
 	consumer["sources"] = profile.sources
-	var tracked: Dictionary = helper._track_consumer(profile, consumer)
+	var tracked: Dictionary = helper._track_consumer(
+		profile,
+		consumer,
+		fields
+	)
 	if tracked.is_empty():
 		return { "success": false, "error": "input_digest_unavailable" }
 	consumer["tracked_options"] = tracked
@@ -710,30 +737,32 @@ func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) 
 	return result
 
 
+## 以阶段职责关联项目声明与重新加载的执行入口。
+## [br]
+## @api private
+func _source_implementations() -> Dictionary[String, Script]:
+	return {
+		"reader": _reader_stage.get_script(),
+		"layout": _layout_stage.get_script(),
+		"validation": _validation_stage.get_script(),
+	}
+
+
 ## 直接读取来源的项目阶段必须显式迁移。框架无法从脚本文本推断业务是否按实例身份选列。
 ## [br]
 ## @api private
 func _source_contract_error() -> String:
-	for stage: RefCounted in [
-		_reader_stage,
-		_layout_stage,
-		_validation_stage,
-	]:
-		var script: Script = stage.get_script()
+	var implementations: Dictionary[String, Script] = _source_implementations()
+	for stage_name: String in implementations:
+		var script: Script = implementations[stage_name]
 		if script in [
 			GFConfigPipelineReaderStage,
 			GFConfigPipelineLayoutStage,
 			GFConfigPipelineValidationStage,
 		]:
 			continue
-		var declared: Variant = script.get_script_constant_map().get(&"GF_CONFIG_SOURCE_KEYS")
-		if not declared is bool or not declared:
-			var stage_name: String = "validation"
-			if stage == _reader_stage:
-				stage_name = "reader"
-			elif stage == _layout_stage:
-				stage_name = "layout"
-			return "source_key_migration_required (%s) — use table_name or explicit source keys, then declare const GF_CONFIG_SOURCE_KEYS: bool = true" % stage_name
+		if not _source_key_scripts.has(script):
+			return "source_key_migration_required (%s) — use table_name or explicit source keys, then register the concrete script with confirm_source_keys" % stage_name
 	return ""
 
 
@@ -741,6 +770,7 @@ func _source_contract_error() -> String:
 ## [br]
 ## @api private
 func _bind_pipeline(profile: GFConfigPipelineProfile, loader: _LOADER) -> GFConfigPipeline:
+	var originals: Dictionary[String, Script] = _source_implementations()
 	var _sources: Array[Dictionary] = _collect_stage_descriptors(profile, loader)
 	var bound: GFConfigPipeline = loader.instantiate(self, GFConfigPipeline) as GFConfigPipeline
 	if bound == null:
@@ -762,6 +792,12 @@ func _bind_pipeline(profile: GFConfigPipelineProfile, loader: _LOADER) -> GFConf
 		or bound._commit_stage == null
 	):
 		return null
+	# 新加载的脚本不与工厂中的 Script 共用身份。只把已核对的具体入口转给它自己的编译实例。
+	bound._source_key_scripts.clear()
+	var compiled: Dictionary[String, Script] = bound._source_implementations()
+	for role: String in originals:
+		if _source_key_scripts.has(originals[role]):
+			bound._source_key_scripts[compiled[role]] = true
 	return bound
 
 
@@ -1501,7 +1537,7 @@ func _verified_export_inputs(profile: GFConfigPipelineProfile, job: Dictionary) 
 	for id: String in plans:
 		var original: Dictionary = plans[id]
 		var compiler: GFConfigPipelineArtifactManifest = original.compiler
-		if not compiler._settings_match(_FIELDS.declared_options(original, "options")):
+		if not compiler._pinned_inputs_match(_FIELDS.declared_options(original, "options")):
 			return {}
 	return capture
 
@@ -1974,7 +2010,23 @@ func _build_profile(
 			"source_key_migration_required",
 			migration
 		)
-	var consumer: Dictionary = profile.resolve_consumer(options)
+	var limits: GFConfigWorkBudget = _admit_profile_options(
+		profile,
+		options,
+		include_export_options
+	)
+	if not limits.is_ok():
+		var failure: Dictionary = _make_database_work_failure(limits)
+		failure["profile_id"] = profile_id
+		return failure
+	var fields: _FIELDS = profile._prepare_options(options, "build_options")
+	if fields == null:
+		return _make_profile_failure(
+			profile_id,
+			"invalid_option_composition",
+			"invalid_option_composition"
+		)
+	var consumer: Dictionary = profile.resolve_consumer(fields.declarations.overrides)
 	if not GFVariantData.get_option_bool(consumer, "success"):
 		return _make_profile_failure(
 			profile_id,
@@ -1991,7 +2043,8 @@ func _build_profile(
 	var session: GFConfigOptionsResult = _make_profile_build_session(
 		profile,
 		effective,
-		include_export_options
+		include_export_options,
+		fields
 	)
 	if not session.success:
 		return _make_profile_failure(

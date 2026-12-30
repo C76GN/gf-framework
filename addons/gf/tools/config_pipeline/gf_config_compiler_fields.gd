@@ -38,6 +38,16 @@ var _ancestors: Array[Array] = []
 ## @api private
 var _resources: Dictionary = {}
 
+## Profile 在调用项目代码前取得的独占声明。与合成期间的引用映射同生共灭。
+## [br]
+## @api framework_internal
+var declarations: Dictionary[String, Dictionary] = {}
+
+## 本次隔离的文件副本到原声明的对应关系。项目可改写副本，不能替换发布时的核验依据。
+## [br]
+## @api framework_internal
+var file_origins: Dictionary[Resource, Resource] = {}
+
 
 # --- Godot 生命周期方法 ---
 
@@ -217,6 +227,13 @@ func prepare(roots: Variant) -> void:
 		roots,
 		CandidateIndex.new()
 	)
+
+
+## 判断合成器能否独立复制全部参数，资源还需要独立的存储字段快照。
+## [br]
+## @api framework_internal
+func has_resources() -> bool:
+	return not _resources.is_empty()
 
 
 ## 外部依赖及其持有的容器按引用交付，不能要求这些容器与调用方隔离。

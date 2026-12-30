@@ -7,20 +7,26 @@ class ProjectPipeline extends GFConfigPipeline:
 
 
 class Reader extends GFConfigPipelineReaderStage:
-	const GF_CONFIG_SOURCE_KEYS: bool = true
-
 	pass
 
 
 class Layout extends GFConfigPipelineLayoutStage:
-	const GF_CONFIG_SOURCE_KEYS: bool = true
-
 	pass
 
 
 class Validation extends GFConfigPipelineValidationStage:
-	const GF_CONFIG_SOURCE_KEYS: bool = true
+	pass
 
+
+class ChildReader extends Reader:
+	pass
+
+
+class ChildLayout extends Layout:
+	pass
+
+
+class ChildValidation extends Validation:
 	pass
 
 
@@ -37,7 +43,13 @@ class Generator extends GFConfigAccessGenerator:
 
 
 func create_pipeline() -> GFConfigPipeline:
-	return ProjectPipeline.new().configure_stages(
+	return ProjectPipeline.new().confirm_source_keys(
+		[
+			Reader,
+			Layout,
+			Validation,
+		]
+	).configure_stages(
 		Reader.new(),
 		Layout.new(),
 		Validation.new(),

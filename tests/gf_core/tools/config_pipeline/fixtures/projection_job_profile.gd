@@ -6,7 +6,7 @@ extends GFConfigPipelineProfile
 
 
 func create_pipeline() -> GFConfigPipeline:
-	return GFConfigPipeline.new().configure_stages(
+	return GFConfigPipeline.new().confirm_source_keys([Validation]).configure_stages(
 		null,
 		null,
 		Validation.new(),
@@ -37,7 +37,6 @@ func resolve_consumer(options: Dictionary = {}) -> Dictionary:
 
 
 class Validation extends GFConfigPipelineValidationStage:
-	const GF_CONFIG_SOURCE_KEYS: bool = true
 
 	func compile_table(
 		source: GFConfigPipelineTableSource,

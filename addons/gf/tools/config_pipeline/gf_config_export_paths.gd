@@ -24,14 +24,15 @@ const _OUTPUT_PATH_POLICY_SCRIPT = preload("gf_config_pipeline_output_path_polic
 ## [br]
 ## @param profile: 项目声明。
 ## [br]
-## @param options: 已展开为单个目标的选项。
-## [br]
-## @schema options: Dictionary with optional target and output overrides.
+## @param fields: 已展开为单个目标的独占选项。
 ## [br]
 ## @return: 独立目标副本、实际选项或选择错误。
 ## [br]
 ## @schema return: Dictionary with success, target, options and error.
-static func resolve_selected(profile: GFConfigPipelineProfile, options: Dictionary) -> Dictionary:
+static func resolve_selected(profile: GFConfigPipelineProfile, fields: _FIELDS) -> Dictionary:
+	if fields == null:
+		return { "success": false, "error": "invalid_export_snapshot" }
+	var options: Dictionary = fields.declarations.overrides
 	# 扩展可以改写收到的选项，调用前先保留本次请求的目标身份。
 	var has_target: bool = options.has("target")
 	var requested: StringName = GFVariantData.get_option_string_name(options, "target")
@@ -79,6 +80,11 @@ static func resolve(
 	manifest_helper: GFConfigPipelineArtifactManifest,
 	fields: _FIELDS = null
 ) -> Dictionary:
+	if fields == null and profile != null:
+		fields = profile._prepare_options(options)
+		if fields == null:
+			return { "success": false, "error": "invalid_export_snapshot" }
+		options = fields.declarations.overrides
 	var settings: Dictionary = _resolve_products(
 		profile,
 		options,
@@ -199,8 +205,6 @@ static func _resolve_products(
 	var output_options: Dictionary = {}
 	var access_options: Dictionary = {}
 	if profile != null:
-		if fields == null:
-			fields = profile._prepare_options(options)
 		var output: GFConfigOptionsResult = profile._resolve_options(
 			fields,
 			"save_options",

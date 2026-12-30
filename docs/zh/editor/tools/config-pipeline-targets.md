@@ -115,17 +115,21 @@ godot --headless --path . -s res://addons/gf/tools/config_pipeline/gf_config_pip
 
 ### 迁移到显式来源标识
 
-编译器契约升级到 **15**。请重新生成旧清单并重新取得作者输入凭据。接收表来源的项目 Reader、Layout 和 Validation 在参与 Profile 构建或导出前，需要检查选表条件并在自定义类中声明 `const GF_CONFIG_SOURCE_KEYS: bool = true`。缺少声明时返回 `source_key_migration_required`。这是扩展作者对输入语义的确认，GF 无法证明任意项目代码都遵守约定。不要只加声明而保留旧的身份比较。
+编译器契约升级到 **16**。请重新生成旧清单并重新取得作者输入凭据。项目工厂通过 `confirm_source_keys` 登记使用稳定来源键的 Reader、Layout 和 Validation 具体脚本。删除旧的类常量。登记父类不会自动放行子类，替换实现后应在工厂中明确登记新脚本。未登记时，Profile 构建、导出和独立清单查询都会报告 `source_key_migration_required`。
+
+登记表示项目已核对选表逻辑，GF 无法据此证明实现遵守约定。工厂应直接列出审核过的具体脚本，避免对未知实例调用 `get_script()` 后自动放行。工具在重新加载阶段时按角色把登记转交给对应的实际实现。
 
 例如，原来通过 `english_sources.has(source)` 或 `is_same(source.schema, options.english_schema)` 选列的项目，可直接使用 `source.table_name`，或为共用同一套翻译规则的表声明相同的 `source.metadata.translation_key`。使用稳定的字符串映射，即使重新打开 Profile 或在后台运行，也能找到同一条规则。
 
 ```gdscript
-const GF_CONFIG_SOURCE_KEYS: bool = true
+const Reader = preload("res://config/readers/language_reader.gd")
 
+func create_pipeline() -> GFConfigPipeline:
+    return GFConfigPipeline.new().confirm_source_keys([Reader]).configure_stages(Reader.new())
+
+# language_reader.gd 中的选表逻辑
 func select_language(source: GFConfigPipelineTableSource, options: Dictionary) -> String:
-    var key: String = source.metadata.translation_key
-    var languages: Dictionary = options.languages
-    return languages[key]
+    return options.languages[source.metadata.translation_key]
 ```
 
 项目通过阶段描述声明实现、版本和模板依赖，通过 Profile 提供构建参数。构建、投影、写入和访问器生成都应读取明确的类型、值、顺序及稳定标识。不要用对象身份、两个容器是否共用内存、全局计数器或执行顺序选择业务结果。
@@ -136,9 +140,11 @@ Reader、布局和作者校验使用项目声明的读取参数。框架不向�
 
 先逐字段合成每个目标的有效参数。例如，客户端默认语言为 `en`，服务端为 `fr`。向两者传入同一个 `{ "enabled": true }` 补丁时，两端都启用，各自保留原语言。只修改某个字段时，与它共享默认字典的其他字段保持原值。
 
+批量预检结束后、第一份写入之前，框架复核全部任务的作者输入、有效设置与冻结的编译文件清单，包括模板、脚本和可选依赖的缺失状态。提交期间仍逐项复核。后续任务在首份交付之后才发生变化时，已提交的任务不会一并回滚。
+
 ### 构建参数与资源
 
-默认值、Profile 字段和调用方覆盖值共同合成有效参数。自定义 Profile 在解析期间应只读借用传入的声明，在合成成功的结果上做本次调整。框架使用独立的外层字典附加路径、预算和运行标志。
+每个目标在首次调用 `resolve_consumer` 之前，一次性隔离参数默认值、Profile 元数据和调用方覆盖值。资源存储字段和选项指向同一容器时，在目标内部保留该关系。修改成功合成的参数不会写回调用方、其他目标或下次清单查询。自定义 Profile 在解析期间应只读借用传入的声明，在合成成功的结果上做本次调整。框架使用独立的外层字典附加路径、预算和运行标志。
 
 显式提供的选项层必须是字典。若覆盖值不满足默认字典的键值类型约束，构建、预检和导出都会拒绝该次合成。例如，`Dictionary[String, String]` 的补丁必须使用 String 键。即使默认字典已包含同名键，StringName 键也会在合并前被拒绝。
 

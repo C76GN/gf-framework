@@ -158,7 +158,11 @@ static func metadata_view(values: Variant) -> Dictionary:
 ## [br]
 ## @param isolate_files: 给生成器的可写视图也必须隔离外部文件持有的值。
 ## @return 通过核验的独立载体，无法无损复制时返回 null。
-func copy_internal(isolate_files: bool = false) -> Resource:
+## [br]
+## @param origins: 目标编译使用的文件副本与原声明映射，仅在复制成功后交给调用方使用。
+## [br]
+## @schema origins: Dictionary of detached file resources to their original references.
+func copy_internal(isolate_files: bool = false, origins: Dictionary[Resource, Resource] = {}) -> Resource:
 	if _declaration.is_empty():
 		return null
 	var owned: Dictionary[int, bool] = _snapshot_nodes(isolate_files)
@@ -166,7 +170,11 @@ func copy_internal(isolate_files: bool = false) -> Resource:
 		var script: Script = _nodes[index].get_script()
 		if not can_construct(script):
 			return null
-	var copy: Resource = _copy_parameters(owned, isolate_files)
+	var copy: Resource = _copy_parameters(
+		owned,
+		isolate_files,
+		origins
+	)
 	if copy == null:
 		return null
 	return copy if new(
@@ -412,7 +420,11 @@ static func _scalar_fields(entry: Dictionary) -> Dictionary:
 ## 然后统一重建资源字段和外层参数图。资源内部 setter 造成的任何有损变化仍由全图复核拒绝。
 ## [br]
 ## @api private
-func _copy_parameters(owned: Dictionary[int, bool], isolate_files: bool) -> Resource:
+func _copy_parameters(
+	owned: Dictionary[int, bool],
+	isolate_files: bool,
+	origins: Dictionary[Resource, Resource]
+) -> Resource:
 	var pool: Array[Resource] = []
 	var replacements: Dictionary = {}
 	var graph: _FIELDS = _FIELDS.new(replacements)
@@ -444,6 +456,8 @@ func _copy_parameters(owned: Dictionary[int, bool], isolate_files: bool) -> Reso
 			if isolate_files and not pool[i].resource_path.is_empty():
 				# 保留文件引用及其子资源的宿主路径，不向缓存注册副本。
 				target.set_path_cache(pool[i].resource_path)
+				if not pool[i].is_built_in():
+					origins[target] = pool[i]
 			replacements[pool[i]] = target
 		# 引擎负责创建资源对象。存储容器必须使用同一张映射重建，尤其是记录及其索引。
 		for source: Resource in pool:

@@ -82,7 +82,7 @@ const _DIGEST_CHUNK_BYTES: int = 64 * 1024
 ## [br]
 ## @api private
 ## [br]
-const _COMPILER_CONTRACT_VERSION: int = 15
+const _COMPILER_CONTRACT_VERSION: int = 16
 
 ## source receipt 格式标识。
 ## [br]
@@ -330,6 +330,11 @@ var _compiled_files: Dictionary = {}
 ## @api private
 var _settings_digest: String = ""
 
+## 依赖核验同时覆盖项目仍持有的外部声明与隔离后的执行参数。该映射不写入清单。
+## [br]
+## @api private
+var _file_origins: Dictionary[Resource, Resource] = {}
+
 ## 固定编译证据已消耗的扫描预算，随同清单其他字段计量。
 ## [br]
 ## @api private
@@ -419,6 +424,14 @@ func make_manifest(
 				budget_state,
 				"invalid_pipeline",
 				"invalid_pipeline"
+			)
+			return _failed_query(budget_state)
+		var migration: String = pipeline._source_contract_error()
+		if not migration.is_empty():
+			_set_digest_budget_failure(
+				budget_state,
+				"source_key_migration_required",
+				migration
 			)
 			return _failed_query(budget_state)
 		tracked_options = _make_tracked_options(
@@ -1069,9 +1082,10 @@ func _settings_evidence(settings: Dictionary) -> _DECLARATION_EVIDENCE:
 ## 其他目标的项目回调可能已经更新依赖。执行前先核对已固定的选项，避免以陈旧输入启动下一轮。
 ## [br]
 ## @api private
-func _settings_match(options: Dictionary) -> bool:
-	if _settings_digest.is_empty():
-		return true
+func _pinned_inputs_match(options: Dictionary) -> bool:
+	# 与交付使用同一份冻结文件清单，包括可选依赖的缺失状态。批末不再次调用项目工厂。
+	if _settings_digest.is_empty() or not _files_match(_compiled_files, options):
+		return false
 	var budget: Dictionary = _make_digest_budget_state(options)
 	var current: String = _capture_settings(
 		_FIELDS.declared_options(_plan, "tracked_options"),
@@ -1108,7 +1122,9 @@ func _capture_settings(
 		entries,
 		budget
 	)
-	if digest.is_empty() or not initial:
+	if digest.is_empty():
+		return ""
+	if not initial and _file_origins.is_empty():
 		return digest
 	var stale_script: String = evidence.mismatched_script()
 	if not stale_script.is_empty():
@@ -1122,25 +1138,23 @@ func _capture_settings(
 			)
 		)
 		return ""
+	# 只检查实际投影仍引用的文件，覆盖掉的默认值不增加依赖。源对象永不传给执行回调。
 	for resource: Resource in evidence.get_external_resources():
+		var original: Resource = _file_origins.get(resource)
+		if not initial and original == null:
+			continue
 		var path: String = resource.resource_path
-		var disk: Resource = ResourceLoader.load(
-			path,
-			"",
-			ResourceLoader.CACHE_MODE_IGNORE_DEEP
-		)
-		var expected: String = _settings_evidence({ "resource": resource }).hash_profile(
-			[],
-			_digest_limits()
-		)
+		var expected: String = _external_digest(resource)
 		if (
-			disk == null
-			or is_same(disk, resource)
-			or expected.is_empty()
-			or _settings_evidence({ "resource": disk }).hash_profile(
-				[],
-				_digest_limits()
-			) != expected
+			expected.is_empty()
+			or (
+				original != null
+				and _external_digest(original) != expected
+			)
+			or (
+				initial
+				and not _disk_setting_matches(resource, expected)
+			)
 		):
 			_set_digest_budget_failure(
 				budget,
@@ -1153,6 +1167,32 @@ func _capture_settings(
 			)
 			return ""
 	return digest
+
+
+## 对照独立加载的磁盘版本。后续复核由冻结的文件摘要检测字节变化。
+## [br]
+## @api private
+func _disk_setting_matches(resource: Resource, expected: String) -> bool:
+	var disk: Resource = ResourceLoader.load(
+		resource.resource_path,
+		"",
+		ResourceLoader.CACHE_MODE_IGNORE_DEEP
+	)
+	return (
+		disk != null
+		and not is_same(disk, resource)
+		and _external_digest(disk) == expected
+	)
+
+
+## 对原声明、执行副本和磁盘资源使用相同的有界存储字段证据。
+## [br]
+## @api private
+func _external_digest(resource: Resource) -> String:
+	return _settings_evidence({ "resource": resource }).hash_profile(
+		[],
+		_digest_limits()
+	)
 
 
 ## 在读取首张作者表之前固定当前实例实际使用的编译输入。
@@ -1991,7 +2031,8 @@ func _make_tracked_options(
 		)
 		return {}
 	var selected: Dictionary = selection.options_for(selection.ids[0])
-	var consumer: Dictionary = _EXPORT_PATHS.resolve_selected(profile, selected)
+	var fields: _FIELDS = profile._prepare_options(selected)
+	var consumer: Dictionary = _EXPORT_PATHS.resolve_selected(profile, fields)
 	if not GFVariantData.get_option_bool(consumer, "success"):
 		_set_digest_budget_failure(
 			budget,
@@ -2000,7 +2041,6 @@ func _make_tracked_options(
 		)
 		return {}
 	var effective: Dictionary = _FIELDS.declared_options(consumer, "options")
-	var fields: _FIELDS = profile._prepare_options(effective)
 	var products: Dictionary = _EXPORT_PATHS.resolve(
 		profile,
 		effective,
@@ -2050,7 +2090,11 @@ func _make_tracked_options(
 		)
 		return {}
 	consumer["build_options"] = build.options
-	var tracked: Dictionary = _track_consumer(profile, consumer)
+	var tracked: Dictionary = _track_consumer(
+		profile,
+		consumer,
+		fields
+	)
 	if tracked.is_empty():
 		_set_digest_budget_failure(
 			budget,
@@ -2063,7 +2107,12 @@ func _make_tracked_options(
 ## 独立查询和已冻结的计划共用同一种选项投影。实际交付只读取解析结果，不重新执行项目回调。
 ## [br]
 ## @api private
-func _track_consumer(profile: GFConfigPipelineProfile, consumer: Dictionary) -> Dictionary:
+func _track_consumer(
+	profile: GFConfigPipelineProfile,
+	consumer: Dictionary,
+	fields: _FIELDS
+) -> Dictionary:
+	_file_origins = fields.file_origins
 	var target: GFConfigPipelineConsumerTarget = consumer.get("target")
 	var build: Dictionary = _FIELDS.envelope(_FIELDS.declared_options(consumer, "build_options"))
 	build["strict"] = GFVariantData.get_option_bool(build, "strict")
