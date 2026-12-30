@@ -281,7 +281,7 @@ static func should_handle_property(
 ) -> bool:
 	if type != TYPE_STRING:
 		return false
-	if hint_type != PROPERTY_HINT_FILE and hint_type != _GF_RESOURCE_PATH_HINT_SCRIPT.RESOURCE_PATH:
+	if hint_type != _GF_RESOURCE_PATH_HINT_SCRIPT.RESOURCE_PATH:
 		return false
 	return not get_base_type_for_hint(hint_type, hint_string).is_empty()
 
@@ -302,7 +302,7 @@ static func get_base_type_for_hint(hint_type: int, hint_string: String) -> Strin
 		return ""
 
 	var direct_type: String = hint_string.strip_edges()
-	if direct_type.is_empty() and hint_type != PROPERTY_HINT_FILE:
+	if direct_type.is_empty():
 		return DEFAULT_BASE_TYPE
 	if _is_resource_class(direct_type):
 		return direct_type
@@ -584,7 +584,7 @@ static func _validate_address(
 		resolved,
 		verified
 	)
-	# 只记录静态检查无法重现的结论。文件头能识别类型时，正文核验失败仍须保留待核实状态。
+	# 静态信息不足时，仅在来源和脚本绑定仍一致的情况下保留显式类型结论。
 	if state != verified:
 		result["base_type"] = expected
 		result["source_sha256"] = FileAccess.get_sha256(resolved.get_slice("::", 0))
@@ -769,7 +769,7 @@ static func _resource_type_state(path: String, base_type: String) -> String:
 	return STATUS_UNVERIFIED if ClassDB.is_parent_class(expected, actual) else _STATUS_MISSING_OR_TYPE_MISMATCH
 
 
-## 核验容器边界和根类型。场景中的节点脚本、子资源和属性都无需实例化。
+## 引擎负责根类型。只有自定义资源类型需要补读根脚本绑定，不检查正文可加载性。
 ## [br]
 ## @api private
 static func _declared_type_state(
@@ -780,11 +780,13 @@ static func _declared_type_state(
 	bindings: Dictionary[int, String],
 	types: Dictionary[String, PackedStringArray]
 ) -> String:
-	var descriptor: Dictionary = _SCRIPT_IDENTITY.read_root_script(path)
-	if descriptor.is_empty() or not ClassDB.class_exists(native_type):
+	if not ClassDB.class_exists(native_type):
 		return STATUS_UNVERIFIED
 	if ClassDB.class_exists(expected):
 		return _STATUS_OK if ClassDB.is_parent_class(native_type, expected) else _STATUS_MISSING_OR_TYPE_MISMATCH
+	var descriptor: Dictionary = _SCRIPT_IDENTITY.read_root_script(path)
+	if descriptor.is_empty():
+		return STATUS_UNVERIFIED
 	if descriptor.has("native_type"):
 		return _STATUS_MISSING_OR_TYPE_MISMATCH
 	var base: String = _SCRIPT_IDENTITY.describe_script(
@@ -933,15 +935,11 @@ static func _normalize_base_type(base_type: String) -> String:
 	return normalized_base_type if not normalized_base_type.is_empty() else DEFAULT_BASE_TYPE
 
 
-## 判断 hint 是否为 Godot 文件 hint 或 GF 单/多路径资源 hint。
+## 仅显式的 GF 资源路径提示启用专用控件。
 ## [br]
 ## @api private
 static func _is_resource_path_hint(hint_type: int) -> bool:
-	return (
-		hint_type == PROPERTY_HINT_FILE
-		or hint_type == _GF_RESOURCE_PATH_HINT_SCRIPT.RESOURCE_PATH
-		or hint_type == _GF_RESOURCE_PATH_HINT_SCRIPT.RESOURCE_PATH_ARRAY
-	)
+	return (hint_type == _GF_RESOURCE_PATH_HINT_SCRIPT.RESOURCE_PATH or hint_type == _GF_RESOURCE_PATH_HINT_SCRIPT.RESOURCE_PATH_ARRAY)
 
 
 ## 使用空访问集合检查类型是否为 Resource 子类或继承自该类的 global class。

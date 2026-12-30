@@ -119,13 +119,16 @@ static func matches_compiled_chain(chain: Array[Script]) -> bool:
 ## [br]
 ## @schema return: 外部脚本含 path 和可选的 uid，内嵌脚本含 source，明确无脚本时含 native_type。
 static func read_root_script(path: String) -> Dictionary:
+	# 场景中的脚本属于节点。查询 PackedScene 本身无需读取节点或子资源。
+	if path.get_extension().to_lower() in ["tscn", "scn"]:
+		return { "native_type": "PackedScene" } if ResourceLoader.get_resource_type(path) == "PackedScene" else {}
 	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		return {}
 	match path.get_extension().to_lower():
-		"tres", "tscn":
+		"tres":
 			return _TEXT.new().read_script(file)
-		"res", "scn":
+		"res":
 			return _BINARY.new().read_script(file)
 	return {}
 

@@ -2693,35 +2693,33 @@ func test_resource_preview_source_registry_blocks_oversized_target() -> void:
 	)
 
 
-func test_resource_path_editor_maps_file_hints_to_resource_types() -> void:
-	assert_eq(
-		GF_RESOURCE_PATH_EDITOR_PROPERTY.get_base_type_for_hint(PROPERTY_HINT_FILE, "*.tscn,*.scn"),
-		"PackedScene",
-		"场景扩展名应映射为 PackedScene。"
-	)
-	assert_eq(
-		GF_RESOURCE_PATH_EDITOR_PROPERTY.get_base_type_for_hint(PROPERTY_HINT_FILE, "*.png,*.jpg"),
-		"Texture2D",
-		"图像扩展名应映射为 Texture2D。"
-	)
-	assert_eq(
-		GF_RESOURCE_PATH_EDITOR_PROPERTY.get_base_type_for_hint(PROPERTY_HINT_FILE, "*.tscn,*.png"),
-		"Resource",
-		"混合资源类型应回退到 Resource。"
-	)
-	assert_eq(
-		GF_RESOURCE_PATH_EDITOR_PROPERTY.get_base_type_for_hint(PROPERTY_HINT_FILE, "*.txt"),
-		"",
-		"普通文本文件不应被 ResourcePicker 接管。"
-	)
-	assert_true(
-		GF_RESOURCE_PATH_EDITOR_PROPERTY.should_handle_property(
+func test_resource_path_editor_leaves_native_file_hints_to_godot() -> void:
+	for filters: String in [
+		"*.tscn,*.scn",
+		"*.gd",
+		"*.png,*.jpg",
+		"*.json",
+		"*.tres,*.res",
+	]:
+		for kind: int in [
 			TYPE_STRING,
-			PROPERTY_HINT_FILE,
-			"*.tscn"
-		),
-		"String + 可识别资源文件 hint 应接管。"
-	)
+			TYPE_ARRAY,
+			TYPE_PACKED_STRING_ARRAY,
+		]:
+			assert_false(
+				GF_RESOURCE_PATH_EDITOR_PROPERTY.should_handle_property(
+					kind,
+					PROPERTY_HINT_FILE,
+					filters
+				)
+			)
+			assert_false(
+				GF_RESOURCE_PATH_ARRAY_EDITOR_PROPERTY.should_handle_property(
+					kind,
+					PROPERTY_HINT_FILE,
+					filters
+				)
+			)
 	assert_true(
 		GF_RESOURCE_PATH_EDITOR_PROPERTY.should_handle_property(
 			TYPE_STRING,
@@ -3240,7 +3238,7 @@ func test_resource_path_generic_hint_allows_specialized_loaders_with_or_without_
 	var kind: String = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_base_type_for_hint(GF_RESOURCE_PATH_HINT.RESOURCE_PATH, "")
 	assert_eq(kind, "Resource")
 	assert_eq(
-		GF_RESOURCE_PATH_EDITOR_PROPERTY.get_base_type_for_hint(PROPERTY_HINT_FILE, "*.gd,*.tres"),
+		GF_RESOURCE_PATH_EDITOR_PROPERTY.get_base_type_for_hint(GF_RESOURCE_PATH_HINT.RESOURCE_PATH, "*.gd,*.tres"),
 		kind
 	)
 	var filters: PackedStringArray = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_file_filters(kind)
@@ -3587,329 +3585,39 @@ static func _static_init() -> void:
 	_remove_path_if_exists(held.resource_path + ".uid")
 
 
-func test_resource_path_text_scene_requires_complete_sections_before_confirmation() -> void:
-	const ROOT: String = '[node name="Root" type="Node"]\n'
-	const SUB: String = '[sub_resource type="Resource" id="2"]\n'
-	const CONNECTION: String = '[connection signal="ready" from="." to="." method="_ready"]\n'
-	const EDITABLE: String = '[editable path="Child"]\n'
-	const CHILD: String = '[node name="Child" parent="." instance=ExtResource("1")]\n'
-	var path: String = "res://ai_analysis/structure-%d.tscn" % Time.get_ticks_usec()
-	var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
-	var child_path: String = path + ".child.tscn"
-	var external: String = '[ext_resource type="PackedScene" path="%s" id="1"]\n' % child_path
-	_write_text_file(
-		child_path,
-		"[gd_scene format=3]\n" + ROOT
-	)
-	var incomplete: Array[String] = [
-		ROOT + "[connection]\n",
-		ROOT + "[editable]\n",
-		ROOT + external,
-		ROOT + SUB,
-		SUB + external + ROOT,
-		CONNECTION + ROOT,
-		EDITABLE + ROOT,
-		ROOT + CONNECTION + "unexpected = 1\n",
-		external + "unexpected = 1\n" + ROOT,
-		ROOT + CHILD,
-		ROOT + '[editable path=42]',
-		ROOT + CONNECTION.replace('method="_ready"', 'method=[]'),
-		SUB.replace('type="Resource"', "") + ROOT,
-		external.replace('id="1"', "") + ROOT,
-	]
-	for field: String in [
-		'signal="ready"',
-		'from="."',
-		'to="."',
-		'method="_ready"',
-	]:
-		incomplete.append(ROOT + CONNECTION.replace(field, ""))
-	for body: String in incomplete:
-		_check_scene_sections(
-			path,
-			body,
-			"unverified_type"
-		)
-	# 继承场景可以只声明根实例。连接和 editable 之间允许出现其他节点。
-	for body: String in [
-		ROOT + CONNECTION,
-		external + '[node name="Root" instance=ExtResource("1")]\n' + CONNECTION,
-		external + SUB + ROOT + CHILD + EDITABLE + CONNECTION,
-		external + ROOT + CONNECTION + CHILD + EDITABLE,
-		ROOT + '[connection signal=&"ready" from=NodePath(".") to="." method=&"_ready"]',
-	]:
-		_check_scene_sections(
-			path,
-			body,
-			"ok"
-		)
-		assert_true(
-			ResourceLoader.load(
+func test_resource_path_native_types_do_not_claim_body_validation() -> void:
+	var root: String = "res://ai_analysis/address-%d" % Time.get_ticks_usec()
+	var _created: Error = DirAccess.make_dir_recursive_absolute(root.get_base_dir())
+	for scene: bool in [true, false]:
+		var path: String = root + (".tscn" if scene else ".tres")
+		var kind: String = "PackedScene" if scene else "Gradient"
+		var header: String = '[gd_scene format=3]\n[node name="Root" type="Node"]\n' if scene else '[gd_resource type="Gradient" format=3]\n[resource]\n'
+		for payload: String in [
+			'{"bonus": [1, 2]}',
+			'{"bonus": [1, , 2]}',
+			'Dictionary[String, ]({})',
+			'Array[]([])',
+			'"\\u2"',
+			'Vector2(',
+		]:
+			_write_text_file(
 				path,
-				"PackedScene",
-				ResourceLoader.CACHE_MODE_IGNORE_DEEP
-			) is PackedScene
-		)
-	_remove_path_if_exists(path)
-	_remove_path_if_exists(child_path)
-
-
-func test_resource_path_text_scene_needs_a_complete_value_after_every_cut() -> void:
-	var path: String = "res://ai_analysis/cut-%d.tscn" % Time.get_ticks_usec()
-	var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
-	var node: Node2D = Node2D.new()
-	node.name = "Root"
-	node.position = Vector2(17, 23)
-	var scene: PackedScene = PackedScene.new()
-	assert_eq(
-		scene.pack(node),
-		OK
-	)
-	node.free()
-	assert_eq(
-		ResourceSaver.save(scene, path),
-		OK
-	)
-	scene = null
-	var id: int = ResourceUID.create_id()
-	assert_eq(
-		ResourceSaver.set_uid(path, id),
-		OK
-	)
-	ResourceUID.add_id(id, path)
-	var uid: String = ResourceUID.id_to_text(id)
-	var full: String = FileAccess.get_file_as_string(path)
-	var value: String = var_to_str(Vector2(17, 23))
-	var start: int = full.find(value)
-	assert_gte(start, 0)
-	# 在引擎实际保存的场景上逐字截断，包含只有类型名、缺少左括号的边界。最后恢复原文件。
-	for size: int in range(value.length() + 1):
-		var complete: bool = size == value.length()
-		_write_text_file(
-			path,
-			full if complete else full.left(start + size)
-		)
-		for address: String in [path, uid]:
+				header + "metadata/value = " + payload
+			)
 			_check_scene_confirmation(
-				address,
-				"ok" if complete else "unverified_type",
-				value.left(size)
-			)
-			var strict: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
-				address,
-				"PackedScene",
-				true,
-				true
-			)
-			assert_eq(
-				GF_VARIANT_ACCESS.get_option_bool(strict, "rejected"),
-				not complete
-			)
-		assert_false(ResourceLoader.has_cached(path))
-	ResourceUID.remove_id(id)
-	_remove_path_if_exists(path)
-
-
-func test_resource_path_nested_dictionary_checks_every_key_and_value() -> void:
-	var valid: Array[String] = [
-		'{"bonus":[1, 123456, 2]}',
-		'{"a:b": [{&"nested": Array[int]([1, 2, 3])}], "more": {},}',
-		'Dictionary[String, Array]({"items": [{"stats": [1,2]}]})',
-		'{1:2, 2:3, Vector2(1,2): [; comment\n#abc, true]}',
-		'{[1,2]: {1: "a:b,]"}}',
-	]
-	var invalid: Array[String] = [
-		'{"bonus":[1, , 2]}',
-		'[{"bonus":[1, , 2]}]',
-		'Dictionary[String, Array]({"bonus": Array[int]([1,,2])})',
-		'{"stats":{"bonus":[1,,2]}}',
-		'{[1,,2]: 0}',
-		'{"bonus":}',
-		'{:[]}',
-		'{"a" 1}',
-		'{"a": 1 "b": 2}',
-		'{"a": [1],, "b": 2}',
-		'{"a": [1}]}',
-		'{"a": [1, 2]',
-	]
-	for scene: bool in [false, true]:
-		var kind: String = "PackedScene" if scene else "Resource"
-		var suffix: String = ".tscn" if scene else ".tres"
-		var path: String = "res://ai_analysis/nested-%d" % Time.get_ticks_usec() + suffix
-		var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
-		var id: int = ResourceUID.create_id()
-		var uid: String = ResourceUID.id_to_text(id)
-		ResourceUID.add_id(id, path)
-		var header: String = '[gd_resource type="Resource" format=3 uid="%s"]\n[resource]\n'
-		if scene:
-			header = '[gd_scene format=3 uid="%s"]\n[node name="Root" type="Node"]\n'
-		for value: String in valid + invalid:
-			var accepted: bool = value in valid
-			var expected: String = "ok" if accepted else "unverified_type"
-			_write_text_file(
 				path,
-				header % uid + "metadata/value = " + value + "\n"
+				"ok",
+				payload,
+				kind
 			)
-			for address: String in [path, uid]:
-				_check_scene_confirmation(
-					address,
-					expected,
-					value,
-					kind
-				)
-				var strict: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
-					address,
-					kind,
-					true,
-					true
-				)
-				assert_eq(
-					GF_VARIANT_ACCESS.get_option_bool(strict, "rejected"),
-					not accepted,
-					value
-				)
-			assert_false(ResourceLoader.has_cached(path))
-			if accepted:
-				assert_not_null(
-					ResourceLoader.load(
-						path,
-						kind,
-						ResourceLoader.CACHE_MODE_IGNORE_DEEP
-					),
-					value
-				)
-		ResourceUID.remove_id(id)
-		_remove_path_if_exists(path)
-
-
-func test_resource_path_text_values_cannot_consume_the_following_section() -> void:
-	const ROOT: String = '[node name="Root" type="Node"]\nmetadata/value = '
-	const CHILD: String = '[node name="Child" type="Node" parent="."]\n'
-	var path: String = "res://ai_analysis/boundary-%d.tscn" % Time.get_ticks_usec()
-	var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
-	var id: int = ResourceUID.create_id()
-	var uid: String = ResourceUID.id_to_text(id)
-	var header: String = '[gd_scene format=3 uid="%s"]\n' % uid
-	ResourceUID.add_id(id, path)
-	var valid: Array[String] = [
-		"#ff0000\n" + CHILD,
-		"#abc ; short color\n" + CHILD,
-		"#ff0000cc\n" + CHILD,
-		"; list follows\n[\n; item\n#abc, [1, 2,], [],\n]\n" + CHILD,
-		'Array[String](["[node]", "[resource]", "#ff0000"])\n' + CHILD,
-		'[[], Array[int]([2, 3]), {"title": "[node]"}]\n' + CHILD,
-		"[" + "1,".repeat(10000) + "2]\n" + CHILD,
-	]
-	var missing: Array[String] = [
-		"\n" + CHILD,
-		"; ignored value: [1]\n\n" + CHILD,
-		'\n[connection signal="ready" from="." to="." method="_ready"]',
-		'\n[editable path="Child"]',
-		'\n[sub_resource type="Resource" id="1"]',
-		"\n[resource]",
-		"\n[node]",
-		"[1, [node]]",
-		"Array[int]([node])",
-		"[1,2,,]",
-		"[" + "1,".repeat(10000) + "[node]]",
-		"#ff0000",
-	]
-	for accepted: bool in [false, true]:
-		for value: String in (valid if accepted else missing):
-			_write_text_file(
+			_check_scene_confirmation(
 				path,
-				header + ROOT + value
+				"missing_or_type_mismatch",
+				payload,
+				"Gradient" if scene else "PackedScene"
 			)
-			for address: String in [path, uid]:
-				_check_scene_confirmation(
-					address,
-					"ok" if accepted else "unverified_type",
-					value.left(80)
-				)
-				var strict: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
-					address,
-					"PackedScene",
-					true,
-					true
-				)
-				assert_eq(
-					GF_VARIANT_ACCESS.get_option_bool(strict, "rejected"),
-					not accepted
-				)
 			assert_false(ResourceLoader.has_cached(path))
-			if accepted:
-				assert_true(
-					ResourceLoader.load(
-						path,
-						"PackedScene",
-						ResourceLoader.CACHE_MODE_IGNORE_DEEP
-					) is PackedScene
-				)
-	ResourceUID.remove_id(id)
-	_remove_path_if_exists(path)
-
-
-func test_resource_path_text_values_distinguish_literals_from_constructor_prefixes() -> void:
-	const BODY: String = '[node name="Root" type="Node"]\nmetadata/value = '
-	var path: String = "res://ai_analysis/value-%d.tscn" % Time.get_ticks_usec()
-	var _created: Error = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
-	for value: String in [
-		"tru",
-		"-",
-		"1e-",
-		"&",
-		'& "name"',
-		"Unknown",
-		"NodePath ; no value\n",
-		"SubResource",
-		"PackedStringArray",
-		"Array[String]",
-		"Array[String]()",
-		"Dictionary[String, int]",
-		"Dictionary[String, int]([])",
-		'Vector3\n[node name="Child" type="Node" parent="."]',
-	]:
-		_check_scene_sections(
-			path,
-			BODY + value,
-			"unverified_type"
-		)
-	for value: String in [
-		"true",
-		"null",
-		"-1.23e+5",
-		"nan",
-		"-inf",
-		'&"name"',
-		'"Vector2"',
-		'NodePath(".")',
-		'PackedStringArray(");")',
-		'Array[String](["one"])',
-		'Dictionary[String, int]({"two": 2})',
-	]:
-		_check_scene_sections(
-			path,
-			BODY + value,
-			"ok"
-		)
-	_remove_path_if_exists(path)
-
-
-func _check_scene_sections(
-	path: String,
-	body: String,
-	expected: String
-) -> void:
-	_write_text_file(
-		path,
-		"[gd_scene format=3]\n" + body
-	)
-	_check_scene_confirmation(
-		path,
-		expected,
-		body
-	)
-	assert_false(ResourceLoader.has_cached(path))
+		var _removed: Error = DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
 func _check_scene_confirmation(
@@ -4002,23 +3710,11 @@ static func _static_init() -> void:
 				text,
 				document + "position = Vector2(4,"
 			)
-			var failed: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.validate_submission(
+			# 即使其他对象持有缓存，检查器仍只确认根类型，也不运行脚本。
+			_check_read_only_submission(
 				text,
 				kind,
-				false
-			)
-			assert_eq(
-				str(failed.state),
-				"unverified_type"
-			)
-			var refreshed: Dictionary = GF_RESOURCE_PATH_EDITOR_PROPERTY.get_resource_path_status(
-				text,
-				kind,
-				failed
-			)
-			assert_eq(
-				str(refreshed.state),
-				"unverified_type"
+				KEY
 			)
 			assert_same(
 				ResourceLoader.get_cached_ref(text),

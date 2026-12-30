@@ -19,11 +19,6 @@ const _CLOSING: Dictionary[String, String] = {
 	"{": "}",
 }
 
-## 可独立结束的数值和简单常量。普通属性与数组的连续标量共享同一词法规则。
-## [br]
-## @api private
-const _SCALAR_PATTERN: String = r'(?:true|false|null|nil|nan|-?inf|inf_neg|-?[0-9]++(?:\.[0-9]*+)?(?:[eE][+-]?[0-9]++)?)'
-
 
 # --- 私有变量 ---
 
@@ -36,16 +31,6 @@ static var _lexeme: RegEx = RegEx.create_from_string(r'\G(?:\s++|;[^\n]*+)*+("(?
 ## [br]
 ## @api private
 static var _boundary: RegEx = RegEx.create_from_string(r'"(?:[^"\\]++|\\[\s\S])*+"|;[^\n]*+|["\[\](){}]')
-
-## 未加引号且不需要后续词元的值。数字必须包含完整的整数部分和可选指数。
-## [br]
-## @api private
-static var _scalar: RegEx = RegEx.create_from_string(r'\A' + _SCALAR_PATTERN + r'\z')
-
-## 连续标量只跳过完整的「值、逗号」组合，保留末项及其他值给普通流程核验。
-## [br]
-## @api private
-static var _scalar_items: RegEx = RegEx.create_from_string(r'\G(?:\s*+' + _SCALAR_PATTERN + r'\s*+,)++')
 
 ## 已读取的完整 UTF-8 文本。
 ## [br]
@@ -65,7 +50,7 @@ var _token: String = ""
 
 # --- 框架内部方法 ---
 
-## 读取根对象的 script 引用，外部脚本返回路径与可选 UID，嵌入脚本返回源码。场景只返回 PackedScene。
+## 读取根对象的 script 引用，外部脚本返回路径与可选 UID，嵌入脚本返回源码。不据此判断资源可加载性。
 ## [br]
 ## @api framework_internal
 ## [br]
@@ -89,7 +74,7 @@ func read_script(file: FileAccess) -> Dictionary:
 	var document_text: String = source
 	return _read_document(
 		document_text,
-		"gd_scene" if file.get_path().get_extension().to_lower() == "tscn" else "gd_resource",
+		"gd_resource",
 		true
 	)
 
@@ -137,7 +122,6 @@ func _read_document(
 	var embedded: Dictionary = {}
 	var has_external_resources: bool = false
 	var section: String = ""
-	var scene: bool = header == "gd_scene"
 	var script_id: String = ""
 	var last_script_offset: int = -1
 	while not _token.is_empty():
@@ -145,11 +129,7 @@ func _read_document(
 			var tag: Dictionary = _read_tag(read_root_script)
 			if tag.is_empty():
 				return {}
-			if read_root_script and not _accept_section(
-				section,
-				tag,
-				scene
-			):
+			if read_root_script and not _accept_resource_tag(section, tag):
 				return {}
 			section = str(tag["tag"])
 			var id: String = str(tag.get("id", ""))
@@ -158,29 +138,14 @@ func _read_document(
 				has_external_resources = true
 				if not read_root_script:
 					continue
-				if scene:
-					external[id] = true
-					continue
 				var uid: String = str(tag.get("uid", ""))
 				var resource_uid: int = ResourceUID.text_to_id(uid) if uid.begins_with("uid://") else ResourceUID.INVALID_ID
 				external[id] = { "path": tag.get("path", ""), "uid": resource_uid, }
 			elif read_root_script and section == "sub_resource":
-				if scene:
-					embedded[id] = true
-				elif tag.get("type") == "GDScript":
+				if tag.get("type") == "GDScript":
 					script_id = id
-			elif section == "node" and tag.has("instance"):
-				var instance: Dictionary = tag["instance"]
-				if instance.kind == "ExtResource" and not external.has(instance.id):
-					return {}
-				if instance.kind == "SubResource" and not embedded.has(instance.id):
-					return {}
 			continue
-		if read_root_script and not section in [
-			"node",
-			"sub_resource",
-			"resource",
-		]:
+		if read_root_script and section not in ["sub_resource", "resource"]:
 			return {}
 		var field: Variant = _text_value()
 		if field == null:
@@ -204,14 +169,11 @@ func _read_document(
 			if script_source == null:
 				return {}
 			embedded[script_id] = { "source": script_source }
-		if not _skip_value(read_root_script):
+		if not _skip_value():
 			return {}
 	if _offset != _source.length():
 		return {}
 	if read_root_script:
-		if scene:
-			# 节点的 script 属于实例化后的节点。PackedScene 本身没有挂载该脚本。
-			return { "native_type": "PackedScene" } if _is_scene_body(section) else {}
 		if section != "resource":
 			return {}
 		if last_script_offset >= 0:
@@ -223,66 +185,29 @@ func _read_document(
 	return { "has_external_resources": has_external_resources }
 
 
-## 从第一个节点开始，场景正文允许继续声明节点、连接及可编辑实例。
+## 仅定位能决定根脚本归属的资源段，无法定位唯一根段则不确认类型。
 ## [br]
 ## @api private
-static func _is_scene_body(section: String) -> bool:
-	return section in [
-		"node",
-		"connection",
-		"editable",
-	]
-
-
-## 文本加载器依次读取外部依赖、子资源、正文。资源的正文只有一个主段。
-## [br]
-## @api private
-static func _accept_section(
-	previous: String,
-	tag: Dictionary,
-	scene: bool
-) -> bool:
-	var before_body: bool = not _is_scene_body(previous) and previous != "resource"
+static func _accept_resource_tag(previous: String, tag: Dictionary) -> bool:
+	if previous == "resource":
+		return false
 	match tag["tag"]:
 		"ext_resource":
-			return (
-				before_body
-				and previous != "sub_resource"
-				and tag.has_all(
-					[
-						"id",
-						"path",
-						"type",
-					]
-				)
-			)
-		"sub_resource":
-			return before_body and tag.has_all(["id", "type"])
-		"resource":
-			return before_body and not scene
-		"node":
-			if not scene or not tag.has("name"):
-				return false
-			if not before_body:
-				return true
-			if tag.has("instance_placeholder"):
-				return false
-			return tag.has("type") or tag.has("instance")
-		"connection":
-			return _is_scene_body(previous) and tag.has_all(
+			return previous != "sub_resource" and tag.has_all(
 				[
-					"signal",
-					"from",
-					"to",
-					"method",
+					"id",
+					"path",
+					"type",
 				]
 			)
-		"editable":
-			return _is_scene_body(previous) and tag.has("path")
+		"sub_resource":
+			return tag.has_all(["id", "type"])
+		"resource":
+			return true
 	return false
 
 
-## 依赖扫描只读取段名和边界。类型核验还要证明必填字段的值符合声明。
+## 依赖扫描只需要段边界，脚本索引额外读取资源类型和引用身份。
 ## [br]
 ## @api private
 func _read_tag(verify: bool) -> Dictionary:
@@ -297,30 +222,17 @@ func _read_tag(verify: bool) -> Dictionary:
 		if _token != "=":
 			return {}
 		_advance()
-		if verify and field == "instance":
-			var binding: Dictionary = _read_reference()
-			if binding.is_empty():
-				return {}
-			tag[field] = binding
-		elif verify and field in [
+		if verify and field in [
 			"type",
 			"id",
 			"path",
 			"uid",
-			"name",
-			"from",
-			"to",
-			"method",
-			"signal",
-			"parent",
-			"owner",
-			"instance_placeholder",
 		]:
 			var value: String = _read_tag_text(field)
 			if value.is_empty():
 				return {}
 			tag[field] = value
-		elif not _skip_value(verify):
+		elif not _skip_value():
 			return {}
 	_advance()
 	return tag
@@ -336,13 +248,7 @@ func _read_tag_text(field: String) -> String:
 		return id
 	var constructor: bool = _token == "NodePath"
 	if constructor or _starts_string_name():
-		var path: bool = field in [
-			"path",
-			"from",
-			"to",
-			"parent",
-			"owner",
-		]
+		var path: bool = field == "path"
 		if path != constructor:
 			return ""
 		_advance()
@@ -414,78 +320,10 @@ func _starts_string_name() -> bool:
 	)
 
 
-## 依赖扫描只需要找到下一段。Inspector 还须确认赋值右侧有值，不能把段标签当作数组。
+## 只定位下一个字段或段首。脚本索引和依赖扫描均不解释普通属性的值。
 ## [br]
 ## @api private
-func _skip_value(verify: bool) -> bool:
-	if not verify:
-		return _skip_dependency_field()
-	# 栈顶是当前完整值之后的分隔符。字典的键和值同样可以是容器。
-	var expected: Array[String] = []
-	while true:
-		if _token in ["Array", "Dictionary"]:
-			if not _enter_typed_container():
-				return false
-			expected.append(")")
-		if _token in ["[", "{"]:
-			var dictionary: bool = _token == "{"
-			var end: String = "}" if dictionary else "]"
-			_advance_item(dictionary)
-			if _token != end:
-				expected.append(":" if dictionary else end)
-				continue
-			_advance()
-		elif not _skip_element():
-			return false
-		while not expected.is_empty():
-			var next: String = expected.back()
-			if next == ":":
-				if _token != ":":
-					return false
-				expected[-1] = "}"
-				_advance()
-				break
-			if next != ")" and _token == ",":
-				var dictionary: bool = next == "}"
-				_advance_item(dictionary)
-				if _token != next:
-					if dictionary:
-						expected[-1] = ":"
-					break
-			if _token != next:
-				return false
-			var _closed: String = expected.pop_back()
-			_advance()
-		if expected.is_empty():
-			return true
-	return false
-
-
-## 长数组按连续标量段前进，避免同步查询为每个数值和逗号分配词元。
-## [br]
-## @api private
-func _advance_item(dictionary: bool) -> void:
-	if dictionary:
-		_advance()
-		return
-	# 限制每次正则匹配的工作量，在下一个逗号边界继续核验。
-	var items: RegExMatch = _scalar_items.search(
-		_source,
-		_offset,
-		mini(
-			_offset + 16384,
-			_source.length()
-		)
-	)
-	if items != null:
-		_offset = items.get_end()
-	_advance()
-
-
-## 与类型确认分开处理。依赖由原生 API 给出，未知的标量写法不影响扫描后续外部声明。
-## [br]
-## @api private
-func _skip_dependency_field() -> bool:
+func _skip_value() -> bool:
 	if _token in ["[", "{"]:
 		return _skip_group()
 	if _starts_string_name():
@@ -508,45 +346,6 @@ func _skip_dependency_field() -> bool:
 	):
 		return false
 	return _token != "(" or _skip_group()
-
-
-## 数组元素、字典键和值都必须完整。颜色词元需要分隔符，文件末尾的十六进制前缀仍未读完。
-## [br]
-## @api private
-func _skip_element() -> bool:
-	if _starts_string_name():
-		_advance()
-	if (
-		_token.begins_with('"')
-		or _scalar.search(_token) != null
-		or (
-			_token.begins_with("#")
-			and _offset < _source.length()
-			and Color.html_is_valid(_token)
-		)
-	):
-		_advance()
-		return true
-	if not _token.is_valid_identifier():
-		return false
-	_advance()
-	return _token == "(" and _skip_group()
-
-
-## 跳过类型参数，将实际内容交给与无类型容器相同的值读取器。
-## [br]
-## @api private
-func _enter_typed_container() -> bool:
-	var opening: String = "[" if _token == "Array" else "{"
-	_advance()
-	if (
-		_token != "["
-		or not _skip_group()
-		or _token != "("
-	):
-		return false
-	_advance()
-	return _token == opening
 
 
 ## 使用配对结束符跳过整个值，长数值数组无需逐项构造词元。

@@ -37,6 +37,7 @@ const _UI_WAIT_FRAME_LIMIT: int = 180
 
 # --- 导出变量 ---
 
+@export_file("*.tscn") var scene_file: String = ""
 @export_custom(GFResourcePathHint.RESOURCE_PATH, "GFNetworkContract") var contract_path: String = ""
 @export_custom(GFResourcePathHint.RESOURCE_PATH_ARRAY, "GFNetworkContract") var contract_paths: PackedStringArray = ["", ""]
 
@@ -376,6 +377,9 @@ func _exercise_path_refresh(first: String, second: String) -> String:
 	EditorInterface.inspect_object(self)
 	await get_tree().create_timer(0.3).timeout
 	var inspector: EditorInspector = EditorInterface.get_inspector()
+	var native_file: EditorProperty = _find_editor_property(inspector, "scene_file")
+	if native_file == null or native_file.get_script() != null:
+		return "Ordinary file hints must use the native property editor"
 	var single: EditorProperty = _find_editor_property(inspector, "contract_path")
 	var multiple: EditorProperty = _find_editor_property(inspector, "contract_paths")
 	if single == null or multiple == null:
