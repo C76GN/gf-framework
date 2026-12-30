@@ -93,8 +93,18 @@ func owns(event: InputEvent) -> bool:
 ## @param event: 当前拖动事件。
 ## [br]
 ## @param screen: 经画布转换前的同一事件。
-func drag(event: InputEventScreenDrag, screen: InputEventScreenDrag = null) -> void:
+## [br]
+## @param located: 这次移动是否有可用于更新预览的局部坐标。
+func drag(
+	event: InputEventScreenDrag,
+	screen: InputEventScreenDrag = null,
+	located: bool = true
+) -> void:
+	# 只有实际定位过的移动能为下一次起点重发提供依据。
 	_replayed = false
+	if not located:
+		_away = false
+		return
 	var position: Vector2 = event.position if screen == null else screen.position
 	_away = _screen_space == (screen != null) and position != _origin
 

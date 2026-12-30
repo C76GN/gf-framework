@@ -3412,6 +3412,135 @@ func _canvas_has_capture(canvas: GFSpatialCanvas2D) -> bool:
 	)
 
 
+func test_contact_lifetime_observes_motion_before_projection() -> void:
+	for mode: String in [
+		"touch",
+		"emulated",
+		"touch_as_mouse",
+	]:
+		for outcome: String in [
+			"restored",
+			"unlocated",
+			"repeat_after_motion",
+			"foreign_motion",
+		]:
+			_check_unprojected_touch(mode, outcome)
+
+
+func test_contact_lifetime_matches_active_pointer_set_across_projection_changes() -> void:
+	for simulated: bool in [false, true]:
+		for seed_value: int in [
+			17,
+			91,
+			241,
+		]:
+			_check_contact_sequence(seed_value, simulated)
+
+
+func _check_contact_sequence(seed_value: int, simulated: bool) -> void:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var host: Control = Control.new()
+	add_child(host)
+	var canvas: GFSpatialCanvas2D = GFSpatialCanvas2D.new()
+	canvas.size = Vector2(200, 200)
+	host.add_child(canvas)
+	var policy: GFSpatialCanvasInputPolicy = canvas.get_input_policy()
+	policy.touch_primary_behavior = GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.PAN
+	policy.touch_multi_pan_enabled = true
+	policy.touch_multi_zoom_enabled = true
+	assert_true(canvas.set_input_policy(policy))
+	var active: Dictionary[int, Vector2] = {}
+	var device: int = InputEvent.DEVICE_ID_EMULATION if simulated else 3
+	var mouse: InputEventMouseButton = _mouse_button_for_device(
+		MOUSE_BUTTON_MIDDLE,
+		Vector2(100, 100),
+		true,
+		7
+	)
+	for step: int in 54:
+		var id: int = rng.randi_range(0, 2)
+		var projected: bool = rng.randi_range(0, 2) != 0
+		var foreign: bool = rng.randi_range(0, 6) == 0
+		var down: bool = rng.randi_range(0, 1) == 1
+		if step % 9 < 3:
+			# 每轮强制走双指减为单指，交换离开的手指并扰动其余事件。
+			id = step % 9 if step % 9 < 2 else floori(step / 9.0) % 2
+			projected = step % 9 < 2
+			foreign = false
+			down = projected
+		if step % 9 == 8:
+			canvas.cancel_input_capture()
+			active.clear()
+			assert_false(_canvas_has_capture(canvas))
+			continue
+		var position: Vector2 = active.get(
+			id,
+			Vector2(
+				80 + 40 * id,
+				100
+			)
+		)
+		var event: InputEventScreenTouch = _touch_event_for_device(
+			id,
+			down,
+			position,
+			4 if foreign else device
+		)
+		host.scale = Vector2.ONE if projected else Vector2.ONE * 0.001
+		if not foreign or active.is_empty():
+			if active.is_empty():
+				event.device = device
+			if down and projected:
+				active[id] = position
+			elif not down:
+				var _removed: bool = active.erase(id)
+		var _handled: int = canvas.handle_screen_input_event(event, simulated)
+		var context: String = (
+			"seed=%d step=%d simulated=%s"
+			% [
+				seed_value,
+				step,
+				simulated,
+			]
+		)
+		assert_eq(
+			_canvas_has_capture(canvas),
+			not active.is_empty(),
+			context
+		)
+		if active.is_empty():
+			continue
+		host.scale = Vector2.ONE
+		assert_eq(
+			canvas.handle_screen_input_event(mouse),
+			GFSpatialCanvas2D.InputDisposition.IGNORED,
+			context
+		)
+		var remaining: int = active.keys()[0]
+		var before: Vector2 = canvas.get_world_center()
+		var zoom: float = canvas.get_zoom()
+		active[remaining] += Vector2(10, 0)
+		var move: InputEventScreenDrag = _touch_drag_event_for_device(
+			remaining,
+			active[remaining],
+			device
+		)
+		assert_eq(
+			canvas.handle_screen_input_event(move, simulated),
+			GFSpatialCanvas2D.InputDisposition.CONSUMED,
+			context
+		)
+		if active.size() == 1:
+			assert_almost_eq(
+				canvas.get_world_center().x - before.x,
+				-10.0 / zoom,
+				0.001,
+				context
+			)
+	host.free()
+
+
 func test_screen_end_without_projection_releases_only_the_owner() -> void:
 	for mode: String in [
 		"touch",
@@ -3479,10 +3608,32 @@ func _check_unprojected_touch(mode: String, finish: String) -> void:
 	var replay: bool = finish == "replay" or finish == "late_replay"
 	if finish == "late_replay":
 		host.scale = Vector2.ONE * 0.001
-	if replay or finish == "different":
+	var motion: bool = finish in [
+		"restored",
+		"unlocated",
+		"repeat_after_motion",
+		"foreign_motion",
+	]
+	if (
+		replay
+		or finish == "different"
+		or motion
+	):
 		touch.long_press = true
 		var _repeat: int = canvas.handle_screen_input_event(touch, simulated)
 	host.scale = Vector2.ONE * 0.001
+	if motion:
+		drag.device = 4 if finish == "foreign_motion" else device
+		drag.position.x = 128
+		var _out: int = canvas.handle_screen_input_event(drag, simulated)
+		if finish == "repeat_after_motion":
+			var _repeat_after: int = canvas.handle_screen_input_event(touch, simulated)
+		else:
+			drag.position = start
+			var _back: int = canvas.handle_screen_input_event(drag, simulated)
+		if finish == "restored":
+			host.scale = Vector2.ONE
+		replay = finish == "foreign_motion"
 	touch.pressed = false
 	touch.canceled = finish == "cancel"
 	touch.index = 1
@@ -3505,16 +3656,17 @@ func _check_unprojected_touch(mode: String, finish: String) -> void:
 		GFSpatialCanvas2D.InputDisposition.CONSUMED
 	)
 	assert_false(_canvas_has_capture(canvas))
+	var expected: Array[float] = []
+	if replay:
+		expected.append(16.0)
+	elif finish == "restored":
+		expected.append(10.0)
 	assert_eq(
-		history.size(),
-		1 if replay else 0
+		history,
+		expected,
+		"%s / %s"
+		% [mode, finish]
 	)
-	if not history.is_empty():
-		assert_almost_eq(
-			history[0],
-			16.0,
-			0.001
-		)
 	host.scale = Vector2.ONE
 	if not canvas.has_active_placement():
 		var _next: int = canvas.begin_placement(
@@ -3540,16 +3692,13 @@ func _check_unprojected_touch(mode: String, finish: String) -> void:
 	button.position.x += 10
 	var _released: int = canvas.handle_screen_input_event(button)
 	assert_false(_canvas_has_capture(canvas))
+	expected.append(40.0)
 	assert_eq(
-		history.size(),
-		2 if replay else 1
+		history,
+		expected,
+		"%s / %s after next device"
+		% [mode, finish]
 	)
-	if not history.is_empty():
-		assert_almost_eq(
-			history[-1],
-			40.0,
-			0.001
-		)
 	host.free()
 
 

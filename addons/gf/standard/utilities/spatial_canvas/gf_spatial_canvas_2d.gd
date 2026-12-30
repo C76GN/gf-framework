@@ -3138,25 +3138,30 @@ func _owns_pointer(event: InputEvent) -> bool:
 ## 按键和操作在鼠标按下时已确定，配对后只由原始触点决定位置和结束方式。
 ## [br]
 ## @api private
-func _handle_mouse_touch(event: InputEvent, screen: InputEvent) -> InputDisposition:
+func _handle_mouse_touch(
+	event: InputEvent,
+	screen: InputEvent,
+	located: bool
+) -> InputDisposition:
 	if event.is_canceled():
 		return _discard_input_capture()
 	if event is InputEventScreenDrag:
 		var drag: InputEventScreenDrag = event
-		if not _is_finite_vector2(drag.position):
-			return _discard_input_capture()
 		_mouse_touch.drag(
 			drag,
-			screen as InputEventScreenDrag
+			screen as InputEventScreenDrag,
+			located
 		)
-		return _move_mouse_pointer(drag.position)
+		return _move_mouse_pointer(drag.position) if located else _general_disposition()
 	var touch: InputEventScreenTouch = event as InputEventScreenTouch
 	var original: InputEventScreenTouch = screen as InputEventScreenTouch
 	if touch.pressed:
 		if touch.long_press:
 			_mouse_touch.long_press(touch, original)
 		return _general_disposition()
-	var replay: bool = _is_touch_replay(touch, original)
+	var replay: bool = _mouse_touch.is_replayed_release(touch, original)
+	if not located and not replay:
+		return _discard_input_capture()
 	var button: MouseButton = _mouse_pan_button if _mouse_pan_active else _selection_capture_button
 	return _finish_mouse_capture(
 		button,
@@ -3382,10 +3387,28 @@ func _dispatch_input(
 	)
 	if route == _INPUT_EVENT_TOOLS.PointerStream.Route.SKIP or _input_capture_conflicts_with_event(source):
 		return InputDisposition.IGNORED
-	if event == null:
-		return _handle_unprojected_pointer(source)
-	if _mouse_touch != null and _mouse_touch.owns(event):
-		return _handle_mouse_touch(event, screen)
+	# 原始事件决定触点归属。投影只决定本次事件能否提供新的局部位置。
+	var located: bool = event != null
+	if event is InputEventScreenTouch:
+		located = _is_finite_vector2((event as InputEventScreenTouch).position)
+	elif event is InputEventScreenDrag:
+		located = _is_finite_vector2((event as InputEventScreenDrag).position)
+	if not located:
+		if not _owns_pointer(source):
+			return InputDisposition.IGNORED
+		if source is InputEventMouseButton:
+			if source.is_canceled() or not source.is_pressed():
+				return _discard_input_capture()
+			return InputDisposition.IGNORED
+		if not (source is InputEventScreenTouch or source is InputEventScreenDrag):
+			return InputDisposition.IGNORED
+		event = source
+	if _mouse_touch != null and _mouse_touch.owns(source):
+		return _handle_mouse_touch(
+			event,
+			screen,
+			located
+		)
 	_ensure_gesture_utility()
 
 	if event.is_canceled():
@@ -3436,13 +3459,15 @@ func _dispatch_input(
 		return _handle_screen_touch_input(
 			screen_touch,
 			screen as InputEventScreenTouch,
-			from_gui
+			from_gui,
+			located
 		)
 	var screen_drag: InputEventScreenDrag = event as InputEventScreenDrag
 	if screen_drag != null:
 		return _handle_screen_drag_input(
 			screen_drag,
-			screen as InputEventScreenDrag
+			screen as InputEventScreenDrag,
+			located
 		)
 
 	if event is InputEventPanGesture:
@@ -3457,46 +3482,6 @@ func _dispatch_input(
 	return InputDisposition.IGNORED
 
 
-## 变换失效不影响所有权。只允许已捕获的长按通知和经原触点确认的重放沿用已有轨迹。
-## [br]
-## @api private
-func _handle_unprojected_pointer(source: InputEvent) -> InputDisposition:
-	if not _owns_pointer(source):
-		return InputDisposition.IGNORED
-	if source is InputEventMouseButton:
-		var button: InputEventMouseButton = source
-		if button.is_canceled() or not button.pressed:
-			return _discard_input_capture()
-		return InputDisposition.IGNORED
-	var touch: InputEventScreenTouch = source as InputEventScreenTouch
-	if touch == null:
-		return InputDisposition.IGNORED
-	if touch.is_canceled():
-		return _discard_input_capture()
-	if touch.pressed:
-		if not touch.long_press:
-			return InputDisposition.IGNORED
-	elif not _is_touch_replay(touch, touch):
-		return _discard_input_capture()
-	# 长按通知只记录原始起点，重放只读取已保存的位置。屏幕坐标不能作为新终点。
-	if _mouse_touch != null:
-		return _handle_mouse_touch(touch, touch)
-	return _handle_screen_touch_input(
-		touch,
-		touch,
-		false
-	)
-
-
-## 原始触点及借用鼠标操作的触点均按按下时记录的坐标空间判断重放。
-## [br]
-## @api private
-func _is_touch_replay(event: InputEventScreenTouch, screen: InputEventScreenTouch) -> bool:
-	if _mouse_touch != null:
-		return _mouse_touch.is_replayed_release(event, screen)
-	return _gesture_utility.is_touch_release_replay(event, screen)
-
-
 ## 按触摸策略建立指针捕获、选择状态并转发事件到手势工具。
 ## [br]
 ## @api private
@@ -3504,22 +3489,23 @@ func _is_touch_replay(event: InputEventScreenTouch, screen: InputEventScreenTouc
 func _handle_screen_touch_input(
 	event: InputEventScreenTouch,
 	screen: InputEventScreenTouch,
-	from_gui: bool
+	from_gui: bool,
+	located: bool
 ) -> InputDisposition:
 	if not _accepts_raw_touch():
 		return InputDisposition.IGNORED
 	var tracked: bool = _gesture_utility.owns_touch(event)
-	if not _is_finite_vector2(event.position):
-		if not event.pressed and tracked:
-			return _discard_input_capture()
-		return InputDisposition.IGNORED
-
 	if event.pressed:
 		if event.long_press:
-			if tracked and _gesture_utility.handle_touch_contact(event, screen):
+			if tracked and _gesture_utility.handle_touch_contact(
+				event,
+				screen,
+				false,
+				located
+			):
 				return _general_disposition()
 			return InputDisposition.IGNORED
-		if tracked:
+		if tracked or not located:
 			return InputDisposition.IGNORED
 		var active_pointer_count: int = _gesture_utility.get_active_pointer_count()
 		var starts_capture: bool = active_pointer_count == 0
@@ -3561,12 +3547,28 @@ func _handle_screen_touch_input(
 	var replay: bool = (
 		selection
 		and has_active_placement()
-		and _is_touch_replay(event, screen)
+		and _gesture_utility.is_touch_release_replay(event, screen)
 	)
-	var end: Vector2 = _gesture_utility.resolve_touch_release_position(event, screen)
-	if not _gesture_utility.handle_touch_contact(event, screen):
+	var commit: bool = (
+		selection
+		and (
+			located
+			or replay
+		)
+	)
+	var end: Vector2 = Vector2.ZERO
+	if commit:
+		end = _gesture_utility.resolve_touch_release_position(event, screen)
+	elif selection:
+		_reset_selection_capture()
+	if not _gesture_utility.handle_touch_contact(
+		event,
+		screen,
+		false,
+		located
+	):
 		return InputDisposition.IGNORED
-	if selection:
+	if commit:
 		_finish_selection_capture_at(
 			end,
 			threshold,
@@ -3579,20 +3581,30 @@ func _handle_screen_touch_input(
 ## [br]
 ## @api private
 ## [br]
-func _handle_screen_drag_input(event: InputEventScreenDrag, screen: InputEventScreenDrag) -> InputDisposition:
+func _handle_screen_drag_input(
+	event: InputEventScreenDrag,
+	screen: InputEventScreenDrag,
+	located: bool
+) -> InputDisposition:
 	if (
 		not _input_policy.touch_enabled
 		or _input_capture_owner != _InputCaptureOwner.RAW_TOUCH
 		or not _gesture_utility.owns_touch(event)
 	):
 		return InputDisposition.IGNORED
-	if not _is_finite_vector2(event.position):
-		return _discard_input_capture()
 	var disposition: InputDisposition = _general_disposition()
 	var generation: int = _capture_generation
-	if not _gesture_utility.handle_touch_drag(event, screen):
+	if not _gesture_utility.handle_touch_drag(
+		event,
+		screen,
+		located
+	):
 		return InputDisposition.IGNORED
-	if generation == _capture_generation and _touch_selection_index == event.index:
+	if (
+		located
+		and generation == _capture_generation
+		and _touch_selection_index == event.index
+	):
 		if _placement_session_matches(_selection_session_id):
 			var _updated: bool = _update_placement_from_canvas_position(event.position)
 		elif _selection_drag_active:

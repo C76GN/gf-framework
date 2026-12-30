@@ -401,18 +401,27 @@ func resolve_touch_release_position(event: InputEventScreenTouch, screen: InputE
 ## [br]
 ## @param screen: 可选的变换前事件，用于识别起点重发。
 ## [br]
+## @param as_mouse: 允许已匹配鼠标模拟的触点发起手势。
+## [br]
+## @param located: 没有局部坐标时仅更新已有触点的生命周期，不写入屏幕位置。
+## [br]
 ## @return 是否接受该触摸事件。
 func handle_touch_contact(
 	event: InputEventScreenTouch,
 	screen: InputEventScreenTouch = null,
-	as_mouse: bool = false
+	as_mouse: bool = false,
+	located: bool = true
 ) -> bool:
 	if event == null:
 		return false
 	var capture: _TOUCH_CAPTURE = _touches.get(event.index)
 	if event.pressed and not event.long_press:
 		var accepted: bool = track_touch or as_mouse
-		if not accepted or capture != null:
+		if (
+			not located
+			or not accepted
+			or capture != null
+		):
 			return false
 		_touches[event.index] = _TOUCH_CAPTURE.new(event, screen)
 		_start_pointer(
@@ -432,7 +441,9 @@ func handle_touch_contact(
 			&"touch_long_press"
 		)
 	else:
-		var end: Vector2 = resolve_touch_release_position(event, screen)
+		var end: Vector2 = _active_pointers[event.index]
+		if located:
+			end = resolve_touch_release_position(event, screen)
 		var _cleared: bool = _touches.erase(event.index)
 		_release_pointer(
 			event.index,
@@ -451,14 +462,26 @@ func handle_touch_contact(
 ## [br]
 ## @param screen: 可选的变换前事件，用于判断是否离开起点。
 ## [br]
+## @param located: 没有局部坐标时只撤销重放资格，保留最后有效位置。
+## [br]
 ## @return 是否接受该拖动事件。
-func handle_touch_drag(event: InputEventScreenDrag, screen: InputEventScreenDrag = null) -> bool:
+func handle_touch_drag(
+	event: InputEventScreenDrag,
+	screen: InputEventScreenDrag = null,
+	located: bool = true
+) -> bool:
 	if event == null:
 		return false
 	var capture: _TOUCH_CAPTURE = _touches.get(event.index)
 	if capture == null or not capture.owns(event):
 		return false
-	capture.drag(event, screen)
+	capture.drag(
+		event,
+		screen,
+		located
+	)
+	if not located:
+		return true
 	_move_pointer(
 		event.index,
 		event.position,
@@ -619,15 +642,14 @@ func _release_pointer(
 ) -> void:
 	if not _active_pointers.has(pointer_id):
 		return
-	var previous_points: Dictionary = _copy_points(_active_pointers)
-	_active_pointers[pointer_id] = position
 	var _erased_pointer: bool = _active_pointers.erase(pointer_id)
 	if _active_pointers.is_empty():
 		_last_snapshot = _make_inactive_snapshot(source, position)
 		gesture_ended.emit(_last_snapshot.duplicate(true))
 		return
+	# 换指后只以幸存触点的当前位置为基准。释放本身没有平移或缩放增量。
 	_update_pointer_snapshot(
-		previous_points,
+		_active_pointers,
 		event,
 		source
 	)
