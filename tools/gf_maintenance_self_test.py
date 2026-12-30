@@ -5590,6 +5590,7 @@ def _maintenance_self_test_body() -> dict[str, Any]:
 			"tests/gf_core/tools/test_gf_validation_contracts.py",
 			"tests/gf_core/tools/test_gf_validation_evidence.py",
 			"tests/gf_core/tools/test_gf_validation_inputs.py",
+			"tests/gf_core/tools/test_gf_test_quality.py",
 			"tests/gf_core/tools/test_gf_validation_test_inventory.py",
 			"tests/gf_core/tools/test_gf_gut_sharding.py",
 			"tests/gf_core/tools/test_gf_verify_install.py",

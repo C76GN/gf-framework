@@ -104,6 +104,10 @@ branch.
 ## Required Repository Updates
 
 - Runtime or editor behavior changes require focused tests.
+- Follow the [test quality acceptance criteria](docs/maintainers/testing-and-installation.md#测试质量验收).
+  Describe the observable contract and one fault the test detects. For consolidation
+  or removal, compare fault detection, platform reach, maintenance and runtime
+  before and after. Keep independent cases when equivalence is uncertain.
 - Public API changes require complete API Surface annotations and regenerated
   API reference output.
 - Any change to an existing free-text public `@schema` contract is a breaking

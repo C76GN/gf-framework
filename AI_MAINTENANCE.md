@@ -2,6 +2,8 @@
 
 ## 核心规则
 
+测试修改遵循[测试质量验收](docs/maintainers/testing-and-installation.md#测试质量验收)。用可观察结果与故障对照说明检出能力。合并或删除用例前核对独立故障、平台、诊断和前后成本，证据不足时保留。
+
 框架承载可独立复用的机制。游戏规则、平台 SDK 适配和项目目录选择归项目。评估新接口时，用一个实际调用点说明它解决的问题，核对已有模块能否承担该职责。[架构设计原则](docs/maintainers/architecture-principles.md)
 
 选择验证范围时，从本次改动的可观察行为和失败路径出发。用 `python tools/gf_maintenance.py workspace-status --path <file> --json` 找到相关检查。套件实际运行的检查见[验证目录](tools/gf_validation_catalog.py)。对等待、取消、资源释放或缓存失效的保证，要看能触发该条件的测试。报告验证范围和仍待核实的行为。[验证与失败复验](docs/maintainers/validation-performance.md)

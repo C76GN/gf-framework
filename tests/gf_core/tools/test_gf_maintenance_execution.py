@@ -1833,10 +1833,10 @@ class ValidationCatalogContractTests(unittest.TestCase):
 					self.assertEqual(result.exit_code, expected)
 
 	_AUTHORITY_SNAPSHOT_SHA256 = (
-		"cdaa9e6a108219a5ef6fbee7e9547b212a4a3b720c1a96b9f41ec09293ac3fc2"
+		"666159ffcc5d436eaedc428a756897f62db3978408c824a3383470154b38d327"
 	)
 	_EXECUTOR_PROJECTION_SHA256 = (
-		"8ec9594b6c3156e6d0f9025dbfeac4488b29f360e3b1307e97f0c65b1f1ef52c"
+		"ffc59ba3a65d9232c53a6b5e5b46c746bae58c08d1861bfab71a602c5a9767b6"
 	)
 
 	def test_default_catalog_matches_authority_snapshot_exactly(self) -> None:
@@ -1888,7 +1888,7 @@ class ValidationCatalogContractTests(unittest.TestCase):
 				len(snapshot["suites"]),
 				len(snapshot["lanes"]),
 			),
-			(55, 2, 5, 12, 10, 4),
+			(56, 2, 5, 12, 10, 4),
 		)
 		self.assertEqual(
 			[name for name in catalog.action_names if name not in commands],
@@ -2197,7 +2197,7 @@ class ValidationCatalogContractTests(unittest.TestCase):
 				is gf_validation_catalog.ValidationExecutorKind.SUBPROCESS
 				for action_name in catalog.action_names
 			),
-			31,
+			32,
 		)
 		self.assertEqual(
 			sum(
@@ -2211,6 +2211,13 @@ class ValidationCatalogContractTests(unittest.TestCase):
 			catalog.executor_kind("release_metadata"),
 			gf_validation_catalog.ValidationExecutorKind.SUBPROCESS,
 		)
+
+	def test_test_quality_checks_run_in_draft_and_delivery_suites(self) -> None:
+		catalog = gf_validation_catalog.build_validation_catalog(self._snapshot_context())
+		for suite in ("quick", "framework-static", "full", "release"):
+			with self.subTest(suite=suite):
+				self.assertIn("test_quality", catalog.plan(suite).actions)
+		self.assertEqual(catalog.command_definitions()["test_quality"][1:], ["tools/gf_test_quality.py"])
 
 	def test_readability_gate_and_fixtures_are_required_in_every_delivery_suite(self) -> None:
 		catalog = gf_validation_catalog.build_validation_catalog(self._snapshot_context())
@@ -2421,13 +2428,13 @@ class ValidationCatalogContractTests(unittest.TestCase):
 			for action in lane.owned_actions
 		]
 
-		self.assertEqual(len(plan.actions), 52)
+		self.assertEqual(len(plan.actions), 53)
 		self.assertEqual(tuple(lane.name for lane in plan.lanes), catalog.parallel_full_shard_suites)
 		self.assertEqual(set(owned_actions), set(catalog.check_group("full")))
 		self.assertEqual(len(owned_actions), len(set(owned_actions)))
 		self.assertEqual(
 			sum(len(lane.execution_actions) for lane in plan.lanes),
-			53,
+			54,
 			"隔离 lane 必须分别执行各自的依赖 occurrence，不能按全局 action 去重。",
 		)
 		self.assertEqual(

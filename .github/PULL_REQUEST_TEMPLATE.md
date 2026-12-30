@@ -14,6 +14,10 @@
 
 ## Verification
 
+<!-- State the observable outcome and the fault that broke it, with the failing check and clean control.
+For test merges/removals compare independent faults, platforms, runtime and maintenance before/after.
+See docs/maintainers/testing-and-installation.md (测试质量验收). -->
+
 <!-- List exact focused commands and outcomes. Do not claim checks that were not run. -->
 <!-- Title/body-only edits rerun policy without cancelling this SHA's validation; changing the base reruns the applicable gate. -->
 

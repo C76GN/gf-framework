@@ -664,7 +664,7 @@ def _strip_inline_annotations(masked: str, logical_path: str) -> str:
 
 
 def discover_gdscript_tests(text: str, logical_path: str) -> list[str]:
-	masked = _strip_inline_annotations(_mask_gdscript_non_code(text, logical_path), logical_path)
+	masked = _strip_inline_annotations(mask_gdscript_non_code(text, logical_path), logical_path)
 	top_level_tests: list[str] = []
 	class_bases: dict[str, str] = {}
 	class_tests: dict[str, list[str]] = {}
@@ -731,7 +731,7 @@ def discover_gdscript_tests(text: str, logical_path: str) -> list[str]:
 	return tests
 
 
-def _mask_gdscript_non_code(text: str, logical_path: str) -> str:
+def mask_gdscript_non_code(text: str, logical_path: str) -> str:
 	"""以保守的词法规则屏蔽字面量与注释，输入不完整时拒绝继续。
 
 	这里只验证字符串 token 的边界和受支持的转义形态。脚本能否编译由 Godot 解析器判断。
