@@ -77,7 +77,7 @@ Windows / Godot 4.7.2 的一次本地整数表测量中，10×100×20 的 Valida
 
 `export_profile()` 的顶层结果保留 Commit Stage 的完整 `transaction_result`，并镜像 `recovery_required` / `recovery_action` / `recovery_transaction`。只要回滚或快照清理尚未终结，导出就不会报告成功；调用方必须按稳定恢复动作修复介质或权限条件，并在同一宿主调用 `GFConfigPipeline.recover_export(recovery_transaction)`，由持有事务的阶段重试对应动作，不能重新执行整条导表流水线来覆盖未完成事务。批量导出会强制 database、access script 与 manifest constituent 使用 `scan_filesystem = false`，避免事务尚未终结时产生未纳入回滚的 `.gd.uid`；只有完整 `complete()` 成功后才按顶层 `scan_filesystem` 执行一次编辑器扫描。写入 manifest 的导出还会在事务完成前重新检查所有来源：任一当前文件与编译 `source_receipt` 不同，`source_validation_report.stable` 就为 `false`，整批 database、access script 与 manifest 会一起回滚。
 
-`GFConfigPipelineTableIR` 与 `GFConfigPipelineIR` 都带 `FORMAT` 和 `FORMAT_VERSION`。每个目标独立编译。创建表时，记录、Schema、列定义、来源映射和元数据进入同一个快照。一次物化保留这些字段之间的共享关系。每次读取都得到独立的可写结果，修改结果不会改写作者输入或下一次读取的内容。数据库拒绝重复表名，只有 `seal()` 成功后才能交给 Target。封存后不能再注册表。`get_tables()` 返回独立数组，元素是封装了这些快照的表。
+`GFConfigPipelineTableIR` 与 `GFConfigPipelineIR` 都带 `FORMAT` 和 `FORMAT_VERSION`。每个目标独立编译。创建表时，记录、Schema、列定义、来源映射和元数据一起编译成带类型的声明。跨表使用主键，资源按存储字段或外部路径还原，见[配置值和资源引用](../../standard/utilities/io/config-remote-outbox/config-provider/relations-builds/indexes-references.md#compiled-references)。每次读取都得到独立的可写结果，修改结果不会改写作者输入或下一次读取的内容。数据库拒绝重复表名，只有 `seal()` 成功后才能交给 Target。封存后不能再注册表。`get_tables()` 返回独立数组，元素是封装了这些快照的表。
 
 IR 的 `get_records()`、`get_schema()`、`get_source_map()`、`get_declaration_location()`、`get_metadata()` 和 `describe()` 统一返回 `GFConfigIRReadResult`。先检查 `success`，再取 `value`。未声明 Schema 时读取可以成功且值为 `null`。如果无法无损读取，`error` 给出原因，`value` 为 `null`，整个描述也会报告失败。业务元数据可以自由使用 `error` 和 `success` 等同名键。
 

@@ -4,6 +4,14 @@
 
 需要表达唯一键或跨表关系时，可以在 `GFConfigTableSchema.indexes` 中加入 `GFConfigTableIndexDefinition`，在 `references` 中加入 `GFConfigTableReference`。唯一索引会参与单表校验；跨表引用由 `GFConfigReferenceResolver.validate_tables()` 在多表上下文中检查。
 
+## 配置值和资源引用 {#compiled-references}
+
+两名角色共用成长规则时，把规则存到 `growth` 表，两条角色记录都写 `growth_id = 1001`。在角色表 Schema 的 `references` 中添加一个 `GFConfigTableReference`，将 `source_fields = ["growth_id"]` 指向 `target_table_name = &"growth"`、`target_fields = ["id"]`。导表时缺少规则 1001 会阻止发布。游戏可直接使用 `growth.get_record(hero.growth_id)` 读取规则。调整表的注册顺序不会改变引用。
+
+- 字段按值声明。标量、Packed 数组、数组和字典保留类型、顺序及只读约束。业务扩展用主键表达关系，切勿把对象地址或两次读取间的 `is_same()` 结果当作业务 ID。
+- Godot 资源适配器采集原生类型、脚本类型和有序存储字段。内嵌 `Curve`、`Gradient` 等按声明值还原。文件资源保留原路径并接受交付依赖核验。要把当前编辑结果作为内嵌值，请显式提供不带文件路径的独立副本。
+- 适配器要求资源可无参构造、存储字段可无损还原。只在内存中维护的运行状态不属于配置。一个 getter 每次返回的临时容器按值校验。同一表一次物化中保留已经共享的字段，setter 若拆开这些引用则拒绝交付。循环、运行时对象句柄或无法还原的字段应改用显式值、表键或独立资源依赖。
+
 ## 运行时查询
 
 如果表数据保存为 `GFConfigTableResource`，`schema.indexes` 还可以作为运行时命名索引来源。调用 `rebuild_indexes()` 会把索引缓存写入 `records_by_index`，适合随 `.tres/.res` 一起保存；缓存为空时，`get_index_record()` 和 `get_index_records()` 会按 schema 临时构建查询结果。

@@ -1,5 +1,5 @@
-## IR 的一次所有权转移。每次封存、读取或物化使用独立会话。
-## 容器与资源内部字段共享一份映射。行数据不计入编译器参数声明的大小上限。
+## 将 IR 分区编译为带类型的值声明。只在导入时访问作者对象，读取时从声明生成独立视图。
+## 业务引用由表名和主键表达。局部共享编号只在一次适配内有效，不能作为业务键。
 ## [br]
 ## @api framework_internal
 extends RefCounted
@@ -7,129 +7,382 @@ extends RefCounted
 
 # --- 常量 ---
 
-## 对存储属性、类型、顺序和复制完整性使用与编译声明相同的核验。
-## [br]
-## @api private
-const _EVIDENCE = preload("gf_config_declaration_evidence.gd")
-
-## 按身份登记已经访问的容器。
+## 复用选项的类型、存储字段及精确叶值规则。
 ## [br]
 ## @api private
 const _FIELDS = preload("gf_config_compiler_fields.gd")
 
-
-# --- 私有变量 ---
-
-## 一次读取的资源根。内部资源关系由声明取证统一遍历。
+## 资源脚本必须支持无参还原。
 ## [br]
 ## @api private
-var _roots: Dictionary[Resource, bool] = {}
-
-## 同一容器只登记一次，正在遍历的回边不属于可发布数据。
-## [br]
-## @api private
-var _seen: _FIELDS.CandidateIndex = _FIELDS.CandidateIndex.new()
+const _EVIDENCE = preload("gf_config_declaration_evidence.gd")
 
 
 # --- 框架内部方法 ---
 
-## 对指定视图整体复制。失败时不发布任何部分值。
+## 一次编译全部分区，包括跨记录、表结构和元数据的引用。只在本次调用内持有输入。
 ## [br]
 ## @api framework_internal
-static func read(data: Variant, reason: String = "invalid_ir_metadata") -> GFConfigIRReadResult:
-	return new()._copy(data, reason)
+static func compile_fields(fields: Dictionary) -> GFConfigIRReadResult:
+	var compiler: _Compiler = _Compiler.new()
+	var declarations: Dictionary = {}
+	for key: String in fields:
+		declarations[key] = compiler.declare(
+			fields[key],
+			0
+		)
+		if compiler.failed:
+			return GFConfigIRReadResult.rejected("invalid_ir_metadata")
+	# 在首次交付前验证资源适配器。普通记录不用再物化一次。
+	var check: _Reader = _Reader.new()
+	check.inputs = compiler.containers
+	for value: _Value in compiler.bindings.values():
+		var _restored: Variant = check.materialize(value)
+		if check.failed:
+			return GFConfigIRReadResult.rejected("invalid_ir_metadata")
+	if not check.verify():
+		return GFConfigIRReadResult.rejected("invalid_ir_metadata")
+	declarations.make_read_only()
+	return GFConfigIRReadResult.accepted(declarations)
 
 
-# --- 私有/辅助方法 ---
-
-## 所有字段共享会话。只有完整核验后的视图可以离开这个边界。
+## 仅还原请求的字段。失败时不向扩展交出部分结果。
 ## [br]
-## @api private
-func _copy(data: Variant, reason: String) -> GFConfigIRReadResult:
-	if not _collect(data, 0):
+## @api framework_internal
+static func read(value: Variant, reason: String = "invalid_ir_metadata") -> GFConfigIRReadResult:
+	var reader: _Reader = _Reader.new()
+	var result: Variant = reader.materialize(value)
+	if not reader.verify():
 		return GFConfigIRReadResult.rejected(reason)
-	var graph: _FIELDS = _FIELDS.new()
-	if not _roots.is_empty():
-		var roots: Array[Resource] = _roots.keys()
-		var evidence: _EVIDENCE = _EVIDENCE.parameters_for({ "resources": roots })
-		if not evidence.isolate_resources(graph) or not _preserves_links(graph):
-			return GFConfigIRReadResult.rejected(reason)
-	return GFConfigIRReadResult.accepted(graph.copy(data))
+	return GFConfigIRReadResult.accepted(result)
 
 
-## 存储属性与普通容器遵循相同的准入规则，禁止跨资源形成循环或借出可变对象句柄。
+## 为同一次生成取出多个分区，所有分区共用一个局部绑定表。
 ## [br]
-## @api private
-func _collect(data: Variant, depth: int) -> bool:
-	if depth > 256:
-		return false
-	if data is Resource:
-		var resource: Resource = data
-		if resource is Script:
+## @api framework_internal
+static func read_fields(fields: Dictionary, names: Array[String]) -> GFConfigIRReadResult:
+	var reader: _Reader = _Reader.new()
+	var result: Dictionary = {}
+	for key: String in names:
+		result[key] = reader.materialize(fields[key])
+		if reader.failed:
+			return GFConfigIRReadResult.rejected("invalid_ir_metadata")
+	if not reader.verify():
+		return GFConfigIRReadResult.rejected("invalid_ir_metadata")
+	return GFConfigIRReadResult.accepted(result)
+
+
+# --- 内部类型 ---
+
+## 标量直接按值存储。复合值只持有空的类型模板和有序子声明，字典按键、值交替记录。
+class _Value extends RefCounted:
+	var template: Variant
+	var members: Array = []
+	var read_only: bool = false
+	var shared: bool = false
+	var complete: bool = false
+
+
+## Godot 资源适配器。只接受可逐字段恢复的存储声明，独立文件保留来源路径。
+class _ResourceType extends RefCounted:
+	var native_type: StringName
+	var resource_script: Script
+	var path: String
+	var fields: Array[StringName]
+
+
+	func _init(source: Resource) -> void:
+		native_type = source.get_class()
+		resource_script = source.get_script()
+		path = source.resource_path
+		fields = _FIELDS.stored_fields(source)
+		fields.erase(&"script")
+
+
+	func create() -> Resource:
+		if not ClassDB.can_instantiate(native_type):
+			return null
+		var instance: Resource = ClassDB.instantiate(native_type)
+		if instance == null:
+			return null
+		if resource_script != null:
+			if not resource_script.can_instantiate() or not _EVIDENCE.can_construct(resource_script):
+				return null
+			instance.set_script(resource_script)
+			if instance.get_script() != resource_script:
+				return null
+		if not path.is_empty():
+			instance.set_path_cache(path)
+		return instance
+
+
+	func matches(instance: Resource) -> bool:
+		var stored: Array[StringName] = _FIELDS.stored_fields(instance)
+		stored.erase(&"script")
+		return (
+			instance.get_class() == native_type
+			and instance.get_script() == resource_script
+			and instance.resource_path == path
+			and stored == fields
+		)
+
+
+## 引用登记只存在于导入阶段。回边、运行时句柄和无法重建的对象不进入声明。
+class _Compiler extends RefCounted:
+	var bindings: Dictionary[Resource, _Value] = {}
+	var failed: bool = false
+	var containers: _FIELDS.CandidateIndex = _FIELDS.CandidateIndex.new()
+
+
+	func declare(source: Variant, depth: int) -> Variant:
+		if failed or depth > 256:
+			failed = true
+			return null
+		if source is Resource:
+			var resource: Resource = source
+			if resource is Script:
+				failed = true
+				return null
+			if bindings.has(resource):
+				return _link(bindings[resource])
+			var binding: _Value = _Value.new()
+			bindings[resource] = binding
+			var adapter: _ResourceType = _ResourceType.new(resource)
+			binding.template = adapter
+			for key: StringName in adapter.fields:
+				binding.members.append(
+					declare(
+						resource.get(key),
+						depth + 1
+					)
+				)
+				if failed:
+					return null
+			binding.complete = true
+			return binding
+		if not _FIELDS.is_container(source):
+			if typeof(source) in [
+				TYPE_OBJECT,
+				TYPE_CALLABLE,
+				TYPE_SIGNAL,
+				TYPE_RID,
+			]:
+				failed = true
+				return null
+			return source
+		var bucket: Array = containers.bucket(source)
+		for entry: Array in bucket:
+			if is_same(
+				entry[0],
+				source
+			):
+				var previous: _Value = entry[1]
+				return _link(previous)
+		var value: _Value = _Value.new()
+		bucket.append([source, value])
+		if source is Dictionary:
+			var mapping: Dictionary = source
+			var shape: Dictionary = mapping.duplicate(false)
+			shape.clear()
+			value.template = shape
+			value.read_only = mapping.is_read_only()
+			for key: Variant in mapping:
+				value.members.append(
+					declare(
+						key,
+						depth + 1
+					)
+				)
+				value.members.append(
+					declare(
+						mapping[key],
+						depth + 1
+					)
+				)
+				if failed:
+					return null
+		elif source is Array:
+			var items: Array = source
+			value.template = items.slice(0, 0)
+			value.read_only = items.is_read_only()
+			for item: Variant in items:
+				value.members.append(
+					declare(
+						item,
+						depth + 1
+					)
+				)
+				if failed:
+					return null
+		else:
+			value.template = GFVariantData.duplicate_graph(source)
+		value.complete = true
+		return value
+
+
+	func _link(value: _Value) -> _Value:
+		if not value.complete:
+			failed = true
+			return null
+		value.shared = true
+		return value
+
+
+## 每次读出使用独立会话。只有真正被复用的容器需要相同身份。临时 getter 按声明值核验。
+class _Reader extends RefCounted:
+	var failed: bool = false
+	var _values: Dictionary[_Value, Variant] = {}
+	var _resources: Dictionary[_Value, Resource] = {}
+	var inputs: _FIELDS.CandidateIndex
+	var _storage: _FIELDS.CandidateIndex = _FIELDS.CandidateIndex.new()
+
+
+	func materialize(declaration: Variant) -> Variant:
+		if not declaration is _Value:
+			return declaration
+		var value: _Value = declaration
+		if _values.has(value):
+			return _values[value]
+		var result: Variant
+		if value.template is _ResourceType:
+			var adapter: _ResourceType = value.template
+			var target: Resource = adapter.create()
+			if target == null:
+				failed = true
+				return null
+			for index: int in adapter.fields.size():
+				var field: Variant = materialize(value.members[index])
+				if failed:
+					return null
+				target.set(
+					adapter.fields[index],
+					field
+				)
+			_resources[value] = target
+			result = target
+		elif value.template is Dictionary:
+			var shape: Dictionary = value.template
+			var mapping: Dictionary = shape.duplicate(false)
+			for index: int in range(
+				0,
+				value.members.size(),
+				2
+			):
+				var key: Variant = materialize(value.members[index])
+				var field: Variant = materialize(value.members[index + 1])
+				if failed or mapping.has(key):
+					failed = true
+					return null
+				mapping[key] = field
+			if value.read_only:
+				mapping.make_read_only()
+			result = mapping
+		elif value.template is Array:
+			var shape: Array = value.template
+			var items: Array = shape.duplicate(false)
+			for item: Variant in value.members:
+				var field: Variant = materialize(item)
+				if failed:
+					return null
+				items.append(field)
+			if value.read_only:
+				items.make_read_only()
+			result = items
+		else:
+			result = GFVariantData.duplicate_graph(value.template)
+		if value.shared or value.template is _ResourceType:
+			_values[value] = result
+		return result
+
+
+	# 所有 setter 完成后，按封存值检查最终内容，不能与可能已被原地修改的入参比较。
+	func verify() -> bool:
+		if failed:
 			return false
-		if _roots.has(resource):
-			return _roots[resource]
-		_roots[resource] = false
-		for key: StringName in _FIELDS.stored_fields(resource):
-			if key == &"script":
-				continue
-			if not _collect(
-				resource.get(key),
-				depth + 1
-			):
+		for value: _Value in _resources:
+			var target: Resource = _resources[value]
+			var adapter: _ResourceType = value.template
+			if not adapter.matches(target):
 				return false
-		_roots[resource] = true
-		return true
-	if not (data is Array or data is Dictionary):
-		return typeof(data) not in [
-			TYPE_OBJECT,
-			TYPE_CALLABLE,
-			TYPE_SIGNAL,
-		]
-	var bucket: Array = _seen.bucket(data)
-	for entry: Array in bucket:
-		if is_same(
-			entry[0],
-			data
-		):
-			return entry[1]
-	var visit: Array = [data, false]
-	bucket.append(visit)
-	if data is Dictionary:
-		var fields: Dictionary = data
-		for key: Variant in fields:
-			if not _collect(
-				key,
-				depth + 1
-			) or not _collect(
-				fields[key],
-				depth + 1
-			):
-				return false
-	else:
-		var items: Array = data
-		for item: Variant in items:
-			if not _collect(
-				item,
-				depth + 1
-			):
-				return false
-	visit[1] = true
-	return true
-
-
-## setter 可能返回等值的新容器。核验跨越资源边界的容器仍指向同一会话中的副本。
-## [br]
-## @api private
-func _preserves_links(graph: _FIELDS) -> bool:
-	for source: Resource in _roots:
-		var target: Resource = graph.copy(source)
-		for key: StringName in _FIELDS.stored_fields(source):
-			var value: Variant = source.get(key)
-			if value is Array or value is Dictionary:
-				if not is_same(
-					graph.copy(value),
-					target.get(key)
+			for index: int in adapter.fields.size():
+				if not _matches(
+					value.members[index],
+					target.get(adapter.fields[index])
 				):
 					return false
-	return true
+		return true
+
+
+	func _matches(declaration: Variant, actual: Variant) -> bool:
+		if not declaration is _Value:
+			return _FIELDS.same_leaf(declaration, actual)
+		var value: _Value = declaration
+		if value.template is _ResourceType:
+			return is_same(
+				_resources[value],
+				actual
+			)
+		if typeof(actual) != typeof(value.template):
+			return false
+		if value.shared and not is_same(
+			_values[value],
+			actual
+		):
+			return false
+		# 存储适配必须一一对应。禁止借出作者容器，或将两个独立声明还原到同一槽位。
+		if inputs != null:
+			for source: Array in inputs.bucket(actual, false):
+				if is_same(
+					source[0],
+					actual
+				):
+					return false
+		var bucket: Array = _storage.bucket(actual)
+		for entry: Array in bucket:
+			if is_same(
+				entry[0],
+				actual
+			):
+				return is_same(
+					entry[1],
+					value
+				)
+		bucket.append([actual, value])
+		if actual is Dictionary:
+			var shape: Dictionary = value.template
+			var fields: Dictionary = actual
+			if (
+				fields.size() * 2 != value.members.size()
+				or not fields.is_same_typed(shape)
+				or fields.is_read_only() != value.read_only
+			):
+				return false
+			var index: int = 0
+			for key: Variant in fields:
+				if not _matches(
+					value.members[index],
+					key
+				) or not _matches(
+					value.members[index + 1],
+					fields[key]
+				):
+					return false
+				index += 2
+			return true
+		if actual is Array:
+			var shape: Array = value.template
+			var items: Array = actual
+			if (
+				items.size() != value.members.size()
+				or not items.is_same_typed(shape)
+				or items.is_read_only() != value.read_only
+			):
+				return false
+			for index: int in items.size():
+				if not _matches(
+					value.members[index],
+					items[index]
+				):
+					return false
+			return true
+		return _FIELDS.same_leaf(value.template, actual)

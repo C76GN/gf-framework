@@ -116,17 +116,6 @@ static func can_construct(script: Script) -> bool:
 	return true
 
 
-## 先为 IR 数据中的所有资源建立一一对应的副本，外层容器随后复用同一会话。
-## [br]
-## @api framework_internal
-func isolate_resources(graph: _FIELDS) -> bool:
-	return _copy_into(
-		graph,
-		true,
-		{}
-	) != null
-
-
 ## 复制前检查脚本构造要求，复制后核对全部存储字段、脚本、共享边和外部资源身份。
 ## 引擎复制失败可能仍返回 Resource，因此不能直接把返回值当作预检依据。
 ## [br]

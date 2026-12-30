@@ -59,20 +59,20 @@ var _source_format: StringName = &""
 ## @api private
 var _snapshot: GFConfigIRReadResult = GFConfigIRReadResult.rejected("invalid_table_ir")
 
-## 只供内部读取的已封存表结构。
+## 校验表名不需要还原整个 Schema。
 ## [br]
 ## @api private
-var _schema: GFConfigTableSchema
+var _schema_key: StringName = &""
 
-## 只供定位声明的已封存来源映射。
+## 结构描述只需要记录数，不物化全部记录。
 ## [br]
 ## @api private
-var _source_map: Dictionary = {}
+var _record_count: int = 0
 
-## 仅索引唯一的顶层物理声明，与内部来源快照共享位置记录。
+## 声明定位只需要字段和物理列名的对应关系。
 ## [br]
 ## @api private
-var _declarations: Dictionary = {}
+var _headers: Dictionary[StringName, StringName] = {}
 
 ## 来源是编译事实。投影和检查结构不复制业务元数据，也不执行资源 setter。
 ## [br]
@@ -156,17 +156,13 @@ func validate_contract() -> Dictionary:
 			"empty_source_format",
 			GFDiagnosticMessage.create("config_pipeline.the_table_ir_has_no_source_format", "Table IR 的来源格式为空。")
 		)
-	if (
-		_schema != null
-		and _schema.get_table_key() != &""
-		and _schema.get_table_key() != _table_name
-	):
+	if (_schema_key != &"" and _schema_key != _table_name):
 		return _make_contract_failure(
 			"schema_table_mismatch",
 			GFDiagnosticMessage.create(
 				"config_pipeline.the_schema_table_name_differs_from_the_ir",
 				"Table IR 的 schema 表名与 IR 表名不一致：%s != %s。",
-				[String(_schema.get_table_key()), String(_table_name),]
+				[String(_schema_key), String(_table_name),]
 			)
 		)
 	return {
@@ -261,24 +257,25 @@ func get_source_map() -> GFConfigIRReadResult:
 func get_declaration_location(field: StringName = &"") -> GFConfigIRReadResult:
 	if not _snapshot.success:
 		return GFConfigIRReadResult.rejected(_snapshot.error)
-	return _SNAPSHOT.read(
-		_location(field),
-		"invalid_ir_source_map"
-	)
+	var locations: GFConfigIRReadResult = _SNAPSHOT.read(_snapshot.value.locations, "invalid_ir_source_map")
+	if not locations.success:
+		return locations
+	var context: Dictionary = locations.value
+	return GFConfigIRReadResult.accepted(_location(field, context))
 
 
-## 只在封存域内组织位置数据，最终由同一读取会话隔离。
+## 定位只还原表头和工作表信息，不访问记录、资源脚本或业务元数据。
 ## [br]
 ## @api private
-func _location(field: StringName) -> Dictionary:
-	var header: Dictionary = GFVariantData.get_option_dictionary(_source_map, "header_location")
+func _location(field: StringName, source_map: Dictionary) -> Dictionary:
+	var header: Dictionary = GFVariantData.get_option_dictionary(source_map, "header_location")
 	var result: Dictionary = {
-		"sheet_name": _source_map.get("sheet_name", ""),
+		"sheet_name": source_map.get("sheet_name", ""),
 		"sheet_names": [],
 		"sheet_index": null,
 		"header_row": header.get("line"),
 	}
-	var sheets: Array = GFVariantData.get_option_array(_source_map, "sheets")
+	var sheets: Array = GFVariantData.get_option_array(source_map, "sheets")
 	if sheets.is_empty() and _source_format == &"xlsx":
 		return {}
 	if sheets.size() > 1:
@@ -305,17 +302,12 @@ func _location(field: StringName) -> Dictionary:
 	if field == &"":
 		return result
 	# 独立类型行会拼出 power:float 等声明，物理表头的键仍是 power。
-	var keys: Dictionary = GFVariantData.get_option_dictionary(_source_map, "header_keys")
+	var keys: Dictionary = GFVariantData.get_option_dictionary(source_map, "header_keys")
 	var key: StringName = keys.get(field, field)
-	if not keys.has(field) and _schema != null:
-		var column: GFConfigTableColumn = _schema.get_column(field)
-		if column != null:
-			key = GFVariantData.get_option_string_name(
-				column.metadata,
-				"source_header",
-				field
-			)
-	var location: Dictionary = GFVariantData.get_option_dictionary(_declarations, key)
+	if not keys.has(field):
+		key = _headers.get(field, field)
+	var declarations: Dictionary = GFVariantData.get_option_dictionary(source_map, "declarations")
+	var location: Dictionary = GFVariantData.get_option_dictionary(declarations, key)
 	if not location.is_empty():
 		result["declaration"] = location
 	return result
@@ -348,9 +340,9 @@ func duplicate_ir() -> GFConfigPipelineTableIR:
 	copied._source_format = _source_format
 	copied._schema_origin = _schema_origin
 	copied._snapshot = _snapshot
-	copied._schema = _schema
-	copied._source_map = _source_map
-	copied._declarations = _declarations
+	copied._schema_key = _schema_key
+	copied._headers = _headers
+	copied._record_count = _record_count
 	return copied
 
 
@@ -393,8 +385,17 @@ static func _create_with_origin(
 	if schema != null and schema.duplicate_schema() == null:
 		table_ir._snapshot = GFConfigIRReadResult.rejected("schema_copy_failed")
 		return table_ir
-	table_ir._snapshot = _SNAPSHOT.read(
+	var header: Dictionary = GFVariantData.get_option_dictionary(source_map, "header_location")
+	var locations: Dictionary = {
+		"sheet_name": source_map.get("sheet_name", ""),
+		"sheets": source_map.get("sheets", []),
+		"header_location": { "line": header.get("line") },
+		"header_keys": source_map.get("header_keys", {}),
+		"declarations": _index_declarations(source_map),
+	}
+	table_ir._snapshot = _SNAPSHOT.compile_fields(
 		{
+			"locations": locations,
 			"records": records,
 			"schema": schema,
 			"source_map": source_map,
@@ -403,10 +404,19 @@ static func _create_with_origin(
 	)
 	if not table_ir._snapshot.success:
 		return table_ir
-	table_ir._schema = table_ir._snapshot.value.schema
-	table_ir._source_map = table_ir._snapshot.value.source_map
-	table_ir._declarations = _index_declarations(table_ir._source_map)
-	if table_ir._schema != null and origin in [
+	table_ir._record_count = records.size()
+	if schema == null:
+		return table_ir
+	table_ir._schema_key = schema.get_table_key()
+	for column: GFConfigTableColumn in schema.columns:
+		if column != null and not table_ir._headers.has(column.get_field_key()):
+			var field: StringName = column.get_field_key()
+			table_ir._headers[field] = GFVariantData.get_option_string_name(
+				column.metadata,
+				"source_header",
+				field
+			)
+	if origin in [
 		"explicit",
 		"typed_headers",
 		"inferred",
@@ -428,11 +438,15 @@ func _get_schema_origin() -> String:
 func _read_table(include_metadata: bool = true) -> GFConfigIRReadResult:
 	if not _snapshot.success:
 		return GFConfigIRReadResult.rejected(_snapshot.error)
-	var data: Dictionary = _snapshot.value
-	if not include_metadata:
-		data = data.duplicate(false)
-		var _removed: bool = data.erase("metadata")
-	return _SNAPSHOT.read(data)
+	var names: Array[String] = [
+		"records",
+		"schema",
+		"source_map",
+	]
+	if include_metadata:
+		names.append("metadata")
+	var declarations: Dictionary = _snapshot.value
+	return _SNAPSHOT.read_fields(declarations, names)
 
 
 ## 在已隔离的副本上调用 Schema 描述逻辑，不向嵌套描述借出任何资源。
@@ -441,22 +455,22 @@ func _read_table(include_metadata: bool = true) -> GFConfigIRReadResult:
 func _describe_structure(include_metadata: bool = false) -> GFConfigIRReadResult:
 	if not _snapshot.success:
 		return GFConfigIRReadResult.rejected(_snapshot.error)
-	var fields: Dictionary = { "schema": _schema, "source_map": _source_map }
+	var names: Array[String] = ["schema", "source_map"]
 	if include_metadata:
-		fields["metadata"] = _snapshot.value.metadata
-	var result: GFConfigIRReadResult = _SNAPSHOT.read(fields)
+		names.append("metadata")
+	var declarations: Dictionary = _snapshot.value
+	var result: GFConfigIRReadResult = _SNAPSHOT.read_fields(declarations, names)
 	if not result.success:
 		return result
 	var data: Dictionary = result.value
 	var schema: GFConfigTableSchema = data.schema
-	var records: Array = _snapshot.value.records
 	data["schema"] = schema.describe() if schema != null else {}
 	data["format"] = FORMAT
 	data["format_version"] = FORMAT_VERSION
 	data["table_name"] = _table_name
 	data["source_path"] = _source_path
 	data["source_format"] = _source_format
-	data["record_count"] = records.size()
+	data["record_count"] = _record_count
 	return result
 
 

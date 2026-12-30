@@ -40,6 +40,365 @@ func after_each() -> void:
 
 # --- 测试 ---
 
+func test_ir_declarations_refuse_borrowed_storage_and_merged_value_slots() -> void:
+	const SOURCE: String = """extends Resource
+static var borrowed: Array = [7]
+var group: Array = [7]
+@export_storage var mode: String = ""
+@export_storage var first: Array = [7]:
+	set(value):
+		first = borrowed if mode == "borrow" else group if mode == "merge" else value
+@export_storage var second: Array = [7]:
+	set(value):
+		second = group if mode == "merge" else value
+"""
+	var script: GDScript = ResourceLoader.load(
+		_write_text(
+			"user://gf-author/" + GFUuid.generate_v4() + ".gd",
+			SOURCE
+		)
+	)
+	for mode: String in [
+		"control",
+		"borrow",
+		"merge",
+	]:
+		var entry: Resource = script.new()
+		entry.set(&"mode", mode)
+		if mode == "borrow":
+			entry.set(
+				&"first",
+				[7]
+			)
+		assert_false(
+			is_same(
+				entry.get(&"first"),
+				entry.get(&"second")
+			)
+		)
+		var ir: GFConfigPipelineIR = GFConfigPipelineIR.create(
+			&"inventory",
+			"",
+			{ "owner": entry }
+		)
+		var valid: bool = mode == "control"
+		_assert_outcome(
+			ir.seal(),
+			valid,
+			mode
+		)
+		var result: GFConfigIRReadResult = ir.get_metadata()
+		assert_eq(
+			result.success,
+			valid,
+			mode
+		)
+		if result.success:
+			var copy: Resource = result.value.owner
+			var editable: Array = copy.get(&"first")
+			editable[0] = 9
+			var independent: Array = copy.get(&"second")
+			assert_eq(
+				independent,
+				[7]
+			)
+		var original: Array = entry.get(&"first")
+		assert_eq(
+			original,
+			[7]
+		)
+
+
+func test_ir_declarations_reject_split_links_and_allow_defensive_value_setters() -> void:
+	const SOURCE: String = """extends Resource
+@export_storage var payload: Variant:
+	set(value):
+		if value is Dictionary:
+			payload = value
+			payload.inner = value.inner.duplicate()
+		elif value != null:
+			payload = value.duplicate()
+"""
+	var path: String = _write_text(
+		"user://gf-author/" + GFUuid.generate_v4() + ".gd",
+		SOURCE
+	)
+	var script: GDScript = ResourceLoader.load(path)
+	for inner: Variant in [
+		[7],
+		PackedByteArray([7]),
+		PackedFloat64Array([7]),
+	]:
+		for nested: bool in [false, true]:
+			var holder: Resource = script.new()
+			holder.set(
+				&"payload",
+				{ "inner": inner } if nested else inner
+			)
+			var stored: Variant = holder.get(&"payload")
+			var shared: Variant = stored.inner if nested else stored
+			var single: GFConfigPipelineIR = GFConfigPipelineIR.create(
+				&"db",
+				"",
+				{ "entry": holder }
+			)
+			_assert_outcome(
+				single.seal(),
+				true
+			)
+			assert_true(single.get_metadata().success)
+			var metadata: Dictionary = { "entry": holder, "view": shared }
+			var ir: GFConfigPipelineIR = GFConfigPipelineIR.create(
+				&"db",
+				"",
+				metadata
+			)
+			var table: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+				&"items",
+				"",
+				&"csv",
+				[
+					{ "id": 1, "view": shared },
+				],
+				null,
+				{},
+				metadata
+			)
+			_assert_outcome(
+				ir.seal(),
+				false
+			)
+			assert_false(ir.get_metadata().success)
+			_assert_outcome(
+				table.validate_contract(),
+				false
+			)
+			_assert_outcome(
+				GFConfigPipelineTargetStage.new().materialize_table(table),
+				false
+			)
+			var intact: bool = shared[0] == 7
+			assert_true(intact)
+
+
+func test_ir_declarations_restore_compiled_values_after_the_author_is_released() -> void:
+	var curve: Curve = Curve.new()
+	var _start: int = curve.add_point(Vector2.ZERO)
+	var _end: int = curve.add_point(Vector2.ONE)
+	var path: Curve2D = Curve2D.new()
+	path.add_point(Vector2(30, 60))
+	var frames: SpriteFrames = SpriteFrames.new()
+	frames.add_animation(&"jump")
+	var animation: Animation = Animation.new()
+	var track: int = animation.add_track(Animation.TYPE_VALUE)
+	animation.track_set_path(track, ^".:position")
+	var _key: int = animation.track_insert_key(
+		track,
+		0.0,
+		Vector2(1, 2)
+	)
+	var weak: WeakRef = weakref(curve)
+	var list: Array[Curve] = [curve]
+	list.make_read_only()
+	var ir: GFConfigPipelineIR = GFConfigPipelineIR.create(
+		&"db",
+		"",
+		{
+			"list": list,
+			"path": path,
+			"frames": frames,
+			"animation": animation,
+		}
+	)
+	_assert_outcome(
+		ir.seal(),
+		true
+	)
+	curve = null
+	list = []
+	assert_true(weak.get_ref() == null)
+	for index: int in 2:
+		var result: GFConfigIRReadResult = ir.get_metadata()
+		assert_true(result.success, result.error)
+		if not result.success:
+			return
+		var values: Array[Curve] = result.value.list
+		assert_true(values.is_read_only())
+		assert_eq(
+			values[0].sample(1.0),
+			1.0
+		)
+		values[0].set_point_value(1, 0.5)
+		var line: Curve2D = result.value.path
+		var sprites: SpriteFrames = result.value.frames
+		var clip: Animation = result.value.animation
+		assert_eq(
+			line.get_point_position(0),
+			Vector2(30, 60)
+		)
+		assert_true(sprites.has_animation(&"jump"))
+		var point: Vector2 = clip.track_get_key_value(0, 0)
+		assert_eq(
+			point,
+			Vector2(1, 2)
+		)
+
+
+func test_ir_declarations_check_growth_ids_before_publishing_either_table_order() -> void:
+	var rows: String = "id,growth_id\n1,1001\n2,1001\n"
+	var heroes: GFConfigPipelineTableSource = _make_source(
+		_write_text("user://gf-author/heroes.csv", rows),
+		_make_item_schema()
+	)
+	heroes.table_name = &"heroes"
+	heroes.schema.table_name = heroes.table_name
+	heroes.schema.columns.remove_at(2)
+	heroes.schema.columns[1].field_name = &"growth_id"
+	heroes.schema.columns[1].value_type = GFConfigTableColumn.ValueType.INT
+	var reference: GFConfigTableReference = GFConfigTableReference.new()
+	reference.reference_id = &"hero_growth"
+	reference.source_fields = PackedStringArray(["growth_id"])
+	reference.target_table_name = &"growth"
+	reference.target_fields = PackedStringArray(["id"])
+	heroes.schema.references.append(reference)
+	var growth: GFConfigPipelineTableSource = _make_source(
+		_write_text("user://gf-author/rules.csv", "id,name,power\n1001,base,2.5\n"),
+		_make_item_schema()
+	)
+	growth.table_name = reference.target_table_name
+	growth.schema.table_name = growth.table_name
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.input_roots = ["user://gf-author"]
+	profile.generated_root = "user://gf-output"
+	profile.output_path = _track_path("user://gf-output/hero_growth.res")
+	profile.sources = [heroes, growth]
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	for reverse: bool in [false, true]:
+		if reverse:
+			profile.sources.reverse()
+		var _good: String = _write_text(heroes.source_path, rows)
+		var result: Dictionary = pipeline.export_profile(profile)
+		_assert_outcome(result, true)
+		if not GFVariantData.get_option_bool(result, "success"):
+			continue
+		var db: GFConfigDatabaseResource = ResourceLoader.load(
+			profile.output_path,
+			"",
+			ResourceLoader.CACHE_MODE_IGNORE_DEEP
+		)
+		var characters: GFConfigTableResource = db.get_table_resource(&"heroes", false)
+		var rules: GFConfigTableResource = db.get_table_resource(&"growth", false)
+		assert_eq(
+			characters.records.size(),
+			2
+		)
+		for hero: Dictionary in characters.records:
+			var rule: Dictionary = rules.get_record(hero.growth_id)
+			var power: float = rule.power
+			assert_eq(power, 2.5)
+		var hash_before: String = FileAccess.get_sha256(profile.output_path)
+		var _bad: String = _write_text(
+			heroes.source_path,
+			rows.replace("2,1001", "2,9999")
+		)
+		for preview: bool in [true, false]:
+			_assert_outcome(
+				pipeline.export_profile(
+					profile,
+					{ "dry_run": preview }
+				),
+				false
+			)
+			assert_eq(
+				FileAccess.get_sha256(profile.output_path),
+				hash_before
+			)
+
+
+func test_ir_declarations_publish_growth_curves_by_value_or_by_verified_path() -> void:
+	var csv: String = _write_text("user://gf-author/growth.csv", "id,name,power\n1,Apple,5\n")
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var file: String = _track_path("user://gf-author/growth.tres")
+	var curve: Curve = Curve.new()
+	var _start: int = curve.add_point(Vector2.ZERO)
+	var _end: int = curve.add_point(Vector2.ONE)
+	assert_eq(
+		ResourceSaver.save(curve, file),
+		OK
+	)
+	for site: String in [
+		"inline",
+		"external",
+		"schema",
+		"column",
+	]:
+		var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+		profile.input_roots = ["user://gf-author"]
+		profile.generated_root = "user://gf-output"
+		profile.output_path = _track_path("user://gf-output/growth-" + site + ".res")
+		var source: GFConfigPipelineTableSource = _make_source(
+			csv,
+			_make_item_schema()
+		)
+		profile.sources.append(source)
+		var field: Dictionary = source.metadata
+		if site == "schema":
+			field = source.schema.metadata
+		elif site == "column":
+			field = source.schema.columns[0].metadata
+		field.growth = ResourceLoader.load(
+			file,
+			"",
+			ResourceLoader.CACHE_MODE_IGNORE_DEEP
+		) if site == "external" else curve
+		_assert_outcome(
+			pipeline.build_profile(profile),
+			true,
+			site
+		)
+		_assert_outcome(
+			pipeline.export_profile(
+				profile,
+				{ "dry_run": true }
+			),
+			true,
+			site
+		)
+		var saved: Dictionary = pipeline.export_profile(profile)
+		_assert_outcome(
+			saved,
+			true,
+			site
+		)
+		if not GFVariantData.get_option_bool(saved, "success"):
+			continue
+		var db: GFConfigDatabaseResource = ResourceLoader.load(
+			profile.output_path,
+			"",
+			ResourceLoader.CACHE_MODE_IGNORE_DEEP
+		)
+		assert_not_null(db)
+		if db == null:
+			continue
+		var table: GFConfigTableResource = db.get_table_resource(&"items", false)
+		var data: Dictionary = table.metadata
+		if site == "schema":
+			data = table.schema.metadata
+		elif site == "column":
+			data = table.schema.columns[0].metadata
+		var restored: Curve = data.growth
+		assert_eq(
+			restored.sample(1.0),
+			1.0,
+			site
+		)
+		assert_eq(
+			restored.resource_path == file,
+			site == "external",
+			site
+		)
+
+
 func test_ir_boundary_isolates_each_read_and_preserves_aliases_within_one_product() -> void:
 	# 同一值从不同入口可达。颜色和标签是独立于复制实现的观察量。
 	var target: GFConfigPipelineTargetStage = GFConfigPipelineTargetStage.new()

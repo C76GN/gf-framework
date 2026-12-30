@@ -52,7 +52,7 @@ var _version: String = ""
 ## [br]
 ## @api private
 ## [br]
-var _metadata: GFConfigIRReadResult = GFConfigIRReadResult.accepted({})
+var _metadata: GFConfigIRReadResult = _SNAPSHOT.compile_fields({ "metadata": {} })
 
 ## 按注册顺序保存的单表 IR。
 ## [br]
@@ -98,7 +98,7 @@ static func create(
 	var compilation_ir: GFConfigPipelineIR = GFConfigPipelineIR.new()
 	compilation_ir._database_id = database_id
 	compilation_ir._version = version
-	compilation_ir._metadata = _SNAPSHOT.read(metadata)
+	compilation_ir._metadata = _SNAPSHOT.compile_fields({ "metadata": metadata })
 	return compilation_ir
 
 
@@ -240,7 +240,7 @@ func get_version() -> String:
 func get_metadata() -> GFConfigIRReadResult:
 	if not _metadata.success:
 		return GFConfigIRReadResult.rejected(_metadata.error)
-	return _SNAPSHOT.read(_metadata.value)
+	return _SNAPSHOT.read(_metadata.value.metadata)
 
 
 ## 获取不可变单表 IR。
