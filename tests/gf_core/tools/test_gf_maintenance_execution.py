@@ -102,6 +102,7 @@ class TestEnvironmentIsolationTests(unittest.TestCase):
 import os
 import subprocess
 import sys
+from unittest import mock
 from gf_test_environment import patched_environment
 
 def observe():
@@ -112,7 +113,8 @@ def observe():
 
 print(observe())
 try:
-    with patched_environment({"GF_TEST_INHERITED": "outer"}):
+    simulated = "nt" if os.name != "nt" else "posix"
+    with mock.patch.object(os, "name", simulated), patched_environment({"GF_TEST_INHERITED": "outer"}):
         try:
             with patched_environment({"GF_TEST_INHERITED": ""}, clear=True):
                 print(observe())
