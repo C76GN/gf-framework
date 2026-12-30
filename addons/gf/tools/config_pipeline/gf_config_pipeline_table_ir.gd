@@ -380,11 +380,7 @@ static func _create_with_origin(
 	table_ir._table_name = table_name
 	table_ir._source_path = source_path
 	table_ir._source_format = source_format
-	# 嵌套类型必须先通过声明编译器的深度及循环检查。原始字段共同进入复制会话，
-	# 不能将各列单独复制后再尝试恢复其与记录及元数据的引用关系。
-	if schema != null and schema.duplicate_schema() == null:
-		table_ir._snapshot = GFConfigIRReadResult.rejected("schema_copy_failed")
-		return table_ir
+	# 各分区先一起登记。由声明编译器核对可进入 IR 的类型，再进行结构预算检查。
 	var header: Dictionary = GFVariantData.get_option_dictionary(source_map, "header_location")
 	var locations: Dictionary = {
 		"sheet_name": source_map.get("sheet_name", ""),

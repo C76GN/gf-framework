@@ -116,7 +116,7 @@ godot --headless --path . -s res://addons/gf/tools/config_pipeline/gf_config_pip
 
 ### 迁移到显式来源标识
 
-编译器契约升级到 **18**。请重新生成旧清单并重新取得作者输入凭据。项目工厂通过 `confirm_source_keys` 登记使用稳定来源键的 Reader、Layout 和 Validation 具体脚本。删除旧的类常量。登记父类不会自动放行子类，替换实现后应在工厂中明确登记新脚本。未登记时，Profile 构建、导出和独立清单查询都会报告 `source_key_migration_required`。
+编译器契约升级到 **19**。请重新生成旧清单并重新取得作者输入凭据。项目工厂通过 `confirm_source_keys` 登记使用稳定来源键的 Reader、Layout 和 Validation 具体脚本。删除旧的类常量。登记父类不会自动放行子类，替换实现后应在工厂中明确登记新脚本。未登记时，Profile 构建、导出和独立清单查询都会报告 `source_key_migration_required`。
 
 登记表示项目已核对选表逻辑，GF 无法据此证明实现遵守约定。工厂应直接列出审核过的具体脚本，避免对未知实例调用 `get_script()` 后自动放行。工具在重新加载阶段时按角色把登记转交给对应的实际实现。
 

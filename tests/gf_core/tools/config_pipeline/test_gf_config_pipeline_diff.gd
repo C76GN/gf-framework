@@ -709,12 +709,6 @@ func test_native_resource_default_changes_input_credential_and_preserves_prior_o
 
 
 func test_resource_container_declarations_reject_old_credentials_at_every_level() -> void:
-	var script: GDScript = GDScript.new()
-	script.source_code = "extends Resource\n@export var values: Variant = null\n"
-	assert_eq(
-		script.reload(),
-		OK
-	)
 	var integers: Array[int] = [1, 2]
 	var plain_array: Array = [1, 2]
 	var typed_map: Dictionary[String, int] = { "x": 1 }
@@ -733,7 +727,6 @@ func test_resource_container_declarations_reject_old_credentials_at_every_level(
 		var column: GFConfigTableColumn = profile.sources[0].schema.columns[1]
 		column.value_type = GFConfigTableColumn.ValueType.ANY
 		var item: Resource = Resource.new()
-		item.set_script(script)
 		column.default_value = item
 		var pipeline: GFConfigPipeline = profile.create_pipeline()
 		var first: String = ""
@@ -746,18 +739,18 @@ func test_resource_container_declarations_reject_old_credentials_at_every_level(
 				dictionary = typed_map
 			match mode:
 				"array":
-					item.set("values", array)
+					item.set_meta("values", array)
 				"dictionary":
-					item.set("values", dictionary)
+					item.set_meta("values", dictionary)
 				"nested_value":
-					item.set(
+					item.set_meta(
 						"values",
 						{
 							"outer": [dictionary],
 						}
 					)
 				"nested_key":
-					item.set(
+					item.set_meta(
 						"values",
 						{ array: "value" }
 					)
@@ -798,7 +791,7 @@ func test_resource_container_declarations_reject_old_credentials_at_every_level(
 			if database == null:
 				return
 			var loaded: Resource = database.get_table_resource(&"items").records[0].get(column.field_name)
-			var value: Variant = loaded.get("values")
+			var value: Variant = loaded.get_meta("values")
 			if mode == "nested_key":
 				var keyed: Dictionary = value
 				value = keyed.keys()[0]
@@ -841,6 +834,7 @@ func test_resource_script_and_array_type_invalidate_existing_input_credentials()
 		var general: Array[Resource] = [shape]
 		var specific: Array[RectangleShape2D] = [shape]
 		var before: String = ""
+		var raw_before: String = ""
 		var healthy: String = ""
 		for version: int in [10, 20]:
 			if scripted:
@@ -850,9 +844,26 @@ func test_resource_script_and_array_type_invalidate_existing_input_credentials()
 					script.reload(),
 					OK
 				)
-				var item: Resource = Resource.new()
-				item.set_script(script)
+				var item: Resource = script.new()
 				column.default_value = item
+				# 作者凭据仍区分脚本。含行为的源只能显式求值后再进入生成物。
+				var raw: Dictionary = GFConfigPipelineArtifactManifest.new().capture_inputs(profile)
+				assert_true(GFVariantData.get_option_bool(raw, "success"))
+				var raw_digest: String = GFVariantData.get_option_string(raw, "digest")
+				if version == 20:
+					assert_ne(raw_digest, raw_before)
+				raw_before = raw_digest
+				var refused: Dictionary = profile.create_pipeline().export_profile(
+					profile,
+					{ "expected_input_digest": raw_digest }
+				)
+				assert_false(GFVariantData.get_option_bool(refused, "success"))
+				if version == 20:
+					assert_eq(
+						FileAccess.get_sha256(profile.output_path),
+						healthy
+					)
+				column.default_value = { "value": item.call("value") }
 			elif version == 10:
 				column.default_value = general
 			else:
@@ -881,8 +892,8 @@ func test_resource_script_and_array_type_invalidate_existing_input_credentials()
 				return
 			var value: Variant = database.get_table_resource(&"items").records[0].get(column.field_name)
 			if scripted:
-				var loaded: Resource = value
-				var loaded_value: int = loaded.call("value")
+				var declaration: Dictionary = value
+				var loaded_value: int = declaration.value
 				assert_eq(loaded_value, version)
 			else:
 				var loaded: Array = value

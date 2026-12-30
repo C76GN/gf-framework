@@ -9,8 +9,22 @@
 两名角色共用成长规则时，把规则存到 `growth` 表，两条角色记录都写 `growth_id = 1001`。在角色表 Schema 的 `references` 中添加一个 `GFConfigTableReference`，将 `source_fields = ["growth_id"]` 指向 `target_table_name = &"growth"`、`target_fields = ["id"]`。导表时缺少规则 1001 会阻止发布。游戏可直接使用 `growth.get_record(hero.growth_id)` 读取规则。调整表的注册顺序不会改变引用。
 
 - 字段按值声明。标量、Packed 数组、数组和字典保留类型、顺序及只读约束。业务扩展用主键表达关系，切勿把对象地址或两次读取间的 `is_same()` 结果当作业务 ID。
-- Godot 资源适配器采集原生类型、脚本类型和有序存储字段。内嵌 `Curve`、`Gradient` 等按声明值还原。文件资源保留原路径并接受交付依赖核验。要把当前编辑结果作为内嵌值，请显式提供不带文件路径的独立副本。
-- 适配器要求资源可无参构造、存储字段可无损还原。只在内存中维护的运行状态不属于配置。一个 getter 每次返回的临时容器按值校验。同一表一次物化中保留已经共享的字段，setter 若拆开这些引用则拒绝交付。循环、运行时对象句柄或无法还原的字段应改用显式值、表键或独立资源依赖。
+- 表记录、默认值、元数据和来源映射只接收声明数据。保留类型、顺序和同一次物化中的局部共享。下一次读取或另一个目标会得到独立的可写结果。不能用内存地址表示跨表关系。
+- Godot 原生 `Curve`、`Gradient` 等按有序存储字段还原，临时 getter 的结果按值核验。独立文件保留路径，导出时核验文件和内存内容。要把当前编辑结果作为内嵌值，请显式提供不带文件路径的独立副本。消费目标裁剪 Schema 时生成新的内嵌声明，完整发布仍保留原 Schema 的外部引用。
+- Reader、Layout、Validator、Target 和 Writer 仍可执行项目逻辑。Schema 的校验规则只在指定的规则字段中绑定。规则的可写参数必须留在本次绑定中。不要把校验器实例或规则数组当成行数据、元数据传入。
+
+### 把项目资源转换为配置值
+
+项目有一个 `GrowthSettings` 资源，赋值时会复制或整理数组。请让项目 Reader 在向表交出记录之前读取整理后的值。下面的适配函数只采集一份成长声明。
+
+```gdscript
+func growth_record(settings: GrowthSettings) -> Dictionary:
+    return {"id": settings.growth_id, "levels": settings.levels}
+```
+
+把这条记录放入 `growth` 表。角色表保留 `growth_id`，游戏或项目 Writer 需要业务对象时再构造。若运行时应跟随独立文件更新，可在 Schema 中声明资源路径字段，保存稳定地址并用资源路径规则检查。Reader 读取的外部文件仍须声明为输入依赖。
+
+直接把带业务脚本的对象放入 IR 将得到 `ir_resource_adapter_required`，包括任意层级的容器和自定义 Schema 子类。即使该对象能无参构造，也须先提取数据。构建时将自定义 Schema 转换为框架的 Schema 与列声明。不可还原的字段、循环和运行时句柄依然会阻止交付。
 
 ## 运行时查询
 

@@ -479,27 +479,111 @@ func test_author_reader_gets_explicit_settings_while_projection_applies_to_all_s
 			)
 
 
-func test_projection_uses_sealed_schema_origin_even_when_copying_user_metadata_would_fail() -> void:
+func test_ir_adapter_boundary_projects_an_external_schema_as_a_new_embedded_declaration() -> void:
+	var schema: GFConfigTableSchema = GFConfigTableSchema.new()
+	schema.table_name = &"items"
+	schema.metadata = { "note": "author-only" }
+	for key: StringName in [&"id", &"server_only"]:
+		var column: GFConfigTableColumn = GFConfigTableColumn.new()
+		column.field_name = key
+		column.value_type = GFConfigTableColumn.ValueType.INT
+		schema.columns.append(column)
+	var prefix: String = "user://" + GFUuid.generate_v4()
+	var path: String = prefix + "-author.tres"
+	_reader_files.append(path)
+	assert_eq(
+		ResourceSaver.save(schema, path),
+		OK
+	)
+	var previous: String = FileAccess.get_sha256(path)
+	var author: GFConfigTableSchema = ResourceLoader.load(
+		path,
+		"",
+		ResourceLoader.CACHE_MODE_IGNORE_DEEP
+	)
+	var ir: GFConfigPipelineIR = GFConfigPipelineIR.create(&"shop", "v1")
+	var table: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+		&"items",
+		"",
+		&"json",
+		[
+			{ "id": 1, "server_only": 17 },
+		],
+		author
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			ir.add_table(table),
+			"success"
+		)
+	)
+	assert_true(
+		GFVariantData.get_option_bool(
+			ir.seal(),
+			"success"
+		)
+	)
+	var stage: GFConfigPipelineTargetStage = GFConfigPipelineTargetStage.new()
+	for trimmed: bool in [true, false]:
+		var result: Dictionary = stage.materialize_database(
+			ir,
+			{ "consumer_target": _target() } if trimmed else {}
+		)
+		assert_true(GFVariantData.get_option_bool(result, "success"))
+		var db: GFConfigDatabaseResource = result.database
+		var projected: GFConfigTableSchema = db.tables[0].schema
+		assert_eq(
+			projected.resource_path,
+			"" if trimmed else path
+		)
+		for extension: String in [".tres", ".res"]:
+			var output: String = prefix + str(trimmed) + extension
+			_reader_files.append(output)
+			var saved: Dictionary = GFConfigPipeline.new().save_database(db, output)
+			assert_true(
+				GFVariantData.get_option_bool(saved, "success"),
+				str(saved.get("error"))
+			)
+			if not GFVariantData.get_option_bool(saved, "success"):
+				continue
+			var cold: GFConfigDatabaseResource = ResourceLoader.load(
+				output,
+				"",
+				ResourceLoader.CACHE_MODE_IGNORE_DEEP
+			)
+			var data: GFConfigTableResource = cold.tables[0]
+			assert_eq(
+				data.schema.columns.size(),
+				1 if trimmed else 2
+			)
+			assert_eq(
+				data.schema.metadata.is_empty(),
+				trimmed
+			)
+			assert_eq(
+				data.records[0].has("server_only"),
+				not trimmed
+			)
+			assert_eq(
+				data.schema.resource_path == path,
+				not trimmed
+			)
+	assert_eq(author.resource_path, path)
+	assert_eq(
+		author.columns.size(),
+		2
+	)
+	assert_eq(
+		FileAccess.get_sha256(path),
+		previous
+	)
+
+
+func test_projection_uses_sealed_schema_origin_after_explicit_metadata_adaptation() -> void:
 	const SETTING: String = """extends Resource
-static var discard: bool = false
 @export var tag: String:
 	set(value):
-		if not discard:
-			tag = value
-"""
-	const STAGE: String = """extends GFConfigPipelineTargetStage
-const RULE = preload("%s")
-func project_database(ir: GFConfigPipelineIR, target: GFConfigPipelineConsumerTarget, options: Dictionary = {}) -> Dictionary:
-	RULE.discard = true
-	var result: Dictionary = super.project_database(ir, target, options)
-	RULE.discard = false
-	return result
-func get_stage_descriptor() -> Dictionary:
-	var descriptor: Dictionary = super.get_stage_descriptor()
-	descriptor["configuration_key"] = "test"
-	descriptor["implementation_variant"] = "copy_failure"
-	descriptor["required_implementation_dependencies"] = ["%s"]
-	return descriptor
+		tag = value.strip_edges()
 """
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
 	profile.input_roots = ["user://gf-author"]
@@ -519,25 +603,11 @@ func get_stage_descriptor() -> Dictionary:
 			OK
 		)
 	var rule_path: String = author + "-rule.gd"
-	var stage_path: String = author + "-target.gd"
 	_write_fixture(rule_path, SETTING)
-	_write_fixture(
-		stage_path,
-		STAGE
-		% [rule_path, rule_path]
-	)
 	var rule: GDScript = ResourceLoader.load(rule_path)
 	var setting: Resource = rule.new()
-	setting.set(&"tag", "season")
-	source.metadata = { "setting": setting }
-	var loaded: GDScript = ResourceLoader.load(stage_path)
-	var stage: GFConfigPipelineTargetStage = loaded.new()
-	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
-		null,
-		null,
-		null,
-		stage
-	)
+	setting.set(&"tag", " season ")
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	for typed: bool in [true, false]:
 		source.schema_options = { "typed_headers": typed }
 		var header: String = "id:int!,name:string" if typed else "id,name"
@@ -548,6 +618,23 @@ func get_stage_descriptor() -> Dictionary:
 		_write_fixture(target.output_path, "previous")
 		var previous: String = FileAccess.get_sha256(target.output_path)
 		for dry_run: bool in [true, false]:
+			source.metadata = { "setting": setting }
+			var blocked: Dictionary = pipeline.export_profile(
+				profile,
+				{
+					"target": "client",
+					"dry_run": dry_run,
+					"scan_filesystem": false,
+				}
+			)
+			assert_false(GFVariantData.get_option_bool(blocked, "success"))
+			assert_eq(
+				FileAccess.get_sha256(target.output_path),
+				previous
+			)
+			source.metadata = {
+				"setting": { "tag": setting.get(&"tag") },
+			}
 			var result: Dictionary = pipeline.export_profile(
 				profile,
 				{

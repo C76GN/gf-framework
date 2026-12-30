@@ -502,6 +502,8 @@ func project_database(
 		for column: GFConfigTableColumn in schema.columns:
 			if column != null and String(column.field_name) in visible:
 				columns.append(column)
+		# _read_table 已交出本目标独占的视图。裁剪后是内嵌的新声明，不能再指回作者文件。
+		schema.set_path_cache("")
 		schema.columns = columns
 		schema.allow_extra_fields = false
 		schema.coerce_values = false

@@ -331,8 +331,8 @@ func _validate_structure() -> Dictionary:
 	if not _metadata.success:
 		return _make_add_failure(
 			&"",
-			"invalid_ir_metadata",
-			"invalid_ir_metadata"
+			_metadata.error,
+			_metadata.error
 		)
 	var seen_tables: Dictionary = {}
 	for table_ir: GFConfigPipelineTableIR in _tables:

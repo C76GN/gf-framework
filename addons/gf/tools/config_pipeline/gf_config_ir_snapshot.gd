@@ -5,6 +5,15 @@
 extends RefCounted
 
 
+# --- 枚举 ---
+
+enum _Slot {
+	DATA,
+	SCHEMA,
+	RULES,
+}
+
+
 # --- 常量 ---
 
 ## 复用选项的类型、存储字段及精确叶值规则。
@@ -12,7 +21,7 @@ extends RefCounted
 ## @api private
 const _FIELDS = preload("gf_config_compiler_fields.gd")
 
-## 资源脚本必须支持无参还原。
+## 框架声明及显式绑定的校验程序必须支持无参还原。
 ## [br]
 ## @api private
 const _EVIDENCE = preload("gf_config_declaration_evidence.gd")
@@ -29,10 +38,17 @@ static func compile_fields(fields: Dictionary) -> GFConfigIRReadResult:
 	for key: String in fields:
 		declarations[key] = compiler.declare(
 			fields[key],
-			0
+			0,
+			_Slot.SCHEMA if key == "schema" else _Slot.DATA
 		)
 		if compiler.failed:
-			return GFConfigIRReadResult.rejected("invalid_ir_metadata")
+			if key == "schema" and compiler.error == "invalid_ir_metadata":
+				return GFConfigIRReadResult.rejected("schema_copy_failed")
+			return GFConfigIRReadResult.rejected(compiler.error)
+	# 在确认声明类型后才允许调用 Schema 方法，仍遵守嵌套类型原有的深度和预算。
+	var schema: GFConfigTableSchema = fields.get("schema")
+	if schema != null and schema.duplicate_schema() == null:
+		return GFConfigIRReadResult.rejected("schema_copy_failed")
 	# 在首次交付前验证资源适配器。普通记录不用再物化一次。
 	var check: _Reader = _Reader.new()
 	check.inputs = compiler.containers
@@ -77,10 +93,16 @@ static func read_fields(fields: Dictionary, names: Array[String]) -> GFConfigIRR
 ## 标量直接按值存储。复合值只持有空的类型模板和有序子声明，字典按键、值交替记录。
 class _Value extends RefCounted:
 	var template: Variant
+	var owned: bool = false
+	var slot: _Slot = _Slot.DATA
 	var members: Array = []
 	var read_only: bool = false
 	var shared: bool = false
 	var complete: bool = false
+
+
+	func needs_binding() -> bool:
+		return shared or owned
 
 
 ## Godot 资源适配器。只接受可逐字段恢复的存储声明，独立文件保留来源路径。
@@ -130,17 +152,78 @@ class _ResourceType extends RefCounted:
 ## 引用登记只存在于导入阶段。回边、运行时句柄和无法重建的对象不进入声明。
 class _Compiler extends RefCounted:
 	var bindings: Dictionary[Resource, _Value] = {}
+	var error: String = "invalid_ir_metadata"
 	var failed: bool = false
 	var containers: _FIELDS.CandidateIndex = _FIELDS.CandidateIndex.new()
 
 
-	func declare(source: Variant, depth: int) -> Variant:
+	# 业务脚本必须由 Reader 在边界外转成声明。Schema 仅接受框架的实际声明类型，
+	# 项目校验程序仅在规则槽绑定，不允许把子类或任意脚本伪装成数据。
+	func _accepts(source: Resource, slot: _Slot) -> bool:
+		var implementation: Script = source.get_script()
+		if implementation == null:
+			return not source is Script and ClassDB.class_get_api_type(source.get_class()) == ClassDB.API_CORE
+		if slot == _Slot.RULES:
+			return source is GFConfigValidationRule
+		return slot == _Slot.SCHEMA and implementation in [
+			GFConfigTableSchema,
+			GFConfigTableColumn,
+			GFConfigTableReference,
+			GFConfigTableIndexDefinition,
+			GFConfigTypeDefinition,
+		]
+
+
+	func _slot(resource: Resource, key: StringName) -> _Slot:
+		if resource is GFConfigTableSchema:
+			if key in [&"record_validation_rules", &"table_validation_rules"]:
+				return _Slot.RULES
+			if key in [
+				&"columns",
+				&"indexes",
+				&"references",
+			]:
+				return _Slot.SCHEMA
+		if resource is GFConfigTableColumn:
+			if key in [&"validation_rules", &"element_validation_rules"]:
+				return _Slot.RULES
+			if key == &"type_definition":
+				return _Slot.SCHEMA
+		if resource is GFConfigTypeDefinition and key in [
+			&"fields",
+			&"base_type",
+			&"element_type",
+			&"map_value_type",
+			&"variants",
+		]:
+			return _Slot.SCHEMA
+		return _Slot.DATA
+
+
+	# 校验器属于执行代码。它的输入容器必须来自当前物化会话，包括其嵌套子值。
+	func _bind_parameter(member: Variant) -> void:
+		if not member is _Value:
+			return
+		var value: _Value = member
+		if value.template is _ResourceType or value.owned:
+			return
+		value.owned = true
+		for child: Variant in value.members:
+			_bind_parameter(child)
+
+
+	func declare(
+		source: Variant,
+		depth: int,
+		slot: _Slot = _Slot.DATA
+	) -> Variant:
 		if failed or depth > 256:
 			failed = true
 			return null
 		if source is Resource:
 			var resource: Resource = source
-			if resource is Script:
+			if not _accepts(resource, slot):
+				error = "ir_resource_adapter_required"
 				failed = true
 				return null
 			if bindings.has(resource):
@@ -150,14 +233,16 @@ class _Compiler extends RefCounted:
 			var adapter: _ResourceType = _ResourceType.new(resource)
 			binding.template = adapter
 			for key: StringName in adapter.fields:
-				binding.members.append(
-					declare(
-						resource.get(key),
-						depth + 1
-					)
+				var member: Variant = declare(
+					resource.get(key),
+					depth + 1,
+					_slot(resource, key)
 				)
 				if failed:
 					return null
+				if slot == _Slot.RULES:
+					_bind_parameter(member)
+				binding.members.append(member)
 			binding.complete = true
 			return binding
 		if not _FIELDS.is_container(source):
@@ -177,8 +262,14 @@ class _Compiler extends RefCounted:
 				source
 			):
 				var previous: _Value = entry[1]
+				# 共享数组不能将校验器或 Schema 间接带入业务数据。
+				if previous.slot != slot and not previous.members.is_empty():
+					error = "ir_resource_adapter_required"
+					failed = true
+					return null
 				return _link(previous)
 		var value: _Value = _Value.new()
+		value.slot = slot
 		bucket.append([source, value])
 		if source is Dictionary:
 			var mapping: Dictionary = source
@@ -209,7 +300,8 @@ class _Compiler extends RefCounted:
 				value.members.append(
 					declare(
 						item,
-						depth + 1
+						depth + 1,
+						slot
 					)
 				)
 				if failed:
@@ -290,7 +382,7 @@ class _Reader extends RefCounted:
 			result = items
 		else:
 			result = GFVariantData.duplicate_graph(value.template)
-		if value.shared or value.template is _ResourceType:
+		if value.needs_binding() or value.template is _ResourceType:
 			_values[value] = result
 		return result
 
@@ -324,7 +416,7 @@ class _Reader extends RefCounted:
 			)
 		if typeof(actual) != typeof(value.template):
 			return false
-		if value.shared and not is_same(
+		if value.needs_binding() and not is_same(
 			_values[value],
 			actual
 		):

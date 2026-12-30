@@ -40,82 +40,99 @@ func after_each() -> void:
 
 # --- 测试 ---
 
-func test_ir_declarations_refuse_borrowed_storage_and_merged_value_slots() -> void:
+func test_ir_adapter_boundary_never_invokes_business_setters_for_records_or_metadata() -> void:
 	const SOURCE: String = """extends Resource
-static var borrowed: Array = [7]
-var group: Array = [7]
-@export_storage var mode: String = ""
-@export_storage var first: Array = [7]:
+static var pool: Array = [7]
+static var assignments: int = 0
+@export_storage var levels: Array = [7]:
 	set(value):
-		first = borrowed if mode == "borrow" else group if mode == "merge" else value
-@export_storage var second: Array = [7]:
-	set(value):
-		second = group if mode == "merge" else value
+		assignments += 1
+		levels = pool if value == pool else value
 """
-	var script: GDScript = ResourceLoader.load(
-		_write_text(
-			"user://gf-author/" + GFUuid.generate_v4() + ".gd",
-			SOURCE
-		)
+	var path: String = _write_text(
+		"user://gf-author/" + GFUuid.generate_v4() + ".gd",
+		SOURCE
 	)
-	for mode: String in [
-		"control",
-		"borrow",
-		"merge",
+	var script: GDScript = ResourceLoader.load(path)
+	var author_entry: Resource = script.new()
+	var initial: int = script.get(&"assignments")
+	var input: Dictionary = { "entry": author_entry }
+	var raw: GFConfigPipelineIR = GFConfigPipelineIR.create(
+		&"db",
+		"",
+		input
+	)
+	var rows: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+		&"items",
+		"",
+		&"csv",
+		[input]
+	)
+	var target: GFConfigPipelineTargetStage = GFConfigPipelineTargetStage.new()
+	for read: GFConfigIRReadResult in [
+		raw.get_metadata(),
+		raw.duplicate_ir().get_metadata(),
+		rows.get_records(),
+		rows.duplicate_ir().get_records(),
 	]:
-		var entry: Resource = script.new()
-		entry.set(&"mode", mode)
-		if mode == "borrow":
-			entry.set(
-				&"first",
-				[7]
-			)
-		assert_false(
-			is_same(
-				entry.get(&"first"),
-				entry.get(&"second")
-			)
-		)
-		var ir: GFConfigPipelineIR = GFConfigPipelineIR.create(
-			&"inventory",
-			"",
-			{ "owner": entry }
-		)
-		var valid: bool = mode == "control"
-		_assert_outcome(
-			ir.seal(),
-			valid,
-			mode
-		)
-		var result: GFConfigIRReadResult = ir.get_metadata()
+		assert_false(read.success)
+		assert_eq(read.error, "ir_resource_adapter_required")
+	_assert_outcome(
+		raw.seal(),
+		false
+	)
+	_assert_outcome(
+		rows.validate_contract(),
+		false
+	)
+	_assert_outcome(
+		target.materialize_table(rows),
+		false
+	)
+	# 项目适配器只交出有意义的值。后续读取与生成不得重跑原脚本。
+	var values: Array = author_entry.get(&"levels")
+	var adapted: Dictionary = {
+		"id": 1,
+		"entry": { "levels": values },
+		"view": values,
+	}
+	var table: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+		&"items",
+		"",
+		&"csv",
+		[adapted]
+	)
+	var first: Dictionary = target.materialize_table(table)
+	var second: Dictionary = target.materialize_table(table.duplicate_ir())
+	_assert_outcome(first, true)
+	_assert_outcome(second, true)
+	var one: Dictionary = first.table.records[0]
+	var two: Dictionary = second.table.records[0]
+	one.entry.levels[0] = 42
+	var shared: Array = one.view
+	assert_eq(
+		shared,
+		[42]
+	)
+	for independent: Array in [
+		two.entry.levels,
+		table.get_records().value[0].view,
+		values,
+	]:
 		assert_eq(
-			result.success,
-			valid,
-			mode
-		)
-		if result.success:
-			var copy: Resource = result.value.owner
-			var editable: Array = copy.get(&"first")
-			editable[0] = 9
-			var independent: Array = copy.get(&"second")
-			assert_eq(
-				independent,
-				[7]
-			)
-		var original: Array = entry.get(&"first")
-		assert_eq(
-			original,
+			independent,
 			[7]
 		)
+	var total: int = script.get(&"assignments")
+	assert_eq(total, initial)
 
 
-func test_ir_declarations_reject_split_links_and_allow_defensive_value_setters() -> void:
+func test_ir_adapter_boundary_keeps_defensive_author_setters_outside_the_compiler() -> void:
 	const SOURCE: String = """extends Resource
 @export_storage var payload: Variant:
 	set(value):
 		if value is Dictionary:
-			payload = value
-			payload.inner = value.inner.duplicate()
+			payload = { "inner": value.inner.duplicate() }
 		elif value != null:
 			payload = value.duplicate()
 """
@@ -137,17 +154,19 @@ func test_ir_declarations_reject_split_links_and_allow_defensive_value_setters()
 			)
 			var stored: Variant = holder.get(&"payload")
 			var shared: Variant = stored.inner if nested else stored
-			var single: GFConfigPipelineIR = GFConfigPipelineIR.create(
+			var direct: GFConfigPipelineIR = GFConfigPipelineIR.create(
 				&"db",
 				"",
 				{ "entry": holder }
 			)
 			_assert_outcome(
-				single.seal(),
-				true
+				direct.seal(),
+				false
 			)
-			assert_true(single.get_metadata().success)
-			var metadata: Dictionary = { "entry": holder, "view": shared }
+			var metadata: Dictionary = {
+				"entry": { "payload": stored },
+				"view": shared,
+			}
 			var ir: GFConfigPipelineIR = GFConfigPipelineIR.create(
 				&"db",
 				"",
@@ -166,18 +185,25 @@ func test_ir_declarations_reject_split_links_and_allow_defensive_value_setters()
 			)
 			_assert_outcome(
 				ir.seal(),
-				false
+				true
 			)
-			assert_false(ir.get_metadata().success)
-			_assert_outcome(
-				table.validate_contract(),
-				false
-			)
-			_assert_outcome(
-				GFConfigPipelineTargetStage.new().materialize_table(table),
-				false
-			)
-			var intact: bool = shared[0] == 7
+			var one: Dictionary = ir.get_metadata().value
+			var two: Dictionary = ir.duplicate_ir().get_metadata().value
+			var result: Dictionary = GFConfigPipelineTargetStage.new().materialize_table(table)
+			_assert_outcome(result, true)
+			var data: GFConfigTableResource = result.table
+			for view: Dictionary in [one, data.metadata]:
+				var payload: Variant = view.entry.payload
+				var values: Variant = payload.inner if nested else payload
+				assert_eq(
+					typeof(values),
+					typeof(inner)
+				)
+				assert_true(is_same(view.view, values))
+				values[0] = 9
+			var linked: bool = data.records[0].view[0] == 9
+			assert_true(linked)
+			var intact: bool = shared[0] == 7 and two.view[0] == 7
 			assert_true(intact)
 
 
@@ -551,7 +577,7 @@ func _nested_value(field: Dictionary, depth: int) -> Dictionary:
 
 
 func test_ir_boundary_propagates_nested_failures_without_reserving_business_keys() -> void:
-	const SOURCE: String = """extends Resource
+	const SOURCE: String = """extends GFConfigValidationRule
 static var discard: bool = false
 @export var tag: String:
 	set(value):
@@ -571,7 +597,7 @@ static var discard: bool = false
 		"error_code": ERR_INVALID_PARAMETER,
 	}
 	var schema: GFConfigTableSchema = _make_item_schema()
-	schema.columns[0].metadata = { "setting": setting }
+	schema.columns[0].validation_rules.append(setting)
 	var table: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
 		schema.table_name,
 		"res://items.csv",
@@ -621,7 +647,7 @@ static var discard: bool = false
 		var succeeded: bool = output.success
 		assert_eq(succeeded, not discard)
 		if not discard:
-			var saved: Resource = output.database.tables[0].schema.columns[0].metadata.setting
+			var saved: Resource = output.database.tables[0].schema.columns[0].validation_rules[0]
 			assert_eq(
 				str(saved.get(&"tag")),
 				"preserved"
@@ -638,7 +664,7 @@ static var discard: bool = false
 
 
 func test_ir_boundary_rejects_setters_that_split_shared_containers() -> void:
-	const SOURCE: String = """extends Resource
+	const SOURCE: String = """extends GFConfigValidationRule
 static var split: bool = false
 @export var labels: Array[String]:
 	set(value):
@@ -652,30 +678,35 @@ static var split: bool = false
 	var holder: Resource = script.new()
 	var labels: Array[String] = ["same"]
 	holder.set(&"labels", labels)
-	var ir: GFConfigPipelineIR = GFConfigPipelineIR.create(
-		&"inventory",
+	var schema: GFConfigTableSchema = _make_item_schema()
+	schema.metadata = { "labels": labels }
+	schema.record_validation_rules.append(holder)
+	var table: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+		schema.table_name,
 		"",
-		{ "owner": holder, "labels": labels }
+		&"csv",
+		[],
+		schema
 	)
 	_assert_outcome(
-		ir.seal(),
+		table.validate_contract(),
 		true
 	)
 	script.set(&"split", true)
-	var failed: GFConfigIRReadResult = ir.get_metadata()
+	var failed: GFConfigIRReadResult = table.get_schema()
 	script.set(&"split", false)
 	assert_false(failed.success)
 	assert_true(failed.value == null)
-	var read: GFConfigIRReadResult = ir.get_metadata()
+	var read: GFConfigIRReadResult = table.get_schema()
 	assert_true(read.success)
-	var copied_owner: Resource = read.value.owner
+	var saved: GFConfigTableSchema = read.value
 	assert_true(
 		is_same(
-			read.value.labels,
-			copied_owner.get(&"labels")
+			saved.metadata.labels,
+			saved.record_validation_rules[0].get(&"labels")
 		)
 	)
-	assert_false(is_same(labels, read.value.labels))
+	assert_false(is_same(labels, saved.metadata.labels))
 
 
 func test_ir_boundary_requires_the_complete_external_owner_or_an_explicit_snapshot() -> void:
@@ -803,55 +834,166 @@ func test_target_context_rejects_lossy_ir_without_reserving_business_metadata_ke
 	broken.clear()
 
 
-func test_target_context_rejects_metadata_that_becomes_lossy_after_sealing() -> void:
-	const SETTING: String = """extends Resource
-static var discard: bool = false
-@export var tag: String:
-	set(value):
-		if not discard:
-			tag = value
+func test_ir_adapter_boundary_rejects_scripted_schema_before_callbacks_and_rule_aliases_outside_schema() -> void:
+	const SOURCE: String = """extends GFConfigTableSchema
+var attempts: int = 0
+func duplicate_schema(options: Dictionary = {}) -> GFConfigTableSchema:
+	attempts += 1
+	return super.duplicate_schema(options)
 """
-	var path: String = _write_text(
-		"user://gf-author/" + GFUuid.generate_v4() + ".gd",
-		SETTING
+	var script: GDScript = ResourceLoader.load(
+		_write_text(
+			"user://gf-author/" + GFUuid.generate_v4() + ".gd",
+			SOURCE
+		)
 	)
-	var setting: GDScript = ResourceLoader.load(path)
-	var value: Resource = setting.new()
-	value.set(&"tag", "server-beta")
-	var metadata: Dictionary = { "season": value }
-	var ir: GFConfigPipelineIR = GFConfigPipelineIR.create(
-		&"db",
-		"",
-		metadata
-	)
-	var table: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+	var custom: GFConfigTableSchema = script.new()
+	custom.table_name = &"items"
+	var raw: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
 		&"items",
-		"res://items.csv",
+		"",
 		&"csv",
 		[],
-		null,
-		{},
-		metadata
+		custom
 	)
-	assert_true(
-		GFVariantData.get_option_bool(
-			ir.seal(),
-			"success"
+	assert_eq(
+		raw.get_schema().error,
+		"ir_resource_adapter_required"
+	)
+	var calls: int = custom.get(&"attempts")
+	assert_eq(calls, 0)
+	var schema: GFConfigTableSchema = _make_item_schema()
+	schema.table_validation_rules.append(GFConfigNotDefaultValidationRule.new())
+	var valid: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+		schema.table_name,
+		"",
+		&"csv",
+		[],
+		schema
+	)
+	assert_true(valid.get_schema().success)
+	for value: Variant in [schema.table_validation_rules, schema.table_validation_rules[0]]:
+		var escaped: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+			schema.table_name,
+			"",
+			&"csv",
+			[],
+			schema,
+			{},
+			{ "exposed": value }
 		)
-	)
-	assert_true(
-		GFVariantData.get_option_bool(
-			table.validate_contract(),
-			"success"
-		)
-	)
-	setting.set(&"discard", true)
-	var target: GFConfigPipelineTargetStage = GFConfigPipelineTargetStage.new()
-	for result: Dictionary in [target.materialize_database(ir), target.materialize_table(table)]:
-		assert_false(GFVariantData.get_option_bool(result, "success"))
 		assert_eq(
-			GFVariantData.get_option_string(result, "error_kind"),
-			"invalid_ir_metadata"
+			escaped.get_metadata().error,
+			"ir_resource_adapter_required"
+		)
+
+
+func test_ir_adapter_boundary_rule_cannot_replace_a_nested_value_after_sealing() -> void:
+	const SOURCE: String = """extends GFConfigValidationRule
+static var mode: String = ""
+static var pool: Array = [7]
+@export_storage var points: Dictionary = {"first": [7], "second": [7]}:
+	set(value):
+		points = value
+		if mode == "pool":
+			points.first = pool
+		if mode == "merge":
+			points.first = points.second
+"""
+	var script: GDScript = ResourceLoader.load(
+		_write_text(
+			"user://gf-author/" + GFUuid.generate_v4() + ".gd",
+			SOURCE
+		)
+	)
+	var schema: GFConfigTableSchema = _make_item_schema()
+	schema.record_validation_rules.append(script.new())
+	var table: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+		schema.table_name,
+		"",
+		&"csv",
+		[],
+		schema
+	)
+	_assert_outcome(
+		table.validate_contract(),
+		true
+	)
+	for mode: String in [
+		"",
+		"pool",
+		"merge",
+		"",
+	]:
+		script.set(&"mode", mode)
+		var view: GFConfigIRReadResult = table.duplicate_ir().get_schema()
+		assert_eq(
+			view.success,
+			mode.is_empty(),
+			mode
+		)
+		if not mode.is_empty():
+			assert_true(view.value == null)
+			continue
+		var rule: GFConfigValidationRule = view.value.record_validation_rules[0]
+		var fields: Dictionary = rule.get(&"points")
+		var first: Array = fields.first
+		assert_eq(
+			first,
+			[7]
+		)
+		first[0] = 42
+		var second: Array = fields.second
+		assert_eq(
+			second,
+			[7]
+		)
+
+
+func test_ir_adapter_boundary_checks_native_metadata_schema_and_source_maps() -> void:
+	var script: GDScript = ResourceLoader.load(
+		_write_text(
+			"user://gf-author/" + GFUuid.generate_v4() + ".gd",
+			"extends Resource\n@export var tag: String\n"
+		)
+	)
+	var value: Resource = script.new()
+	value.set(&"tag", "server-beta")
+	var native: Gradient = Gradient.new()
+	native.set_meta(
+		&"nested",
+		[value]
+	)
+	var blocked: Dictionary = { "season": native }
+	for site: String in [
+		"schema",
+		"column",
+		"source_map",
+		"metadata",
+	]:
+		var schema: GFConfigTableSchema = _make_item_schema()
+		if site == "schema":
+			schema.metadata = blocked
+		if site == "column":
+			schema.columns[0].metadata = blocked
+		var table: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+			schema.table_name,
+			"",
+			&"csv",
+			[],
+			schema,
+			blocked if site == "source_map" else {},
+			blocked if site == "metadata" else {}
+		)
+		assert_eq(
+			table.get_schema().error,
+			"ir_resource_adapter_required",
+			site
+		)
+		_assert_outcome(
+			GFConfigPipelineTargetStage.new().materialize_table(table),
+			false,
+			site
 		)
 	var preserved: String = value.get(&"tag")
 	assert_eq(preserved, "server-beta")
@@ -5152,6 +5294,8 @@ func _init(initial: String = ""):
 			]:
 				var options: Dictionary = { "scan_filesystem": false }
 				var metadata: Dictionary = { "season": value }
+				if supported:
+					metadata["season"] = { "tag": value.get(&"tag") }
 				if mode == "profile":
 					profile.metadata = metadata
 				else:
@@ -5184,14 +5328,10 @@ func _init(initial: String = ""):
 						"",
 						ResourceLoader.CACHE_MODE_IGNORE_DEEP
 					)
-					var saved: Resource = cold.metadata.season
+					var saved: Dictionary = cold.metadata.season
 					assert_eq(
-						str(saved.get("tag")),
+						GFVariantData.get_option_string(saved, "tag"),
 						"server-beta"
-					)
-					assert_eq(
-						str(saved.get_script().resource_path),
-						script_path
 					)
 					previous = FileAccess.get_sha256(profile.output_path)
 			assert_eq(
