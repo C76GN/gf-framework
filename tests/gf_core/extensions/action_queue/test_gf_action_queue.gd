@@ -606,10 +606,26 @@ func test_push_front_on_empty_queue() -> void:
 	)
 
 
-## 验证无效动作不会导致崩溃。
+## 空动作插队不能移除等待中的动作或阻塞后续动作。
 func test_push_front_null_action() -> void:
+	var order: Array = []
+	_set_queue_processing(_system, true)
+	_enqueue(
+		_system,
+		OrderAction.new(order, "before")
+	)
 	_push_front(_system, null)
-	assert_true(true, "传入 null 不应崩溃。")
+	_set_queue_processing(_system, false)
+	_enqueue(
+		_system,
+		OrderAction.new(order, "after")
+	)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_eq(
+		order,
+		["before", "after"]
+	)
 
 
 ## 验证 clear_queue 清空后 push_front 仍可工作。

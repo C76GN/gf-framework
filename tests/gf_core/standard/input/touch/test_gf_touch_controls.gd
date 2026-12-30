@@ -8,6 +8,9 @@ const _TOUCH_JOYSTICK_NEXT_ACTION: StringName = &"gf_test_touch_joystick_next"
 const _TOUCH_SHARED_ACTION: StringName = &"gf_test_touch_shared"
 const _TOUCH_LIFETIME_ACTION: StringName = &"gf_test_touch_lifetime"
 const _GF_POINTER_CAPTURE_SCRIPT = preload("res://addons/gf/standard/input/common/gf_pointer_capture.gd")
+var _starting_mouse: bool
+var _starting_touch: bool
+var _starting_accumulation: bool
 
 
 # --- 辅助类 ---
@@ -21,11 +24,23 @@ class JoypadEventRecorder extends Node:
 
 
 func before_each() -> void:
+	_starting_mouse = Input.is_emulating_mouse_from_touch()
+	_starting_touch = Input.is_emulating_touch_from_mouse()
+	_starting_accumulation = Input.use_accumulated_input
 	_cleanup_actions()
 
 
 func after_each() -> void:
 	_cleanup_actions()
+	if Input.is_emulating_mouse_from_touch() != _starting_mouse:
+		Input.emulate_mouse_from_touch = _starting_mouse
+		fail_test("Test leaked emulate_mouse_from_touch")
+	if Input.is_emulating_touch_from_mouse() != _starting_touch:
+		Input.emulate_touch_from_mouse = _starting_touch
+		fail_test("Test leaked emulate_touch_from_mouse")
+	if Input.use_accumulated_input != _starting_accumulation:
+		Input.use_accumulated_input = _starting_accumulation
+		fail_test("Test leaked use_accumulated_input")
 
 
 func test_touch_button_mouse_and_action_bridges_are_opt_in_by_default() -> void:
