@@ -21157,6 +21157,7 @@ class WorkspaceExecutionBoundaryTests(unittest.TestCase):
 						"codeql_suppression_policy",
 						"codeql_suppression_policy_tests",
 						"diagnostic_policy",
+						"test_quality",
 						"diagnostic_policy_tests",
 						"gdscript_readability",
 						"gdscript_readability_tests",
