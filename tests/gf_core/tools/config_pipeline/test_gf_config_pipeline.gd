@@ -5636,49 +5636,12 @@ func test_pipeline_reports_xlsx_entry_count_limit_before_reading_entries() -> vo
 	var xlsx_path: String = _write_xlsx(
 		"user://gf_config_pipeline_entry_count_%d.xlsx" % Time.get_ticks_usec(),
 		"Items",
-		[
-			PackedStringArray(
-				[
-					"id",
-					"name",
-					"power",
-				]
-			),
-			PackedStringArray(
-				[
-					"1",
-					"Potion",
-					"2.5",
-				]
-			),
-		]
+		_xlsx_entry_rows()
 	)
-	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
-	source.source_path = xlsx_path
-	source.source_format = GFConfigPipelineTableSource.FORMAT_XLSX
-	source.schema = _make_item_schema()
-	source.parse_options = { "max_xlsx_entry_count": 2, }
-
-	var table_result: Dictionary = _call_pipeline(
-		&"build_table",
-		[source]
-	)
-	var report: Dictionary = GFVariantData.get_option_dictionary(table_result, "report")
-
-	assert_false(
-		GFVariantData.get_option_bool(table_result, "success"),
-		"超过 XLSX entry 数量上限时不应构建表资源。"
-	)
-	assert_true(
-		_has_issue_kind(
-			GFVariantData.get_option_array(report, "issues"),
-			"parse_failed"
-		),
-		"错误报告应包含 XLSX parse_failed。"
-	)
-	assert_true(
-		GFVariantData.get_option_string(table_result, "error").contains("max_xlsx_entry_count"),
-		"错误应说明 entry 数量上限。"
+	_check_xlsx_entry_limit(
+		xlsx_path,
+		"max_xlsx_entry_count",
+		2
 	)
 
 
@@ -5686,28 +5649,44 @@ func test_pipeline_reports_xlsx_entry_size_limit_before_reading_entries() -> voi
 	var xlsx_path: String = _write_xlsx(
 		"user://gf_config_pipeline_entry_size_%d.xlsx" % Time.get_ticks_usec(),
 		"Items",
-		[
-			PackedStringArray(
-				[
-					"id",
-					"name",
-					"power",
-				]
-			),
-			PackedStringArray(
-				[
-					"1",
-					"Potion",
-					"2.5",
-				]
-			),
-		]
+		_xlsx_entry_rows()
 	)
+	_check_xlsx_entry_limit(
+		xlsx_path,
+		"max_xlsx_entry_bytes",
+		32
+	)
+
+
+func _xlsx_entry_rows() -> Array[PackedStringArray]:
+	return [
+		PackedStringArray(
+			[
+				"id",
+				"name",
+				"power",
+			]
+		),
+		PackedStringArray(
+			[
+				"1",
+				"Potion",
+				"2.5",
+			]
+		),
+	]
+
+
+func _check_xlsx_entry_limit(
+	xlsx_path: String,
+	option: String,
+	limit: int
+) -> void:
 	var source: GFConfigPipelineTableSource = GFConfigPipelineTableSource.new()
 	source.source_path = xlsx_path
 	source.source_format = GFConfigPipelineTableSource.FORMAT_XLSX
 	source.schema = _make_item_schema()
-	source.parse_options = { "max_xlsx_entry_bytes": 32, }
+	source.parse_options = { option: limit }
 
 	var table_result: Dictionary = _call_pipeline(
 		&"build_table",
@@ -5717,18 +5696,18 @@ func test_pipeline_reports_xlsx_entry_size_limit_before_reading_entries() -> voi
 
 	assert_false(
 		GFVariantData.get_option_bool(table_result, "success"),
-		"声明解压大小超限的 XLSX entry 必须在读取前拒绝。"
+		"超过 %s 的工作簿应被拒绝。" % option
 	)
 	assert_true(
 		_has_issue_kind(
 			GFVariantData.get_option_array(report, "issues"),
 			"parse_failed"
 		),
-		"entry 大小预检错误应进入 parse_failed。"
+		"%s 超限应报告 parse_failed。" % option
 	)
 	assert_true(
-		GFVariantData.get_option_string(table_result, "error").contains("max_xlsx_entry_bytes"),
-		"错误应说明 entry 解压大小上限。"
+		GFVariantData.get_option_string(table_result, "error").contains(option),
+		"错误消息应指出触发的限制 %s。" % option
 	)
 
 
