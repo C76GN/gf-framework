@@ -3412,6 +3412,171 @@ func _canvas_has_capture(canvas: GFSpatialCanvas2D) -> bool:
 	)
 
 
+func test_screen_end_without_projection_releases_only_the_owner() -> void:
+	for mode: String in [
+		"touch",
+		"emulated",
+		"touch_as_mouse",
+	]:
+		for finish: String in [
+			"cancel",
+			"release",
+			"replay",
+			"late_replay",
+			"different",
+		]:
+			_check_unprojected_touch(mode, finish)
+
+
+func _check_unprojected_touch(mode: String, finish: String) -> void:
+	var host: Control = Control.new()
+	add_child(host)
+	var canvas: GFSpatialCanvas2D = GFSpatialCanvas2D.new()
+	canvas.size = Vector2(200, 200)
+	host.add_child(canvas)
+	var policy: GFSpatialCanvasInputPolicy = canvas.get_input_policy()
+	policy.touch_primary_behavior = GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.SELECT
+	policy.touch_enabled = mode != "touch_as_mouse"
+	assert_true(canvas.set_input_policy(policy))
+	var history: Array[float] = []
+	var _connection: int = canvas.history_operation_requested.connect(
+		func(op: Dictionary) -> void:
+			history.append(GFVariantData.get_option_vector2(op, "world_position").x)
+	)
+	var _session: int = canvas.begin_placement(
+		&"tile",
+		Rect2(
+			0,
+			0,
+			2,
+			2
+		)
+	)
+	var simulated: bool = mode == "emulated"
+	var device: int = InputEvent.DEVICE_ID_EMULATION if simulated else 3
+	var start: Vector2 = Vector2(110, 100)
+	if mode == "touch_as_mouse":
+		var copy: InputEventMouseButton = _mouse_button_for_device(
+			MOUSE_BUTTON_LEFT,
+			start,
+			true,
+			InputEvent.DEVICE_ID_EMULATION
+		)
+		var _offered: int = canvas.handle_screen_input_event(copy)
+	var touch: InputEventScreenTouch = _touch_event_for_device(
+		0,
+		true,
+		start,
+		device
+	)
+	var _press: int = canvas.handle_screen_input_event(touch, simulated)
+	var drag: InputEventScreenDrag = _touch_drag_event_for_device(
+		0,
+		Vector2(116, 100),
+		device
+	)
+	var _move: int = canvas.handle_screen_input_event(drag, simulated)
+	var replay: bool = finish == "replay" or finish == "late_replay"
+	if finish == "late_replay":
+		host.scale = Vector2.ONE * 0.001
+	if replay or finish == "different":
+		touch.long_press = true
+		var _repeat: int = canvas.handle_screen_input_event(touch, simulated)
+	host.scale = Vector2.ONE * 0.001
+	touch.pressed = false
+	touch.canceled = finish == "cancel"
+	touch.index = 1
+	assert_eq(
+		canvas.handle_screen_input_event(touch, simulated),
+		GFSpatialCanvas2D.InputDisposition.IGNORED
+	)
+	touch.index = 0
+	touch.device = 4
+	assert_eq(
+		canvas.handle_screen_input_event(touch),
+		GFSpatialCanvas2D.InputDisposition.IGNORED
+	)
+	assert_true(_canvas_has_capture(canvas))
+	touch.device = device
+	if finish == "different":
+		touch.position.x += 20
+	assert_eq(
+		canvas.handle_screen_input_event(touch, simulated),
+		GFSpatialCanvas2D.InputDisposition.CONSUMED
+	)
+	assert_false(_canvas_has_capture(canvas))
+	assert_eq(
+		history.size(),
+		1 if replay else 0
+	)
+	if not history.is_empty():
+		assert_almost_eq(
+			history[0],
+			16.0,
+			0.001
+		)
+	host.scale = Vector2.ONE
+	if not canvas.has_active_placement():
+		var _next: int = canvas.begin_placement(
+			&"next",
+			Rect2(
+				0,
+				0,
+				2,
+				2
+			)
+		)
+	var button: InputEventMouseButton = _mouse_button_for_device(
+		MOUSE_BUTTON_LEFT,
+		Vector2(130, 100),
+		true,
+		5
+	)
+	assert_eq(
+		canvas.handle_screen_input_event(button),
+		GFSpatialCanvas2D.InputDisposition.CONSUMED
+	)
+	button.pressed = false
+	button.position.x += 10
+	var _released: int = canvas.handle_screen_input_event(button)
+	assert_false(_canvas_has_capture(canvas))
+	assert_eq(
+		history.size(),
+		2 if replay else 1
+	)
+	if not history.is_empty():
+		assert_almost_eq(
+			history[-1],
+			40.0,
+			0.001
+		)
+	host.free()
+
+
+func test_screen_end_without_projection_cancels_mouse_pan_and_selection() -> void:
+	for button: MouseButton in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE]:
+		var canvas: GFSpatialCanvas2D = _make_canvas()
+		var event: InputEventMouseButton = _mouse_button_for_device(
+			button,
+			Vector2(100, 100),
+			true,
+			3
+		)
+		var _start: int = canvas.handle_screen_input_event(event)
+		assert_true(_canvas_has_capture(canvas))
+		canvas.scale = Vector2.ONE * 0.001
+		event.pressed = false
+		event.button_index = MOUSE_BUTTON_RIGHT
+		var _foreign: int = canvas.handle_screen_input_event(event)
+		assert_true(_canvas_has_capture(canvas))
+		event.button_index = button
+		assert_eq(
+			canvas.handle_screen_input_event(event),
+			GFSpatialCanvas2D.InputDisposition.CONSUMED
+		)
+		assert_false(_canvas_has_capture(canvas))
+
+
 func test_gui_delivery_respects_subclass_routing_without_requiring_consumption() -> void:
 	var mouse_copy: bool = Input.is_emulating_mouse_from_touch()
 	var touch_copy: bool = Input.is_emulating_touch_from_mouse()

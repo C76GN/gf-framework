@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFSpatialCanvas2D" path="addons/gf/standard/utilities/spatial_canvas/gf_spatial_canvas_2d.gd" module="standard" extends="Control" classDigest="bedf2fc612b5a425c19ec4ecf372c78ad9d45eac3a7f0abebdf4b200c33e282b">
+<class name="GFSpatialCanvas2D" path="addons/gf/standard/utilities/spatial_canvas/gf_spatial_canvas_2d.gd" module="standard" extends="Control" classDigest="93e0c7db91c04d24597433602abeea629b9e75d97bcac3e9af5f234b101d5e3d">
 	<description>GFSpatialCanvas2D: 有界运行时 2D 空间交互画布。
 统一管理画布视图、世界/画布/格子坐标转换、显式条目查询、稳定选择和项目校验的
 放置会话。项目仍拥有内容节点、占位与权限规则、业务命令、存档和网络同步。</description>
@@ -708,12 +708,13 @@ GF 只更新该节点的位置与缩放，不扫描、重挂或主动释放项�
 			<description>处理一个使用 Viewport 屏幕坐标的输入事件。
 拖动中画布可能移动时，整段交互应使用此入口，以便在变换前识别长按起点重发。
 适合从 `_input()` 或自定义全局路由转发事件；事件会先复制并转换到本 Control
-的局部画布坐标。`_gui_input()` 已提供局部事件，应直接使用 handle_input_event()。</description>
+的局部画布坐标。`_gui_input()` 已提供局部事件，应直接使用 handle_input_event()。
+长按重放可以沿用已有预览，其他没有有效终点的操作取消。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">event: 使用 Viewport 屏幕坐标的 Godot 输入事件。</tag>
 				<tag name="param">emulated_only: 只转发模拟指针时整段传 true，完整流请保持默认值。</tag>
-				<tag name="return">[enum InputDisposition] 值；变换不可逆时返回 [constant InputDisposition.IGNORED]。</tag>
+				<tag name="return">[enum InputDisposition] 值。坐标无法转换时忽略新操作，匹配的结束事件仍会释放捕获。</tag>
 				<tag name="since">10.0.0</tag>
 			</tags>
 		</member>

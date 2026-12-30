@@ -68,7 +68,7 @@ if not canvas.set_input_policy(policy):
 
 `placement_cancel_action` 必须是非指针动作：任何鼠标、触摸或位置手势事件都会让策略失败，避免取消优先级抢占 pan、selection 或 wheel。画布在每次匹配取消前都会重新执行同一 64-event 有界检查；如果项目在策略应用后修改 InputMap 使其包含指针事件或超过预算，本次取消匹配失败关闭，原指针事件仍可由正常画布行为解释。
 
-`handle_input_event()` 接受本 `Control` 的局部画布坐标，`handle_screen_input_event()` 则复制 Viewport 屏幕坐标事件并局部化。二者返回 `GFSpatialCanvas2D.InputDisposition`：`IGNORED` 表示未修改状态，`HANDLED` 表示已处理但允许继续传播，`CONSUMED` 表示 GUI 边界应停止传播。手工转发方法不会调用 Viewport handled API，调用方必须显式解释返回值。
+`handle_input_event()` 接收画布局部坐标，`handle_screen_input_event()` 转换视口坐标。变换无法可靠求逆时忽略新按下和移动，匹配的取消或普通松手仍会释放捕获且不提交历史。已确认的长按起点重放沿用最后一次有效预览。整次交互应使用同一入口和模拟策略。手动转发由调用方处理返回值，`IGNORED` 表示未处理，`HANDLED` 允许继续传播，`CONSUMED` 应在 GUI 边界停止传播。
 
 默认 GUI 和手动转发都按**完整事件流**处理。Godot 4.8 可能先送达模拟触摸，再送达带 Shift 的原始左键。GF 对副本返回 `IGNORED`，等原始按下到达后才匹配按键、修饰键和接收者。仅绑定中键或 Shift 加左键的子画布不会拦截普通左键。接纳原始按下后，画布按 `consume_handled_events` 决定是否继续传播。此规则限于 GF 组件，项目全局模拟设置和其他 Godot 控件保持原有行为。
 

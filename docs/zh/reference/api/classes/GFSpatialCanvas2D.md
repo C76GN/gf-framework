@@ -1390,7 +1390,7 @@ func handle_input_event(event: InputEvent, emulated_only: bool = false) -> Input
 func handle_screen_input_event(event: InputEvent, emulated_only: bool = false) -> InputDisposition:
 ```
 
-处理一个使用 Viewport 屏幕坐标的输入事件。 拖动中画布可能移动时，整段交互应使用此入口，以便在变换前识别长按起点重发。 适合从 `_input()` 或自定义全局路由转发事件；事件会先复制并转换到本 Control 的局部画布坐标。`_gui_input()` 已提供局部事件，应直接使用 handle_input_event()。
+处理一个使用 Viewport 屏幕坐标的输入事件。 拖动中画布可能移动时，整段交互应使用此入口，以便在变换前识别长按起点重发。 适合从 `_input()` 或自定义全局路由转发事件；事件会先复制并转换到本 Control 的局部画布坐标。`_gui_input()` 已提供局部事件，应直接使用 handle_input_event()。 长按重放可以沿用已有预览，其他没有有效终点的操作取消。
 
 参数：
 
@@ -1399,7 +1399,7 @@ func handle_screen_input_event(event: InputEvent, emulated_only: bool = false) -
 | `event` | 使用 Viewport 屏幕坐标的 Godot 输入事件。 |
 | `emulated_only` | 只转发模拟指针时整段传 true，完整流请保持默认值。 |
 
-返回：[enum InputDisposition] 值；变换不可逆时返回 [constant InputDisposition.IGNORED]。
+返回：[enum InputDisposition] 值。坐标无法转换时忽略新操作，匹配的结束事件仍会释放捕获。
 
 <a id="member-gfspatialcanvas2d-methods-cancel_input_capture"></a>
 

@@ -2100,15 +2100,16 @@ func handle_input_event(event: InputEvent, emulated_only: bool = false) -> Input
 ## [br]
 ## @param emulated_only: 只转发模拟指针时整段传 true，完整流请保持默认值。
 ## [br]
-## @return [enum InputDisposition] 值；变换不可逆时返回 [constant InputDisposition.IGNORED]。
+## @return [enum InputDisposition] 值。坐标无法转换时忽略新操作，匹配的结束事件仍会释放捕获。
+## 长按重放可以沿用已有预览，其他没有有效终点的操作取消。
 func handle_screen_input_event(event: InputEvent, emulated_only: bool = false) -> InputDisposition:
 	if not _can_receive_input(event):
 		return InputDisposition.IGNORED
 	var canvas_transform: Transform2D = get_global_transform_with_canvas()
 	var determinant: float = canvas_transform.determinant()
-	if not _is_finite_float(determinant) or is_zero_approx(determinant):
-		return InputDisposition.IGNORED
-	var local_event: InputEvent = make_input_local(event)
+	var local_event: InputEvent
+	if _is_finite_float(determinant) and not is_zero_approx(determinant):
+		local_event = make_input_local(event)
 	return _dispatch_input(
 		local_event,
 		event,
@@ -3155,7 +3156,7 @@ func _handle_mouse_touch(event: InputEvent, screen: InputEvent) -> InputDisposit
 		if touch.long_press:
 			_mouse_touch.long_press(touch, original)
 		return _general_disposition()
-	var replay: bool = _mouse_touch.is_replayed_release(touch, original)
+	var replay: bool = _is_touch_replay(touch, original)
 	var button: MouseButton = _mouse_pan_button if _mouse_pan_active else _selection_capture_button
 	return _finish_mouse_capture(
 		button,
@@ -3371,15 +3372,18 @@ func _dispatch_input(
 	emulated_only: bool,
 	from_gui: bool
 ) -> InputDisposition:
+	var source: InputEvent = screen if screen != null else event
 	var route: int = _stream.route(
-		screen if screen != null else event,
+		source,
 		_accepts_mouse_pointer(),
 		_accepts_raw_touch(),
 		emulated_only,
 		screen != null
 	)
-	if route == _INPUT_EVENT_TOOLS.PointerStream.Route.SKIP or _input_capture_conflicts_with_event(event):
+	if route == _INPUT_EVENT_TOOLS.PointerStream.Route.SKIP or _input_capture_conflicts_with_event(source):
 		return InputDisposition.IGNORED
+	if event == null:
+		return _handle_unprojected_pointer(source)
 	if _mouse_touch != null and _mouse_touch.owns(event):
 		return _handle_mouse_touch(event, screen)
 	_ensure_gesture_utility()
@@ -3453,6 +3457,46 @@ func _dispatch_input(
 	return InputDisposition.IGNORED
 
 
+## 变换失效不影响所有权。只允许已捕获的长按通知和经原触点确认的重放沿用已有轨迹。
+## [br]
+## @api private
+func _handle_unprojected_pointer(source: InputEvent) -> InputDisposition:
+	if not _owns_pointer(source):
+		return InputDisposition.IGNORED
+	if source is InputEventMouseButton:
+		var button: InputEventMouseButton = source
+		if button.is_canceled() or not button.pressed:
+			return _discard_input_capture()
+		return InputDisposition.IGNORED
+	var touch: InputEventScreenTouch = source as InputEventScreenTouch
+	if touch == null:
+		return InputDisposition.IGNORED
+	if touch.is_canceled():
+		return _discard_input_capture()
+	if touch.pressed:
+		if not touch.long_press:
+			return InputDisposition.IGNORED
+	elif not _is_touch_replay(touch, touch):
+		return _discard_input_capture()
+	# 长按通知只记录原始起点，重放只读取已保存的位置。屏幕坐标不能作为新终点。
+	if _mouse_touch != null:
+		return _handle_mouse_touch(touch, touch)
+	return _handle_screen_touch_input(
+		touch,
+		touch,
+		false
+	)
+
+
+## 原始触点及借用鼠标操作的触点均按按下时记录的坐标空间判断重放。
+## [br]
+## @api private
+func _is_touch_replay(event: InputEventScreenTouch, screen: InputEventScreenTouch) -> bool:
+	if _mouse_touch != null:
+		return _mouse_touch.is_replayed_release(event, screen)
+	return _gesture_utility.is_touch_release_replay(event, screen)
+
+
 ## 按触摸策略建立指针捕获、选择状态并转发事件到手势工具。
 ## [br]
 ## @api private
@@ -3517,7 +3561,7 @@ func _handle_screen_touch_input(
 	var replay: bool = (
 		selection
 		and has_active_placement()
-		and _gesture_utility.is_touch_release_replay(event, screen)
+		and _is_touch_replay(event, screen)
 	)
 	var end: Vector2 = _gesture_utility.resolve_touch_release_position(event, screen)
 	if not _gesture_utility.handle_touch_contact(event, screen):
