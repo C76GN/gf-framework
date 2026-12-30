@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "7597e0e6bb7448b82a8f53da7df7120f78d7e67503dcee951e5ac4257b099d93",
+  "source_digest": "5cdaa9ef9a7c08f3f0e2687a6fd69ceb2475bac099a01b45112a800adef97407",
   "class_count": 971,
   "autoload_count": 1,
   "package_count": 64,
@@ -20612,6 +20612,13 @@
           "name": "version",
           "signature": "var version: String = \"\"",
           "summary": "写入数据库资源的版本字符串。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "template_only",
+          "signature": "var template_only: bool = false",
+          "summary": "仅供其他任务复用配置的模板。模板可纯构建，不能直接发布或出具产物清单，也不保留输出路径。声明的作者输入仍受保护。",
           "visibility": "public"
         },
         {

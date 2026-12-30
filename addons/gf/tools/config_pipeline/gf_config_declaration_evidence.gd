@@ -330,7 +330,7 @@ func get_extension_sources() -> PackedStringArray:
 ## [br]
 ## @return: 每个任务的声明、表路径和外部作者文件。空字典表示无法完整取证。
 ## [br]
-## @schema return: Dictionary with origin, hosts, sources, outputs, stored_outputs, resource_path, optional input_roots, generated_root and nested declarations.
+## @schema return: Dictionary with origin, hosts, sources, outputs, stored_outputs, resource_path, optional producer, template_only, input_roots, generated_root and nested declarations.
 func get_directory_declaration() -> Dictionary:
 	if _declaration.is_empty():
 		return {}
@@ -350,17 +350,15 @@ func get_directory_declaration() -> Dictionary:
 		return {}
 	nested.make_read_only()
 	root["nested"] = nested
-	root["resource_path"] = _nodes[0].resource_path
-	root["outputs"] = _output_rows(0)
 	# 外置目标可能仍由编辑器持有，磁盘宿主只为自己保存的对象提供路径证据。
 	var stored: Dictionary = {}
 	if not _host.is_empty():
 		for index: int in _nodes.size():
 			var node: Resource = _nodes[index]
-			if not node is GFConfigPipelineProfile and not node is GFConfigPipelineConsumerTarget:
+			if not node is GFConfigPipelineConsumerTarget:
 				continue
 			if not _external(node) and not node.resource_path.is_empty():
-				stored[node.resource_path] = root.outputs if index == 0 else _output_rows(index)
+				stored[node.resource_path] = _output_rows(index)
 	stored.make_read_only()
 	root["stored_outputs"] = stored
 	root.make_read_only()
@@ -622,11 +620,18 @@ func _scope(start: int) -> Dictionary:
 		_declaration[start],
 		"origin"
 	).get_slice("::", 0)
-	var result: Dictionary = { "origin": origin }
+	var path: String = _nodes[start].resource_path
+	var result: Dictionary = { "origin": origin, "resource_path": path }
 	if _nodes[start] is GFConfigPipelineProfile:
 		var values: Dictionary = _scalar_fields(_declaration[start])
 		var roots: Array = Array(GFVariantData.get_option_packed_string_array(values, "input_roots"))
 		roots.make_read_only()
+		# 仅在一次准入中识别同一生产者。独立读取同一宿主时路径一致，未保存的任务按实例区分。
+		# 不将进程内编号写入声明散列、构建参数或清单。
+		result["producer"] = path if not path.is_empty() else "instance:%s" % _nodes[start].get_instance_id()
+		result["template_only"] = GFVariantData.get_option_bool(values, "template_only")
+		if not result.template_only:
+			result["outputs"] = _output_rows(start)
 		result["input_roots"] = roots
 		result["generated_root"] = GFVariantData.get_option_string(values, "generated_root")
 	var hosts: Dictionary = {}

@@ -70,17 +70,20 @@ func _initialize() -> void:
 	var result: Dictionary = pipeline.export_profile(profile)
 	var error: String = GFVariantData.get_option_string(result, "error")
 	var written: bool = FileAccess.file_exists(profile.output_path)
+	# 直接核对受控文件，原 Reader 只提供配置，不承接执行实例的局部状态。
+	var current: String = FileAccess.get_sha256(HELPER)
+	var changed: bool = not current.is_empty() and current != digest
 	print(
 		"Commit dependency changed=",
-		reader.changed,
+		changed,
 		" error=",
 		error,
 		" written=",
 		written
 	)
 	if (
-		not reader.changed
-		or FileAccess.get_sha256(HELPER) == digest
+		not changed
+		or reader.changed
 		or GFVariantData.get_option_bool(result, "success")
 		or error != "compiler_changed_during_export"
 		or written

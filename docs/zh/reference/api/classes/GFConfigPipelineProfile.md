@@ -18,6 +18,7 @@
 | 属性 | [`profile_id`](#member-gfconfigpipelineprofile-properties-profile_id) | `var profile_id: StringName = &""` |
 | 属性 | [`database_id`](#member-gfconfigpipelineprofile-properties-database_id) | `var database_id: StringName = &""` |
 | 属性 | [`version`](#member-gfconfigpipelineprofile-properties-version) | `var version: String = ""` |
+| 属性 | [`template_only`](#member-gfconfigpipelineprofile-properties-template_only) | `var template_only: bool = false` |
 | 属性 | [`input_roots`](#member-gfconfigpipelineprofile-properties-input_roots) | `var input_roots: PackedStringArray = []` |
 | 属性 | [`generated_root`](#member-gfconfigpipelineprofile-properties-generated_root) | `var generated_root: String = ""` |
 | 属性 | [`output_path`](#member-gfconfigpipelineprofile-properties-output_path) | `var output_path: String = ""` |
@@ -86,6 +87,20 @@ var version: String = ""
 ```
 
 写入数据库资源的版本字符串。
+
+<a id="member-gfconfigpipelineprofile-properties-template_only"></a>
+
+### `template_only`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+@export
+var template_only: bool = false
+```
+
+仅供其他任务复用配置的模板。模板可纯构建，不能直接发布或出具产物清单，也不保留输出路径。声明的作者输入仍受保护。
 
 <a id="member-gfconfigpipelineprofile-properties-input_roots"></a>
 
@@ -543,4 +558,4 @@ func describe() -> Dictionary:
 
 结构：
 
-- `return`: Dictionary，包含 profile_id、database_id、version、input_roots、generated_root、output_path、access_output_path、access_class_name、access_provider_accessor、source_count、sources、build_options、save_options、access_options 和 metadata。另含consumer_targets:Array[Dictionary]（各目标capture结果）、default_consumer_target:String。
+- `return`: Dictionary，包含 profile_id、template_only、database_id、version、input_roots、generated_root、output_path、access_output_path、access_class_name、access_provider_accessor、source_count、sources、build_options、save_options、access_options 和 metadata。另含consumer_targets:Array[Dictionary]（各目标capture结果）、default_consumer_target:String。

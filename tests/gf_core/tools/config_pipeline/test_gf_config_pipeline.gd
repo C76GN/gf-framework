@@ -501,6 +501,11 @@ func test_declared_directories_restore_the_entire_borrowed_source_host() -> void
 		task.output_path = saved_task.output_path
 		task.sources = [borrowed]
 		var options: Dictionary = { "scan_filesystem": false }
+		# 借用来源不授予宿主的产物权限。仍可以在同一生成目录写入独立文件。
+		var conflict: Dictionary = pipeline.export_profile(task, options)
+		assert_false(GFVariantData.get_option_bool(conflict, "success"))
+		assert_false(FileAccess.file_exists(saved_task.output_path))
+		task.output_path = _track_path("user://gf-output/" + tag + "-borrowed.json")
 		assert_true(
 			GFVariantData.get_option_bool(
 				pipeline.export_profile(task, options),
@@ -1185,6 +1190,7 @@ func test_generated_root_default_keeps_other_project_generators_outside_config()
 
 
 func test_generated_root_applies_allowed_roots_before_dispatching_a_custom_writer() -> void:
+	_CountWriter.Observer.custom_writes = 0
 	var writer: _CountWriter = _CountWriter.new()
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
 		null,
@@ -1219,7 +1225,7 @@ func test_generated_root_applies_allowed_roots_before_dispatching_a_custom_write
 			{ "dry_run": preview, "scan_filesystem": false }
 		)
 		assert_false(GFVariantData.get_option_bool(exported, "success"))
-		assert_eq(writer.calls, 0)
+		assert_eq(_CountWriter.Observer.custom_writes, 0)
 		assert_false(FileAccess.file_exists(profile.output_path))
 	profile.save_options["allowed_roots"] = [profile.generated_root]
 	var result: Dictionary = pipeline.export_profile(
@@ -1227,7 +1233,7 @@ func test_generated_root_applies_allowed_roots_before_dispatching_a_custom_write
 		{ "scan_filesystem": false }
 	)
 	assert_true(GFVariantData.get_option_bool(result, "success"))
-	assert_gt(writer.calls, 0)
+	assert_gt(_CountWriter.Observer.custom_writes, 0)
 	assert_eq(
 		FileAccess.get_file_as_bytes(profile.output_path).decode_u32(0),
 		1
@@ -9241,6 +9247,7 @@ func test_pipeline_runner_preflights_the_manifest_parent_and_rolls_back_late_obs
 		)
 
 	# 模拟事务期间才发生的路径变化，确认已落地的两个文件均会回滚。
+	_ObstructManifestPipeline.Observer.saw_both_outputs = false
 	var pipeline: _ObstructManifestPipeline = _ObstructManifestPipeline.new()
 	pipeline.database_file = output_path
 	pipeline.parent_file = _track_path(blocking_parent + "_late")
@@ -9249,7 +9256,7 @@ func test_pipeline_runner_preflights_the_manifest_parent_and_rolls_back_late_obs
 		profile,
 		{ "write_manifest": true, "manifest_path": manifest_path }
 	)
-	assert_true(pipeline.saw_both_outputs)
+	assert_true(_ObstructManifestPipeline.Observer.saw_both_outputs)
 	var manifest_result: Dictionary = GFVariantData.get_option_dictionary(run_result, "manifest_result")
 
 	assert_push_error("[GFGeneratedArtifactReport][generated_artifact_report.temporary_file_open_failed] Artifact operation for GFConfigPipelineArtifactManifest reported the following.\nCould not write the text artifact temporary file")
@@ -10486,6 +10493,7 @@ func test_pipeline_export_profile_rolls_back_database_when_access_commit_fails()
 	profile.access_output_path = access_path
 	profile.access_class_name = "TransactionConfigAccess"
 	profile.sources = [source]
+	_FailingAccessCommitPipeline.Observer.actual_scan_filesystem = true
 	var pipeline: _FailingAccessCommitPipeline = _FailingAccessCommitPipeline.new()
 
 	var export_result: Dictionary = pipeline.export_profile(profile)
@@ -10502,7 +10510,7 @@ func test_pipeline_export_profile_rolls_back_database_when_access_commit_fails()
 		FileAccess.file_exists(access_path),
 		"失败的 access commit 不应留下半成品。"
 	)
-	assert_false(pipeline.actual_scan_filesystem, "批量事务必须强制访问器 constituent 禁止独立 scan。")
+	assert_false(_FailingAccessCommitPipeline.Observer.actual_scan_filesystem, "批量事务必须强制访问器 constituent 禁止独立 scan。")
 
 
 func test_pipeline_export_scans_only_once_after_successful_batch() -> void:
@@ -10522,6 +10530,7 @@ func test_pipeline_export_scans_only_once_after_successful_batch() -> void:
 	profile.database_id = &"main"
 	profile.output_path = output_path
 	profile.sources = [source]
+	_ScanCountingPipeline.Observer.scans = 0
 	var pipeline: _ScanCountingPipeline = _ScanCountingPipeline.new()
 
 	var export_result: Dictionary = pipeline.export_profile(
@@ -10531,7 +10540,7 @@ func test_pipeline_export_scans_only_once_after_successful_batch() -> void:
 
 	assert_true(GFVariantData.get_option_bool(export_result, "success"))
 	assert_eq(
-		pipeline.scan_call_count,
+		_ScanCountingPipeline.Observer.scans,
 		1,
 		"整批 transaction 成功后只能触发一次 filesystem scan。"
 	)
@@ -12315,7 +12324,7 @@ class _ReceiptBudgetFailingLayoutStage extends GFConfigPipelineLayoutStage:
 
 
 class _CountWriter extends GFConfigPipelineTargetStage:
-	var calls: int = 0
+	const Observer = preload("fixtures/project_export_observer.gd")
 
 
 	func get_stage_descriptor() -> Dictionary:
@@ -12332,7 +12341,7 @@ class _CountWriter extends GFConfigPipelineTargetStage:
 		_format: StringName,
 		options: Dictionary
 	) -> Dictionary:
-		calls += 1
+		Observer.custom_writes += 1
 		var preview: bool = GFVariantData.get_option_bool(options, "dry_run")
 		if not preview:
 			var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
@@ -12456,6 +12465,8 @@ class _ArrayCellLayoutStage extends GFConfigPipelineLayoutStage:
 
 
 class _HostPipeline extends GFConfigPipeline:
+	const Observer = preload("fixtures/project_export_observer.gd")
+
 	func get_implementation_descriptor() -> Dictionary:
 		return { "implementation_path": _HOST_PATH }
 
@@ -12463,7 +12474,6 @@ class _HostPipeline extends GFConfigPipeline:
 class _ObstructManifestPipeline extends _HostPipeline:
 	var parent_file: String = ""
 	var database_file: String = ""
-	var saw_both_outputs: bool = false
 
 	func generate_access(
 		database: GFConfigDatabaseResource,
@@ -12480,7 +12490,7 @@ class _ObstructManifestPipeline extends _HostPipeline:
 			options
 		)
 		if GFVariantData.get_option_bool(result, "success") and not GFVariantData.get_option_bool(options, "dry_run"):
-			saw_both_outputs = FileAccess.file_exists(database_file) and FileAccess.file_exists(output_path)
+			Observer.saw_both_outputs = FileAccess.file_exists(database_file) and FileAccess.file_exists(output_path)
 			var blocker: FileAccess = FileAccess.open(parent_file, FileAccess.WRITE)
 			if blocker != null:
 				blocker.close()
@@ -12488,7 +12498,6 @@ class _ObstructManifestPipeline extends _HostPipeline:
 
 
 class _FailingAccessCommitPipeline extends _HostPipeline:
-	var actual_scan_filesystem: bool = true
 
 	func generate_access(
 		database: GFConfigDatabaseResource,
@@ -12505,7 +12514,7 @@ class _FailingAccessCommitPipeline extends _HostPipeline:
 				provider_accessor,
 				options
 			)
-		actual_scan_filesystem = GFVariantData.get_option_bool(
+		Observer.actual_scan_filesystem = GFVariantData.get_option_bool(
 			options,
 			"scan_filesystem",
 			true
@@ -12520,11 +12529,10 @@ class _FailingAccessCommitPipeline extends _HostPipeline:
 
 
 class _ScanCountingPipeline extends _HostPipeline:
-	var scan_call_count: int = 0
 
 	func _scan_filesystem_if_needed(scan_filesystem: bool) -> void:
 		if scan_filesystem:
-			scan_call_count += 1
+			Observer.scans += 1
 
 
 class _HostCommitStage extends GFConfigPipelineCommitStage:

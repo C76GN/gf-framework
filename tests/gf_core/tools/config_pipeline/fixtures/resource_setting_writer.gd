@@ -2,12 +2,8 @@
 extends "project_export_writer.gd"
 
 
-var paths: Array[String] = []
-var colors: Array[Color] = []
-var names: Array[String] = []
+const Observer = preload("project_export_observer.gd")
 var after_preview: Callable
-var aliases: Array[bool] = []
-var indexed: Array[bool] = []
 
 
 func write_custom_format(
@@ -17,12 +13,12 @@ func write_custom_format(
 	options: Dictionary
 ) -> Dictionary:
 	var palette: Gradient = options.project_setting
-	paths.append(palette.resource_path)
+	Observer.paths.append(palette.resource_path)
 	if options.has("compare_palette"):
 		var cached: bool = options.get("palette_key") == database.metadata.palette_key
-		aliases.append(cached)
+		Observer.aliases.append(cached)
 		var table: GFConfigTableResource = database.tables[0]
-		indexed.append(
+		Observer.indexed.append(
 			is_same(
 				table.records[0],
 				table.records_by_id[1]
@@ -34,9 +30,9 @@ func write_custom_format(
 			options
 		)
 	if GFVariantData.get_option_bool(options, "reverse"):
-		colors.append(palette.get_color(0))
+		Observer.colors.append(palette.get_color(0))
 		var row: Dictionary = database.tables[0].records[0]
-		names.append(GFVariantData.get_option_string(row, "name"))
+		Observer.names.append(GFVariantData.get_option_string(row, "name"))
 		row["name"] = "changed"
 		palette.reverse()
 		return Artifact.save_text(

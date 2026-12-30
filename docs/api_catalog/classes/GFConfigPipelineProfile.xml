@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipelineProfile" path="addons/gf/tools/config_pipeline/gf_config_pipeline_profile.gd" module="tools" extends="Resource" classDigest="6c32168130ec8d6d9e0b66b48e2b1e7a1e66eb0b3b6fb5dd2fe57a78109e43bd">
+<class name="GFConfigPipelineProfile" path="addons/gf/tools/config_pipeline/gf_config_pipeline_profile.gd" module="tools" extends="Resource" classDigest="63376969093d627fb3a22c88571b8377420d73c096fb2de0f68465017dcaec1b">
 	<description>GFConfigPipelineProfile: 配置导表工具的批量构建声明。
 描述一组表来源、数据库标识、输出路径和构建选项，供编辑器工具、CI 或项目脚本复用。
 该资源属于可选 tool package，只表达制作期或 CI 期通用导表任务，不规定项目目录结构、业务字段语义或发布流程。</description>
@@ -34,6 +34,14 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="since">5.2.0</tag>
+			</tags>
+		</member>
+		<member kind="property" name="template_only" decorators="@export">
+			<signature>var template_only: bool = false</signature>
+			<description>仅供其他任务复用配置的模板。模板可纯构建，不能直接发布或出具产物清单，也不保留输出路径。声明的作者输入仍受保护。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="property" name="input_roots" decorators="@export">
@@ -262,7 +270,7 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">Profile 摘要字典。</tag>
-				<tag name="schema">return: Dictionary，包含 profile_id、database_id、version、input_roots、generated_root、output_path、access_output_path、access_class_name、access_provider_accessor、source_count、sources、build_options、save_options、access_options 和 metadata。另含consumer_targets:Array[Dictionary]（各目标capture结果）、default_consumer_target:String。</tag>
+				<tag name="schema">return: Dictionary，包含 profile_id、template_only、database_id、version、input_roots、generated_root、output_path、access_output_path、access_class_name、access_provider_accessor、source_count、sources、build_options、save_options、access_options 和 metadata。另含consumer_targets:Array[Dictionary]（各目标capture结果）、default_consumer_target:String。</tag>
 				<tag name="since">12.0.0</tag>
 			</tags>
 		</member>

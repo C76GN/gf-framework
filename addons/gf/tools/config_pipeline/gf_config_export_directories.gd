@@ -76,9 +76,9 @@ var _fs: DirAccess = DirAccess.open("res://")
 ## [br]
 ## @schema captured: Dictionary，包含 success、files、directory_declaration。
 ## [br]
-## @param outputs: 回填本任务当前及已存的产物角色。
+## @param outputs: 回填当前和已存声明图中每份发布任务的产物角色。
 ## [br]
-## @schema outputs: Array of records with target_id, output_path and access_output_path.
+## @schema outputs: Array of records with producer, target_id, output_path and access_output_path.
 ## [br]
 ## @return: 冲突位置。空串表示可继续。
 func admit(
@@ -102,6 +102,8 @@ func admit(
 		or profile.resource_path.get_slice("::", 0) != GFVariantData.get_option_string(declaration, "origin")
 	):
 		return "profile"
+	if profile.template_only or GFVariantData.get_option_bool(declaration, "template_only"):
+		return "template_only"
 	var invalid: String = admit_dependencies(PackedStringArray(files.keys()))
 	if not invalid.is_empty():
 		return invalid
@@ -379,14 +381,18 @@ func _include_graph(
 		)
 		if not conflict.is_empty():
 			return conflict
-	return _collect_outputs(
-		declaration,
-		stored,
-		outputs
-	)
+		if entry.has("outputs"):
+			conflict = _collect_outputs(
+				entry,
+				stored,
+				outputs
+			)
+			if not conflict.is_empty():
+				return conflict
+	return ""
 
 
-## 只合并本次任务及所引用目标自己的已存声明，不遍历项目中的其他 Profile。
+## 每份任务只认领自己和直属目标的路径。独立保存的目标须同时保留其磁盘版本。
 ## [br]
 ## @api private
 static func _collect_outputs(
@@ -394,16 +400,13 @@ static func _collect_outputs(
 	stored: Dictionary,
 	outputs: Array[Dictionary]
 ) -> String:
-	var origin: String = GFVariantData.get_option_string(declaration, "resource_path")
+	var origin: String = declaration.resource_path
 	var rows: Array[Dictionary] = []
-	rows.append_array(GFVariantData.as_array(declaration.get("outputs")))
-	if not origin.is_empty():
-		rows.append_array(_stored_rows(stored, origin))
 	var visited: Dictionary = {}
-	for row: Dictionary in rows:
-		var path: String = GFVariantData.get_option_string(row, "origin")
+	for row: Dictionary in declaration.outputs:
+		var path: String = row.origin
 		if row.has("target_id"):
-			outputs.append(row)
+			rows.append(row)
 		if (
 			path.is_empty()
 			or path == origin
@@ -414,7 +417,9 @@ static func _collect_outputs(
 		var saved: Array = _stored_rows(stored, path)
 		if saved.is_empty() and not row.has("target_id"):
 			return path
-		outputs.append_array(saved)
+		rows.append_array(saved)
+	for row: Dictionary in rows:
+		outputs.append(row.merged({ "producer": declaration.producer }))
 	return ""
 
 
@@ -455,7 +460,8 @@ func _include_declaration(scope: Dictionary, stored: Dictionary) -> String:
 	if not scope.has("input_roots"):
 		return admit_dependencies(GFVariantData.get_option_packed_string_array(scope, "sources"))
 	var inputs: PackedStringArray = GFVariantData.get_option_packed_string_array(scope, "input_roots")
-	if inputs.is_empty():
+	var template: bool = GFVariantData.get_option_bool(scope, "template_only")
+	if inputs.is_empty() and not template:
 		return "input_roots"
 	var roots: PackedStringArray = []
 	for value: String in inputs:
@@ -472,12 +478,13 @@ func _include_declaration(scope: Dictionary, stored: Dictionary) -> String:
 			if _contains(output, directory) or _contains(directory, output):
 				return root
 		_inputs[directory] = root
-	var output: String = _directory(GFVariantData.get_option_string(scope, "generated_root"))
-	if output.is_empty():
-		return "generated_root"
-	var conflict: String = _include_output(output)
-	if not conflict.is_empty():
-		return conflict
+	if not template:
+		var output: String = _directory(GFVariantData.get_option_string(scope, "generated_root"))
+		if output.is_empty():
+			return "generated_root"
+		var conflict: String = _include_output(output)
+		if not conflict.is_empty():
+			return conflict
 	return _authorize_inputs(
 		scope,
 		roots,

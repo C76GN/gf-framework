@@ -31,6 +31,35 @@ const _EVIDENCE = preload("gf_config_declaration_evidence.gd")
 ## @api private
 const _PATH_FLAGS: PackedStringArray = ["allow_parent_output_path", "allow_gf_source_output"]
 
+## 作业控制和清单管理参数不参与构建或产物语义摘要。项目自定义键仍属于有效参数。
+## [br]
+## @api framework_internal
+const _RUN_OPTION_KEYS: PackedStringArray = [
+	"cache_mode",
+	"dry_run",
+	"json_report",
+	"manifest_metadata",
+	"manifest_options",
+	"manifest_path",
+	"pretty_output",
+	"type_hint",
+	"usage_requested",
+	"write_manifest",
+	"scan_filesystem",
+	"expected_input_digest",
+]
+
+## 仅在访问器生成或文件核验阶段使用的参数。目标解析仍需核对数据库和访问器路径。
+## [br]
+## @api private
+const _DELIVERY_OPTION_KEYS: PackedStringArray = [
+	"access_class_name",
+	"access_provider_accessor",
+	"max_freshness_file_bytes",
+	"max_freshness_total_bytes",
+	"max_freshness_entries",
+]
+
 ## 允许从 Profile 构建选项顶层覆盖的键名清单。
 ## [br]
 ## @api private
@@ -74,6 +103,13 @@ const _BUILD_OPTION_KEYS: PackedStringArray = [
 ## [br]
 ## @since 5.2.0
 @export var version: String = ""
+
+## 仅供其他任务复用配置的模板。模板可纯构建，不能直接发布或出具产物清单，也不保留输出路径。声明的作者输入仍受保护。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+@export var template_only: bool = false
 
 ## 自动导表可读取的作者数据目录。声明所有原表、外置 Schema 和其他数据资源所在的 res:// 或 user:// 子目录。各项均须与生成目录互斥。
 ## [br]
@@ -306,20 +342,36 @@ func resolve_consumer(options: Dictionary = {}) -> Dictionary:
 ## 纯构建的预算与快照使用相同范围。只读路径权限，不能遍历或把未准入的交付数据交给回调。
 ## [br]
 ## @api framework_internal
-static func _build_overrides(options: Dictionary) -> Dictionary:
-	if not options.has("save_options") and not options.has("access_options"):
-		return options
-	var result: Dictionary = options.duplicate(false)
+static func _build_overrides(options: Dictionary, budget: GFConfigWorkBudget = null) -> Dictionary:
+	# 先在有限的框架字段内确定投影大小，再准入和复制顶层。交付值即使循环引用也不展开。
+	var omitted: PackedStringArray = []
+	for key: String in _RUN_OPTION_KEYS + _DELIVERY_OPTION_KEYS:
+		if options.has(key):
+			var _added: bool = omitted.append(key)
+	var permissions: Dictionary = {}
 	for layer: String in ["save_options", "access_options"]:
+		if not options.has(layer):
+			continue
 		var declared: Dictionary = _FIELDS.declared_options(options, layer)
 		var flags: Dictionary = {}
 		for key: String in _PATH_FLAGS:
 			if declared.has(key):
 				flags[key] = GFVariantData.get_option_bool(declared, key)
 		if flags.is_empty():
-			var _removed: bool = result.erase(layer)
+			var _added: bool = omitted.append(layer)
 		else:
-			result[layer] = flags
+			permissions[layer] = flags
+	if budget != null and not budget.consume_work(
+		options.size() - omitted.size(),
+		"pipeline.profile_option_filter"
+	):
+		return {}
+	if omitted.is_empty() and permissions.is_empty():
+		return options
+	var result: Dictionary = options.duplicate(false)
+	for key: String in omitted:
+		var _removed: bool = result.erase(key)
+	result.merge(permissions, true)
 	return result
 
 
@@ -604,10 +656,11 @@ func duplicate_profile() -> GFConfigPipelineProfile:
 ## [br]
 ## @return: Profile 摘要字典。
 ## [br]
-## @schema return: Dictionary，包含 profile_id、database_id、version、input_roots、generated_root、output_path、access_output_path、access_class_name、access_provider_accessor、source_count、sources、build_options、save_options、access_options 和 metadata。另含consumer_targets:Array[Dictionary]（各目标capture结果）、default_consumer_target:String。
+## @schema return: Dictionary，包含 profile_id、template_only、database_id、version、input_roots、generated_root、output_path、access_output_path、access_class_name、access_provider_accessor、source_count、sources、build_options、save_options、access_options 和 metadata。另含consumer_targets:Array[Dictionary]（各目标capture结果）、default_consumer_target:String。
 func describe() -> Dictionary:
 	return {
 		"profile_id": profile_id,
+		"template_only": template_only,
 		"database_id": database_id,
 		"version": version,
 		"input_roots": input_roots.duplicate(),

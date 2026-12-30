@@ -2069,6 +2069,120 @@ func test_option_results_reject_masked_errors_and_isolate_nested_calls() -> void
 		assert_true(next.success)
 
 
+func test_stage_boundaries_observe_all_reads_without_rewriting_the_declaration() -> void:
+	const Project = preload("fixtures/consumer_reader_profile.gd")
+	const Reader = preload("fixtures/project_export_reader.gd")
+	var profile: Project = Project.new()
+	_setup_consumer_profile(
+		profile,
+		["client", "server"]
+	)
+	var reader: Reader = Reader.new()
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new().confirm_source_keys([Reader]).configure_stages(reader)
+	for order: Array in [
+		["client"],
+		["server", "client"],
+		["client", "server"],
+	]:
+		Reader.reads = 0
+		Reader.Observer.visits.clear()
+		var result: Dictionary = pipeline.export_profile(
+			profile,
+			{ "targets": order, "scan_filesystem": false }
+		)
+		assert_true(
+			GFVariantData.get_option_bool(result, "success"),
+			str(result.get("error"))
+		)
+		assert_eq(
+			Reader.reads,
+			order.size()
+		)
+		var expected: Array[String] = []
+		for id: String in order:
+			expected.append("en" if id == "client" else "fr")
+		assert_eq(Reader.Observer.visits, expected)
+		assert_eq(reader.local_reads, 0)
+		assert_true(reader.local_visits.is_empty())
+
+
+func test_stage_boundaries_filter_delivery_before_budget_snapshot_and_callbacks() -> void:
+	const StageOptionsProfile = preload("fixtures/stage_options_profile.gd")
+	var profile: StageOptionsProfile = StageOptionsProfile.new()
+	_setup_consumer_profile(
+		profile,
+		["client"]
+	)
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var options: Dictionary = { "project_language": "en" }
+	var basic: Dictionary = pipeline.build_profile(profile, options)
+	assert_true(GFVariantData.get_option_bool(basic, "success"))
+	var data: Array = []
+	var _allocated: int = data.resize(33000)
+	data.fill(1)
+	var payload: Dictionary = { "data": data, "extra": data.duplicate() }
+	for layer: String in [
+		"manifest_metadata",
+		"manifest_options",
+		"save_options",
+		"access_options",
+	]:
+		var overrides: Dictionary = options.duplicate()
+		overrides[layer] = payload
+		var result: Dictionary = pipeline.build_profile(profile, overrides)
+		assert_true(
+			GFVariantData.get_option_bool(result, "success"),
+			str(result.get("error"))
+		)
+		assert_false(profile.seen.has(layer))
+		assert_eq(
+			GFVariantData.get_option_string(profile.seen, "project_language"),
+			"en"
+		)
+		assert_eq(
+			GFVariantData.get_option_dictionary(result, "budget_report"),
+			GFVariantData.get_option_dictionary(basic, "budget_report")
+		)
+	var invalid: Dictionary = pipeline.build_profile(
+		profile,
+		{ "build_options": payload }
+	)
+	assert_false(GFVariantData.get_option_bool(invalid, "success"))
+
+
+func test_stage_boundaries_work_limits_belong_to_the_entry_before_the_callback() -> void:
+	const StageOptionsProfile = preload("fixtures/stage_options_profile.gd")
+	var profile: StageOptionsProfile = StageOptionsProfile.new()
+	_setup_consumer_profile(
+		profile,
+		["client"]
+	)
+	profile.late_limit = true
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var path: String = profile.consumer_targets[0].output_path
+	var produced: Dictionary = pipeline.export_profile(
+		profile,
+		{ "scan_filesystem": false }
+	)
+	assert_true(
+		GFVariantData.get_option_bool(produced, "success"),
+		str(produced.get("error"))
+	)
+	var old: String = FileAccess.get_sha256(path)
+	for layer: String in ["work_limits", "build_options"]:
+		var options: Dictionary = {
+			"work_limits": { "max_input_bytes": 4 },
+		}
+		if layer == "build_options":
+			options = { "build_options": options }
+		var denied: Dictionary = pipeline.export_profile(profile, options)
+		assert_false(GFVariantData.get_option_bool(denied, "success"))
+		assert_eq(
+			FileAccess.get_sha256(path),
+			old
+		)
+
+
 func test_build_profile_keeps_only_target_permissions_from_unused_delivery_layers() -> void:
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
 	for layer: String in ["save_options", "access_options"]:
@@ -2711,6 +2825,7 @@ func test_setting_graph_preserves_aliases_across_resource_fields_and_layers() ->
 func test_setting_graph_uses_one_preview_copy_for_database_and_writer() -> void:
 	const Writer = preload("fixtures/resource_setting_writer.gd")
 	for shared: bool in [true, false]:
+		Writer.Observer.reset_writer()
 		var writer: Writer = Writer.new()
 		var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
 			null,
@@ -2756,7 +2871,7 @@ func test_setting_graph_uses_one_preview_copy_for_database_and_writer() -> void:
 				"ref=palette" if shared and not dry else "inline=ff0000"
 			)
 		assert_eq(
-			writer.aliases,
+			Writer.Observer.aliases,
 			[
 				shared,
 				shared,
@@ -2764,7 +2879,7 @@ func test_setting_graph_uses_one_preview_copy_for_database_and_writer() -> void:
 			]
 		)
 		assert_eq(
-			writer.indexed,
+			Writer.Observer.indexed,
 			[
 				true,
 				true,
@@ -3448,19 +3563,13 @@ func test_parameter_graph_includes_packed_identity_for_every_supported_element_t
 		var snapshot: Dictionary = Fields.options(shared)
 		var digest: String = _parameter_digest(helper, shared)
 		assert_false(digest.is_empty())
-		assert_true(
-			Fields.new().matches(
-				shared,
-				snapshot,
-				true
-			)
-		)
+		assert_true(_is_parameter_copy(shared, snapshot))
 		assert_eq(
 			_parameter_digest(helper, snapshot),
 			digest
 		)
 		snapshot.right = [Fields.new().copy(value)]
-		assert_false(Fields.new().matches(shared, snapshot))
+		assert_false(_is_parameter_copy(shared, snapshot))
 		assert_ne(
 			_parameter_digest(helper, snapshot),
 			digest
@@ -3595,13 +3704,7 @@ func test_parameter_copy_common_prefix_preserves_nested_aliases_and_exact_collis
 		graph._links.values(),
 		rows.size()
 	)
-	assert_true(
-		Fields.new().matches(
-			rows,
-			copied,
-			true
-		)
-	)
+	assert_true(_is_parameter_copy(rows, copied))
 
 	# 当前层信息完全相同。细分后仍要逐一核对原引用、独立副本和跨行误共享。
 	var collision: Array = []
@@ -3617,13 +3720,7 @@ func test_parameter_copy_common_prefix_preserves_nested_aliases_and_exact_collis
 		)
 	collision.append(collision[0])
 	var separate: Array = Fields.new().copy(collision)
-	assert_true(
-		Fields.new().matches(
-			collision,
-			separate,
-			true
-		)
-	)
+	assert_true(_is_parameter_copy(collision, separate))
 	assert_true(
 		is_same(
 			separate[0],
@@ -3637,13 +3734,7 @@ func test_parameter_copy_common_prefix_preserves_nested_aliases_and_exact_collis
 		)
 	)
 	separate[1] = separate[0]
-	assert_false(
-		Fields.new().matches(
-			collision,
-			separate,
-			true
-		)
-	)
+	assert_false(_is_parameter_copy(collision, separate))
 
 
 func test_parameter_copy_reuses_wide_containers_without_repeated_full_scans() -> void:
@@ -4559,6 +4650,7 @@ func _pipeline_with_empty_target_subclass() -> GFConfigPipeline:
 
 func test_export_snapshot_isolates_the_mutable_writer_preview_from_delivery() -> void:
 	const Writer = preload("fixtures/resource_setting_writer.gd")
+	Writer.Observer.reset_writer()
 	var writer: Writer = Writer.new()
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
 		null,
@@ -4586,11 +4678,11 @@ func test_export_snapshot_isolates_the_mutable_writer_preview_from_delivery() ->
 		str(result.get("error"))
 	)
 	assert_eq(
-		writer.colors,
+		Writer.Observer.colors,
 		[Color.RED, Color.RED]
 	)
 	assert_eq(
-		writer.names,
+		Writer.Observer.names,
 		["Apple", "Apple"]
 	)
 	assert_eq(
@@ -4690,85 +4782,37 @@ func test_compiler_binding_checks_shared_identity_types_and_caller_isolation_acr
 		"d": data,
 	}
 	var candidate: Dictionary = Fields.new().copy(source)
-	assert_true(
-		Fields.new().matches(
-			source,
-			candidate,
-			true
-		)
-	)
+	assert_true(_is_parameter_copy(source, candidate))
 	var independent: Dictionary = candidate.c
 	candidate.c = candidate.b
-	assert_false(
-		Fields.new().matches(
-			source,
-			candidate,
-			true
-		)
-	)
+	assert_false(_is_parameter_copy(source, candidate))
 	candidate.c = GFVariantData.get_option_dictionary(candidate, "b").duplicate()
-	assert_true(
-		Fields.new().matches(
-			source,
-			candidate,
-			true
-		)
-	)
+	assert_true(_is_parameter_copy(source, candidate))
 	candidate.c = shared
-	assert_false(
-		Fields.new().matches(
-			source,
-			candidate,
-			true
-		)
-	)
+	assert_false(_is_parameter_copy(source, candidate))
 	candidate.c = { "name": 1, "id": 1 }
-	assert_false(
-		Fields.new().matches(
-			source,
-			candidate,
-			true
-		)
-	)
+	assert_false(_is_parameter_copy(source, candidate))
 	candidate.c = independent
 	candidate.b = independent.duplicate()
-	assert_false(
-		Fields.new().matches(
-			source,
-			candidate,
-			true
-		)
-	)
+	assert_false(_is_parameter_copy(source, candidate))
 	candidate.b = candidate.a[0]
 	candidate.d = data.duplicate()
-	assert_false(
-		Fields.new().matches(
-			source,
-			candidate,
-			true
-		)
-	)
+	assert_false(_is_parameter_copy(source, candidate))
 	candidate.d = candidate.a[1]
 	independent.sort()
-	assert_false(
-		Fields.new().matches(
-			source,
-			candidate,
-			true
-		)
-	)
+	assert_false(_is_parameter_copy(source, candidate))
 	assert_eq(
 		other.keys(),
 		["name", "id"]
 	)
 	assert_false(
-		Fields.new().matches(
+		_is_parameter_copy(
 			[1],
 			[1.0]
 		)
 	)
 	assert_false(
-		Fields.new().matches(
+		_is_parameter_copy(
 			{ "id": 1 },
 			{ &"id": 1 }
 		)
@@ -4776,17 +4820,15 @@ func test_compiler_binding_checks_shared_identity_types_and_caller_isolation_acr
 	var frozen: Array[String] = ["stable"]
 	frozen.make_read_only()
 	assert_true(
-		Fields.new().matches(
+		_is_parameter_copy(
 			frozen,
-			Fields.new().copy(frozen),
-			true
+			Fields.new().copy(frozen)
 		)
 	)
 	assert_false(
-		Fields.new().matches(
+		_is_parameter_copy(
 			frozen,
-			frozen.duplicate(),
-			true
+			frozen.duplicate()
 		)
 	)
 
@@ -5159,6 +5201,7 @@ class Group:
 func test_resource_writer_sees_the_dependency_and_rejects_changes_after_preview() -> void:
 	const Writer = preload("fixtures/resource_setting_writer.gd")
 	var profile: GFConfigPipelineProfile = _resource_option_profile(".txt")
+	Writer.Observer.reset_writer()
 	var writer: Writer = Writer.new()
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new().configure_stages(
 		null,
@@ -5177,7 +5220,7 @@ func test_resource_writer_sees_the_dependency_and_rejects_changes_after_preview(
 		str(report.get("error"))
 	)
 	assert_eq(
-		writer.paths,
+		Writer.Observer.paths,
 		[path, path]
 	)
 	assert_eq(
@@ -5189,7 +5232,7 @@ func test_resource_writer_sees_the_dependency_and_rejects_changes_after_preview(
 		var next_path: String = _save_palette(Color.RED)
 		var palette: Gradient = ResourceLoader.load(next_path)
 		options.save_options.project_setting = palette
-		writer.paths.clear()
+		Writer.Observer.paths.clear()
 		writer.after_preview = func() -> void:
 			if change_disk:
 				# 仅字节变化，读取后属性仍然相同。
@@ -5205,7 +5248,7 @@ func test_resource_writer_sees_the_dependency_and_rejects_changes_after_preview(
 			previous
 		)
 		assert_eq(
-			writer.paths,
+			Writer.Observer.paths,
 			[next_path]
 		)
 
@@ -5511,6 +5554,167 @@ func test_declared_artifact_roles_retain_saved_targets_until_the_declaration_is_
 			str(replaced.get("error"))
 		)
 		assert_true(FileAccess.file_exists(client))
+
+
+func test_stage_boundaries_referenced_job_reserves_files_without_stealing_its_own_batch_slot() -> void:
+	const Project = preload("fixtures/stage_options_profile.gd")
+	var profile: Project = Project.new()
+	_setup_consumer_profile(
+		profile,
+		["client"]
+	)
+	var linked: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	_setup_consumer_profile(
+		linked,
+		["client", "server"]
+	)
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
+	var reserved: String = linked.consumer_targets[1].output_path
+	var options: Dictionary = { "scan_filesystem": false, "target": "server" }
+	var baseline: Dictionary = pipeline.export_profile(linked, options)
+	assert_true(GFVariantData.get_option_bool(baseline, "success"))
+	var old: String = FileAccess.get_sha256(reserved)
+	var path: String = _track_path(linked.sources[0].source_path + ".tres")
+	var task: String = _track_path(profile.sources[0].source_path + ".tres")
+	for saved: bool in [false, true]:
+		profile.link = linked
+		if saved:
+			assert_eq(
+				ResourceSaver.save(linked, path),
+				OK
+			)
+			profile.link = ResourceLoader.load(path)
+			assert_eq(
+				ResourceSaver.save(profile, task),
+				OK
+			)
+			profile = ResourceLoader.load(task)
+			linked = ResourceLoader.load(
+				path,
+				"",
+				ResourceLoader.CACHE_MODE_IGNORE_DEEP
+			)
+		var profiles: Array[GFConfigPipelineProfile] = [profile, linked]
+		for _order: int in 2:
+			var allowed: Dictionary = pipeline.export_profiles(
+				profiles,
+				{ "scan_filesystem": false }
+			)
+			assert_true(
+				GFVariantData.get_option_bool(allowed, "success"),
+				str(allowed.get("error"))
+			)
+			profiles.reverse()
+		for role: String in ["output_path", "manifest_path"]:
+			var overrides: Dictionary = { "scan_filesystem": false }
+			overrides[role] = reserved
+			var manifest: Dictionary = helper.make_manifest(
+				"",
+				profile,
+				overrides
+			)
+			var scan: Dictionary = manifest.scan_report
+			assert_false(GFVariantData.get_option_bool(scan, "success"))
+			for preview: bool in [true, false]:
+				overrides["dry_run"] = preview
+				var denied: Dictionary = pipeline.export_profile(profile, overrides)
+				assert_false(GFVariantData.get_option_bool(denied, "success"))
+				assert_eq(
+					FileAccess.get_sha256(reserved),
+					old
+				)
+	# 去掉当前引用也不能撤销尚未替换的磁盘声明。
+	profile.link = null
+	var blocked: Dictionary = pipeline.export_profile(
+		profile,
+		{ "output_path": reserved, "scan_filesystem": false }
+	)
+	assert_false(GFVariantData.get_option_bool(blocked, "success"))
+	assert_eq(
+		FileAccess.get_sha256(reserved),
+		old
+	)
+
+
+func test_template_role_omits_outputs_only_after_the_saved_job_is_replaced() -> void:
+	const Project = preload("fixtures/stage_options_profile.gd")
+	var profile: Project = Project.new()
+	_setup_consumer_profile(
+		profile,
+		["client"]
+	)
+	var other: GFConfigPipelineProfile = _resource_option_profile(".json")
+	var reserved: String = other.output_path
+	var path: String = _track_path(other.sources[0].source_path + ".tres")
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var options: Dictionary = { "scan_filesystem": false }
+	var baseline: Dictionary = pipeline.export_profile(other, options)
+	assert_true(GFVariantData.get_option_bool(baseline, "success"))
+	var old: String = FileAccess.get_sha256(reserved)
+	assert_eq(
+		ResourceSaver.save(other, path),
+		OK
+	)
+	profile.link = ResourceLoader.load(path)
+	profile.link.template_only = true
+	profile.consumer_targets[0].output_path = reserved
+	var rejected: Dictionary = pipeline.export_profile(profile, options)
+	assert_false(GFVariantData.get_option_bool(rejected, "success"))
+	assert_eq(
+		FileAccess.get_sha256(reserved),
+		old
+	)
+	assert_eq(
+		ResourceSaver.save(profile.link, path),
+		OK
+	)
+	var template: GFConfigPipelineProfile = ResourceLoader.load(
+		path,
+		"",
+		ResourceLoader.CACHE_MODE_IGNORE_DEEP
+	)
+	assert_true(template.template_only)
+	profile.link = template
+	var built: Dictionary = pipeline.build_profile(template)
+	assert_true(GFVariantData.get_option_bool(built, "success"))
+	var direct: Dictionary = pipeline.export_profile(template, options)
+	assert_false(GFVariantData.get_option_bool(direct, "success"))
+	var query: Dictionary = GFConfigPipelineArtifactManifest.new().make_manifest(
+		"",
+		template,
+		options
+	)
+	var scan: Dictionary = query.scan_report
+	assert_false(GFVariantData.get_option_bool(scan, "success"))
+	var profiles: Array[GFConfigPipelineProfile] = [profile, template]
+	var batch: Dictionary = pipeline.export_profiles(profiles, options)
+	assert_false(GFVariantData.get_option_bool(batch, "success"))
+	assert_eq(
+		FileAccess.get_sha256(reserved),
+		old
+	)
+	var allowed: Dictionary = pipeline.export_profile(profile, options)
+	assert_true(
+		GFVariantData.get_option_bool(allowed, "success"),
+		str(allowed.get("error"))
+	)
+	assert_ne(
+		FileAccess.get_sha256(reserved),
+		old
+	)
+	template.input_roots = [profile.generated_root]
+	var invalid: Dictionary = pipeline.export_profile(profile, options)
+	assert_false(GFVariantData.get_option_bool(invalid, "success"))
+	var settings: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	settings.template_only = true
+	settings.output_path = reserved
+	profile.link = settings
+	var reused: Dictionary = pipeline.export_profile(profile, options)
+	assert_true(
+		GFVariantData.get_option_bool(reused, "success"),
+		str(reused.get("error"))
+	)
 
 
 func test_declared_artifact_roles_span_profiles_before_the_first_write() -> void:
@@ -6985,6 +7189,12 @@ func _resource_option_profile(extension: String) -> GFConfigPipelineProfile:
 		),
 	]
 	return profile
+
+
+func _is_parameter_copy(original: Variant, candidate: Variant) -> bool:
+	const Evidence = preload("res://addons/gf/tools/config_pipeline/gf_config_declaration_evidence.gd")
+	var evidence: Evidence = Evidence.parameters_for({ "value": original })
+	return evidence.matches_settings({ "value": candidate })
 
 
 func _assert_sparse_rule_candidates(groups: Array, count: int) -> void:

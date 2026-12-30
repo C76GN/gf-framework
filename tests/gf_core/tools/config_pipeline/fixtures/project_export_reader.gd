@@ -4,6 +4,8 @@ extends GFConfigPipelineReaderStage
 
 # 不同编译会话有各自的脚本静态状态，通过独立观察者统计真实调用次数。
 const Observer = preload("project_export_observer.gd")
+var local_reads: int = 0
+var local_visits: Array[String] = []
 static var reads: int:
 	get:
 		return Observer.reads
@@ -19,6 +21,11 @@ func get_stage_descriptor() -> Dictionary:
 
 func read_source(source: GFConfigPipelineTableSource, options: Dictionary = {}) -> Dictionary:
 	reads += 1
+	if options.has("language"):
+		local_reads += 1
+		var language: String = GFVariantData.get_option_string(options, "language")
+		local_visits.append(language)
+		Observer.visits.append(language)
 	var result: Dictionary = super.read_source(source, options)
 	var translation: Resource = options.get("translation")
 	var languages: Array = GFVariantData.get_option_array(options, "languages")

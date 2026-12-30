@@ -2143,23 +2143,7 @@ func _track_consumer(
 ## @api private
 func _make_semantic_options(options: Dictionary) -> Dictionary:
 	var result: Dictionary = options.duplicate(false)
-	var ignored_keys: PackedStringArray = PackedStringArray(
-		[
-			"cache_mode",
-			"dry_run",
-			"json_report",
-			"manifest_metadata",
-			"manifest_options",
-			"manifest_path",
-			"pretty_output",
-			"type_hint",
-			"usage_requested",
-			"write_manifest",
-			"scan_filesystem",
-			"expected_input_digest",
-		]
-	)
-	for key: String in ignored_keys:
+	for key: String in GFConfigPipelineProfile._RUN_OPTION_KEYS:
 		var _removed: bool = result.erase(key)
 	return result
 

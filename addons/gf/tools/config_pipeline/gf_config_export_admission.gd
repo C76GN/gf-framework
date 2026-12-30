@@ -36,6 +36,11 @@ var _directories: _DIRECTORIES = _DIRECTORIES.new()
 ## @api private
 var _roots: Dictionary[int, String] = {}
 
+## 批次序号只指定调度位置。同一任务经引用和直接提交两次出现时使用同一生产者。
+## [br]
+## @api private
+var _producers: Dictionary[int, String] = {}
+
 ## 任务选择前保留全部声明。登记未选目标不执行其构建、生成或提交阶段。
 ## [br]
 ## @api private
@@ -84,6 +89,10 @@ func admit(profile: GFConfigPipelineProfile, capture: Dictionary) -> String:
 		return "generated_root"
 	if _roots.has(task_index) and not accepts_root(root):
 		return "generated_root"
+	var declaration: Dictionary = capture.directory_declaration
+	var producer: String = GFVariantData.get_option_string(declaration, "producer")
+	if producer.is_empty() or _producers.get(task_index, producer) != producer:
+		return "profile"
 	if not _declared.has(task_index):
 		var declared: Dictionary = {}
 		for output: Dictionary in outputs:
@@ -92,13 +101,14 @@ func admit(profile: GFConfigPipelineProfile, capture: Dictionary) -> String:
 				if path.is_empty():
 					continue
 				var identity: Array = [
-					task_index,
+					output.producer,
 					GFVariantData.get_option_string_name(output, "target_id"),
 					role,
 				]
 				if declared.has(path) and declared[path] != identity:
 					return path
 				declared[path] = identity
+		_producers[task_index] = producer
 		_declared[task_index] = declared
 	_roots[task_index] = root
 	return ""
@@ -198,7 +208,7 @@ func admit_destinations(
 	for role: String in artifacts:
 		var path: String = artifacts[role]
 		var identity: Array = [
-			task_index,
+			_producers[task_index],
 			target_id,
 			role,
 		]

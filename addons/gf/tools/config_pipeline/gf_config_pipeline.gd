@@ -579,25 +579,6 @@ func resolve_export_consumer(profile: GFConfigPipelineProfile, options: Dictiona
 ## [br]
 ## @schema return: Dictionary，包含 success、error、failed_index 和 results（Array[Dictionary]），成功时 failed_index 为 -1。
 func export_profiles(profiles: Array[GFConfigPipelineProfile], options: Dictionary = {}) -> Dictionary:
-	var loaders: Array[_LOADER] = []
-	var result: Dictionary = _export_batch(
-		profiles,
-		options,
-		loaders
-	)
-	for loader: _LOADER in loaders:
-		loader.finish()
-	return result
-
-
-## 为每项任务建立独立入口，成功或提前返回时由调用方统一结束加载会话。
-## [br]
-## @api private
-func _export_batch(
-	profiles: Array[GFConfigPipelineProfile],
-	options: Dictionary,
-	loaders: Array[_LOADER]
-) -> Dictionary:
 	var results: Array[Dictionary] = []
 	var report: Dictionary = {
 		"success": false,
@@ -651,7 +632,6 @@ func _export_batch(
 			report.error = "invalid_profile_pipeline"
 			return report
 		var loader: _LOADER = _LOADER.new()
-		loaders.append(loader)
 		var overrides: Dictionary = job.options
 		var plan: Dictionary = pipeline._plan_profile_export(
 			profile,
@@ -727,14 +707,11 @@ func _export_batch(
 ## [br]
 ## @schema return: Dictionary，含 success、error、profile_id。完成预检或写入后，dry_run 表示实际执行模式。单目标含 database、report、table_results、build_result、save_result、access_result、manifest_path、manifest、manifest_result、source_validation_report、output_path 和 transaction_result。多目标含 targets（各目标的 success、dry_run 与产物路径）及 failed_target，report 按 target_id 统计各目标问题。各目标拥有独立的编译上下文、工作预算和文件事务。失败时已成功的目标可以留在暂存目录。来源变化会拒绝或回滚当前目标。recovery_required 为 true 时，在同一宿主调用 recover_export(recovery_transaction) 让原提交阶段重试。
 func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary:
-	var loader: _LOADER = _LOADER.new()
-	var result: Dictionary = _run_export(
+	return _run_export(
 		profile,
 		options,
-		loader
+		_LOADER.new()
 	)
-	loader.finish()
-	return result
 
 
 ## 以阶段职责关联项目声明与重新加载的执行入口。
@@ -2033,7 +2010,9 @@ func _build_profile(
 			"invalid_consumer_target",
 			GFDiagnosticMessage.get_field(consumer, "error")
 		)
-	var effective: Dictionary = consumer["options"]
+	# 目标解析可补入格式或访问器参数。纯构建回调只接收与入口同一范围的值。
+	var selected: Dictionary = consumer["options"]
+	var effective: Dictionary = GFConfigPipelineProfile._build_overrides(selected)
 	if profile.sources.is_empty():
 		return _make_profile_failure(
 			profile_id,
@@ -2128,12 +2107,9 @@ func _admit_profile_options(
 	var budget: GFConfigWorkBudget = GFConfigWorkBudget.new(limits)
 	var admitted_options: Dictionary = options
 	if not include_export_options:
-		if not budget.consume_work(
-			options.size(),
-			"pipeline.profile_option_filter"
-		):
+		admitted_options = GFConfigPipelineProfile._build_overrides(options, budget)
+		if not budget.is_ok():
 			return budget
-		admitted_options = GFConfigPipelineProfile._build_overrides(options)
 	if not budget.admit_value(
 		[
 			admitted_options,

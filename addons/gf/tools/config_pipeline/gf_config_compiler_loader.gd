@@ -48,11 +48,6 @@ var _names: Dictionary[Script, String] = {}
 ## @api private
 var _entries: Dictionary[Script, Script] = {}
 
-## 只在交付调用结束时同步项目实例的运行统计。
-## [br]
-## @api private
-var _instances: Array[Dictionary] = []
-
 
 # --- 框架内部方法 ---
 
@@ -111,7 +106,7 @@ func entry_name(script: Script) -> String:
 	return _names.get(script, script.resource_path)
 
 
-## 用与清单核对的同一份文本编译入口。原实例只提供配置与运行观察值，不调用其编译阶段方法。
+## 用与清单核对的同一份文本编译入口。原实例只声明配置。每个编译实例的运行状态由该实例持有。
 ## [br]
 ## @api framework_internal
 func instantiate(component: RefCounted, builtin: Script) -> RefCounted:
@@ -132,47 +127,13 @@ func instantiate(component: RefCounted, builtin: Script) -> RefCounted:
 	if not _EVIDENCE.can_construct(entry) or not _bind_parents(entry, builtin):
 		return null
 	var instance: RefCounted = entry.new()
-	var initial: Dictionary = {}
-	var restored: Dictionary = {}
 	if instance == null or not _transfer(
 		component,
 		instance,
-		builtin,
-		initial,
-		restored
+		builtin
 	):
 		return null
-	_instances.append(
-		{
-			"original": component,
-			"bound": instance,
-			"initial": _FIELDS.new().copy(initial),
-			"baseline": _FIELDS.new().copy(restored),
-		}
-	)
 	return instance
-
-
-## 把项目实例字段中的统计值同步给调用方。框架自己的监听器、阶段引用和工作预算不参与。
-## [br]
-## @api framework_internal
-func finish() -> void:
-	for binding: Dictionary in _instances:
-		var original: RefCounted = binding.original
-		var bound: RefCounted = binding.bound
-		var initial: Dictionary = binding.initial
-		var baseline: Dictionary = binding.baseline
-		for key: StringName in initial:
-			var value: Variant = bound.get(key)
-			if not _FIELDS.new().matches(
-				value,
-				baseline[key]
-			) and _FIELDS.new().matches(
-				original.get(key),
-				initial[key]
-			):
-				original.set(key, value)
-	_instances.clear()
 
 
 # --- 私有/辅助方法 ---
@@ -325,10 +286,10 @@ func _bind_parents(entry: Script, builtin: Script) -> bool:
 func _transfer(
 	source: RefCounted,
 	target: RefCounted,
-	builtin: Script,
-	initial: Dictionary,
-	restored: Dictionary
+	builtin: Script
 ) -> bool:
+	var initial: Dictionary = {}
+	var restored: Dictionary = {}
 	var excluded: Dictionary = {}
 	for field: Dictionary in builtin.get_script_property_list():
 		excluded[field.name] = true
@@ -342,7 +303,7 @@ func _transfer(
 	# 先取整组字段的证据，再复制。资源内部和普通字段可以指向同一容器。
 	var evidence: _EVIDENCE = _EVIDENCE.parameters_for(initial)
 	# 首次还原后允许一次修正，例如预设 setter 将先前设置的字段恢复为默认值。
-	# 不追逐任意 setter 之间的依赖。整组无法稳定还原时，拒绝执行且不登记运行统计。
+	# 不追逐任意 setter 之间的依赖。整组无法稳定还原时，拒绝执行。
 	for _attempt: int in 2:
 		var snapshot: Resource = evidence.copy_internal()
 		if snapshot == null:
