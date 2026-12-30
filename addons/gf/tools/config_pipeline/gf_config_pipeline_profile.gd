@@ -26,6 +26,11 @@ const _FIELDS = preload("gf_config_compiler_fields.gd")
 ## @api private
 const _EVIDENCE = preload("gf_config_declaration_evidence.gd")
 
+## 纯构建只为目标路径检查读取这两项导出权限。
+## [br]
+## @api private
+const _PATH_FLAGS: PackedStringArray = ["allow_parent_output_path", "allow_gf_source_output"]
+
 ## 允许从 Profile 构建选项顶层覆盖的键名清单。
 ## [br]
 ## @api private
@@ -298,6 +303,26 @@ func resolve_consumer(options: Dictionary = {}) -> Dictionary:
 	}
 
 
+## 纯构建的预算与快照使用相同范围。只读路径权限，不能遍历或把未准入的交付数据交给回调。
+## [br]
+## @api framework_internal
+static func _build_overrides(options: Dictionary) -> Dictionary:
+	if not options.has("save_options") and not options.has("access_options"):
+		return options
+	var result: Dictionary = options.duplicate(false)
+	for layer: String in ["save_options", "access_options"]:
+		var declared: Dictionary = _FIELDS.declared_options(options, layer)
+		var flags: Dictionary = {}
+		for key: String in _PATH_FLAGS:
+			if declared.has(key):
+				flags[key] = GFVariantData.get_option_bool(declared, key)
+		if flags.is_empty():
+			var _removed: bool = result.erase(layer)
+		else:
+			result[layer] = flags
+	return result
+
+
 ## 各层可能通过资源的存储字段共享容器。先一次性取得独占图，再向目标选择和合成回调开放写入。
 ## [br]
 ## @api framework_internal
@@ -306,6 +331,8 @@ func _prepare_options(
 	only: String = "",
 	for_callback: bool = true
 ) -> _FIELDS:
+	if only == "build_options":
+		overrides = _build_overrides(overrides)
 	var layers: Dictionary[String, Dictionary] = { "overrides": overrides }
 	if only.is_empty() or only == "build_options":
 		layers["metadata"] = metadata
@@ -651,7 +678,7 @@ func _resolve_consumer_path(
 	if raw_overrides is Dictionary:
 		overrides = raw_overrides
 	var path_options: Dictionary = {}
-	for key: String in ["allow_parent_output_path", "allow_gf_source_output"]:
+	for key: String in _PATH_FLAGS:
 		var selected: Dictionary = overrides if overrides.has(key) else profile_options
 		path_options[key] = GFVariantData.get_option_bool(selected, key)
 	return OUTPUT_PATH_POLICY_SCRIPT.resolve_output_path(

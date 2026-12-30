@@ -2133,9 +2133,7 @@ func _admit_profile_options(
 			"pipeline.profile_option_filter"
 		):
 			return budget
-		admitted_options = options.duplicate(false)
-		var _save_removed: bool = admitted_options.erase("save_options")
-		var _access_removed: bool = admitted_options.erase("access_options")
+		admitted_options = GFConfigPipelineProfile._build_overrides(options)
 	if not budget.admit_value(
 		[
 			admitted_options,

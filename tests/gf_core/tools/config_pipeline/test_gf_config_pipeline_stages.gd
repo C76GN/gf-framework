@@ -2069,6 +2069,43 @@ func test_option_results_reject_masked_errors_and_isolate_nested_calls() -> void
 		assert_true(next.success)
 
 
+func test_build_profile_keeps_only_target_permissions_from_unused_delivery_layers() -> void:
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	for layer: String in ["save_options", "access_options"]:
+		var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+		_setup_consumer_profile(
+			profile,
+			["client"]
+		)
+		var target: GFConfigPipelineConsumerTarget = profile.consumer_targets[0]
+		var path: String = "user://gf-output/nested/../" + target.output_path.get_file()
+		if layer == "save_options":
+			target.output_path = path
+		else:
+			target.access_output_path = path.get_basename() + ".gd"
+			target.access_class_name = "BuildOnlyAccess"
+		var unused: Dictionary = {}
+		unused["cycle"] = unused
+		var options: Dictionary = { "target": "client" }
+		options[layer] = unused
+		var denied: Dictionary = pipeline.build_profile(profile, options)
+		unused["allow_parent_output_path"] = true
+		var permitted: Dictionary = pipeline.build_profile(profile, options)
+		unused.clear()
+		assert_false(GFVariantData.get_option_bool(denied, "success"))
+		var issues: Array = denied.report.issues
+		if not issues.is_empty():
+			var issue: Dictionary = issues[0]
+			assert_eq(
+				GFVariantData.get_option_string(issue, "kind"),
+				"invalid_consumer_target"
+			)
+		assert_true(
+			GFVariantData.get_option_bool(permitted, "success"),
+			str(permitted.get("error"))
+		)
+
+
 func test_target_boundary_owns_parameters_before_selection_composition_and_query() -> void:
 	const Project = preload("fixtures/target_options_profile.gd")
 	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
