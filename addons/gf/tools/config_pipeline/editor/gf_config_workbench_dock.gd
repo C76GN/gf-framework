@@ -1046,6 +1046,7 @@ func _refresh_profile() -> void:
 		)
 	for property_name: String in [
 		"profile_id",
+		"template_only",
 		"database_id",
 		"version",
 		"input_roots",

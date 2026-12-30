@@ -1133,6 +1133,10 @@
     "en": "Default consumer target",
     "zh_CN": "默认使用方"
   },
+  "config_pipeline.profile.template_only": {
+    "en": "Settings template only (cannot publish)",
+    "zh_CN": "纯配置模板（不可发布）"
+  },
   "config_pipeline.profile.input_roots": {
     "en": "Authoring directories (JSON array)",
     "zh_CN": "作者输入目录（JSON 数组）"

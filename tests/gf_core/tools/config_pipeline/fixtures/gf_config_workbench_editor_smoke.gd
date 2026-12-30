@@ -139,7 +139,8 @@ func _run() -> void:
 		return
 	var session: RefCounted = config_dock.get("_session")
 	var draft: GFConfigPipelineProfile = session.call("get_profile")
-	var disk_digest: String = FileAccess.get_sha256("res://tests/gf_core/generated/config_workbench/config/build/main.tres")
+	var saved_path: String = "res://tests/gf_core/generated/config_workbench/config/build/main.tres"
+	var disk_digest: String = FileAccess.get_sha256(saved_path)
 	draft.sources.append(null)
 	session.call("mark_changed")
 	config_dock.set("_selected_source", 1)
@@ -157,8 +158,26 @@ func _run() -> void:
 	):
 		return
 	if not _check(
-		config_dock.has_unsaved_workspace_changes() and (FileAccess.get_sha256("res://tests/gf_core/generated/config_workbench/config/build/main.tres") == disk_digest),
+		config_dock.has_unsaved_workspace_changes() and (FileAccess.get_sha256(saved_path) == disk_digest),
 		"Removing an invalid source must retain a draft without saving the Profile."
+	):
+		return
+	var template: GFEditorValueField = config_dock._profile_form.get_node_or_null("TemplateOnly")
+	if not _check(
+		template != null and not draft.template_only,
+		"New workbench profiles must start as publishing jobs."
+	):
+		return
+	template.value_changed.emit(true)
+	if not _check(
+		draft.template_only and FileAccess.get_sha256(saved_path) == disk_digest,
+		"Marking a template must only change the draft until saved."
+	):
+		return
+	template.value_changed.emit(false)
+	if not _check(
+		not draft.template_only and FileAccess.get_sha256(saved_path) == disk_digest,
+		"The draft must be able to publish again without replacing the saved declaration."
 	):
 		return
 	var version: GFEditorValueField = workspace.find_child(
@@ -486,10 +505,10 @@ func _check_property_labels(dock: _CONFIG_DOCK_SCRIPT) -> bool:
 				count += 1
 	var path: GFEditorValueField = dock._source_form.get_node_or_null("SourcePath")
 	return _check(
-		count == 20
+		count == 21
 		and path != null
 		and path.label_text == GFEditorText.text("config_pipeline.profile.source_path"),
-		"The 13 profile and 7 source fields must display catalog labels."
+		"The 14 profile and 7 source fields must display catalog labels."
 	)
 
 
