@@ -32,6 +32,8 @@
 
 ### 自定义控件
 
+完整输入流中，控件将鼠标操作映射为模拟触摸时保留原窗口和视口坐标。拖动还会分别传递视口与屏幕的位移和速度，以及原事件的压感、倾斜和笔倒置状态。模拟触点仍使用引擎的模拟设备标识。
+
 继承 `GFTouchControl2D` 后，由底座统一处理 `_input()`。在 `_handle_pointer_input(event)` 中根据视口坐标判断命中与消费。此钩子只接收触摸、拖动和已接纳的鼠标输入。原先依赖该钩子接收键盘、动作或手柄的复合控件，应将这些输入迁移到独立监听节点，或在需要处理未消费事件时使用 `_unhandled_input()`。
 
 - 触摸按下命中后调用 `_try_capture_touch(event)`。移动、释放和取消按设备与触点共同匹配，子类也可用 `_touch_matches(event)` 核对。用 `get_active_touch_device()` 和 `get_active_touch_index()` 一起查询来源，先用 `is_touch_active()` 确认捕获有效。

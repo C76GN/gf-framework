@@ -457,13 +457,20 @@ func _mouse_as_touch(event: InputEvent) -> InputEvent:
 		var motion: InputEventMouseMotion = event
 		var drag: InputEventScreenDrag = InputEventScreenDrag.new()
 		drag.device = InputEvent.DEVICE_ID_EMULATION
+		drag.window_id = motion.window_id
 		drag.position = motion.position
 		drag.relative = motion.relative
 		drag.velocity = motion.velocity
+		drag.screen_relative = motion.screen_relative
+		drag.screen_velocity = motion.screen_velocity
+		drag.pressure = motion.pressure
+		drag.tilt = motion.tilt
+		drag.pen_inverted = motion.pen_inverted
 		return drag
 	var button: InputEventMouseButton = event
 	var touch: InputEventScreenTouch = InputEventScreenTouch.new()
 	touch.device = InputEvent.DEVICE_ID_EMULATION
+	touch.window_id = button.window_id
 	touch.position = button.position
 	touch.pressed = button.pressed
 	touch.canceled = button.is_canceled()

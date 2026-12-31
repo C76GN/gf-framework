@@ -54,6 +54,18 @@ class MouseStick extends GFTouchJoystick:
 		super(event)
 
 
+class PenStroke extends GFTouchControl2D:
+	var stroke: Array[InputEvent] = []
+
+	func _handle_pointer_input(event: InputEvent) -> void:
+		stroke.append(event)
+		if event is InputEventScreenTouch:
+			if event.is_pressed():
+				var _captured: bool = _try_capture_touch(event as InputEventScreenTouch)
+			else:
+				release()
+
+
 class PointerProbe extends GFTouchControl2D:
 	var arrivals: Array[StringName] = []
 	var accept_mouse: bool = false
@@ -1357,6 +1369,64 @@ func test_explicit_emulation_stream_releases_before_an_independent_mouse_press()
 		assert_true(button.is_pressed())
 		button._input(_make_mouse_button_event(false, Vector2.ZERO))
 		assert_false(button.is_pressed())
+
+
+func test_mouse_as_touch_preserves_local_screen_and_pen_fields() -> void:
+	var brush: PenStroke = PenStroke.new()
+	add_child_autofree(brush)
+	brush.set_process_input(false)
+	var copy: InputEventScreenTouch = _make_touch_event(
+		0,
+		true,
+		Vector2(20, 30)
+	)
+	copy.device = InputEvent.DEVICE_ID_EMULATION
+	var press: InputEventMouseButton = _make_mouse_button_event(true, copy.position)
+	copy.window_id = 12
+	press.window_id = copy.window_id
+	press.device = 4
+	var motion: InputEventMouseMotion = InputEventMouseMotion.new()
+	motion.window_id = press.window_id
+	motion.device = press.device
+	motion.position = Vector2(23, 35)
+	motion.relative = Vector2(3, 5)
+	motion.screen_relative = Vector2(12, 20)
+	motion.velocity = Vector2(17, 21)
+	motion.screen_velocity = Vector2(68, 84)
+	motion.pressure = 0.625
+	motion.tilt = Vector2(0.25, -0.5)
+	motion.pen_inverted = true
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	brush.handle_pointer_input(copy)
+	brush.handle_pointer_input(press)
+	brush.handle_pointer_input(motion)
+	press = press.duplicate()
+	press.pressed = false
+	brush.handle_pointer_input(press)
+	assert_false(brush.is_touch_active())
+	assert_eq(
+		brush.stroke.size(),
+		3
+	)
+	if brush.stroke.size() != 3:
+		return
+	for event: InputEvent in brush.stroke:
+		assert_eq(event.device, InputEvent.DEVICE_ID_EMULATION)
+		assert_eq(
+			(event as InputEventFromWindow).window_id,
+			press.window_id
+		)
+	var drag: InputEventScreenDrag = brush.stroke[1] as InputEventScreenDrag
+	assert_not_null(drag)
+	if drag != null:
+		assert_eq(drag.position, motion.position)
+		assert_eq(drag.relative, motion.relative)
+		assert_eq(drag.screen_relative, motion.screen_relative)
+		assert_eq(drag.velocity, motion.velocity)
+		assert_eq(drag.screen_velocity, motion.screen_velocity)
+		assert_eq(drag.pressure, motion.pressure)
+		assert_eq(drag.tilt, motion.tilt)
+		assert_eq(drag.pen_inverted, motion.pen_inverted)
 
 
 func test_mode_change_keeps_emulated_touch_until_matching_release() -> void:
