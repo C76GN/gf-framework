@@ -240,6 +240,11 @@ var _direction: Vector2 = Vector2.ZERO
 ## [br]
 var _rest_global_position: Vector2 = Vector2.ZERO
 
+## 父变换无法求逆时，用按下前的局部坐标恢复布局。
+## [br]
+## @api private
+var _rest_local_position: Vector2 = Vector2.ZERO
+
 ## 是否已为当前空 active_region 发出缺失警告。
 ## [br]
 ## @api private
@@ -252,11 +257,16 @@ var _empty_active_region_warning_emitted: bool = false
 ## [br]
 var _gesture_binding_active: bool = false
 
-## 手势代际；开始与释放时递增，用于识别信号重入导致的过期流程。
+## 按下、接纳拖动或释放时更新。即使新采样仍在死区内，旧按下也不能再次初始化方向。
 ## [br]
 ## @api private
 ## [br]
-var _gesture_generation: int = 0
+var _sample_revision: int = 0
+
+## 同步输出时可能释放、重新捕获或更新同一手势。较新的方向更新接管后续输出。
+## [br]
+## @api private
+var _direction_revision: int = 0
 
 ## 当前是否正在执行 release，防止重入释放。
 ## [br]
@@ -325,23 +335,6 @@ func _ready() -> void:
 	_rest_global_position = global_position
 
 
-func _input(event: InputEvent) -> void:
-	if Engine.is_editor_hint():
-		return
-	if not is_visible_in_tree():
-		release()
-		return
-
-	var screen_touch: InputEventScreenTouch = _INPUT_EVENT_TOOLS.get_screen_touch_event(event)
-	if screen_touch != null:
-		_handle_touch(screen_touch)
-		return
-
-	var screen_drag: InputEventScreenDrag = _INPUT_EVENT_TOOLS.get_screen_drag_event(event)
-	if screen_drag != null:
-		_handle_drag(screen_drag)
-
-
 func _draw() -> void:
 	if draw_interaction_zone and _uses_touch_origin():
 		draw_circle(
@@ -406,17 +399,30 @@ func release() -> void:
 		or _direction != Vector2.ZERO
 		or _knob_position != Vector2.ZERO
 	)
+	super.release()
 	if not was_active:
 		return
 	_release_in_progress = true
-	_gesture_generation += 1
-	var _released_touch: bool = _release_touch_capture()
+	_sample_revision += 1
 	_set_direction(Vector2.ZERO, Vector2.ZERO)
 	if _gesture_binding_active and _position_mode_uses_touch_origin(_active_position_mode):
-		global_position = _rest_global_position
+		_restore_origin()
 	_clear_gesture_binding()
 	_release_in_progress = false
 	joystick_released.emit()
+
+
+# --- 可重写钩子 / 虚方法 ---
+
+func _handle_pointer_input(event: InputEvent) -> void:
+	var screen_touch: InputEventScreenTouch = _INPUT_EVENT_TOOLS.get_screen_touch_event(event)
+	if screen_touch != null:
+		_handle_touch(screen_touch)
+		return
+
+	var screen_drag: InputEventScreenDrag = _INPUT_EVENT_TOOLS.get_screen_drag_event(event)
+	if screen_drag != null:
+		_handle_drag(screen_drag)
 
 
 # --- 私有/辅助方法 ---
@@ -426,19 +432,28 @@ func release() -> void:
 ## @api private
 ## [br]
 func _handle_touch(event: InputEventScreenTouch) -> void:
+	if event.is_canceled():
+		if _touch_matches(event):
+			_mark_input_as_handled()
+			release()
+		return
+	if event.pressed and event.long_press:
+		if _touch_matches(event):
+			_mark_input_as_handled()
+		return
+	if not event.pressed:
+		if _touch_matches(event):
+			_mark_input_as_handled()
+			release()
+		return
 	var global_pos: Vector2 = _screen_to_global_position(event.position)
 	var local_pos: Vector2 = to_local(global_pos)
-	if event.pressed:
-		if not is_touch_active() and _can_begin_at(local_pos, event.position):
-			_begin_touch(
-				event.index,
-				global_pos,
-				local_pos
-			)
-			_mark_input_as_handled()
-	elif _touch_matches(event.index):
-		release()
-		_mark_input_as_handled()
+	if not is_touch_active() and _can_begin_at(local_pos, event.position):
+		_begin_touch(
+			event,
+			global_pos,
+			local_pos
+		)
 
 
 ## 只处理当前捕获触点；越出配置的 active_region 时释放，否则按拖动位置更新方向。
@@ -446,18 +461,19 @@ func _handle_touch(event: InputEventScreenTouch) -> void:
 ## @api private
 ## [br]
 func _handle_drag(event: InputEventScreenDrag) -> void:
-	if not _touch_matches(event.index):
+	if not _touch_matches(event):
 		return
 	if (
 		release_outside_active_region
 		and use_active_region
 		and not _is_screen_position_in_active_region(event.position)
 	):
-		release()
 		_mark_input_as_handled()
+		release()
 		return
-	_update_from_local_position(to_local(_screen_to_global_position(event.position)))
 	_mark_input_as_handled()
+	_sample_revision += 1
+	_update_from_local_position(to_local(_screen_to_global_position(event.position)))
 
 
 ## 捕获触点并冻结手势配置；相对/跟随模式把控件中心移到起点，发出按下信号后检查重入并初始化方向。
@@ -465,30 +481,49 @@ func _handle_drag(event: InputEventScreenDrag) -> void:
 ## @api private
 ## [br]
 func _begin_touch(
-	touch_index: int,
+	event: InputEventScreenTouch,
 	global_pos: Vector2,
 	local_pos: Vector2
 ) -> void:
-	if _release_in_progress or not _try_capture_touch_index(touch_index):
+	if _release_in_progress or not _try_capture_touch(event):
 		return
-	_gesture_generation += 1
-	var generation: int = _gesture_generation
+	_mark_input_as_handled()
+	_sample_revision += 1
+	var revision: int = _sample_revision
 	_capture_gesture_binding()
 	if _position_mode_uses_touch_origin(_active_position_mode):
 		_rest_global_position = global_position
+		_rest_local_position = position
 		global_position = global_pos
 		local_pos = Vector2.ZERO
 	_knob_position = Vector2.ZERO
 	joystick_pressed.emit()
-	if generation != _gesture_generation or not _touch_matches(touch_index):
+	if revision != _sample_revision or not _touch_matches(event):
 		return
 	_update_from_local_position(local_pos)
 
 
-## 检查可选屏幕 active_region 以及定位模式对应的起点半径。
+## 正常布局变换后仍恢复全局起点。父级已不可逆时，不能再经由 global_position 隐式求逆。
 ## [br]
 ## @api private
+func _restore_origin() -> void:
+	var parent: Node = get_parent()
+	if top_level or not parent is CanvasItem:
+		position = _rest_global_position
+		return
+	var item: CanvasItem = parent
+	var basis: Transform2D = item.get_global_transform()
+	if _can_invert(basis):
+		var restored: Vector2 = basis.affine_inverse() * _rest_global_position
+		if restored.is_finite():
+			position = restored
+			return
+	position = _rest_local_position
+
+
+## 检查当前活动范围与摇杆起点。
 ## [br]
+## @api private
 func _can_begin_at(local_pos: Vector2, screen_position: Vector2 = Vector2.ZERO) -> bool:
 	if use_active_region and not _is_screen_position_in_active_region(screen_position):
 		return false
@@ -521,8 +556,11 @@ func _set_direction(next_direction: Vector2, knob_position: Vector2) -> void:
 	_direction = next_direction
 	_knob_position = knob_position
 	if direction_changed_value:
+		_direction_revision += 1
+		var revision: int = _direction_revision
 		_apply_input_actions(next_direction)
-		direction_changed.emit(next_direction)
+		if revision == _direction_revision:
+			direction_changed.emit(next_direction)
 	queue_redraw()
 
 
@@ -614,8 +652,10 @@ func _emit_joypad_motion(direction: Vector2) -> void:
 
 	var axis_x: JoyAxis = _active_joy_axis_x if _gesture_binding_active else joy_axis_x
 	var axis_y: JoyAxis = _active_joy_axis_y if _gesture_binding_active else joy_axis_y
+	var revision: int = _direction_revision
 	_emit_joypad_axis(axis_x, direction.x)
-	_emit_joypad_axis(axis_y, direction.y)
+	if revision == _direction_revision:
+		_emit_joypad_axis(axis_y, direction.y)
 
 
 ## 用当前手势冻结或实时配置的设备 ID 发出指定手柄轴值。

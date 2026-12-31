@@ -2,10 +2,12 @@
 
 ## [未发布]
 
-**版本概述**：GF Framework 13.0.0 正在开发。新增可选并发通知，并降低了稳定画布和战术地图反复进行空间查询的固定开销。
+**版本概述**：GF Framework 13.0.0 的最低引擎版本为 Godot 4.8。新增可选并发通知，并降低了稳定画布和战术地图反复进行空间查询的固定开销。
 
 ### 🚀 新增特性 (Added)
 
+- 普通 `@export_file` 字段交由 Godot 编辑。需要限制字符串地址对应的资源类型时，请使用 [GF 专用路径提示](editor/editor-extensions.md)。控件仅核验地址、UID 和类型，正文可加载性请通过引擎加载测试确认。
+- [画布输入](standard/input-flow/spatial-canvas-2d.md)明确了上游同步接管时消费旧松手或延迟投递下一次按下的责任。
 - [GF Starter 与模块创建器](editor/tools/project-bootstrap.md)提供可独立导入的空白工程压缩包。默认空场景启动，计数器可单独试运行。首次编辑器导入为每个副本设置独立存档目录。已有项目可查看接入示例，为选定的模块目录添加 `entry.gd` 或 Model、System、Command 脚本。角色子目录按需创建。工具不再从宿主生成整份工程。发行制品清单升级到 v7，加入 `starter` 角色。
 - [命令序列回滚](standard/input-flow/command-sequence/failure-cancel.md)在 `run()` 开始时读取失败策略，运行中的修改下次生效。须在启动前开启回滚以保留每次执行的撤销依据。可撤销步骤在公开完成通知前固定结果和撤销依据，监听器可以复用原结果字典。补偿次数只统计实际调用的 `undo()`，未就绪时另报错误。完成凭证确认的步骤保留终态，同帧取消只会阻止后续启动或取消仍在执行的步骤。
 - [配置表导入](editor/tools/config-pipeline-layout.md#xlsx-sheet-identity)按包关系、工作表身份、坐标与单元格类型严格校验 XLSX。只支持 UTF-8 的严格路径会拒绝有损解码、缓存错误、单元格直属的非空白文本、结构损坏的内联或共享字符串、缺失的共享字符串索引及无效关系，并保留旧产物。导表布尔列支持 y/n 和 on/off，严格导表仅接受数值 0 与 1。普通导表沿用 Schema 的转换失败策略和原生数值规则。XLSX 布尔列按单元格来源区分十进制的 0、1 与文本，特殊字段、映射键和值各取自身来源，同值续行也会逐格校验。类型表头重命名时同步更新结构化来源路径，保留原始格类型和坐标。仅含工作表片段的旧文件需要重新导出为完整 XLSX，普通导入也需迁移。两种模式均要求内容类型清单与部件用途匹配。
@@ -85,6 +87,17 @@
 
 ### 🐛 Bug 修复 (Fixed)
 
+- [触控控件](standard/input-flow/input-assist/input-devices-touch/index.md)的手动转发遵循节点处理状态。自定义指针钩子只接收已接纳的指针事件和原捕获的后续事件。暂停菜单可通过处理模式显式授权。嵌套画布空闲失焦后仍能接收正常冒泡的新按下。画布在业务子类构造前登记 GUI 事件，滚轮即时缩放与动画使用同一接纳条件。复用触控节点时，每次挂载都恢复输入。
+
+- [空间画布](standard/input-flow/spatial-canvas-2d.md)重新进入场景树并再次初始化时复用原有输入监听。禁用画布输入时释放捕获并停止接纳和消费事件，监听节点仍记录本轮分派的原始指针样本。GUI 回调中取消或替换捕获后，旧事件不再恢复捕获或提交新会话。父控件缩小导致屏幕坐标无法转换时，真实移动仍会撤销长按重放资格，普通松手只移除对应触点，其余触点继续跟踪。没有后续移动的起点重放沿用已有预览，普通松手无法确定终点时不提交。嵌套分派输入事件时，长按释放保留外层事件的最后有效预览和历史坐标。资源路径 Inspector 在外部脚本缺失、无法确认类型时显示待核实，补回脚本后可在原地址重新提交。
+
+- 编辑器在资源文件头不能确认具体类型时，单项和数组均标为待核实，数组单独统计无效项。显式校验结果跨 Inspector 刷新和数组其他行编辑保留，地址、目标类型、UID 解析路径或文件内容变化时重新判断。路径与 UID 都检查磁盘来源，缓存引用无法掩盖文件缺失。外部脚本或其父脚本的内容或 UID 指向与上次核验不一致时，原核验结论失效并显示待核实。检查不会主动重载其他对象持有的脚本。外部脚本文本已更新、已编译的继承关系仍旧时，Inspector 撤销确定结论并显示待核实。
+- 画布的系统平移与缩放手势只分派一次，按事件送达时的坐标判断有效性。触控按钮和摇杆按所属 CanvasLayer 换算位置，按下回调里的后续拖动优先。失去可逆坐标变换时拒绝新命中、解除已有捕获并停止输出，恢复后需重新按下。
+- 按钮、摇杆、指针和画布按设备与触点共同捕获。自定义触控控件的捕获、匹配与释放接口改传事件。完整流以原始按下匹配设备、按键和修饰键，重发副本不抢先消费。仅转发模拟指针时整段传入 `emulated_only = true`。自定义触控控件请迁移至 `_handle_pointer_input()`。按钮在回调中隐藏或主动释放仍可消费原始事件。画布在首次预览前绑定放置会话，旧手势无法提交回调中新建的会话。切换输入源时已有捕获由原设备结束。画布可调用 `cancel_input_capture()` 主动取消，内部监听不再改动子类输入开关。已接纳的长按重发沿用当前消费策略。长按重发后的陈旧松手沿用最后一次世界坐标预览，包含吸附结果。拖动结束回调可立即开始下一次按压。
+- Inspector 资源路径按磁盘类型和显式提交结果显示。文件头无法确认脚本类型时先显示待核实。通用 `Resource` 字段可提交脚本、着色器等资源，按原生类型或专用加载器的结果核验。
+- [全屏切换](standard/utilities/runtime/settings-ui-scene/settings-display/display-application.md)按主窗口实际模式判断方向。移动端[长按](standard/input-flow/input-assist/input-buffer-pointer-drag/pointer-activity.md)保留触摸起点和拖动状态，不再重复触发按下。
+- 资源路径编辑器在加载前过滤明确不兼容的原生类型，包括 UID 引用。[场景放置](editor/tools/scene-placement.md)的连续表面拾取复用物理查询对象，未命中时清除预览。
+
 - [严格 XLSX 导入](editor/tools/config-pipeline-layout.md#xlsx-sheet-identity)在预检和导出时拒绝根元素外的字符引用和多余的 U+FEFF，报告具体部件并保留已有产物。仅在部件开头识别 UTF-8 BOM。
 - [严格 XLSX 导入](editor/tools/config-pipeline-layout.md)在原格拒绝错误值标签、无可读缓存的公式和错误缓存，保留真空白与样式空格的默认值语义。
 
@@ -153,6 +166,11 @@
 
 ### 🔧 API 变动说明 (API Changes)
 
+- 同一视口内同步投递下一次输入时，使用 `GFVirtualInputBridge.push_viewport_input()` 隔离内外层回调。画布会忽略归属不明的 GUI 副本，普通输入无需转发。[接管规则](standard/input-flow/spatial-canvas-2d.md)
+
+- `GFInputBinding.match_device` 启用时严格比较设备 ID。键盘和鼠标的 0 只匹配 0。
+- 新增 `GFDisplaySettingsUtility.capture_window_mode()`，供项目显式记住系统切换后的窗口模式。[控制台](standard/utilities/runtime/debug-observability/developer-console/command-registration.md)可以通过 `fuzzy_completion_enabled` 开启 Tab 模糊提示，默认关闭。
+
 - `GFConfigPipeline.save_database()` 的 `options` 契约补充了独立保存资源时可选的 `work_limits`。Profile 导出沿用构建会话预算。
 
 - [Project Layout](editor/tools/project-layout-dependencies.md) 分析报告与内嵌图升级为 v3。移除 `dependency_policy.owners`、重复归属、跨归属引用和分组体积诊断。旧配置请移除该字段后重新生成报告。启动预算和移动、删除影响预览保留。
@@ -186,6 +204,9 @@
 - `GFSpatialCanvas2D` 新增 `resolve_wheel_zoom_target()`，返回输入路由结果和受画布约束的缩放目标。
 
 ### 📘 升级指南 (Migration Guide)
+
+- 检查旧键鼠绑定。跨设备使用的操作关闭 `match_device`，限定设备的操作重新采集并保存实际 ID。详见[玩家设备](standard/input-flow/input-assist/input-devices-touch/player-devices.md)。
+- GF 13 要求 Godot 4.8。请备份工程，在副本中用 4.8 重新导入资源并安装同版本导出模板。Apple Silicon 上的 iOS 模拟器仍需[补齐 arm64 库](overview/quickstart/install-autoload.md)。自定义 Android Gradle 工程请重新生成模板，将应用类和资源迁入 `android/build/dataLib/src/main`。
 
 - 发布原生配置资源前，请复查以 U+FEFF 开头的键和值。确需保留时改用 JSON，否则修正源表并重新导出。请为暂存回读预留内存和工作量，临近上限时用完整数据复验正式导出。
 

@@ -7,7 +7,7 @@
 [![最新版本](https://img.shields.io/github/v/release/C76GN/gf-framework?display_name=tag&sort=semver)](https://github.com/C76GN/gf-framework/releases/latest)
 [![GitHub Stars](https://img.shields.io/github/stars/C76GN/gf-framework?style=flat&logo=github)](https://github.com/C76GN/gf-framework)
 [![许可证](https://img.shields.io/github/license/C76GN/gf-framework)](LICENSE.md)
-[![Godot 4.7+](https://img.shields.io/badge/Godot-4.7%2B-478CBF?logo=godotengine&logoColor=white)](https://godotengine.org/)
+[![Godot 4.8+](https://img.shields.io/badge/Godot-4.8%2B-478CBF?logo=godotengine&logoColor=white)](https://godotengine.org/)
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/C76GN/gf-framework)
 
 GF Framework 是一个面向 Godot 4 的轻量级游戏架构框架。它把数据、逻辑、表现、运行时服务和纯算法基础件拆开管理，让规模更大的项目仍然能保持可预测的生命周期、清晰的依赖边界和可测试的玩法代码。
@@ -24,7 +24,7 @@ GF Framework 是一个面向 Godot 4 的轻量级游戏架构框架。它把数�
 
 ## 环境要求
 
-- Godot 4.7 或更新版本。
+- Godot 4.8 或更新版本。
 - 只有运行仓库测试时需要 GUT。
 - 只有本地构建文档时需要安装 [`docs/requirements.txt`](docs/requirements.txt) 中的 Python 依赖。
 - 只有使用可选 GF AI Developer Kit 项目工具时需要 Python 3.10 或更新版本。
@@ -43,7 +43,7 @@ GF Framework 是一个面向 Godot 4 的轻量级游戏架构框架。它把数�
 | 已有同版本 GF，要给 Windows x64 项目加速 | `gf-native-windows-x86_64-<version>.zip`，只添加 `addons/gf_native` |
 | 想给界面加网格翻片或信号失真 | 加装 `gf-ui-motion-assets-<version>.zip`，材质放在 `addons/gf_ui_motion_assets`。[材质用法](docs/zh/extensions/action-queue/ui-motion.md) |
 
-使用 Godot 4.7.2 在 Apple Silicon 模拟器上运行时，需要选择对应的 iOS 模板。[iOS 模拟器设置](docs/zh/overview/quickstart/install-autoload.md)
+使用 Godot 4.8 在 Apple Silicon 模拟器上运行时，需要选择对应的 iOS 模板。[iOS 模拟器设置](docs/zh/overview/quickstart/install-autoload.md)
 
 要按行筛选整型数据，在 `GF Workspace > GF Extensions` 启用 Data Batch。现有 GDScript 调用会自动选择可用后端。开发者和玩家都无需安装 Rust。若使用原生包，升级时同步替换同版本的 `addons/gf` 和 `addons/gf_native`。
 

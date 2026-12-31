@@ -433,3 +433,140 @@ static func _can_store_event_property(value: Variant) -> bool:
 		or value_type == TYPE_VECTOR2
 		or value_type == TYPE_VECTOR2I
 	)
+
+
+# --- 内部类型 ---
+
+## 鼠标按下时记住实际设备和按键。配置变更只参与下一次按下。
+## [br]
+## @api framework_internal
+class MouseCapture extends RefCounted:
+	var _device: int
+	var _button: MouseButton
+
+
+	func _init(event: InputEventMouseButton) -> void:
+		_device = event.device
+		_button = event.button_index
+
+
+	func owns(event: InputEvent) -> bool:
+		if event.device != _device:
+			return false
+		if event is InputEventMouseButton:
+			var button: InputEventMouseButton = event
+			return button.button_index == _button
+		return event is InputEventMouseMotion
+
+
+## 完整流的副本只能说明本次按下提供了哪种替代输入。业务分派、命中和捕获都等原始事件。
+## 仅模拟流由转发者明确指定，直接使用它提供的事件，不等待原始事件。
+## [br]
+## @api framework_internal
+class PointerStream extends RefCounted:
+	enum Route {
+		SKIP,
+		DIRECT,
+		MOUSE_AS_TOUCH,
+		TOUCH_AS_MOUSE,
+	}
+
+	var _offer: Route = Route.DIRECT
+	var _window: int = 0
+	var _position: Vector2
+
+
+	func reset() -> void:
+		_offer = Route.DIRECT
+
+
+	## 只读查询和实际路由共用来源规则。查询不能取走按下配对候选。
+	static func accepts_pointer_source(event: InputEvent, emulated_only: bool) -> bool:
+		return (event.device == InputEvent.DEVICE_ID_EMULATION) == emulated_only
+
+
+	## 完整流按窗口与下一条指针事件中的原始按下分派。视口级入口还可以排除位置不符的残缺流。
+	## 不用局部坐标或等待时长推断身份，不在副本到达时命中、消费或执行回调。
+	func route(
+		event: InputEvent,
+		accepts_mouse: bool,
+		accepts_touch: bool,
+		emulated_only: bool = false,
+		viewport_space: bool = true
+	) -> Route:
+		# 负编号由鼠标和空闲状态保留，非法触点也不能清掉正在配对的原始输入。
+		if (
+			event == null
+			or (
+				event is InputEventScreenTouch
+				and (event as InputEventScreenTouch).index < 0
+			)
+			or (
+				event is InputEventScreenDrag
+				and (event as InputEventScreenDrag).index < 0
+			)
+		):
+			return Route.SKIP
+		if (
+			not event is InputEventMouse
+			and not event is InputEventScreenTouch
+			and not event is InputEventScreenDrag
+		):
+			return Route.SKIP if emulated_only else Route.DIRECT
+		# 动作、按键或虚拟手柄可同步插入副本与原始按下之间。只有下一条指针事件能取走候选。
+		var offered: Route = _offer
+		reset()
+		var accepts: bool = accepts_pointer_source(event, emulated_only)
+		if emulated_only:
+			return Route.DIRECT if accepts else Route.SKIP
+		var window: int = (event as InputEventFromWindow).window_id
+		if not accepts:
+			if _left_press(event):
+				_offer = Route.TOUCH_AS_MOUSE
+				_position = (event as InputEventMouseButton).position
+			elif _touch_press(event):
+				_offer = Route.MOUSE_AS_TOUCH
+				_position = (event as InputEventScreenTouch).position
+			_window = window
+			return Route.SKIP
+		if (
+			offered == Route.DIRECT
+			or window != _window
+			or accepts_mouse == accepts_touch
+		):
+			return Route.DIRECT
+		if (
+			offered == Route.MOUSE_AS_TOUCH
+			and accepts_touch
+			and _left_press(event)
+		):
+			if not viewport_space or _position == (event as InputEventMouseButton).position:
+				return offered
+		elif (
+			offered == Route.TOUCH_AS_MOUSE
+			and accepts_mouse
+			and _touch_press(event)
+		):
+			if not viewport_space or _position == (event as InputEventScreenTouch).position:
+				return offered
+		return Route.DIRECT
+
+
+	func _left_press(event: InputEvent) -> bool:
+		var button: InputEventMouseButton = event as InputEventMouseButton
+		return (
+			button != null
+			and button.pressed
+			and not button.is_canceled()
+			and button.button_index == MOUSE_BUTTON_LEFT
+		)
+
+
+	func _touch_press(event: InputEvent) -> bool:
+		var touch: InputEventScreenTouch = event as InputEventScreenTouch
+		return (
+			touch != null
+			and touch.pressed
+			and not touch.long_press
+			and not touch.is_canceled()
+		)

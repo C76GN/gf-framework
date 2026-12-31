@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFPointerActivityUtility" path="addons/gf/standard/input/runtime/gf_pointer_activity_utility.gd" module="standard" extends="GFUtility" classDigest="741a0e4e743786a05dcca2e217a9f39154aa6a26a109d4bf3813f12d6ab4ce81">
+<class name="GFPointerActivityUtility" path="addons/gf/standard/input/runtime/gf_pointer_activity_utility.gd" module="standard" extends="GFUtility" classDigest="4445ac7b16cb5c6fa645da7d72161ae96866397bf5625a54e75d1bdeb6c0bb93">
 	<description>GFPointerActivityUtility: 通用指针活动状态工具。
 由项目在 _input(event) 中显式转发事件，工具只维护按下、移动、拖拽和空闲状态，
 不消费输入，也不绑定任何具体交互或业务对象。</description>
@@ -194,12 +194,13 @@
 	</properties>
 	<methods>
 		<member kind="method" name="handle_input_event">
-			<signature>func handle_input_event(event: InputEvent) -&gt; bool:</signature>
-			<description>处理一个输入事件。</description>
+			<signature>func handle_input_event(event: InputEvent, emulated_only: bool = false) -&gt; bool:</signature>
+			<description>按原始设备追踪完整输入流，已捕获的设备继续接收移动和结束事件。即使通过模拟方式接纳，也保留原始指针身份和事件。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">event: 输入事件。</tag>
-				<tag name="return">识别为受追踪指针事件时返回 true。</tag>
+				<tag name="param">emulated_only: 仅转发模拟指针时整段传 true，按收到的模拟事件立即处理。</tag>
+				<tag name="return">接纳时返回 true。同步重入的样本在当前样本通知完成后依次派发。</tag>
 			</tags>
 		</member>
 		<member kind="method" name="tick">

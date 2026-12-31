@@ -25,6 +25,7 @@
 | 属性 | [`initial_window_size_ratio`](#member-gfconsoleutility-properties-initial_window_size_ratio) | `var initial_window_size_ratio: Vector2 = Vector2(0.72, 0.55):` |
 | 属性 | [`minimum_window_size`](#member-gfconsoleutility-properties-minimum_window_size) | `var minimum_window_size: Vector2 = Vector2(360.0, 220.0):` |
 | 属性 | [`keep_topmost`](#member-gfconsoleutility-properties-keep_topmost) | `var keep_topmost: bool = true:` |
+| 属性 | [`fuzzy_completion_enabled`](#member-gfconsoleutility-properties-fuzzy_completion_enabled) | `var fuzzy_completion_enabled: bool = false:` |
 | 属性 | [`debug_only`](#member-gfconsoleutility-properties-debug_only) | `var debug_only: bool = true` |
 | 属性 | [`max_command_tier`](#member-gfconsoleutility-properties-max_command_tier) | `var max_command_tier: CommandTier = CommandTier.CONTROL` |
 | 属性 | [`require_danger_confirmation`](#member-gfconsoleutility-properties-require_danger_confirmation) | `var require_danger_confirmation: bool = true` |
@@ -182,6 +183,19 @@ var keep_topmost: bool = true:
 ```
 
 是否把控制台放在较高 CanvasLayer 层级。
+
+<a id="member-gfconsoleutility-properties-fuzzy_completion_enabled"></a>
+
+### `fuzzy_completion_enabled`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+var fuzzy_completion_enabled: bool = false:
+```
+
+按 Tab 找不到命令前缀时，是否显示最多八个模糊候选。模糊候选不会改写输入或执行命令。
 
 <a id="member-gfconsoleutility-properties-debug_only"></a>
 

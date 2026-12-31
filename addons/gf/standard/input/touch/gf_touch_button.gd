@@ -85,22 +85,12 @@ const _VIRTUAL_INPUT_BRIDGE = preload("res://addons/gf/standard/input/common/gf_
 
 @export_group("Input")
 ## 是否允许鼠标左键模拟触屏。默认关闭，避免触屏控件在桌面端隐式接管鼠标输入。
-## 活动 mouse press 期间关闭该选项会先完成当前 press 的 release。
+## 修改只影响下一次按下。若要立即停止当前交互，调用 release()。
 ## [br]
 ## @api public
 ## [br]
 ## @since 11.0.0
-@export var accept_mouse_input: bool = false:
-	set(value):
-		if accept_mouse_input == value:
-			return
-		if (
-			accept_mouse_input
-			and not value
-			and _mouse_pressed_inside
-		):
-			release()
-		accept_mouse_input = value
+@export var accept_mouse_input: bool = false
 
 ## 映射到 Godot InputMap 的动作名。为空则不映射。
 ## [br]
@@ -126,17 +116,16 @@ const _VIRTUAL_INPUT_BRIDGE = preload("res://addons/gf/standard/input/common/gf_
 
 # --- 私有变量 ---
 
-## 当前鼠标指针是否在本按钮内按下并由此控件跟踪。
-## [br]
-## @api private
-## [br]
-var _mouse_pressed_inside: bool = false
-
 ## 当前按钮是否处于按下状态。
 ## [br]
 ## @api private
 ## [br]
 var _pressed: bool = false
+
+## 已实际发出的虚拟按下。业务在按下信号内释放时，虚拟手柄无需补发一次抬起。
+## [br]
+## @api private
+var _joypad_pressed: bool = false
 
 ## 当前按压是否已冻结输出绑定配置。
 ## [br]
@@ -170,33 +159,6 @@ var _active_joy_button: JoyButton = JOY_BUTTON_A
 
 
 # --- Godot 生命周期方法 ---
-
-func _input(event: InputEvent) -> void:
-	if Engine.is_editor_hint():
-		return
-	if not is_visible_in_tree():
-		release()
-		return
-
-	var screen_touch: InputEventScreenTouch = _INPUT_EVENT_TOOLS.get_screen_touch_event(event)
-	if screen_touch != null:
-		_handle_touch(screen_touch)
-		return
-
-	var screen_drag: InputEventScreenDrag = _INPUT_EVENT_TOOLS.get_screen_drag_event(event)
-	if screen_drag != null:
-		_handle_drag(screen_drag)
-		return
-
-	var mouse_button: InputEventMouseButton = _INPUT_EVENT_TOOLS.get_mouse_button_event(event)
-	if accept_mouse_input and mouse_button != null:
-		_handle_mouse_button(mouse_button)
-		return
-
-	var mouse_motion: InputEventMouseMotion = _INPUT_EVENT_TOOLS.get_mouse_motion_event(event)
-	if accept_mouse_input and mouse_motion != null:
-		_handle_mouse_motion(mouse_motion)
-
 
 func _draw() -> void:
 	draw_circle(
@@ -238,27 +200,67 @@ func is_pressed() -> bool:
 ## [br]
 ## @api public
 func release() -> void:
-	var _released_touch: bool = _release_touch_capture()
-	_mouse_pressed_inside = false
+	super.release()
 	_set_pressed(false)
 
 
+# --- 可重写钩子 / 虚方法 ---
+
+func _accepts_mouse_input() -> bool:
+	return accept_mouse_input
+
+
+func _handle_pointer_input(event: InputEvent) -> void:
+	var screen_touch: InputEventScreenTouch = _INPUT_EVENT_TOOLS.get_screen_touch_event(event)
+	if screen_touch != null:
+		_handle_touch(screen_touch)
+		return
+
+	var screen_drag: InputEventScreenDrag = _INPUT_EVENT_TOOLS.get_screen_drag_event(event)
+	if screen_drag != null:
+		_handle_drag(screen_drag)
+		return
+
+	var mouse_button: InputEventMouseButton = _INPUT_EVENT_TOOLS.get_mouse_button_event(event)
+	if mouse_button != null:
+		_handle_mouse_button(mouse_button)
+		return
+
+	var mouse_motion: InputEventMouseMotion = _INPUT_EVENT_TOOLS.get_mouse_motion_event(event)
+	if mouse_motion != null:
+		_handle_mouse_motion(mouse_motion)
+
+
 # --- 私有/辅助方法 ---
+
+## 真实按下与模拟副本共用命中条件。
+## [br]
+## @api private
+func _can_begin_at(screen_position: Vector2) -> bool:
+	return not _output_binding_active and to_local(_screen_to_global_position(screen_position)).length() <= radius
+
 
 ## 在触点按下命中圆形区域时获取该触点并按下；匹配触点抬起时释放并标记输入已处理。
 ## [br]
 ## @api private
 ## [br]
 func _handle_touch(event: InputEventScreenTouch) -> void:
-	var local_pos: Vector2 = to_local(_screen_to_global_position(event.position))
+	if event.is_canceled():
+		if _touch_matches(event):
+			_mark_input_as_handled()
+			release()
+		return
+	if event.pressed and event.long_press:
+		if _touch_matches(event):
+			_mark_input_as_handled()
+		return
 	if event.pressed:
-		if not is_touch_active() and local_pos.length() <= radius:
-			if _try_capture_touch_index(event.index):
-				_set_pressed(true)
-				_mark_input_as_handled()
-	elif _touch_matches(event.index):
-		release()
+		if _can_begin_at(event.position) and _try_capture_touch(event):
+			_mark_input_as_handled()
+			_set_pressed(true)
+	elif _touch_matches(event):
 		_mark_input_as_handled()
+		release()
 
 
 ## 只跟踪已捕获触点的拖动；触点离开半径时释放，跟踪中的拖动会标记为已处理。
@@ -266,13 +268,13 @@ func _handle_touch(event: InputEventScreenTouch) -> void:
 ## @api private
 ## [br]
 func _handle_drag(event: InputEventScreenDrag) -> void:
-	if not _touch_matches(event.index):
+	if not _touch_matches(event):
 		return
 
+	_mark_input_as_handled()
 	var local_pos: Vector2 = to_local(_screen_to_global_position(event.position))
 	if local_pos.length() > radius:
 		release()
-	_mark_input_as_handled()
 
 
 ## 处理左键鼠标模拟：按下时判断命中区域并开始跟踪，跟踪中的释放完成按钮释放。
@@ -280,19 +282,16 @@ func _handle_drag(event: InputEventScreenDrag) -> void:
 ## @api private
 ## [br]
 func _handle_mouse_button(event: InputEventMouseButton) -> void:
-	if event.button_index != MOUSE_BUTTON_LEFT:
+	if is_touch_active() or event.button_index != MOUSE_BUTTON_LEFT:
 		return
 
-	var local_pos: Vector2 = to_local(_screen_to_global_position(event.position))
 	if event.pressed:
-		_mouse_pressed_inside = local_pos.length() <= radius
-		if _mouse_pressed_inside:
+		if _can_begin_at(event.position) and _try_capture_mouse(event):
+			_mark_input_as_handled()
 			_set_pressed(true)
-			_mark_input_as_handled()
-	else:
-		if _mouse_pressed_inside:
-			release()
-			_mark_input_as_handled()
+	elif _pressed:
+		_mark_input_as_handled()
+		release()
 
 
 ## 只跟踪本按钮内开始的鼠标按压；指针移出半径后释放并标记输入已处理。
@@ -300,16 +299,16 @@ func _handle_mouse_button(event: InputEventMouseButton) -> void:
 ## @api private
 ## [br]
 func _handle_mouse_motion(event: InputEventMouseMotion) -> void:
-	if not _mouse_pressed_inside:
+	if not _pressed or is_touch_active():
 		return
 
+	_mark_input_as_handled()
 	var local_pos: Vector2 = to_local(_screen_to_global_position(event.position))
 	if local_pos.length() > radius:
 		release()
-	_mark_input_as_handled()
 
 
-## 忽略重复状态；按下时冻结输出配置，再应用动作和手柄事件、发信号并请求重绘。
+## 先通知按下，再分派可能同步触发释放的虚拟手柄事件。释放完成前不允许复用旧绑定。
 ## [br]
 ## @api private
 ## [br]
@@ -321,12 +320,13 @@ func _set_pressed(next_pressed: bool) -> void:
 		_capture_output_binding()
 	_pressed = next_pressed
 	_apply_input_action(next_pressed)
-	_emit_joypad_button(next_pressed)
-	if not next_pressed:
-		_clear_output_binding()
 	if next_pressed:
 		button_pressed.emit()
+		if _pressed:
+			_emit_joypad_button(true)
 	else:
+		_emit_joypad_button(false)
+		_clear_output_binding()
 		button_released.emit()
 	queue_redraw()
 
@@ -359,9 +359,9 @@ func _apply_input_action(pressed: bool) -> void:
 ## [br]
 func _emit_joypad_button(pressed: bool) -> void:
 	var should_emit: bool = (_active_emit_joypad_button if _output_binding_active else emit_joypad_button)
-	if not should_emit:
+	if not should_emit or _joypad_pressed == pressed:
 		return
-
+	_joypad_pressed = pressed
 	var device_id: int = _active_joypad_device_id if _output_binding_active else joypad_device_id
 	var button: JoyButton = _active_joy_button if _output_binding_active else joy_button
 	_VIRTUAL_INPUT_BRIDGE.emit_joypad_button(

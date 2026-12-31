@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "9c2c8569fa942944aeb7e810466912bd0ea5cda84990c4553ecde4236f2e3583",
+  "source_digest": "e79c425a3800f6bc2096b25c704adf58acea85102d5420bf03604a3027e8533d",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -23791,6 +23791,13 @@
         },
         {
           "kind": "var",
+          "name": "fuzzy_completion_enabled",
+          "signature": "var fuzzy_completion_enabled: bool = false",
+          "summary": "按 Tab 找不到命令前缀时，是否显示最多八个模糊候选。模糊候选不会改写输入或执行命令。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
           "name": "debug_only",
           "signature": "var debug_only: bool = true",
           "summary": "是否只在 debug 构建中创建控制台 GUI。发布构建需要显式关闭此项才会创建控制台。",
@@ -30299,7 +30306,7 @@
           "kind": "func",
           "name": "get_window_mode",
           "signature": "func get_window_mode() -> DisplayServer.WindowMode",
-          "summary": "获取窗口模式设置。",
+          "summary": "获取已保存的窗口模式偏好。系统快捷键可以临时改变实际模式。",
           "visibility": "public"
         },
         {
@@ -30311,9 +30318,16 @@
         },
         {
           "kind": "func",
+          "name": "capture_window_mode",
+          "signature": "func capture_window_mode() -> void",
+          "summary": "将当前窗口的实际模式记为偏好，供项目在系统切换完成后显式调用。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "toggle_fullscreen",
           "signature": "func toggle_fullscreen() -> void",
-          "summary": "切换全屏状态。",
+          "summary": "从主窗口实际模式切换全屏。普通全屏和独占全屏均切回窗口模式。",
           "visibility": "public"
         },
         {
@@ -63177,8 +63191,8 @@
         {
           "kind": "func",
           "name": "handle_input_event",
-          "signature": "func handle_input_event(event: InputEvent) -> bool",
-          "summary": "处理一个输入事件。",
+          "signature": "func handle_input_event(event: InputEvent, emulated_only: bool = false) -> bool",
+          "summary": "按原始设备追踪完整输入流，已捕获的设备继续接收移动和结束事件。即使通过模拟方式接纳，也保留原始指针身份和事件。",
           "visibility": "public"
         },
         {
@@ -63350,8 +63364,8 @@
         {
           "kind": "func",
           "name": "handle_input_event",
-          "signature": "func handle_input_event(event: InputEvent) -> bool",
-          "summary": "处理一个输入事件。",
+          "signature": "func handle_input_event(event: InputEvent, emulated_only: bool = false) -> bool",
+          "summary": "按原始设备追踪完整输入流，已捕获的设备继续接收移动和结束事件。即使通过模拟方式接纳，也保留原始指针身份和事件。",
           "visibility": "public"
         },
         {
@@ -87767,7 +87781,7 @@
         {
           "kind": "func",
           "name": "resolve_wheel_zoom_target",
-          "signature": "func resolve_wheel_zoom_target( event: InputEventMouseButton, source_world_center: Vector2, source_zoom: float ) -> Dictionary",
+          "signature": "func resolve_wheel_zoom_target( event: InputEventMouseButton, source_world_center: Vector2, source_zoom: float, emulated_only: bool = false ) -> Dictionary",
           "summary": "从显式起始视图计算滚轮缩放目标。使用当前画布尺寸、输入策略、缩放范围和世界边界。",
           "visibility": "public"
         },
@@ -88048,21 +88062,28 @@
           "kind": "func",
           "name": "get_input_policy",
           "signature": "func get_input_policy() -> GFSpatialCanvasInputPolicy",
-          "summary": "获取当前输入策略的隔离副本。",
+          "summary": "获取为下一次交互配置的输入策略副本。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "handle_input_event",
-          "signature": "func handle_input_event(event: InputEvent) -> InputDisposition",
+          "signature": "func handle_input_event(event: InputEvent, emulated_only: bool = false) -> InputDisposition",
           "summary": "处理一个项目转发的输入事件。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "handle_screen_input_event",
-          "signature": "func handle_screen_input_event(event: InputEvent) -> InputDisposition",
+          "signature": "func handle_screen_input_event(event: InputEvent, emulated_only: bool = false) -> InputDisposition",
           "summary": "处理一个使用 Viewport 屏幕坐标的输入事件。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "cancel_input_capture",
+          "signature": "func cancel_input_capture() -> void",
+          "summary": "显式取消当前指针交互，保留选择结果与放置预览。后续旧释放不会提交。",
           "visibility": "public"
         },
         {
@@ -98375,6 +98396,13 @@
       "members": [
         {
           "kind": "func",
+          "name": "handle_pointer_input",
+          "signature": "func handle_pointer_input(event: InputEvent, emulated_only: bool = false) -> void",
+          "summary": "将视口指针分派到触控控件，手动与自动入口都要求控件可见且 can_process()。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "release",
           "signature": "func release() -> void",
           "summary": "手动释放触屏控件。",
@@ -98396,30 +98424,58 @@
         },
         {
           "kind": "func",
-          "name": "_try_capture_touch_index",
-          "signature": "func _try_capture_touch_index(touch_index: int) -> bool",
-          "summary": "捕获指定触点；拒绝哨兵索引，已有捕获时仅允许同一触点继续匹配。",
+          "name": "get_active_touch_device",
+          "signature": "func get_active_touch_device() -> int",
+          "summary": "获取捕获的输入设备。模拟触摸可使用负编号，是否捕获请查询 is_touch_active()。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "_accepts_mouse_input",
+          "signature": "func _accepts_mouse_input() -> bool",
+          "summary": "是否直接接纳新的鼠标输入。已捕获的移动与释放继续由原设备完成。默认仅接纳触摸。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
+          "name": "_handle_pointer_input",
+          "signature": "func _handle_pointer_input(_event: InputEvent) -> void",
+          "summary": "处理接纳的触摸或鼠标事件。捕获后只接收匹配的后续事件。子类按视口坐标判断命中和消费。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
+          "name": "_try_capture_mouse",
+          "signature": "func _try_capture_mouse(event: InputEventMouseButton) -> bool",
+          "summary": "在 _handle_pointer_input 中命中鼠标按下后捕获该设备与按键，结束时调用 release()。",
+          "visibility": "protected"
+        },
+        {
+          "kind": "func",
+          "name": "_try_capture_touch",
+          "signature": "func _try_capture_touch(event: InputEventScreenTouch) -> bool",
+          "summary": "只接受新的触摸按下。长按通知、取消和已持有捕获时的按下都不会重新捕获。",
           "visibility": "protected"
         },
         {
           "kind": "func",
           "name": "_release_touch_capture",
-          "signature": "func _release_touch_capture(touch_index: int = _NO_POINTER_ID) -> bool",
-          "summary": "释放触点捕获；可选索引必须匹配当前捕获，省略或传哨兵值时释放任意当前捕获。",
+          "signature": "func _release_touch_capture(event: InputEvent = null) -> bool",
+          "summary": "释放匹配的设备触点。仅主动结束交互或生命周期清理时省略事件。",
           "visibility": "protected"
         },
         {
           "kind": "func",
           "name": "_touch_matches",
-          "signature": "func _touch_matches(touch_index: int) -> bool",
-          "summary": "检查给定触点索引是否等于当前捕获索引。",
+          "signature": "func _touch_matches(event: InputEvent) -> bool",
+          "summary": "触摸事件和拖动事件必须来自捕获的设备和触点。",
           "visibility": "protected"
         },
         {
           "kind": "func",
           "name": "_screen_to_global_position",
           "signature": "func _screen_to_global_position(screen_position: Vector2) -> Vector2",
-          "summary": "将屏幕位置经当前 Viewport 的 canvas 逆变换换算到画布坐标；无 Viewport 时原样返回。",
+          "summary": "将屏幕位置经控件所属画布层的逆变换换算到画布坐标；无 Viewport 时原样返回。",
           "visibility": "protected"
         },
         {
@@ -105299,6 +105355,13 @@
       "category": "runtime_service",
       "since": "8.0.0",
       "members": [
+        {
+          "kind": "func",
+          "name": "push_viewport_input",
+          "signature": "static func push_viewport_input( viewport: Viewport, event: InputEvent, in_local_coords: bool = false ) -> void",
+          "summary": "在当前输入回调内向同一视口同步投递新输入时使用。嵌套调用返回即恢复外层事件的交付范围。",
+          "visibility": "public"
+        },
         {
           "kind": "func",
           "name": "press_action",

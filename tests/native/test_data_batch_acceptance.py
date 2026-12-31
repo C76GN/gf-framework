@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import sys
+import shutil
 import tempfile
 import time
 from dataclasses import replace
@@ -164,20 +165,39 @@ class NativeAcceptanceTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, stream.name):
                     platform_acceptance.check_simulator_diagnostics(engine, self.directory, 'fixture')
 
-    def test_ios_root_window_diagnostic_is_limited_to_one_before_the_fixture_starts(self):
+    def test_xcode_uses_regular_log_fds_and_preserves_native_exit_and_arguments(self):
+        shell = Path('/bin/sh')
+        if sys.platform == 'win32':
+            shell = Path(shutil.which('git') or 'git').resolve().parents[1] / 'bin/sh.exe'
+        if not shell.is_file():
+            self.skipTest('Requires a POSIX shell or Git for Windows.')
+        program = (
+            'import os,stat,sys; '
+            'assert all(stat.S_ISREG(os.fstat(i).st_mode) for i in (1,2)); '
+            'print(sys.argv[1]); print("diagnostic",file=sys.stderr); sys.exit(int(sys.argv[2]))'
+        )
+        with tempfile.TemporaryDirectory() as directory, patch.object(platform_acceptance, 'POSIX_SHELL', str(shell)):
+            log = Path(directory) / 'Simulator & Debug.log'
+            args = [sys.executable, '-c', program, 'Game $HOME & Build']
+            platform_acceptance._run_xcodebuild([*args, '0'], log)
+            self.assertCountEqual(log.read_text(encoding='utf-8').splitlines(), ['Game $HOME & Build', 'diagnostic'])
+            with self.assertRaisesRegex(RuntimeError, r'(?s)exit 7.*diagnostic'):
+                platform_acceptance._run_xcodebuild([*args, '7'], log)
+
+    def test_ios_rejects_diagnostics_before_and_after_the_fixture_starts(self):
         engine = self.directory / 'godot.log'
         for name in ('simulator.stdout.log', 'simulator.stderr.log'):
             (self.directory / name).write_text('', encoding='utf-8')
-        header = 'Godot Engine v4.7.2.stable.custom_build.ed1daf0bf (date)\n'
+        header = 'Godot Engine v4.8.stable.custom_build.6b1d9928d (date)\n'
         diagnostic = ('ERROR: Mouse is not supported by this display server.\n'
-                      '   at: mouse_get_position (servers/display/display_server.cpp:536)\n')
+                      '   at: mouse_get_position (servers/display/display_server.cpp:471)\n')
         start = 'GF_NATIVE_STARTED=fixture\n'
-        engine.write_text(header + diagnostic + start, encoding='utf-8')
+        engine.write_text(header + start, encoding='utf-8')
         platform_acceptance.check_simulator_diagnostics(engine, self.directory, 'fixture')
         self.assertEqual(engine.read_bytes(), (self.directory / 'simulator.log').read_bytes())
         for output in (header + start + diagnostic, header + diagnostic * 2 + start,
-                       header + diagnostic.replace(':536', ':537') + start,
-                       header.replace('ed1daf0bf', 'abcdef123') + diagnostic + start,
+                       header + diagnostic + start,
+                       header.replace('6b1d9928d', 'abcdef123') + diagnostic + start,
                        header + 'SCRIPT ' + diagnostic + start, header + 'ERROR: Another engine failure\n' + start,
                        header + diagnostic):
             with self.subTest(output=output):

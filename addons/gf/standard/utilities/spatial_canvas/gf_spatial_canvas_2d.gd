@@ -283,6 +283,16 @@ const _PLACEMENT_UPDATE_OPTION_KEYS: Array[String] = ["rotation_radians",]
 ## [br]
 const _OVERLAY_SCRIPT = preload("res://addons/gf/standard/utilities/spatial_canvas/gf_spatial_canvas_overlay.gd")
 
+## 在所有输入入口选择原始指针事件。
+## [br]
+## @api private
+const _INPUT_EVENT_TOOLS = preload("res://addons/gf/standard/input/common/gf_input_event_tools.gd")
+
+## 已配对的模拟鼠标使用其原始触点判定移动、长按和结束。
+## [br]
+## @api private
+const _TOUCH_CAPTURE = preload("res://addons/gf/standard/input/common/gf_touch_capture.gd")
+
 
 # --- 私有变量 ---
 
@@ -482,11 +492,23 @@ var _callback_active: bool = false
 ## [br]
 var _input_enabled: bool = true
 
+## 已通过校验、供下一次交互使用的输入策略副本。
+## [br]
+## @api private
+var _configured_policy: GFSpatialCanvasInputPolicy = GFSpatialCanvasInputPolicy.new()
+
+## 捕获中的手势冻结整份策略，包括输入源、动作、选择阈值和是否允许冒泡。
+## [br]
+## @api private
+var _captured_policy: GFSpatialCanvasInputPolicy
+
 ## 应用于画布的空间画布输入策略副本。
 ## [br]
 ## @api private
 ## [br]
-var _input_policy: GFSpatialCanvasInputPolicy = GFSpatialCanvasInputPolicy.new()
+var _input_policy: GFSpatialCanvasInputPolicy:
+	get:
+		return _captured_policy if _captured_policy != null else _configured_policy
 
 ## 是否正在通过鼠标拖动平移视图。
 ## [br]
@@ -500,11 +522,11 @@ var _mouse_pan_active: bool = false
 ## [br]
 var _mouse_pan_button: MouseButton = MOUSE_BUTTON_NONE
 
-## 上次鼠标平移事件的画布坐标。
+## 上次鼠标或已配对触点移动到的画布坐标。
 ## [br]
 ## @api private
 ## [br]
-var _mouse_pan_last_position: Vector2 = Vector2.ZERO
+var _mouse_last_position: Vector2 = Vector2.ZERO
 
 ## 是否正在拖动选择矩形。
 ## [br]
@@ -560,8 +582,47 @@ var _input_capture_owner: _InputCaptureOwner = _InputCaptureOwner.NONE
 ## [br]
 var _input_capture_device: int = 0
 
+## 每次新按下或显式取消都使旧事件的后续处理失效。
+## [br]
+## @api private
+var _capture_generation: int = 0
+
+## 按下时绑定的放置会话。普通选择不关联任何放置。
+## [br]
+## @api private
+var _selection_session_id: int = 0
+
+## 鼠标策略被触摸驱动时，只有该原始触点可以推进已配对的操作。
+## [br]
+## @api private
+var _mouse_touch: _TOUCH_CAPTURE
+
+## 完整流中的模拟按下仅提供替代输入，原始按下决定本次操作。
+## [br]
+## @api private
+var _stream: _INPUT_EVENT_TOOLS.PointerStream = _INPUT_EVENT_TOOLS.PointerStream.new()
+
+## 按 GUI 分派保留本次原始视口坐标。仅捕获期间补收缺失的移动和结束事件。
+## [br]
+## @api private
+var _pointer_watch: _GuiPointerWatch = _install_pointer_watch()
+
+## 仅从本画布 GUI 接纳的按下允许补收。来源和捕获代次在同一时刻确定。
+## [br]
+## @api private
+var _gui_capture: bool = false
+
+## 在退出通知完成前屏蔽同步重入。捕获在树退出信号前释放，通知为覆写退出方法的子类收尾。
+## [br]
+## @api private
+var _exiting_tree: bool = false
+
 
 # --- Godot 生命周期方法 ---
+
+func _init() -> void:
+	_prepare_input()
+
 
 func _ready() -> void:
 	focus_mode = Control.FOCUS_ALL
@@ -569,23 +630,25 @@ func _ready() -> void:
 	mouse_force_pass_scroll_events = false
 	_ensure_runtime_nodes()
 	_ensure_gesture_utility()
-	if not focus_exited.is_connected(_on_focus_exited):
-		var _focus_exited_connected: Error = focus_exited.connect(_on_focus_exited) as Error
 	_apply_view(false)
 
 
 func _exit_tree() -> void:
-	_reset_transient_input()
+	_end_input()
 
 
 func _notification(what: int) -> void:
 	match what:
+		NOTIFICATION_ENTER_TREE:
+			_prepare_input()
+		NOTIFICATION_EXIT_TREE:
+			_end_input()
 		NOTIFICATION_RESIZED:
 			var resolved_center: Vector2 = _clamp_world_center(_world_center, _zoom)
 			if _is_view_state_finite(resolved_center, _zoom):
 				_world_center = resolved_center
 				_apply_view(is_node_ready())
-		NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED:
+		NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, Node.NOTIFICATION_DISABLED, Node.NOTIFICATION_PAUSED:
 			_reset_transient_input()
 		CanvasItem.NOTIFICATION_VISIBILITY_CHANGED:
 			if not is_visible_in_tree():
@@ -593,7 +656,22 @@ func _notification(what: int) -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
-	var disposition: InputDisposition = handle_input_event(event)
+	if not is_inside_tree():
+		return
+	if _pointer_watch.was_forwarded(event):
+		return
+	var viewport: Viewport = get_viewport()
+	var disposition: InputDisposition = _dispatch_local_input(
+		event,
+		false,
+		true
+	)
+	if disposition == InputDisposition.IGNORED:
+		return
+	if not is_inside_tree() or get_viewport() != viewport:
+		if disposition == InputDisposition.CONSUMED and is_instance_valid(viewport):
+			viewport.set_input_as_handled()
+		return
 	if disposition == InputDisposition.CONSUMED:
 		accept_event()
 
@@ -792,19 +870,23 @@ func zoom_at(canvas_position: Vector2, factor: float) -> bool:
 ## [br]
 ## @param source_zoom: 起始视图的有限正缩放值。
 ## [br]
+## @param emulated_only: 与 [method handle_input_event] 使用相同的输入流。仅转发模拟事件时设为 true。
+## [br]
 ## @return 滚轮路由结果与可交给 [method set_view] 的目标。
 ## [br]
 ## @schema return: Dictionary，包含 disposition: InputDisposition 和 target: Dictionary。IGNORED 时 target 为空，否则 target 包含 world_center: Vector2 和 zoom: float。
 func resolve_wheel_zoom_target(
 	event: InputEventMouseButton,
 	source_world_center: Vector2,
-	source_zoom: float
+	source_zoom: float,
+	emulated_only: bool = false
 ) -> Dictionary:
 	var result: Dictionary = { "disposition": InputDisposition.IGNORED, "target": {} }
 	if (
-		not _input_enabled
-		or event == null
+		not _can_receive_input(event)
 		or event.is_canceled()
+		or not _pointer_watch.has_usable_position(event)
+		or not _INPUT_EVENT_TOOLS.PointerStream.accepts_pointer_source(event, emulated_only)
 		or _input_capture_conflicts_with_event(event)
 	):
 		return result
@@ -926,8 +1008,7 @@ func screen_to_world(screen_position: Vector2) -> Vector2:
 	if not _is_finite_vector2(screen_position):
 		return Vector2.ZERO
 	var canvas_transform: Transform2D = get_global_transform_with_canvas()
-	var determinant: float = canvas_transform.determinant()
-	if not _is_finite_float(determinant) or is_zero_approx(determinant):
+	if not _can_project(canvas_transform):
 		return Vector2.ZERO
 	var canvas_position: Vector2 = canvas_transform.affine_inverse() * screen_position
 	if not _is_finite_vector2(canvas_position):
@@ -1886,7 +1967,7 @@ func commit_placement() -> Dictionary:
 		)
 	if not _placement_session_matches(session_id):
 		return _make_placement_report(false, &"placement_changed_during_callback")
-	_placement.clear()
+	_end_placement_session(session_id)
 	var report: Dictionary = {
 		"ok": true,
 		"reason": &"committed",
@@ -1922,7 +2003,7 @@ func cancel_placement(reason: StringName = &"cancelled") -> Dictionary:
 		"session_id": GFVariantData.get_option_int(preview, "session_id"),
 		"preview": preview,
 	}
-	_placement.clear()
+	_end_placement_session(GFVariantData.get_option_int(preview, "session_id"))
 	placement_cancelled.emit(report.duplicate(true))
 	_request_overlay_redraw()
 	return report
@@ -1957,7 +2038,7 @@ func get_placement_snapshot() -> Dictionary:
 ## 原子替换输入解释策略。
 ##
 ## 方法先完整校验并深拷贝候选策略；失败时保留当前策略和所有瞬态状态。
-## 成功切换会释放当前指针捕获，但不会清除选择集合或活动放置会话。
+## 已捕获的交互按原策略结束。若需立即停止，调用 cancel_input_capture()。
 ## [br]
 ## @api public
 ## [br]
@@ -1973,12 +2054,11 @@ func set_input_policy(policy: GFSpatialCanvasInputPolicy) -> bool:
 	var report: Dictionary = isolated_policy.validate_policy()
 	if not GFVariantData.get_option_bool(report, "ok"):
 		return false
-	_reset_transient_input()
-	_input_policy = isolated_policy
+	_configured_policy = isolated_policy
 	return true
 
 
-## 获取当前输入策略的隔离副本。
+## 获取为下一次交互配置的输入策略副本。
 ## [br]
 ## @api public
 ## [br]
@@ -1986,7 +2066,7 @@ func set_input_policy(policy: GFSpatialCanvasInputPolicy) -> bool:
 ## [br]
 ## @return 当前策略的深拷贝。
 func get_input_policy() -> GFSpatialCanvasInputPolicy:
-	return _isolate_input_policy(_input_policy)
+	return _isolate_input_policy(_configured_policy)
 
 
 ## 处理一个项目转发的输入事件。
@@ -2001,60 +2081,17 @@ func get_input_policy() -> GFSpatialCanvasInputPolicy:
 ## [br]
 ## @since 10.0.0
 ## [br]
-## @param event: Godot 输入事件。
+## @param event: 完整事件流中的局部输入。模拟副本本身不触发业务，按原始事件决定传播。
+## [br]
+## @param emulated_only: 只转发模拟指针时整段传 true，按收到的信息立即处理。
 ## [br]
 ## @return [enum InputDisposition] 值。
-func handle_input_event(event: InputEvent) -> InputDisposition:
-	if not _input_enabled or event == null:
-		return InputDisposition.IGNORED
-	_ensure_gesture_utility()
-
-	if event.is_canceled():
-		return _handle_canceled_input_event(event)
-
-	if _matches_cancel_action(event):
-		if has_active_placement():
-			var _cancel_report: Dictionary = cancel_placement(&"input_cancelled")
-			_reset_transient_input()
-			return _general_disposition()
-		if _has_transient_input_state():
-			_reset_transient_input()
-			return _general_disposition()
-		return InputDisposition.IGNORED
-
-	if _input_capture_conflicts_with_event(event):
-		return InputDisposition.IGNORED
-
-	var mouse_button: InputEventMouseButton = event as InputEventMouseButton
-	if mouse_button != null:
-		if _is_mouse_wheel_button(mouse_button.button_index):
-			return _handle_wheel_input(mouse_button)
-		return _handle_mouse_button_input(mouse_button)
-
-	var mouse_motion: InputEventMouseMotion = event as InputEventMouseMotion
-	if mouse_motion != null:
-		return _handle_mouse_motion_input(mouse_motion)
-
-	var screen_touch: InputEventScreenTouch = event as InputEventScreenTouch
-	if screen_touch != null:
-		return _handle_screen_touch_input(screen_touch)
-	var screen_drag: InputEventScreenDrag = event as InputEventScreenDrag
-	if screen_drag != null:
-		return _handle_screen_drag_input(screen_drag)
-
-	if event is InputEventPanGesture:
-		if not _input_policy.system_pan_gesture_enabled:
-			return InputDisposition.IGNORED
-		return _handle_system_gesture_input(event)
-	if event is InputEventMagnifyGesture:
-		if not _input_policy.system_magnify_gesture_enabled:
-			return InputDisposition.IGNORED
-		return _handle_system_gesture_input(event)
-
-	return InputDisposition.IGNORED
+func handle_input_event(event: InputEvent, emulated_only: bool = false) -> InputDisposition:
+	return _dispatch_local_input(event, emulated_only)
 
 
 ## 处理一个使用 Viewport 屏幕坐标的输入事件。
+## 拖动中画布可能移动时，整段交互应使用此入口，以便在变换前识别长按起点重发。
 ##
 ## 适合从 `_input()` 或自定义全局路由转发事件；事件会先复制并转换到本 Control
 ## 的局部画布坐标。`_gui_input()` 已提供局部事件，应直接使用 handle_input_event()。
@@ -2065,16 +2102,28 @@ func handle_input_event(event: InputEvent) -> InputDisposition:
 ## [br]
 ## @param event: 使用 Viewport 屏幕坐标的 Godot 输入事件。
 ## [br]
-## @return [enum InputDisposition] 值；变换不可逆时返回 [constant InputDisposition.IGNORED]。
-func handle_screen_input_event(event: InputEvent) -> InputDisposition:
-	if event == null or not _input_enabled:
+## @param emulated_only: 只转发模拟指针时整段传 true，完整流请保持默认值。
+## [br]
+## @return [enum InputDisposition] 值。坐标无法转换时忽略新操作，匹配的结束事件仍会释放捕获。
+## 长按重放可以沿用已有预览，其他没有有效终点的操作取消。
+func handle_screen_input_event(event: InputEvent, emulated_only: bool = false) -> InputDisposition:
+	if not _can_receive_input(event):
 		return InputDisposition.IGNORED
-	var canvas_transform: Transform2D = get_global_transform_with_canvas()
-	var determinant: float = canvas_transform.determinant()
-	if not _is_finite_float(determinant) or is_zero_approx(determinant):
-		return InputDisposition.IGNORED
-	var local_event: InputEvent = make_input_local(event)
-	return handle_input_event(local_event)
+	return _dispatch_input(
+		null,
+		event,
+		emulated_only,
+		false
+	)
+
+
+## 显式取消当前指针交互，保留选择结果与放置预览。后续旧释放不会提交。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+func cancel_input_capture() -> void:
+	_reset_transient_input()
 
 
 ## 启用或禁用画布输入处理。
@@ -2287,6 +2336,40 @@ func _read_rect_page(
 		"items_examined": slot - offset,
 		"ids": ids,
 	}
+
+
+## 基类字段在项目子类构造前初始化。即使子类自定义构造器或就绪方法，GUI 信号也先登记原始样本。
+## [br]
+## @api private
+func _install_pointer_watch() -> _GuiPointerWatch:
+	var watch: _GuiPointerWatch = _GuiPointerWatch.new()
+	watch.canvas = self
+	var _delivery_connected: int = gui_input.connect(watch.mark_delivered)
+	add_child(
+		watch,
+		false,
+		Node.INTERNAL_MODE_BACK
+	)
+	return watch
+
+
+## 构造时连接失焦处理，入树时保证自定义构造和再次挂载也进入相同状态。
+## [br]
+## @api private
+func _prepare_input() -> void:
+	_exiting_tree = false
+	if not focus_exited.is_connected(_on_focus_exited):
+		var _focus_connected: int = focus_exited.connect(_on_focus_exited)
+
+
+## 正常退出和退出通知共享一次收尾。重新挂载后仍须拦截旧 GUI 回调。
+## [br]
+## @api private
+func _end_input() -> void:
+	if _exiting_tree:
+		return
+	_exiting_tree = true
+	_reset_transient_input()
 
 
 ## 确保内容根与绘制叠层存在并已配置，然后应用当前视图。
@@ -3037,29 +3120,102 @@ func _placement_session_matches(expected_session_id: int) -> bool:
 	)
 
 
+## GUI 补收与业务判定使用同一触点身份。
+## [br]
+## @api private
+func _owns_pointer(event: InputEvent) -> bool:
+	if _mouse_touch != null:
+		return _mouse_touch.owns(event)
+	if _input_capture_owner == _InputCaptureOwner.MOUSE and event.device == _input_capture_device:
+		if event is InputEventMouseButton:
+			var button: InputEventMouseButton = event
+			return button.button_index == (_mouse_pan_button if _mouse_pan_active else _selection_capture_button)
+		return event is InputEventMouseMotion
+	return _gesture_utility != null and _gesture_utility.owns_touch(event)
+
+
+## 按键和操作在鼠标按下时已确定，配对后只由原始触点决定位置和结束方式。
+## [br]
+## @api private
+func _handle_mouse_touch(
+	event: InputEvent,
+	screen: InputEvent,
+	located: bool
+) -> InputDisposition:
+	if event.is_canceled():
+		return _discard_input_capture()
+	if event is InputEventScreenDrag:
+		var drag: InputEventScreenDrag = event
+		_mouse_touch.drag(
+			drag,
+			screen as InputEventScreenDrag,
+			located
+		)
+		return _move_mouse_pointer(drag.position) if located else _general_disposition()
+	var touch: InputEventScreenTouch = event as InputEventScreenTouch
+	var original: InputEventScreenTouch = screen as InputEventScreenTouch
+	if touch.pressed:
+		if touch.long_press:
+			_mouse_touch.long_press(touch, original)
+		return _general_disposition()
+	var replay: bool = _mouse_touch.is_replayed_release(touch, original)
+	if not located and not replay:
+		return _discard_input_capture()
+	var button: MouseButton = _mouse_pan_button if _mouse_pan_active else _selection_capture_button
+	return _finish_mouse_capture(
+		button,
+		_mouse_touch.release_position(
+			touch,
+			_mouse_last_position,
+			original
+		),
+		replay
+	)
+
+
+## 释放已匹配的鼠标操作，在业务通知前交还捕获。
+## [br]
+## @api private
+func _finish_mouse_capture(
+	button: MouseButton,
+	point: Vector2,
+	replay: bool = false
+) -> InputDisposition:
+	var disposition: InputDisposition = _general_disposition()
+	if _mouse_pan_active and button == _mouse_pan_button:
+		var final_delta: Vector2 = point - _mouse_last_position
+		_reset_mouse_pan_capture()
+		_release_input_capture(_InputCaptureOwner.MOUSE)
+		if _is_finite_vector2(final_delta) and not final_delta.is_zero_approx():
+			var _panned: bool = pan_by_canvas_delta(final_delta)
+		return disposition
+	if _selection_capture_button != MOUSE_BUTTON_NONE and button == _selection_capture_button:
+		var threshold: float = _input_policy.drag_threshold
+		_release_input_capture(_InputCaptureOwner.MOUSE)
+		if _is_finite_vector2(point):
+			_finish_selection_capture_at(
+				point,
+				threshold,
+				replay
+			)
+		else:
+			_reset_selection_capture()
+		return disposition
+	return InputDisposition.IGNORED
+
+
 ## 处理鼠标按下与释放，开始或结束平移/选择捕获并返回传播处置。
 ## [br]
 ## @api private
-## [br]
-func _handle_mouse_button_input(event: InputEventMouseButton) -> InputDisposition:
+func _handle_mouse_button_input(
+	event: InputEventMouseButton,
+	from_gui: bool,
+	as_touch: bool,
+	source: InputEventScreenTouch = null,
+	screen: InputEventScreenTouch = null
+) -> InputDisposition:
 	if not event.pressed:
-		if _mouse_pan_active and event.button_index == _mouse_pan_button:
-			if _is_finite_vector2(event.position):
-				var final_delta: Vector2 = event.position - _mouse_pan_last_position
-				if not final_delta.is_zero_approx():
-					var _panned: bool = pan_by_canvas_delta(final_delta)
-			_reset_mouse_pan_capture()
-			_release_input_capture(_InputCaptureOwner.MOUSE)
-			return _general_disposition()
-		if (_selection_capture_button != MOUSE_BUTTON_NONE and event.button_index == _selection_capture_button):
-			if _is_finite_vector2(event.position):
-				_finish_selection_capture_at(event.position)
-			else:
-				_reset_selection_capture()
-			_release_input_capture(_InputCaptureOwner.MOUSE)
-			return _general_disposition()
-		return InputDisposition.IGNORED
-
+		return _finish_mouse_capture(event.button_index, event.position)
 	if not _is_finite_vector2(event.position):
 		return InputDisposition.IGNORED
 	if _mouse_pan_active or _selection_capture_button != MOUSE_BUTTON_NONE:
@@ -3071,22 +3227,26 @@ func _handle_mouse_button_input(event: InputEventMouseButton) -> InputDispositio
 		_input_policy.selection_mouse_button,
 		_input_policy.selection_action
 	)
-	if pan_matches and selection_matches:
+	if as_touch:
+		pan_matches = _input_policy.touch_primary_behavior == GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.PAN
+		selection_matches = _input_policy.touch_primary_behavior == GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.SELECT
+	if pan_matches == selection_matches:
 		return InputDisposition.IGNORED
+	if not _acquire_input_capture(
+		_InputCaptureOwner.MOUSE,
+		event.device,
+		from_gui
+	):
+		return InputDisposition.IGNORED
+	var generation: int = _capture_generation
+	var disposition: InputDisposition = _general_disposition()
+	if source != null:
+		_mouse_touch = _TOUCH_CAPTURE.new(source, screen)
+	_mouse_last_position = event.position
 	if pan_matches:
-		if not _acquire_input_capture(_InputCaptureOwner.MOUSE, event.device):
-			return InputDisposition.IGNORED
-		if is_inside_tree():
-			grab_focus()
 		_mouse_pan_active = true
 		_mouse_pan_button = event.button_index
-		_mouse_pan_last_position = event.position
-		return _general_disposition()
-	if selection_matches:
-		if not _acquire_input_capture(_InputCaptureOwner.MOUSE, event.device):
-			return InputDisposition.IGNORED
-		if is_inside_tree():
-			grab_focus()
+	else:
 		var selection_mode: SelectionMode = _selection_mode_from_modifier_mask(_modifier_mask_from_mouse_event(event))
 		if not _start_selection_capture(
 			event.position,
@@ -3094,32 +3254,36 @@ func _handle_mouse_button_input(event: InputEventMouseButton) -> InputDispositio
 			event.button_index,
 			-1
 		):
-			_release_input_capture(_InputCaptureOwner.MOUSE)
 			return InputDisposition.IGNORED
-		return _general_disposition()
-	return InputDisposition.IGNORED
+	# focus_entered 和预览回调都可能同步结束或替换本次操作。获得焦点后不再写入捕获状态。
+	if (
+		generation == _capture_generation
+		and _input_capture_owner == _InputCaptureOwner.MOUSE
+		and is_inside_tree()
+	):
+		grab_focus()
+	return disposition
 
 
-## 处理鼠标移动以平移视图、更新选择拖动或移动放置预览。
+## 鼠标与配对触点共用平移、选择和放置移动逻辑。
 ## [br]
 ## @api private
-## [br]
-func _handle_mouse_motion_input(event: InputEventMouseMotion) -> InputDisposition:
-	if not _is_finite_vector2(event.position):
+func _move_mouse_pointer(point: Vector2) -> InputDisposition:
+	if not _is_finite_vector2(point):
 		return InputDisposition.IGNORED
+	var disposition: InputDisposition = _general_disposition()
+	var delta: Vector2 = point - _mouse_last_position
+	_mouse_last_position = point
 	if _mouse_pan_active:
-		var pan_delta: Vector2 = event.position - _mouse_pan_last_position
-		_mouse_pan_last_position = event.position
-		if not pan_delta.is_zero_approx():
-			var _panned: bool = pan_by_canvas_delta(pan_delta)
-		return _general_disposition()
+		if not delta.is_zero_approx():
+			var _panned: bool = pan_by_canvas_delta(delta)
+		return disposition
 	if _selection_drag_active and _selection_capture_button != MOUSE_BUTTON_NONE:
-		_selection_drag_end = event.position
+		_selection_drag_end = point
 		_request_overlay_redraw()
-		return _general_disposition()
-	if has_active_placement():
-		if _update_placement_from_canvas_position(event.position):
-			return _general_disposition()
+		return disposition
+	if has_active_placement() and _update_placement_from_canvas_position(point):
+		return disposition
 	return InputDisposition.IGNORED
 
 
@@ -3127,11 +3291,24 @@ func _handle_mouse_motion_input(event: InputEventMouseMotion) -> InputDispositio
 ## [br]
 ## @api private
 ## [br]
-func _handle_wheel_input(event: InputEventMouseButton) -> InputDisposition:
-	var factor: float = _wheel_zoom_multiplier(event)
-	if factor <= 0.0 or not zoom_at(event.position, factor):
+func _handle_wheel_input(event: InputEventMouseButton, emulated_only: bool) -> InputDisposition:
+	var decision: Dictionary = resolve_wheel_zoom_target(
+		event,
+		_world_center,
+		_zoom,
+		emulated_only
+	)
+	var disposition: InputDisposition = decision.disposition
+	if disposition == InputDisposition.IGNORED:
+		return disposition
+	# set_view 会同步发送 view_changed。回调可以释放捕获或切换策略，不能重新决定本次传播。
+	var target: Dictionary = decision.target
+	if not set_view(
+		GFVariantData.get_option_vector2(target, "world_center"),
+		GFVariantData.get_option_float(target, "zoom")
+	):
 		return InputDisposition.IGNORED
-	return _wheel_disposition()
+	return disposition
 
 
 ## 计算输入策略允许的滚轮倍率，拒绝路由或非法事件返回零。
@@ -3161,29 +3338,201 @@ func _wheel_zoom_multiplier(event: InputEventMouseButton) -> float:
 	return factor
 
 
+## GUI 默认处理和子类局部转发共用坐标来源与漏投补收，只有默认处理会消费 GUI 事件。
+## [br]
+## @api private
+func _dispatch_local_input(
+	event: InputEvent,
+	emulated_only: bool,
+	gui: bool = false
+) -> InputDisposition:
+	if not _can_receive_input(event):
+		return InputDisposition.IGNORED
+	var delivery: _GuiPointerSample = _pointer_watch.take_delivery(event)
+	return _dispatch_input(
+		event,
+		delivery.original if delivery != null else null,
+		emulated_only,
+		gui or delivery != null,
+		delivery == null or delivery.projected
+	)
+
+
+## GUI、手动转发和滚轮目标使用同一接纳条件，暂停时由节点处理模式决定。
+## [br]
+## @api private
+func _can_receive_input(event: InputEvent) -> bool:
+	return (
+		event != null
+		and not _exiting_tree
+		and _pointer_watch.is_current_delivery(event)
+		and _input_enabled
+		and is_visible_in_tree()
+		and can_process()
+	)
+
+
+## 局部坐标用于交互和预览，屏幕入口额外携带变换前的事件以识别长按重发。
+## [br]
+## @api private
+func _dispatch_input(
+	event: InputEvent,
+	screen: InputEvent,
+	emulated_only: bool,
+	from_gui: bool,
+	projected: bool = true
+) -> InputDisposition:
+	var source: InputEvent = screen if screen != null else event
+	var route: int = _stream.route(
+		source,
+		_accepts_mouse_pointer(),
+		_accepts_raw_touch(),
+		emulated_only,
+		screen != null
+	)
+	if route == _INPUT_EVENT_TOOLS.PointerStream.Route.SKIP or _input_capture_conflicts_with_event(source):
+		return InputDisposition.IGNORED
+	# 原始事件决定触点归属。投影只决定本次事件能否提供新的局部位置。
+	# GUI 交付的局部坐标即使有限，也可能来自不可逆变换。直接局部转发由调用者提供坐标。
+	if not _is_pointer_action_event(source):
+		event = source
+	elif from_gui or screen != null:
+		if not projected or not _can_project(get_global_transform_with_canvas()):
+			event = null
+		elif not from_gui:
+			event = make_input_local(source)
+
+	var located: bool = event != null
+	if event is InputEventMouse:
+		located = _is_finite_vector2((event as InputEventMouse).position)
+	elif event is InputEventScreenTouch:
+		located = _is_finite_vector2((event as InputEventScreenTouch).position)
+	elif event is InputEventScreenDrag:
+		located = _is_finite_vector2((event as InputEventScreenDrag).position)
+	elif event is InputEventGesture:
+		located = _is_finite_vector2((event as InputEventGesture).position)
+	if not located:
+		if not _owns_pointer(source):
+			return InputDisposition.IGNORED
+		if source is InputEventMouseButton:
+			if source.is_canceled() or not source.is_pressed():
+				return _discard_input_capture()
+			return InputDisposition.IGNORED
+		if not (source is InputEventScreenTouch or source is InputEventScreenDrag):
+			return InputDisposition.IGNORED
+		event = source
+	if _mouse_touch != null and _mouse_touch.owns(source):
+		return _handle_mouse_touch(
+			event,
+			screen,
+			located
+		)
+	_ensure_gesture_utility()
+
+	if event.is_canceled():
+		return _handle_canceled_input_event(event)
+
+	if _matches_cancel_action(event):
+		if has_active_placement():
+			var disposition: InputDisposition = _general_disposition()
+			var _cancel_report: Dictionary = cancel_placement(&"input_cancelled")
+			return disposition
+		if _has_transient_input_state():
+			return _discard_input_capture()
+		return InputDisposition.IGNORED
+
+	var mouse_button: InputEventMouseButton = event as InputEventMouseButton
+	if mouse_button != null:
+		if _is_mouse_wheel_button(mouse_button.button_index):
+			return _handle_wheel_input(mouse_button, emulated_only)
+		return _handle_mouse_button_input(
+			mouse_button,
+			from_gui,
+			route == _INPUT_EVENT_TOOLS.PointerStream.Route.MOUSE_AS_TOUCH
+		)
+
+	var mouse_motion: InputEventMouseMotion = event as InputEventMouseMotion
+	if mouse_motion != null:
+		# 已结束的拖动在物理松手前仍可能送来移动，不能把它当成新放置的悬停。
+		if mouse_motion.button_mask != 0 and _input_capture_owner == _InputCaptureOwner.NONE:
+			return InputDisposition.IGNORED
+		return _move_mouse_pointer(mouse_motion.position)
+
+	var screen_touch: InputEventScreenTouch = event as InputEventScreenTouch
+	if screen_touch != null:
+		if route == _INPUT_EVENT_TOOLS.PointerStream.Route.TOUCH_AS_MOUSE:
+			# 替代鼠标只提供左键语义。起点、设备、长按和结束始终属于同一原始触点。
+			var left: InputEventMouseButton = InputEventMouseButton.new()
+			left.button_index = MOUSE_BUTTON_LEFT
+			left.pressed = true
+			left.device = screen_touch.device
+			left.position = screen_touch.position
+			return _handle_mouse_button_input(
+				left,
+				from_gui,
+				false,
+				screen_touch,
+				screen as InputEventScreenTouch
+			)
+		return _handle_screen_touch_input(
+			screen_touch,
+			screen as InputEventScreenTouch,
+			from_gui,
+			located
+		)
+	var screen_drag: InputEventScreenDrag = event as InputEventScreenDrag
+	if screen_drag != null:
+		return _handle_screen_drag_input(
+			screen_drag,
+			screen as InputEventScreenDrag,
+			located
+		)
+
+	if event is InputEventPanGesture:
+		if not _input_policy.system_pan_gesture_enabled:
+			return InputDisposition.IGNORED
+		return _handle_system_gesture_input(event)
+	if event is InputEventMagnifyGesture:
+		if not _input_policy.system_magnify_gesture_enabled:
+			return InputDisposition.IGNORED
+		return _handle_system_gesture_input(event)
+
+	return InputDisposition.IGNORED
+
+
 ## 按触摸策略建立指针捕获、选择状态并转发事件到手势工具。
 ## [br]
 ## @api private
 ## [br]
-func _handle_screen_touch_input(event: InputEventScreenTouch) -> InputDisposition:
-	if not _input_policy.touch_enabled:
+func _handle_screen_touch_input(
+	event: InputEventScreenTouch,
+	screen: InputEventScreenTouch,
+	from_gui: bool,
+	located: bool
+) -> InputDisposition:
+	if not _accepts_raw_touch():
 		return InputDisposition.IGNORED
-	if (_input_policy.touch_primary_behavior == GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.NONE and not _has_raw_touch_multi_behavior()):
-		return InputDisposition.IGNORED
-	var tracked: bool = _gesture_tracks_pointer(event.index)
-	if not _is_finite_vector2(event.position):
-		if not event.pressed and tracked:
-			_reset_transient_input()
-			return _general_disposition()
-		return InputDisposition.IGNORED
-
+	var tracked: bool = _gesture_utility.owns_touch(event)
 	if event.pressed:
-		if tracked:
+		if event.long_press:
+			if tracked and _gesture_utility.handle_touch_contact(
+				event,
+				screen,
+				false,
+				located
+			):
+				return _general_disposition()
+			return InputDisposition.IGNORED
+		if tracked or not located:
 			return InputDisposition.IGNORED
 		var active_pointer_count: int = _gesture_utility.get_active_pointer_count()
 		var starts_capture: bool = active_pointer_count == 0
 		if starts_capture:
-			if not _acquire_input_capture(_InputCaptureOwner.RAW_TOUCH, event.device):
+			if not _acquire_input_capture(
+				_InputCaptureOwner.RAW_TOUCH,
+				event.device,
+				from_gui
+			):
 				return InputDisposition.IGNORED
 		elif _input_capture_owner != _InputCaptureOwner.RAW_TOUCH:
 			return InputDisposition.IGNORED
@@ -3192,55 +3541,94 @@ func _handle_screen_touch_input(event: InputEventScreenTouch) -> InputDispositio
 				return InputDisposition.IGNORED
 			if _input_policy.touch_primary_behavior == GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.SELECT:
 				_reset_selection_capture()
-		elif _input_policy.touch_primary_behavior == GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.SELECT:
+		if not _gesture_utility.handle_touch_contact(event, screen):
+			if starts_capture:
+				_reset_transient_input()
+			return InputDisposition.IGNORED
+		var accepted: InputDisposition = _general_disposition()
+		if starts_capture and _input_policy.touch_primary_behavior == GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.SELECT:
 			if not _start_selection_capture(
 				event.position,
 				_input_policy.selection_default_mode,
 				MOUSE_BUTTON_NONE,
 				event.index
 			):
-				_release_input_capture(_InputCaptureOwner.RAW_TOUCH)
 				return InputDisposition.IGNORED
-		if _gesture_utility.handle_input_event(event):
-			return _general_disposition()
-		if starts_capture:
-			_reset_transient_input()
-		return InputDisposition.IGNORED
+		return accepted
 
 	if not tracked:
 		return InputDisposition.IGNORED
-	if _touch_selection_index == event.index:
-		_finish_selection_capture_at(event.position)
-	var handled: bool = _gesture_utility.handle_input_event(event)
-	if handled:
-		return _general_disposition()
-	return InputDisposition.IGNORED
+	# 先结束物理捕获再通知业务，允许提交回调同步发起下一次手势。
+	var disposition: InputDisposition = _general_disposition()
+	var threshold: float = _input_policy.drag_threshold
+	var selection: bool = _touch_selection_index == event.index
+	var replay: bool = (
+		selection
+		and has_active_placement()
+		and _gesture_utility.is_touch_release_replay(event, screen)
+	)
+	var commit: bool = (
+		selection
+		and (
+			located
+			or replay
+		)
+	)
+	var end: Vector2 = Vector2.ZERO
+	if commit:
+		end = _gesture_utility.resolve_touch_release_position(event, screen)
+	elif selection:
+		_reset_selection_capture()
+	if not _gesture_utility.handle_touch_contact(
+		event,
+		screen,
+		false,
+		located
+	):
+		return InputDisposition.IGNORED
+	if commit:
+		_finish_selection_capture_at(
+			end,
+			threshold,
+			replay
+		)
+	return disposition
 
 
 ## 处理已捕获设备的触摸拖动，更新选择/放置位置并转发手势事件。
 ## [br]
 ## @api private
 ## [br]
-func _handle_screen_drag_input(event: InputEventScreenDrag) -> InputDisposition:
+func _handle_screen_drag_input(
+	event: InputEventScreenDrag,
+	screen: InputEventScreenDrag,
+	located: bool
+) -> InputDisposition:
 	if (
 		not _input_policy.touch_enabled
 		or _input_capture_owner != _InputCaptureOwner.RAW_TOUCH
-		or not _gesture_tracks_pointer(event.index)
+		or not _gesture_utility.owns_touch(event)
 	):
 		return InputDisposition.IGNORED
-	if not _is_finite_vector2(event.position):
-		_reset_transient_input()
-		return _general_disposition()
-	if _touch_selection_index == event.index:
-		if has_active_placement():
+	var disposition: InputDisposition = _general_disposition()
+	var generation: int = _capture_generation
+	if not _gesture_utility.handle_touch_drag(
+		event,
+		screen,
+		located
+	):
+		return InputDisposition.IGNORED
+	if (
+		located
+		and generation == _capture_generation
+		and _touch_selection_index == event.index
+	):
+		if _placement_session_matches(_selection_session_id):
 			var _updated: bool = _update_placement_from_canvas_position(event.position)
 		elif _selection_drag_active:
 			_selection_drag_end = event.position
 			_request_overlay_redraw()
-	var handled: bool = _gesture_utility.handle_input_event(event)
-	if handled:
-		return _general_disposition()
-	return InputDisposition.IGNORED
+	return disposition
 
 
 ## 校验系统平移或放大手势数据后转发至手势工具。
@@ -3260,8 +3648,9 @@ func _handle_system_gesture_input(event: InputEvent) -> InputDisposition:
 			or magnify_gesture.factor <= 0.0
 		):
 			return InputDisposition.IGNORED
+	var disposition: InputDisposition = _general_disposition()
 	if _gesture_utility.handle_input_event(event):
-		return _general_disposition()
+		return disposition
 	return InputDisposition.IGNORED
 
 
@@ -3275,42 +3664,50 @@ func _start_selection_capture(
 	mouse_button: MouseButton,
 	touch_index: int
 ) -> bool:
-	if has_active_placement():
-		if not _update_placement_from_canvas_position(canvas_position):
-			return false
-	else:
-		_selection_drag_active = true
-		_selection_drag_start = canvas_position
-		_selection_drag_end = canvas_position
-		_selection_drag_mode = selection_mode
-		_request_overlay_redraw()
+	# 发布预览前绑定物理身份和会话；回调可以取消、换工具或同步接纳下一次按下。
 	_selection_capture_button = mouse_button
 	_touch_selection_index = touch_index
+	_selection_session_id = GFVariantData.get_option_int(_placement, "session_id")
+	if _selection_session_id != 0:
+		if not _update_placement_from_canvas_position(canvas_position):
+			_reset_transient_input()
+			return false
+		return true
+	_selection_drag_active = true
+	_selection_drag_start = canvas_position
+	_selection_drag_end = canvas_position
+	_selection_drag_mode = selection_mode
+	_request_overlay_redraw()
 	return true
 
 
-## 完成放置或按拖动距离执行点/矩形选择，随后重置选择捕获。
+## 在业务回调前清除旧选择捕获。重发时直接提交上次已吸附的世界坐标。
 ## [br]
 ## @api private
-## [br]
-func _finish_selection_capture_at(canvas_position: Vector2) -> void:
-	if has_active_placement():
-		if _update_placement_from_canvas_position(canvas_position):
-			var _report: Dictionary = commit_placement()
-		_reset_selection_capture()
-		return
-	if _selection_drag_active:
-		_selection_drag_end = canvas_position
-		var drag_size: float = _selection_drag_start.distance_to(_selection_drag_end)
-		if drag_size <= _input_policy.drag_threshold:
-			var _selected_point: PackedStringArray = select_point(_selection_drag_end, _selection_drag_mode)
+func _finish_selection_capture_at(
+	canvas_position: Vector2,
+	threshold: float,
+	replay: bool = false
+) -> void:
+	var selecting: bool = _selection_drag_active
+	var start: Vector2 = _selection_drag_start
+	var mode: SelectionMode = _selection_drag_mode
+	var session: int = _selection_session_id
+	var generation: int = _capture_generation
+	_reset_selection_capture()
+	if _placement_session_matches(session):
+		if replay or _update_placement_from_canvas_position(canvas_position):
+			if generation == _capture_generation and _placement_session_matches(session):
+				var _report: Dictionary = commit_placement()
+	elif selecting and not has_active_placement():
+		if start.distance_to(canvas_position) <= threshold:
+			var _selected_point: PackedStringArray = select_point(canvas_position, mode)
 		else:
 			var drag_rect: Rect2 = Rect2(
-				_selection_drag_start,
-				_selection_drag_end - _selection_drag_start
+				start,
+				canvas_position - start
 			)
-			var _selected_rect: PackedStringArray = select_rect(drag_rect, _selection_drag_mode)
-	_reset_selection_capture()
+			var _selected_rect: PackedStringArray = select_rect(drag_rect, mode)
 
 
 ## 只响应匹配当前设备及捕获控件的取消事件，并重置瞬时输入状态。
@@ -3326,19 +3723,17 @@ func _handle_canceled_input_event(event: InputEvent) -> InputDisposition:
 		var matches_selection: bool = (_selection_capture_button != MOUSE_BUTTON_NONE and mouse_button.button_index == _selection_capture_button)
 		if not matches_pan and not matches_selection:
 			return InputDisposition.IGNORED
-		_reset_transient_input()
-		return _general_disposition()
+		return _discard_input_capture()
 
 	var screen_touch: InputEventScreenTouch = event as InputEventScreenTouch
 	if (
 		screen_touch == null
 		or _input_capture_owner != _InputCaptureOwner.RAW_TOUCH
 		or screen_touch.device != _input_capture_device
-		or not _gesture_tracks_pointer(screen_touch.index)
+		or not _gesture_utility.owns_touch(screen_touch)
 	):
 		return InputDisposition.IGNORED
-	_reset_transient_input()
-	return _general_disposition()
+	return _discard_input_capture()
 
 
 ## 转换画布位置为世界坐标并更新当前放置预览。
@@ -3505,19 +3900,29 @@ func _wheel_button_matches_axis(button: MouseButton) -> bool:
 	return button == MOUSE_BUTTON_WHEEL_LEFT or button == MOUSE_BUTTON_WHEEL_RIGHT
 
 
-## 从手势快照的 pointer_ids 中查找指定触摸指针。
+## 选择与平移按钮和动作都禁用时仍允许模拟触摸。
 ## [br]
 ## @api private
+func _accepts_mouse_pointer() -> bool:
+	return (
+		_input_policy.pan_mouse_button != MOUSE_BUTTON_NONE
+		or _input_policy.pan_action != &""
+		or _input_policy.selection_mouse_button != MOUSE_BUTTON_NONE
+		or _input_policy.selection_action != &""
+	)
+
+
+## 判断当前策略是否允许使用原始触点。
 ## [br]
-func _gesture_tracks_pointer(pointer_index: int) -> bool:
-	var snapshot: Dictionary = _gesture_utility.get_gesture_snapshot()
-	for pointer_value: Variant in GFVariantData.get_option_array(snapshot, "pointer_ids"):
-		if not pointer_value is int:
-			continue
-		var pointer_id: int = pointer_value
-		if pointer_id == pointer_index:
-			return true
-	return false
+## @api private
+func _accepts_raw_touch() -> bool:
+	return (
+		_input_policy.touch_enabled
+		and (
+			_input_policy.touch_primary_behavior != GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.NONE
+			or _has_raw_touch_multi_behavior()
+		)
+	)
 
 
 ## 检查策略是否启用多点触摸平移或缩放。
@@ -3528,16 +3933,23 @@ func _has_raw_touch_multi_behavior() -> bool:
 	return (_input_policy.touch_multi_pan_enabled or _input_policy.touch_multi_zoom_enabled)
 
 
-## 空闲时记录捕获类别和设备；后续仅允许同一类别与设备继续持有。
+## 按下时绑定捕获类别、设备和 GUI 来源。回调返回时同一指针可能已经开始另一轮手动操作。
 ## [br]
 ## @api private
 ## [br]
-func _acquire_input_capture(capture_owner: _InputCaptureOwner, device: int) -> bool:
+func _acquire_input_capture(
+	capture_owner: _InputCaptureOwner,
+	device: int,
+	from_gui: bool
+) -> bool:
 	if capture_owner == _InputCaptureOwner.NONE:
 		return false
 	if _input_capture_owner == _InputCaptureOwner.NONE:
+		_capture_generation += 1
+		_captured_policy = _configured_policy
 		_input_capture_owner = capture_owner
 		_input_capture_device = device
+		_gui_capture = from_gui
 	return _input_capture_owner == capture_owner and _input_capture_device == device
 
 
@@ -3547,6 +3959,10 @@ func _acquire_input_capture(capture_owner: _InputCaptureOwner, device: int) -> b
 ## [br]
 func _release_input_capture(capture_owner: _InputCaptureOwner) -> void:
 	if _input_capture_owner == capture_owner:
+		_capture_generation += 1
+		_gui_capture = false
+		_mouse_touch = null
+		_captured_policy = null
 		_input_capture_owner = _InputCaptureOwner.NONE
 		_input_capture_device = 0
 
@@ -3556,6 +3972,15 @@ func _release_input_capture(capture_owner: _InputCaptureOwner) -> void:
 ## @api private
 ## [br]
 func _input_capture_conflicts_with_event(event: InputEvent) -> bool:
+	# 触摸借用左键操作时，物理所有者仍是原始触点。真实鼠标即使设备号相同也不能接管。
+	if _mouse_touch != null:
+		if event is InputEventScreenTouch or event is InputEventScreenDrag:
+			return not _mouse_touch.owns(event)
+		return (
+			event is InputEventMouse
+			or event is InputEventPanGesture
+			or event is InputEventMagnifyGesture
+		)
 	if _input_capture_owner == _InputCaptureOwner.MOUSE:
 		return (
 			(
@@ -3618,11 +4043,39 @@ func _wheel_disposition() -> InputDisposition:
 	return InputDisposition.HANDLED
 
 
+## 取消事件按捕获时的消费策略返回，随后让下一次按下使用新配置。
+## [br]
+## @api private
+func _discard_input_capture() -> InputDisposition:
+	var disposition: InputDisposition = _general_disposition()
+	_reset_transient_input()
+	return disposition
+
+
+## 只有按下时绑定到该放置会话的选择捕获随它结束。平移和接管选择的多指手势独立收尾。
+## [br]
+## @api private
+func _end_placement_session(session_id: int) -> void:
+	_placement.clear()
+	if session_id != _selection_session_id or session_id == 0:
+		return
+	var capture: _InputCaptureOwner = _input_capture_owner
+	_reset_selection_capture()
+	_release_input_capture(capture)
+	if capture == _InputCaptureOwner.RAW_TOUCH:
+		_gesture_utility.reset_gesture()
+
+
 ## 清除捕获、平移、选择和手势状态，并重置手势工具。
 ## [br]
 ## @api private
 ## [br]
 func _reset_transient_input() -> void:
+	_capture_generation += 1
+	_mouse_touch = null
+	_gui_capture = false
+	_captured_policy = null
+	_stream.reset()
 	_input_capture_owner = _InputCaptureOwner.NONE
 	_input_capture_device = 0
 	_reset_mouse_pan_capture()
@@ -3639,7 +4092,7 @@ func _reset_transient_input() -> void:
 func _reset_mouse_pan_capture() -> void:
 	_mouse_pan_active = false
 	_mouse_pan_button = MOUSE_BUTTON_NONE
-	_mouse_pan_last_position = Vector2.ZERO
+	_mouse_last_position = Vector2.ZERO
 
 
 ## 清除鼠标/触摸选择归属并重置拖动矩形。
@@ -3647,6 +4100,7 @@ func _reset_mouse_pan_capture() -> void:
 ## @api private
 ## [br]
 func _reset_selection_capture() -> void:
+	_selection_session_id = 0
 	_selection_capture_button = MOUSE_BUTTON_NONE
 	_touch_selection_index = -1
 	_reset_selection_drag()
@@ -3839,6 +4293,18 @@ func _normalize_id(value: StringName) -> StringName:
 ## [br]
 func _normalize_rect(rect: Rect2) -> Rect2:
 	return _SPATIAL_BOUNDS_MATH.normalize_rect2(rect)
+
+
+## 统一屏幕输入、GUI 交付与焦点缩放使用的逆变换条件。
+## [br]
+## @api private
+func _can_project(projection: Transform2D) -> bool:
+	var determinant: float = projection.determinant()
+	return (
+		projection.is_finite()
+		and _is_finite_float(determinant)
+		and not is_zero_approx(determinant)
+	)
 
 
 ## 拒绝 NaN 和正负无穷浮点值。
@@ -4076,8 +4542,170 @@ func _on_gesture_ended(_snapshot: Dictionary) -> void:
 	_release_input_capture(_InputCaptureOwner.RAW_TOUCH)
 
 
-## 焦点离开时清除临时输入状态，防止未收到释放事件的拖动或手势延续。
+## 失焦只结束已有交互。子控件取得焦点时，同一次按下仍可能继续冒泡到空闲画布。
 ## [br]
 ## @api private
 func _on_focus_exited() -> void:
-	_reset_transient_input()
+	if _has_transient_input_state():
+		_reset_transient_input()
+
+
+# --- 内部类型 ---
+
+## 视口采样到实际接纳之间可能有任意同步回调。普通送达和漏投补收使用同一份代次凭据。
+## [br]
+## @api private
+class _GuiPointerSample extends RefCounted:
+	var source: InputEvent
+	var original: InputEvent
+	var generation: int
+	var projected: bool
+
+
+	func _init(
+		event: InputEvent,
+		current: int,
+		valid: bool
+	) -> void:
+		projected = valid
+		source = event
+		original = event.xformed_by(Transform2D.IDENTITY) if event != null else null
+		generation = current
+
+
+## 输入资源也可能被其他模块复制、持久化。仅在当前画布记录视口阶段、GUI 送达和漏投。
+## [br]
+## @api private
+class _GuiPointerWatch extends Node:
+	var canvas: GFSpatialCanvas2D
+	var _native_samples: Array = []
+	var _delivered: Dictionary[InputEvent, _GuiPointerSample] = {}
+	var _cleanup_queued: bool = false
+
+
+	func _input(event: InputEvent) -> void:
+		if not canvas._is_pointer_action_event(event):
+			return
+		_queue_cleanup()
+		_pending().append(
+			_GuiPointerSample.new(
+				event,
+				canvas._capture_generation,
+				canvas._can_project(canvas.get_global_transform_with_canvas())
+			)
+		)
+
+
+	func _pending() -> Array:
+		return GFVirtualInputBridge._viewport_samples(self, _native_samples)
+
+
+	# 未处理阶段保留对象身份。GUI 局部副本只接纳唯一候选，不按坐标或先后猜测。
+	func _claim(event: InputEvent, gui: bool) -> _GuiPointerSample:
+		var pending: Array = _pending()
+		var found: _GuiPointerSample = null
+		var ambiguous: bool = false
+		for i: int in range(
+			pending.size() - 1,
+			-1,
+			-1
+		):
+			var candidate: _GuiPointerSample = pending[i]
+			if not (_same_pointer(candidate.original, event) if gui else candidate.source == event):
+				continue
+			ambiguous = found != null
+			found = candidate
+			pending.remove_at(i)
+		var unobserved: bool = gui and found == null
+		if ambiguous or unobserved:
+			# 未观察到的 GUI 副本也没有资格继承当前代次。不能把旧松手交给同步新建的捕获。
+			return _GuiPointerSample.new(
+				null,
+				-1,
+				false
+			)
+		return found
+
+
+	func _same_pointer(original: InputEvent, local: InputEvent) -> bool:
+		if original.device != local.device or original.get_class() != local.get_class():
+			return false
+		if original.is_pressed() != local.is_pressed() or original.is_canceled() != local.is_canceled():
+			return false
+		if original is InputEventScreenTouch:
+			var source: InputEventScreenTouch = original
+			var touch: InputEventScreenTouch = local as InputEventScreenTouch
+			return source.index == touch.index and source.long_press == touch.long_press
+		if original is InputEventScreenDrag:
+			return (original as InputEventScreenDrag).index == (local as InputEventScreenDrag).index
+		if original is InputEventMouseButton:
+			return (original as InputEventMouseButton).button_index == (local as InputEventMouseButton).button_index
+		return true
+
+
+	# 信号只确认 GUI 送达。子类仍可自行忽略、转发或允许冒泡。
+	func mark_delivered(local: InputEvent) -> void:
+		if not canvas._is_pointer_action_event(local):
+			return
+		_queue_cleanup()
+		var sample: _GuiPointerSample = _claim(local, true)
+		sample.projected = sample.projected and canvas._can_project(canvas.get_global_transform_with_canvas())
+		_delivered[local] = sample
+
+
+	# 查询只核对送达代次，不取走事件。过期事件经重复查询、转发或默认分派也不能重新生效。
+	func is_current_delivery(local: InputEvent) -> bool:
+		var delivery: _GuiPointerSample = _delivered.get(local)
+		return delivery == null or delivery.generation == canvas._capture_generation
+
+
+	func has_usable_position(local: InputEvent) -> bool:
+		var delivery: _GuiPointerSample = _delivered.get(local)
+		if delivery == null:
+			return true
+		return delivery.projected and canvas._can_project(canvas.get_global_transform_with_canvas())
+
+
+	func take_delivery(local: InputEvent) -> _GuiPointerSample:
+		var delivery: _GuiPointerSample = _delivered.get(local)
+		if delivery != null:
+			_delivered[local] = null
+		return delivery
+
+
+	# 仅防止后到的 GUI 虚方法再次处理。业务可在新操作中手动复用原输入对象。
+	func was_forwarded(local: InputEvent) -> bool:
+		return _delivered.has(local) and _delivered[local] == null
+
+
+	func _unhandled_input(event: InputEvent) -> void:
+		if not canvas._is_pointer_action_event(event):
+			return
+		var sample: _GuiPointerSample = _claim(event, false)
+		if sample == null:
+			return
+		var generation: int = sample.generation
+		# 首按前也要结束未命中 GUI 的分派，避免嵌套事件在恢复外层时被错用。
+		if (
+			not canvas._gui_capture
+			or generation != canvas._capture_generation
+			or not canvas._owns_pointer(event)
+		):
+			return
+		var viewport: Viewport = get_viewport()
+		var disposition: InputDisposition = canvas.handle_screen_input_event(sample.original)
+		if disposition == InputDisposition.CONSUMED and is_instance_valid(viewport):
+			viewport.set_input_as_handled()
+
+
+	# 已消费的事件不会进入未处理阶段。统一在本轮同步分派结束后释放临时引用。
+	func _queue_cleanup() -> void:
+		if not _cleanup_queued:
+			_cleanup_queued = true
+			_clear.call_deferred()
+
+
+	func _clear() -> void:
+		_cleanup_queued = false
+		_native_samples.clear()
+		_delivered.clear()

@@ -1,6 +1,14 @@
 # 安装与 AutoLoad
 
+GF 13 要求 Godot 4.8 或更新版本。编辑器与导出模板必须使用相同的引擎版本。
+
 从 [GitHub Releases](https://github.com/C76GN/gf-framework/releases) 选择所需版本。新工程可直接在 Godot 项目管理器导入 [GF Starter](../../editor/tools/project-bootstrap.md) 的 `gf-starter-<version>.zip`。
+
+## 从 Godot 4.7 迁移
+
+在工程副本里安装相同版本的编辑器和导出模板，重新导入资源。检查[全屏快捷键和窗口偏好](../../standard/utilities/runtime/settings-ui-scene/settings-display/display-application.md)、[触摸长按](../../standard/input-flow/input-assist/input-buffer-pointer-drag/pointer-activity.md)及编辑器停靠面板。自定义主屏工具按 Godot 4.8 的 EditorDock 迁移。以脚本类名调用 `ClassDB.can_instantiate()` 的项目请改用全局脚本类索引。
+
+新建的 Forward+ 项目默认启用多次反弹环境遮蔽，使用 SSAO 或 AO 贴图时请与旧工程对照暗部显示。需要自定义 Android 构建时，在副本中重新生成 Gradle 模板，把应用类和资源迁入 `android/build/dataLib/src/main`。更多差异见 [Godot 4.8 迁移指南](https://docs.godotengine.org/en/4.8/tutorials/migrating/upgrading_to_godot_4.8.html)。
 
 ## 在已有工程中安装插件
 
@@ -16,7 +24,7 @@
 
 打开 Godot，在 `Project > Project Settings > Plugins` 启用 `GF Framework`。Godot 在导入时加载原生库。项目开发者和玩家都无需安装 Rust。请在项目中仅保留一份原生库；如需移动，可以整体移动 `gf_native` 目录。
 
-iOS 设备版可以直接使用 Godot 的官方导出模板。Godot 4.7.2 在 Apple Silicon 模拟器上还需要带 arm64 引擎的模板。在本仓库原生 CI 的成功运行中下载 `godot-ios-simulator-template`，解压出 `ios.zip`，将 iOS 导出预设的 **Custom Template → Debug / Release** 都设为此文件，并为移动端选择 **Compatibility** 渲染器。下载过期后，可在 Apple Silicon Mac 上按同版本 GF 源码中 `native/gf_native/README.md` 的步骤重建模板。[Godot 4.7.2 模板重建步骤](https://github.com/C76GN/gf-framework/blob/b684edaddb221a340d597dcd6767a5cfc6515f0c/native/gf_native/README.md#rebuild-the-godot-472-simulator-template) · [Godot 上游问题](https://github.com/godotengine/godot/issues/122379)
+iOS 设备版可以直接使用 Godot 的官方导出模板。Godot 4.8 在 Apple Silicon 模拟器上还需要带 arm64 引擎的模板。在本仓库原生 CI 的成功运行中下载 `godot-ios-simulator-template`，解压出 `ios.zip`，将 iOS 导出预设的 **Custom Template → Debug / Release** 都设为此文件，并为移动端选择 **Compatibility** 渲染器。下载过期后，可在 Apple Silicon Mac 上按同版本 GF 源码中 `native/gf_native/README.md` 的步骤重建模板。[Godot 4.8 模板重建步骤](https://github.com/C76GN/gf-framework/blob/develop/native/gf_native/README.md#rebuild-the-godot-48-simulator-template) · [Godot 上游问题](https://github.com/godotengine/godot/issues/122379)
 
 ## 确认 Gf AutoLoad
 

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFTouchControl2D" path="addons/gf/standard/input/touch/gf_touch_control_2d.gd" module="standard" extends="Node2D" classDigest="38db62f4f982c3efd468c8a17b2703804fa16623a39d531c225ed139966430e9">
+<class name="GFTouchControl2D" path="addons/gf/standard/input/touch/gf_touch_control_2d.gd" module="standard" extends="Node2D" classDigest="753e84708f04149d609a2fb446eacaf0f293d6447cc872a9f24689371e251a4d">
 	<description>GFTouchControl2D: 触屏 Node2D 控件共享底座。
 提供触点捕获、隐藏/离树/process mode 禁用释放、屏幕坐标到画布坐标转换和输入 handled 标记。
 具体按钮、摇杆、滑条或项目自定义触屏控件仍负责自己的形状、输出和业务无关配置。
@@ -14,10 +14,21 @@
 	<constants />
 	<properties />
 	<methods>
+		<member kind="method" name="handle_pointer_input">
+			<signature>func handle_pointer_input(event: InputEvent, emulated_only: bool = false) -&gt; void:</signature>
+			<description>将视口指针分派到触控控件，手动与自动入口都要求控件可见且 can_process()。
+手动转发可关闭自动输入。暂停菜单应显式配置允许暂停期间运行的 process_mode。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">event: 视口坐标输入事件。</tag>
+				<tag name="param">emulated_only: 仅转发模拟指针时整段传 true。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
 		<member kind="method" name="release">
 			<signature>func release() -&gt; void:</signature>
 			<description>手动释放触屏控件。
-子类应重写该方法并清理自己的输出状态；底座默认只释放触点捕获。</description>
+子类在重写时调用 super.release() 清除触摸和鼠标捕获，并清理自己的输出。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="since">8.0.0</tag>
@@ -41,43 +52,80 @@
 				<tag name="since">8.0.0</tag>
 			</tags>
 		</member>
-		<member kind="method" name="_try_capture_touch_index">
-			<signature>func _try_capture_touch_index(touch_index: int) -&gt; bool:</signature>
-			<description>捕获指定触点；拒绝哨兵索引，已有捕获时仅允许同一触点继续匹配。</description>
+		<member kind="method" name="get_active_touch_device">
+			<signature>func get_active_touch_device() -&gt; int:</signature>
+			<description>获取捕获的输入设备。模拟触摸可使用负编号，是否捕获请查询 is_touch_active()。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">已捕获的设备编号，空闲时返回 -1。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="_accepts_mouse_input">
+			<signature>func _accepts_mouse_input() -&gt; bool:</signature>
+			<description>是否直接接纳新的鼠标输入。已捕获的移动与释放继续由原设备完成。默认仅接纳触摸。</description>
 			<tags>
 				<tag name="api">protected</tag>
-				<tag name="param">touch_index: 输入事件的触点索引；-1 为未捕获哨兵，不可接纳。</tag>
-				<tag name="return">成功捕获或已由同一触点持有时返回 true。</tag>
-				<tag name="since">12.0.0</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="_handle_pointer_input">
+			<signature>func _handle_pointer_input(_event: InputEvent) -&gt; void:</signature>
+			<description>处理接纳的触摸或鼠标事件。捕获后只接收匹配的后续事件。子类按视口坐标判断命中和消费。
+键盘、动作和手柄事件请在独立的输入回调中处理。</description>
+			<tags>
+				<tag name="api">protected</tag>
+				<tag name="param">_event: 原始指针或已按本控件策略转换的触摸事件。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="_try_capture_mouse">
+			<signature>func _try_capture_mouse(event: InputEventMouseButton) -&gt; bool:</signature>
+			<description>在 _handle_pointer_input 中命中鼠标按下后捕获该设备与按键，结束时调用 release()。</description>
+			<tags>
+				<tag name="api">protected</tag>
+				<tag name="param">event: 本次接纳的鼠标按下事件。</tag>
+				<tag name="return">新建捕获时返回 true。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="_try_capture_touch">
+			<signature>func _try_capture_touch(event: InputEventScreenTouch) -&gt; bool:</signature>
+			<description>只接受新的触摸按下。长按通知、取消和已持有捕获时的按下都不会重新捕获。</description>
+			<tags>
+				<tag name="api">protected</tag>
+				<tag name="param">event: 触摸按下事件，设备编号和触点编号共同标识本次捕获。</tag>
+				<tag name="return">新建捕获时返回 true。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="_release_touch_capture">
-			<signature>func _release_touch_capture(touch_index: int = _NO_POINTER_ID) -&gt; bool:</signature>
-			<description>释放触点捕获；可选索引必须匹配当前捕获，省略或传哨兵值时释放任意当前捕获。</description>
+			<signature>func _release_touch_capture(event: InputEvent = null) -&gt; bool:</signature>
+			<description>释放匹配的设备触点。仅主动结束交互或生命周期清理时省略事件。</description>
 			<tags>
 				<tag name="api">protected</tag>
-				<tag name="param">touch_index: 要释放的触点索引；-1 表示释放当前任意触点。</tag>
-				<tag name="return">实际解除捕获时返回 true；未捕获或索引不匹配返回 false。</tag>
-				<tag name="since">12.0.0</tag>
+				<tag name="param">event: 当前触摸或拖动事件。</tag>
+				<tag name="return">实际解除捕获时返回 true。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="_touch_matches">
-			<signature>func _touch_matches(touch_index: int) -&gt; bool:</signature>
-			<description>检查给定触点索引是否等于当前捕获索引。</description>
+			<signature>func _touch_matches(event: InputEvent) -&gt; bool:</signature>
+			<description>触摸事件和拖动事件必须来自捕获的设备和触点。</description>
 			<tags>
 				<tag name="api">protected</tag>
-				<tag name="param">touch_index: 要与当前捕获状态比较的索引。</tag>
-				<tag name="return">索引与当前保存值相同时返回 true，包含未捕获时的 -1。</tag>
-				<tag name="since">12.0.0</tag>
+				<tag name="param">event: 当前触摸或拖动事件。</tag>
+				<tag name="return">同一设备的同一触点持有捕获时返回 true。</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="method" name="_screen_to_global_position">
 			<signature>func _screen_to_global_position(screen_position: Vector2) -&gt; Vector2:</signature>
-			<description>将屏幕位置经当前 Viewport 的 canvas 逆变换换算到画布坐标；无 Viewport 时原样返回。</description>
+			<description>将屏幕位置经控件所属画布层的逆变换换算到画布坐标；无 Viewport 时原样返回。</description>
 			<tags>
 				<tag name="api">protected</tag>
 				<tag name="param">screen_position: 输入事件在 Viewport 中的屏幕坐标。</tag>
-				<tag name="return">当前画布坐标；尚未取得 Viewport 时返回原坐标。</tag>
+				<tag name="return">当前画布坐标。变换失效时返回 Vector2.INF，尚未入树时返回原坐标。</tag>
 				<tag name="since">12.0.0</tag>
 			</tags>
 		</member>

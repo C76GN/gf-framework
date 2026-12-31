@@ -7,7 +7,7 @@ English | [简体中文](README.zh.md)
 [![Latest release](https://img.shields.io/github/v/release/C76GN/gf-framework?display_name=tag&sort=semver)](https://github.com/C76GN/gf-framework/releases/latest)
 [![GitHub stars](https://img.shields.io/github/stars/C76GN/gf-framework?style=flat&logo=github)](https://github.com/C76GN/gf-framework)
 [![License](https://img.shields.io/github/license/C76GN/gf-framework)](LICENSE.md)
-[![Godot 4.7+](https://img.shields.io/badge/Godot-4.7%2B-478CBF?logo=godotengine&logoColor=white)](https://godotengine.org/)
+[![Godot 4.8+](https://img.shields.io/badge/Godot-4.8%2B-478CBF?logo=godotengine&logoColor=white)](https://godotengine.org/)
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/C76GN/gf-framework)
 
 GF Framework is a lightweight game architecture framework for Godot 4. It separates data, logic, presentation, runtime services, and pure algorithm helpers so larger projects can keep predictable lifecycles, clear dependency boundaries, and testable gameplay code.
@@ -24,7 +24,7 @@ The legacy GitHub Wiki keeps only entry links. Read the Docs is the single offic
 
 ## Requirements
 
-- Godot 4.7 or newer.
+- Godot 4.8 or newer.
 - GUT, only when running the repository test suite.
 - Python dependencies from [`docs/requirements.txt`](docs/requirements.txt), only when building the documentation locally.
 - Python 3.10 or newer, only when using the optional GF AI Developer Kit project tooling.
@@ -43,7 +43,7 @@ For an existing project, extract the selected plugin ZIP beside `project.godot`,
 | Same GF version already installed in a Windows x64 project | `gf-native-windows-x86_64-<version>.zip` adds only `addons/gf_native` |
 | Tile flip or signal distortion for UI transitions | Add `gf-ui-motion-assets-<version>.zip` for editable Godot materials in `addons/gf_ui_motion_assets`. [Material guide](docs/zh/extensions/action-queue/ui-motion.md) |
 
-For Godot 4.7.2 on an Apple Silicon iOS simulator, select the matching simulator export template. [Simulator setup](native/gf_native/README.md#rebuild-the-godot-472-simulator-template)
+For Godot 4.8 on an Apple Silicon iOS simulator, select the matching simulator export template. [Simulator setup](native/gf_native/README.md#rebuild-the-godot-48-simulator-template)
 
 For integer row selection, enable Data Batch in `GF Workspace > GF Extensions`. Existing GDScript calls select the available backend automatically. Both game developers and players can use the prebuilt library without installing Rust. When upgrading a native installation, replace both `addons/gf` and `addons/gf_native` with matching versions.
 

@@ -235,6 +235,18 @@ func test_timeout_covers_countdown_phase() -> void:
 
 
 ## 验证触屏输入在等待释放时会由后续 release 事件完成检测。
+func test_rebinding_ignores_long_press_for_a_touch_started_before_detection() -> void:
+	_detector.begin_detection([GFInputDetector.DeviceType.TOUCH])
+	var held: InputEventScreenTouch = _make_touch_event(3, true)
+	held.long_press = true
+	_detector._input(held)
+	assert_eq(
+		_detector.get_detection_state(),
+		GFInputDetector.DetectionState.DETECTING
+	)
+	assert_eq(_received_count, 0)
+
+
 func test_touch_detection_waits_for_matching_release_event() -> void:
 	_detector.wait_for_clear_after_detection = true
 	_detector.begin_detection([GFInputDetector.DeviceType.TOUCH])

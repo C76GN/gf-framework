@@ -68,15 +68,41 @@ if not canvas.set_input_policy(policy):
 
 `placement_cancel_action` 必须是非指针动作：任何鼠标、触摸或位置手势事件都会让策略失败，避免取消优先级抢占 pan、selection 或 wheel。画布在每次匹配取消前都会重新执行同一 64-event 有界检查；如果项目在策略应用后修改 InputMap 使其包含指针事件或超过预算，本次取消匹配失败关闭，原指针事件仍可由正常画布行为解释。
 
-`handle_input_event()` 接受本 `Control` 的局部画布坐标，`handle_screen_input_event()` 则复制 Viewport 屏幕坐标事件并局部化。二者返回 `GFSpatialCanvas2D.InputDisposition`：`IGNORED` 表示未修改状态，`HANDLED` 表示已处理但允许继续传播，`CONSUMED` 表示 GUI 边界应停止传播。手工转发方法不会调用 Viewport handled API，调用方必须显式解释返回值。
+`handle_input_event()` 接收画布局部坐标，`handle_screen_input_event()` 转换视口坐标。默认 GUI 和屏幕转发都检查视口到画布的变换。变换无法可靠求逆时不接纳新按下。非位置取消动作无需坐标，仍遵循焦点、输入开关、节点处理状态和动作映射。已捕获的真实移动仍会撤销长按重放资格，但不产生局部位移和新预览。恢复投影后，真实终点按正常规则处理。普通松手只移除对应触点，无法定位时不提交历史。其余触点以最后有效位置继续跟踪，是否允许单指平移取决于输入策略。显式取消仍按整组取消处理。只有确认的长按起点重放且之后没有真实移动时，才沿用最后有效预览。整次交互应使用同一入口和模拟策略。手动转发由调用方处理返回值，`IGNORED` 表示未处理，`HANDLED` 允许继续传播，`CONSUMED` 应在 GUI 边界停止传播。
 
-画布自身使用 `MOUSE_FILTER_PASS`。`_gui_input()` 只对 `CONSUMED` 调用 `accept_event()`；`consume_handled_events` 控制一般输入，`consume_wheel_events` 单独控制滚轮。`PARENT_ONLY` 的滚轮、`MODIFIER_GATED` 下未精确匹配 modifier 的滚轮都返回 `IGNORED`，因此能自然冒泡给父 `ScrollContainer`；被画布消费的滚轮不会被强制穿透。垂直与水平轴可独立选择，平滑滚轮的有限正 `event.factor` 作为有硬上限的指数参与缩放，非法或过大 factor 被忽略。
+默认 GUI 和手动转发都按**完整事件流**处理。Godot 4.8 可能先送达模拟触摸，再送达带 Shift 的原始左键。GF 对副本返回 `IGNORED`，等原始按下到达后才匹配按键、修饰键和接收者。仅绑定中键或 Shift 加左键的子画布不会拦截普通左键。接纳原始按下后，画布按 `consume_handled_events` 决定是否继续传播。此规则限于 GF 组件，项目全局模拟设置和其他 Godot 控件保持原有行为。
 
-一次被接受的鼠标平移/选择 press 或可能形成已启用行为的第一个原始触摸 press 会建立唯一的物理输入捕获所有权。raw touch 持有期间，全部 `InputEventMouse`（包括 wheel）都返回 `IGNORED`；鼠标持有期间，raw touch press/drag/release 都返回 `IGNORED`；两者都会排除系统 `PanGesture` / `MagnifyGesture`。冲突事件不更新视图、选择几何或手势追踪，只有匹配的鼠标 release、最后一个已接管触点的 release 或显式 cancel 才释放所有权。Godot 标记为 `canceled` 的当前鼠标按钮或已跟踪 touch 只释放整份瞬态捕获，绝不把取消位置解释成正常 release，也不会提交 selection 或 placement；不属于当前 owner 的取消事件仍保持 `IGNORED`。系统手势在没有物理捕获时仍可正常工作；placement 会话本身不构成物理输入捕获。
+完整流按引擎顺序转发两个事件。对只启用一种输入的画布，紧邻的模拟按下允许按替代方式解释同窗口的对应原始按下。视口入口还检查两次按下的原始屏幕位置是否相同。此后只由原始设备与触点或按键决定移动、取消和终点。仅鼠标画布可据此把触摸当作左键操作，仍保留长按和设备隔离。仅触摸画布可按单指策略处理原始左键。GUI 的默认处理和子类在 `_gui_input()` 中调用 `handle_input_event(event)` 共用同一份坐标来源。在节点可处理视口输入时，画布用 GUI 变换前的原始视口样本识别长按重发。子控件缩放造成的局部坐标舍入、预览回调中的布局变化都不会被当成新终点。新的真实释放位置仍按当前视图更新预览。
 
-原始触摸可整体关闭，单指主行为可独立设为 `NONE`、pan 或 select，多指 pan 与 pinch zoom 也各自显式开关；系统 `PanGesture` 与 `MagnifyGesture` 继续使用各自开关。单指为 `NONE` 且两个多指行为都关闭时，raw touch 全程 `IGNORED`，不会暗中建立捕获；只要任一多指行为启用，首触点必须先被捕获以确定性等待第二触点，但单指移动仍不修改视图或选择。第二触点进入允许的多指手势时会结束尚未提交的单指选择捕获，但不会取消活动 placement。禁用输入、成功替换策略、Control 失焦、应用失焦或暂停、Canvas 变为不可见以及退出场景树都会释放鼠标和触摸的瞬态捕获，同时保留条目、当前选择和 placement 会话；清理后的迟到 release 不会复活旧 owner。
+**同步接管的边界**从画布首次观察事件并记录捕获代次开始。普通系统输入按原样交给 GUI。要在回调里向同一视口同步注入下一次操作，请对每次嵌套投递调用 `GFVirtualInputBridge.push_viewport_input(viewport, event, true)`。这里的 `true` 表示坐标已经位于目标视口。每次调用返回后都恢复外层投递，子控件消费内层松手也不会改变外层归属。非指针动作也不影响外层轨迹。GF 不向输入资源添加标记，其他监听器可直接保存按键绑定。
+
+直接嵌套调用原生 `Viewport.push_input()` 时，同设备同按键的多次松手可能无法区分。遇到多个候选或没有观察记录时，画布忽略该 GUI 副本，保留当前操作等候可确认的终点或显式取消。若上游在画布首次观察前就接管旧松手，请延迟新按下，或在同步投递返回后调用 `viewport.set_input_as_handled()` 消费外层旧松手。物理拾取也会影响事件传播，切勿依赖节点顺序。
+
+手动转发时保持同一条输入流，按 `handle_screen_input_event(event)` 或局部坐标入口 `handle_input_event(event)` 的结果决定传播。收到 `CONSUMED` 后不要再向下分发同一事件。仅转发模拟指针时，整段调用 `handle_screen_input_event(event, true)` 或 `handle_input_event(event, true)`。该模式立即按收到的事件处理，无法还原缺失的按键修饰、真实触点或长按信息。
+
+不要在两种转发方式之间拼接手势。Godot 没有提供配对 ID，过滤掉原始按下再混入另一条同位置按下无法可靠区分。上游中断时请调用 `cancel_input_capture()`，再接纳新操作。完整流缺失原始释放时，副本不会代为提交。
+
+`set_input_policy()` 设置下一次交互的策略，`get_input_policy()` 返回这份配置的副本。已捕获的交互继续沿用原策略，包括消费设置和选择阈值。需要即时结束时调用 `cancel_input_capture()`，此操作保留放置预览。要放弃预览则调用 `cancel_placement()`。画布在首次 `placement_preview_changed` 信号前记录当前捕获与放置会话。项目可以在预览回调中取消捕获、切换工具或开始新会话，旧事件不能恢复已取消的捕获，也不能替新会话提交历史。已捕获触点的长按重发按原策略返回 `CONSUMED` 或 `HANDLED`，无对应捕获时返回 `IGNORED`。
+
+`set_input_enabled(false)` 释放捕获并停止接纳和消费输入。独立监听节点仍在本轮分派期间记录原始指针样本，允许项目在其他节点的 `_input()` 中启用画布，并在接下来的 GUI 阶段取得同一次按下的视口坐标。普通 GUI、手动转发和滚轮目标计算都要求画布在场景树中可见、启用输入且 `can_process()` 为真。节点暂停时会释放现有捕获。需要在暂停期间操作的菜单可明确设置 `PROCESS_MODE_WHEN_PAUSED` 或 `PROCESS_MODE_ALWAYS`。
+
+画布在业务子类的构造器运行前连接 GUI 送达信号。项目可在构造器中初始化自己的绘制选项，反复挂载同一控件也只登记一次。视口采样时会记录捕获代次。画布在实际处理 GUI 事件前再次核对该代次。若 `gui_input` 信号回调取消当前交互并同步开始新捕获，即使设备和触点编号相同，旧移动和松手也不会更新或提交新预览。首按回调隐藏画布、禁用父节点或显式取消捕获时，即使在回调内立即恢复，已失效的按下也不会重新建立捕获。
+
+滚轮缩放动画可调用 `resolve_wheel_zoom_target()`。查询和即时缩放都先核对当前事件的送达代次。只查询目标不会取走事件。若信号回调中途取消捕获，子画布会忽略已失效的滚轮，允许继续传播到父层。
+
+画布在接纳按下时就确定捕获来源和代次。仅 GUI 发起的捕获允许补收。如果其他设备的同编号触点或模拟鼠标改变了 GUI 焦点，该节点会补收属于原设备、未送达本画布且未被其他控件消费的移动和释放。画布收到 `gui_input` 信号就算送达。子类重写 `_gui_input()` 后可以忽略事件、手动转发一次或交给父类。监听节点不会再次分派，事件仍按消费策略冒泡。业务子类可以独立实现 `_input()` 和 `_unhandled_input()`。回调中同步开始的手动捕获仍由调用方继续转发。即使复用同一设备、触点编号或已处理的按下对象，旧 GUI 操作也不会取得新一轮的补收权。
+
+焦点移交只结束已开始的交互。子画布按下时可以先获得焦点，再把事件传给空闲的父画布。即使父画布上一轮拥有焦点，下一次按下仍可正常开始放置。已经持有捕获的画布失焦后，迟到的松手不会提交放置。画布自身使用 `MOUSE_FILTER_PASS`。`_gui_input()` 只对 `CONSUMED` 调用 `accept_event()`；`consume_handled_events` 控制一般输入，`consume_wheel_events` 单独控制滚轮。`PARENT_ONLY` 的滚轮、`MODIFIER_GATED` 下未精确匹配 modifier 的滚轮都返回 `IGNORED`，因此能自然冒泡给父 `ScrollContainer`；被画布消费的滚轮不会被强制穿透。垂直与水平轴可独立选择，平滑滚轮的有限正 `event.factor` 作为有硬上限的指数参与缩放，非法或过大 factor 被忽略。
+
+一次被接受的鼠标平移/选择 press 或可能形成已启用行为的第一个原始触摸 press 会建立唯一的物理输入捕获所有权。原始触摸持有期间的鼠标输入（包括滚轮）和鼠标持有期间的触摸输入均返回 `IGNORED`。两者都会排除系统 `PanGesture` / `MagnifyGesture`。冲突事件不更新视图、选择几何或手势追踪，只有匹配的鼠标 release、最后一个已接管触点的 release 或显式 cancel 才释放所有权。Godot 标记为 `canceled` 的当前鼠标按钮或已跟踪 touch 只释放整份瞬态捕获，绝不把取消位置解释成正常 release，也不会提交 selection 或 placement；不属于当前 owner 的取消事件仍保持 `IGNORED`。系统手势在没有物理捕获时仍可正常工作；placement 会话本身不构成物理输入捕获。
+
+原始触摸可整体关闭，单指主行为可独立设为 `NONE`、pan 或 select，多指 pan 与 pinch zoom 也各自显式开关；系统 `PanGesture` 与 `MagnifyGesture` 继续使用各自开关。单指为 `NONE` 且两个多指行为都关闭时，raw touch 全程 `IGNORED`，不会暗中建立捕获；只要任一多指行为启用，首触点必须先被捕获以确定性等待第二触点，但单指移动仍不修改视图或选择。第二触点进入允许的多指手势时会结束尚未提交的单指选择捕获，但不会取消活动 placement。禁用输入、禁用节点处理、Control 失焦、应用失焦或暂停、Canvas 变为不可见以及退出场景树都会释放鼠标和触摸的瞬态捕获，同时保留条目、当前选择和 placement 会话；清理后的迟到 release 不会复活旧 owner。
 
 ### 滚轮缩放动画
+
+即时缩放与缓动目标查询共用滚轮接纳规则。默认完整流忽略 `DEVICE_ID_EMULATION` 副本。只转发模拟流时，将 `resolve_wheel_zoom_target()` 的第四个参数 `emulated_only` 与实际转发入口一起设为 `true`。查询只读，不消耗指针配对状态。当前事件在发送视图变更通知前已确定是否向父级传播，通知中结束放置或改变消费设置只影响后续事件。
+
+即时滚轮缩放和 `resolve_wheel_zoom_target()` 按同一个物理捕获者判断。只启用鼠标的画布通过模拟左键接纳触摸时，捕获仍属于原始触点。此时即使真实鼠标与触摸设备的编号相同，滚轮也返回 `IGNORED`，不创建动画目标。触点释放或取消后恢复正常路由。
 
 在画布子类中覆盖 `_gui_input()`，即可用 `resolve_wheel_zoom_target(event, source_world_center, source_zoom)` 为滚轮计算动画终点。其他类型的输入可以继续交给 `super._gui_input(event)`。目标计算是只读操作，沿用画布的滚轮轴、修饰键、输入捕获、缩放范围和世界边界。
 
@@ -171,6 +197,8 @@ canvas.set_selected_item_outlines_visible(false)
 自定义选中装饰由项目通过 `selection_changed`、`get_selection()` 与 `get_content_root()` 维护，无需覆写画布的私有绘图方法。
 
 ## 受控放置会话
+
+会话提交、取消或被替换时，画布只释放该会话持有的放置捕获。正在进行的中键平移和独立触摸导航可继续到松手，旧会话剩余的拖动和松手不能移动或提交新预览。需要中断所有输入时请显式取消整次交互。
 
 放置会话保存稳定类型 ID、局部边界、世界位置、旋转和吸附选项。项目可以提供同步校验器与历史 Hook；只有校验和历史 Hook 都接受后，`commit_placement()` 才返回成功并结束会话。
 

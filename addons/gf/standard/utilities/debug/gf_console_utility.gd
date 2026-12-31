@@ -155,6 +155,17 @@ var keep_topmost: bool = true:
 		if is_instance_valid(_console_gui):
 			_console_gui.keep_topmost = keep_topmost
 
+## 按 Tab 找不到命令前缀时，是否显示最多八个模糊候选。模糊候选不会改写输入或执行命令。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+var fuzzy_completion_enabled: bool = false:
+	set(value):
+		fuzzy_completion_enabled = value
+		if is_instance_valid(_console_gui):
+			_console_gui.fuzzy_completion_enabled = value
+
 ## 是否只在 debug 构建中创建控制台 GUI。发布构建需要显式关闭此项才会创建控制台。
 ## [br]
 ## @api public
@@ -256,6 +267,7 @@ func init() -> void:
 
 	_console_gui = _GFConsoleGUI.new()
 	_console_gui.name = "GFConsoleOverlay"
+	_console_gui.fuzzy_completion_enabled = fuzzy_completion_enabled
 	_console_gui.toggle_key = toggle_key
 	_console_gui.max_output_lines = max_output_lines
 	_console_gui.max_history_size = max_history_size
@@ -1772,6 +1784,11 @@ class _GFConsoleGUI extends CanvasLayer:
 	## @api framework_internal
 	var command_name_provider: Callable
 
+	## 仅在显式按下 Tab 且无前缀匹配时提供模糊命令名候选。
+	## [br]
+	## @api framework_internal
+	var fuzzy_completion_enabled: bool = false
+
 	## 命令参数补全提供回调。
 	## [br]
 	## @api framework_internal
@@ -2513,7 +2530,19 @@ class _GFConsoleGUI extends CanvasLayer:
 				_append_packed_string(matches, cmd_name)
 		if matches.size() == 1:
 			_set_input_text(matches[0] + " ")
-		elif matches.size() > 1:
+			return
+
+		if (
+			matches.is_empty()
+			and fuzzy_completion_enabled
+			and not prefix.is_empty()
+			and prefix == text
+		):
+			var search: FuzzySearch = FuzzySearch.new()
+			search.max_results = 8
+			for candidate: FuzzySearchMatch in search.search_all(prefix, names):
+				_append_packed_string(matches, candidate.target)
+		if not matches.is_empty():
 			append_text("[color=cyan]%s[/color]" % GFConsoleUtility._escape_bbcode_string(", ".join(matches)))
 
 

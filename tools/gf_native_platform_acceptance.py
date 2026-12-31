@@ -20,6 +20,7 @@ from gf_native_platforms import invoke
 from gf_extension_export_acceptance import owned_projects
 
 MARKER = 'GF_NATIVE_DATA_BATCH='
+POSIX_SHELL = '/bin/sh'
 ABIS = {'arm64-v8a': native.ANDROID_ARM, 'x86_64': native.ANDROID_X64}
 
 
@@ -166,23 +167,33 @@ def android(godot: str, project: Path, logs: Path, token: str, serial: str, adb_
 
 
 def check_simulator_diagnostics(engine_log: Path, logs: Path, token: str) -> None:
-    """从模拟器日志中定位本轮开始标记，区分已知启动诊断及验收运行期间的诊断。"""
+    """从模拟器日志中定位本轮开始标记，检查启动和验收运行期间的全部诊断。"""
     shutil.copyfile(engine_log, logs / 'simulator.log')
     output = engine_log.read_text(encoding='utf-8')
     start = 'GF_NATIVE_STARTED=' + token
     lines = output.splitlines()
     if lines.count(start) != 1:
         raise ValueError('Missing or duplicate iOS acceptance start marker.')
-    # Godot ed1daf0bf 的根窗口入树时会无条件查询鼠标。保留完整日志，
-    # 只有测试启动前这条已知诊断符合预期。
-    if lines[0].startswith('Godot Engine v4.7.2.stable.') and '.ed1daf0bf ' in lines[0]:
-        before, marker, after = output.partition(start + '\n')
-        diagnostic = ('ERROR: Mouse is not supported by this display server.\n'
-                      '   at: mouse_get_position (servers/display/display_server.cpp:536)\n')
-        output = re.sub('^' + re.escape(diagnostic), '', before, count=1, flags=re.MULTILINE) + marker + after
     acceptance.check_engine_diagnostics(output, 'simulator.log', logs)
     for name in ('simulator.stdout.log', 'simulator.stderr.log'):
         acceptance.check_engine_diagnostics((logs / name).read_text(encoding='utf-8'), name, logs)
+
+
+def _run_xcodebuild(command: list[str], log: Path) -> None:
+    """Keep Xcode services from inheriting the supervisor's output pipes."""
+    # exec retains the supervised PID and process group. Only the fixed redirect
+    # is shell syntax. The absolute log path is $0 and the command is argv.
+    try:
+        invoke([POSIX_SHELL, '-c', 'exec "$@" >"$0" 2>&1', str(log.resolve()), *command], 900)
+    except RuntimeError as error:
+        if not log.is_file():
+            raise
+        with log.open('rb') as stream:
+            stream.seek(max(0, log.stat().st_size - 4096))
+            tail = stream.read(4096).decode('utf-8', errors='replace')
+        raise RuntimeError(f'xcodebuild: {error}\\n{tail}') from error
+    if log.stat().st_size > 9_000_000:
+        raise RuntimeError(f'xcodebuild produced oversized output: {log}')
 
 
 def ios(godot: str, project: Path, logs: Path, token: str, simulator: str, profile: str) -> dict:
@@ -199,7 +210,7 @@ def ios(godot: str, project: Path, logs: Path, token: str, simulator: str, profi
               '-derivedDataPath', str(derived)]
     for sdk, destination in [('iphoneos', 'generic/platform=iOS'), ('iphonesimulator', 'id=' + simulator)]:
         signing = ['CODE_SIGNING_ALLOWED=NO'] if sdk == 'iphoneos' else ['CODE_SIGN_IDENTITY=-', 'DEVELOPMENT_TEAM=']
-        invoke([*common, '-sdk', sdk, '-destination', destination, *signing, 'build'], 900, log=logs / (sdk + '.log'))
+        _run_xcodebuild([*common, '-sdk', sdk, '-destination', destination, *signing, 'build'], logs / (sdk + '.log'))
         app, = (derived / f'Build/Products/{profile.capitalize()}-{sdk}').glob('*.app')
         framework = app / 'Frameworks/libgf_native.framework/libgf_native'
         target = native.IOS if sdk == 'iphoneos' else native.SIM

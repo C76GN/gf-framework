@@ -25,7 +25,7 @@ const _CLOSING: Dictionary[String, String] = {
 ## 从上一个词元末尾继续，跳过空白及分号注释。带转义的字符串始终作为整体读取。
 ## [br]
 ## @api private
-static var _lexeme: RegEx = RegEx.create_from_string(r'\G(?:\s++|;[^\n]*+)*+("(?:[^"\\]++|\\[\s\S])*+"|[\[\](){}=,]|[^\s;"\[\](){}=,]++|\z)')
+static var _lexeme: RegEx = RegEx.create_from_string(r'\G(?:\s++|;[^\n]*+)*+("(?:[^"\\]++|\\[\s\S])*+"|[\[\](){}=,:]|[^\s;"\[\](){}=,:]++|\z)')
 
 ## 跳过整个值时仅检查容器边界，字符串和注释中的括号均属于内容。
 ## [br]
@@ -50,7 +50,7 @@ var _token: String = ""
 
 # --- 框架内部方法 ---
 
-## 读取根对象的 script 引用，外部脚本返回路径与可选 UID，嵌入脚本返回源码。
+## 读取根对象的 script 引用，外部脚本返回路径与可选 UID，嵌入脚本返回源码。不据此判断资源可加载性。
 ## [br]
 ## @api framework_internal
 ## [br]
@@ -79,7 +79,7 @@ func read_script(file: FileAccess) -> Dictionary:
 	)
 
 
-## 检查场景或资源标签的边界，同时确认是否声明了外部依赖。
+## 检查场景或资源标签的边界，同时确认是否声明了外部依赖。正文属性只做词法跳读。
 ## [br]
 ## @api framework_internal
 ## [br]
@@ -115,7 +115,7 @@ func _read_document(
 	_advance()
 	if _token != "[":
 		return {}
-	var document_header: Dictionary = _read_tag()
+	var document_header: Dictionary = _read_tag(read_root_script)
 	if document_header.get("tag") != header:
 		return {}
 	var external: Dictionary = {}
@@ -126,8 +126,10 @@ func _read_document(
 	var last_script_offset: int = -1
 	while not _token.is_empty():
 		if _token == "[":
-			var tag: Dictionary = _read_tag()
+			var tag: Dictionary = _read_tag(read_root_script)
 			if tag.is_empty():
+				return {}
+			if read_root_script and not _accept_resource_tag(section, tag):
 				return {}
 			section = str(tag["tag"])
 			var id: String = str(tag.get("id", ""))
@@ -139,13 +141,12 @@ func _read_document(
 				var uid: String = str(tag.get("uid", ""))
 				var resource_uid: int = ResourceUID.text_to_id(uid) if uid.begins_with("uid://") else ResourceUID.INVALID_ID
 				external[id] = { "path": tag.get("path", ""), "uid": resource_uid, }
-			elif (
-				read_root_script
-				and section == "sub_resource"
-				and tag.get("type") == "GDScript"
-			):
-				script_id = id
+			elif read_root_script and section == "sub_resource":
+				if tag.get("type") == "GDScript":
+					script_id = id
 			continue
+		if read_root_script and section not in ["sub_resource", "resource"]:
+			return {}
 		var field: Variant = _text_value()
 		if field == null:
 			return {}
@@ -184,40 +185,114 @@ func _read_document(
 	return { "has_external_resources": has_external_resources }
 
 
-## 读到标签结束符，只采集定位脚本所需的标量属性。
+## 仅定位能决定根脚本归属的资源段，无法定位唯一根段则不确认类型。
 ## [br]
 ## @api private
-func _read_tag() -> Dictionary:
+static func _accept_resource_tag(previous: String, tag: Dictionary) -> bool:
+	if previous == "resource":
+		return false
+	match tag["tag"]:
+		"ext_resource":
+			return previous != "sub_resource" and tag.has_all(
+				[
+					"id",
+					"path",
+					"type",
+				]
+			)
+		"sub_resource":
+			return tag.has_all(["id", "type"])
+		"resource":
+			return true
+	return false
+
+
+## 依赖扫描只需要段边界，脚本索引额外读取资源类型和引用身份。
+## [br]
+## @api private
+func _read_tag(verify: bool) -> Dictionary:
 	_advance()
 	var tag: Dictionary = { "tag": _token }
 	_advance()
 	while _token != "]":
 		var field: String = _token
+		if not field.is_valid_identifier():
+			return {}
 		_advance()
 		if _token != "=":
 			return {}
 		_advance()
-		if field in [
+		if verify and field in [
 			"type",
 			"id",
 			"path",
 			"uid",
 		]:
-			var value: Variant = _text_value()
-			if value == null:
+			var value: String = _read_tag_text(field)
+			if value.is_empty():
 				return {}
 			tag[field] = value
-		if not _skip_value():
+		elif not _skip_value():
 			return {}
 	_advance()
 	return tag
+
+
+## 文本资源用 NodePath 构造器和带前缀的 StringName 字面量。旧格式还允许整数资源 ID。
+## [br]
+## @api private
+func _read_tag_text(field: String) -> String:
+	if field == "id" and _token.is_valid_int():
+		var id: String = _token
+		_advance()
+		return id
+	var constructor: bool = _token == "NodePath"
+	if constructor or _starts_string_name():
+		var path: bool = field == "path"
+		if path != constructor:
+			return ""
+		_advance()
+		if constructor:
+			if _token != "(":
+				return ""
+			_advance()
+	if not _token.begins_with('"'):
+		return ""
+	var value: Variant = _text_value()
+	_advance()
+	if constructor:
+		if _token != ")":
+			return ""
+		_advance()
+	return value if value is String else ""
 
 
 ## 根脚本只能由资源引用构造器及其单个路径或 ID 指定。
 ## [br]
 ## @api private
 func _read_binding(external: Dictionary, embedded: Dictionary) -> Dictionary:
+	var binding: Dictionary = _read_reference()
+	match binding.get("kind"):
+		"Resource":
+			return { "path": binding.id }
+		"ExtResource":
+			return external.get(binding.id, {})
+		"SubResource":
+			return embedded.get(binding.id, {})
+	return {}
+
+
+## 节点实例和脚本引用共用相同的资源构造器语法。
+## [br]
+## @api private
+func _read_reference() -> Dictionary:
 	var kind: String = _token
+	if not kind in [
+		"Resource",
+		"ExtResource",
+		"SubResource",
+	]:
+		return {}
 	_advance()
 	if _token != "(":
 		return {}
@@ -228,47 +303,49 @@ func _read_binding(external: Dictionary, embedded: Dictionary) -> Dictionary:
 	if id == null:
 		return {}
 	_advance()
-	if _token != ")":
+	if _token != ")" or id == "":
 		return {}
-	match kind:
-		"Resource":
-			return { "path": id }
-		"ExtResource":
-			return external.get(id, {})
-		"SubResource":
-			return embedded.get(id, {})
-	return {}
+	_advance()
+	return { "kind": kind, "id": id }
 
 
-## 跳过一个标量或完整的复合值，包括带元素类型的 Array 和 Dictionary。
+## StringName 的前缀必须紧接引号，不能跨过空白或注释借用下一个字符串。
+## [br]
+## @api private
+func _starts_string_name() -> bool:
+	return (
+		_token in ["@", "&"]
+		and _offset < _source.length()
+		and _source[_offset] == '"'
+	)
+
+
+## 只定位下一个字段或段首。脚本索引和依赖扫描均不解释普通属性的值。
 ## [br]
 ## @api private
 func _skip_value() -> bool:
-	if _CLOSING.has(_token):
+	if _token in ["[", "{"]:
 		return _skip_group()
-	if _token in [
-		"",
+	if _starts_string_name():
+		_advance()
+	if _token.is_empty() or _token in [
 		"]",
 		")",
 		"}",
 		",",
 		"=",
+		"(",
 	]:
 		return false
-	var scalar: String = _token
+	var typed: bool = _token in ["Array", "Dictionary"]
 	_advance()
-	if scalar in [
-		"&",
-		"^",
-		"@",
-	] and _token.begins_with('"'):
-		_advance()
-	elif scalar in ["Array", "Dictionary"] and _token == "[":
-		if not _skip_group():
-			return false
-	if _token == "(":
-		return _skip_group()
-	return true
+	if (
+		typed
+		and _token == "["
+		and not _skip_group()
+	):
+		return false
+	return _token != "(" or _skip_group()
 
 
 ## 使用配对结束符跳过整个值，长数值数组无需逐项构造词元。

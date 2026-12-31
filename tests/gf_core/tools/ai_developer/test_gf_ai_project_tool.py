@@ -6317,7 +6317,8 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			),
 			[],
 		)
-		self.assertEqual(profile["godot_version"], "4.7.0")
+		self.assertEqual(profile["godot_version"], "4.8.0")
+		self.assertEqual(profile["artifacts"][0]["metadata"]["minimum_godot_version"], profile["godot_version"])
 		self.assertEqual(
 			profile["framework_version"],
 			build_gf_ai_developer_kit.read_plugin_version(),

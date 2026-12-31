@@ -1,5 +1,9 @@
 # 命令注册与参数解析
 
+## 可选的模糊命令名提示
+
+要在控制台按 Tab 时查找缩写，可设置 `console.fuzzy_completion_enabled = true`。例如，注册 `teleport` 后输入 `tlprt` 再按 Tab，控制台只展示候选，输入内容保持原样。默认关闭。只有命令名前缀没有匹配项时才会查询，最多展示八条。参数补全、前缀补全、`suggest_commands()` 和实际执行仍各自遵循原有规则。候选排序使用 Godot 4.8 的实验性 FuzzySearch，业务不要依赖具体分数或顺序。
+
 项目可以注册自定义指令。命令回调签名固定为 `func(args: PackedStringArray) -> void`。
 
 ## 直接注册

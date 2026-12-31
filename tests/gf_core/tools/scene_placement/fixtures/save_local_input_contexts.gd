@@ -111,7 +111,13 @@ func _save_declaration_sample(form: String) -> bool:
 	elif form == "path_raw_backslash":
 		source = "@tool\nextends r'.\\tool_inline.gd'\n"
 	elif form == "path_raw_preload":
-		source = "@tool\nextends Base\nconst Base = preload(r'.\\tool_inline.gd')\n"
+		# 4.8 不允许文件顶层通过本文件的常量继承。子类仍须解析带反斜杠的原始 preload 路径。
+		var family: FileAccess = FileAccess.open("res://local_input_sources/raw_parent.gd", FileAccess.WRITE)
+		var parent_source: String = "@tool\nextends RefCounted\nconst Base = preload(r'.\\tool_inline.gd')\nclass Context extends Base:\n\tpass\n"
+		if family == null or not family.store_string(parent_source):
+			return false
+		family.close()
+		source = '@tool\nextends "raw_parent.gd".Context\n'
 	elif form == "path_escaped":
 		source = '@tool\nextends "res://addons/gf/standard/input/mapping/gf_input_\\u0063ontext.gd"\n'
 	var base_path: String = "res://local_input_sources/" + form

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFDisplaySettingsUtility" path="addons/gf/standard/utilities/display/gf_display_settings_utility.gd" module="standard" extends="GFUtility" classDigest="c7fd71369c16f5b0fb1d8d195165ef1cf140eb334d972cbc2b0aff4aced2c4e0">
+<class name="GFDisplaySettingsUtility" path="addons/gf/standard/utilities/display/gf_display_settings_utility.gd" module="standard" extends="GFUtility" classDigest="20471777b11099538d60d7310177a72fd6553e93648958b560f50067e57fc847">
 	<description>GFDisplaySettingsUtility: 通用显示、语言与音频总线设置应用器。
 该工具把抽象设置值应用到 Godot 引擎层。设置值本身由 GFSettingsUtility 管理；
 未注册 GFSettingsUtility 时，也可以直接作为运行时应用器使用。</description>
@@ -144,10 +144,11 @@
 		</member>
 		<member kind="method" name="get_window_mode">
 			<signature>func get_window_mode() -&gt; DisplayServer.WindowMode:</signature>
-			<description>获取窗口模式设置。</description>
+			<description>获取已保存的窗口模式偏好。系统快捷键可以临时改变实际模式。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">窗口模式。</tag>
+				<tag name="since">1.18.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="set_fullscreen">
@@ -158,11 +159,21 @@
 				<tag name="param">enabled: true 时切换到全屏，false 时切回窗口模式。</tag>
 			</tags>
 		</member>
-		<member kind="method" name="toggle_fullscreen">
-			<signature>func toggle_fullscreen() -&gt; void:</signature>
-			<description>切换全屏状态。</description>
+		<member kind="method" name="capture_window_mode">
+			<signature>func capture_window_mode() -&gt; void:</signature>
+			<description>将当前窗口的实际模式记为偏好，供项目在系统切换完成后显式调用。
+最小化属于临时状态。窗口化时一并记录有效的窗口尺寸，且不重新应用窗口设置。</description>
 			<tags>
 				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="method" name="toggle_fullscreen">
+			<signature>func toggle_fullscreen() -&gt; void:</signature>
+			<description>从主窗口实际模式切换全屏。普通全屏和独占全屏均切回窗口模式。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">1.18.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="apply_window_mode">

@@ -61,26 +61,12 @@ static func classify(
 	if _matches_class(indexed_type, classes):
 		return MatchResult.MATCH
 	var paths: Dictionary[String, String] = {}
-	var names: Dictionary[String, String] = {}
-	for entry: Dictionary in ProjectSettings.get_global_class_list():
-		var script_path: String = str(entry["path"])
-		var type_name: String = str(entry["class"])
-		paths[type_name] = script_path
-		names[script_path] = type_name
+	var hierarchy: _HIERARCHY = _create_hierarchy(paths)
 	var descriptor: Dictionary = {}
 	if paths.has(indexed_type):
 		descriptor = { "path": paths[indexed_type] }
 	else:
-		var file: FileAccess = FileAccess.open(path, FileAccess.READ)
-		if file == null:
-			return MatchResult.UNKNOWN
-		match path.get_extension().to_lower():
-			"tres":
-				descriptor = _TEXT.new().read_script(file)
-			"res":
-				descriptor = _BINARY.new().read_script(file)
-			_:
-				return MatchResult.UNKNOWN
+		descriptor = read_root_script(path)
 	if descriptor.is_empty():
 		return MatchResult.UNKNOWN
 	var resolved: String
@@ -89,7 +75,7 @@ static func classify(
 		if not ClassDB.class_exists(resolved):
 			return MatchResult.UNKNOWN
 	else:
-		resolved = _HIERARCHY.new(paths, names).resolve_class(
+		resolved = hierarchy.resolve_class(
 			path,
 			descriptor,
 			classes
@@ -99,7 +85,107 @@ static func classify(
 	return MatchResult.MATCH if _matches_class(resolved, classes) else MatchResult.MISMATCH
 
 
+## 检查每个外部脚本声明的直接父类。内嵌脚本由调用方按当前主资源的内容核验。
+## [br]
+## @api framework_internal
+## [br]
+## @param chain: 从实际挂载脚本到基类的继承链。
+## [br]
+## @schema chain: Array[Script]
+## [br]
+## @return 所有外部声明都与已编译的继承关系相符时返回 true。
+static func matches_compiled_chain(chain: Array[Script]) -> bool:
+	var hierarchy: _HIERARCHY = _create_hierarchy({})
+	for current: Script in chain:
+		if current.is_built_in():
+			continue
+		if not current is GDScript:
+			return false
+		var compiled: GDScript = current
+		if not hierarchy.matches_compiled_type(compiled):
+			return false
+	return not chain.is_empty()
+
+
+## 只读根资源的脚本声明，区分未挂载脚本与挂载失败。沿用文本和二进制读取器的预算。
+## [br]
+## @api framework_internal
+## [br]
+## @layer kernel/editor
+## [br]
+## @param path: 主资源路径。
+## [br]
+## @return 根脚本描述，无法确认时返回空字典。
+## [br]
+## @schema return: 外部脚本含 path 和可选的 uid，内嵌脚本含 source，明确无脚本时含 native_type。
+static func read_root_script(path: String) -> Dictionary:
+	# 场景中的脚本属于节点。查询 PackedScene 本身无需读取节点或子资源。
+	if path.get_extension().to_lower() in ["tscn", "scn"]:
+		return { "native_type": "PackedScene" } if ResourceLoader.get_resource_type(path) == "PackedScene" else {}
+	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return {}
+	match path.get_extension().to_lower():
+		"tres":
+			return _TEXT.new().read_script(file)
+		"res":
+			return _BINARY.new().read_script(file)
+	return {}
+
+
+## 返回完整继承链的原生基类，同时收集外部脚本的类型和来源。无法独立证明时返回空字符串。
+## [br]
+## @api framework_internal
+## [br]
+## @param path: 声明拥有者的文件路径。
+## [br]
+## @param descriptor: 根脚本声明，外部引用或内嵌源码。
+## [br]
+## @schema descriptor: Dictionary with path and optional uid, or source for an embedded script.
+## [br]
+## @param sources: 本次核验的脚本源码摘要。
+## [br]
+## @schema sources: Dictionary of script path to source hash.
+## [br]
+## @param bindings: 本次使用的 UID 绑定。
+## [br]
+## @schema bindings: Dictionary of UID to resolved path.
+## [br]
+## @param types: 直接继承关系。
+## [br]
+## @schema types: Dictionary of script path to registered name, native class and parent path.
+## [br]
+## @return 原生基类，声明不完整时返回空字符串。
+static func describe_script(
+	path: String,
+	descriptor: Dictionary,
+	sources: Dictionary[String, String],
+	bindings: Dictionary[int, String],
+	types: Dictionary[String, PackedStringArray]
+) -> String:
+	return _create_hierarchy({}).describe(
+		path,
+		descriptor,
+		sources,
+		bindings,
+		types
+	)
+
+
 # --- 私有/辅助方法 ---
+
+## 只索引项目已注册的类，按需读取实际继承链。
+## [br]
+## @api private
+static func _create_hierarchy(paths: Dictionary[String, String]) -> _HIERARCHY:
+	var names: Dictionary[String, String] = {}
+	for entry: Dictionary in ProjectSettings.get_global_class_list():
+		var script_path: String = str(entry["path"])
+		var type_name: String = str(entry["class"])
+		paths[type_name] = script_path
+		names[script_path] = type_name
+	return _HIERARCHY.new(paths, names)
+
 
 ## 注册脚本名按身份匹配，原生类型同时检查 ClassDB 的父类。
 ## [br]

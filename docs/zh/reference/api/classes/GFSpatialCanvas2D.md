@@ -36,7 +36,7 @@
 | 方法 | [`set_world_bounds`](#member-gfspatialcanvas2d-methods-set_world_bounds) | `func set_world_bounds(bounds: Rect2, enabled: bool = true) -> bool:` |
 | 方法 | [`pan_by_canvas_delta`](#member-gfspatialcanvas2d-methods-pan_by_canvas_delta) | `func pan_by_canvas_delta(canvas_delta: Vector2) -> bool:` |
 | 方法 | [`zoom_at`](#member-gfspatialcanvas2d-methods-zoom_at) | `func zoom_at(canvas_position: Vector2, factor: float) -> bool:` |
-| 方法 | [`resolve_wheel_zoom_target`](#member-gfspatialcanvas2d-methods-resolve_wheel_zoom_target) | `func resolve_wheel_zoom_target( event: InputEventMouseButton, source_world_center: Vector2, source_zoom: float ) -> Dictionary:` |
+| 方法 | [`resolve_wheel_zoom_target`](#member-gfspatialcanvas2d-methods-resolve_wheel_zoom_target) | `func resolve_wheel_zoom_target( event: InputEventMouseButton, source_world_center: Vector2, source_zoom: float, emulated_only: bool = false ) -> Dictionary:` |
 | 方法 | [`focus_world_rect`](#member-gfspatialcanvas2d-methods-focus_world_rect) | `func focus_world_rect(world_rect: Rect2, canvas_margin: float = 0.0) -> bool:` |
 | 方法 | [`world_to_canvas`](#member-gfspatialcanvas2d-methods-world_to_canvas) | `func world_to_canvas(world_position: Vector2) -> Vector2:` |
 | 方法 | [`canvas_to_world`](#member-gfspatialcanvas2d-methods-canvas_to_world) | `func canvas_to_world(canvas_position: Vector2) -> Vector2:` |
@@ -77,8 +77,9 @@
 | 方法 | [`get_placement_snapshot`](#member-gfspatialcanvas2d-methods-get_placement_snapshot) | `func get_placement_snapshot() -> Dictionary:` |
 | 方法 | [`set_input_policy`](#member-gfspatialcanvas2d-methods-set_input_policy) | `func set_input_policy(policy: GFSpatialCanvasInputPolicy) -> bool:` |
 | 方法 | [`get_input_policy`](#member-gfspatialcanvas2d-methods-get_input_policy) | `func get_input_policy() -> GFSpatialCanvasInputPolicy:` |
-| 方法 | [`handle_input_event`](#member-gfspatialcanvas2d-methods-handle_input_event) | `func handle_input_event(event: InputEvent) -> InputDisposition:` |
-| 方法 | [`handle_screen_input_event`](#member-gfspatialcanvas2d-methods-handle_screen_input_event) | `func handle_screen_input_event(event: InputEvent) -> InputDisposition:` |
+| 方法 | [`handle_input_event`](#member-gfspatialcanvas2d-methods-handle_input_event) | `func handle_input_event(event: InputEvent, emulated_only: bool = false) -> InputDisposition:` |
+| 方法 | [`handle_screen_input_event`](#member-gfspatialcanvas2d-methods-handle_screen_input_event) | `func handle_screen_input_event(event: InputEvent, emulated_only: bool = false) -> InputDisposition:` |
+| 方法 | [`cancel_input_capture`](#member-gfspatialcanvas2d-methods-cancel_input_capture) | `func cancel_input_capture() -> void:` |
 | 方法 | [`set_input_enabled`](#member-gfspatialcanvas2d-methods-set_input_enabled) | `func set_input_enabled(enabled: bool) -> void:` |
 | 方法 | [`get_debug_snapshot`](#member-gfspatialcanvas2d-methods-get_debug_snapshot) | `func get_debug_snapshot() -> Dictionary:` |
 
@@ -503,7 +504,7 @@ func zoom_at(canvas_position: Vector2, factor: float) -> bool:
 - 首次版本：`unreleased`
 
 ```gdscript
-func resolve_wheel_zoom_target( event: InputEventMouseButton, source_world_center: Vector2, source_zoom: float ) -> Dictionary:
+func resolve_wheel_zoom_target( event: InputEventMouseButton, source_world_center: Vector2, source_zoom: float, emulated_only: bool = false ) -> Dictionary:
 ```
 
 从显式起始视图计算滚轮缩放目标。使用当前画布尺寸、输入策略、缩放范围和世界边界。 此计算不应用视图、不发送 [signal view_changed]，也不接管输入或改变选择。 连续滚轮事件可使用上一次返回的目标作为下一次计算的起始视图。
@@ -515,6 +516,7 @@ func resolve_wheel_zoom_target( event: InputEventMouseButton, source_world_cente
 | `event` | 使用画布局部坐标的鼠标滚轮事件。 |
 | `source_world_center` | 起始视图的世界中心。 |
 | `source_zoom` | 起始视图的有限正缩放值。 |
+| `emulated_only` | 与 [method handle_input_event] 使用相同的输入流。仅转发模拟事件时设为 true。 |
 
 返回：滚轮路由结果与可交给 [method set_view] 的目标。
 
@@ -1330,7 +1332,7 @@ func get_placement_snapshot() -> Dictionary:
 func set_input_policy(policy: GFSpatialCanvasInputPolicy) -> bool:
 ```
 
-原子替换输入解释策略。 方法先完整校验并深拷贝候选策略；失败时保留当前策略和所有瞬态状态。 成功切换会释放当前指针捕获，但不会清除选择集合或活动放置会话。
+原子替换输入解释策略。 方法先完整校验并深拷贝候选策略；失败时保留当前策略和所有瞬态状态。 已捕获的交互按原策略结束。若需立即停止，调用 cancel_input_capture()。
 
 参数：
 
@@ -1351,7 +1353,7 @@ func set_input_policy(policy: GFSpatialCanvasInputPolicy) -> bool:
 func get_input_policy() -> GFSpatialCanvasInputPolicy:
 ```
 
-获取当前输入策略的隔离副本。
+获取为下一次交互配置的输入策略副本。
 
 返回：当前策略的深拷贝。
 
@@ -1363,7 +1365,7 @@ func get_input_policy() -> GFSpatialCanvasInputPolicy:
 - 首次版本：`10.0.0`
 
 ```gdscript
-func handle_input_event(event: InputEvent) -> InputDisposition:
+func handle_input_event(event: InputEvent, emulated_only: bool = false) -> InputDisposition:
 ```
 
 处理一个项目转发的输入事件。 事件按当前 [GFSpatialCanvasInputPolicy] 解释。方法不会调用 Viewport 的 handled API； 手工路由方应根据 [enum InputDisposition] 决定是否继续传播。 鼠标与原始触摸只允许一个来源持有瞬态捕获；冲突来源及系统手势在物理释放或 显式取消前返回 [constant InputDisposition.IGNORED] 且不修改画布状态。 系统标记为 canceled 的当前捕获事件只释放瞬态状态，不提交选择或放置。
@@ -1372,7 +1374,8 @@ func handle_input_event(event: InputEvent) -> InputDisposition:
 
 | 名称 | 说明 |
 |---|---|
-| `event` | Godot 输入事件。 |
+| `event` | 完整事件流中的局部输入。模拟副本本身不触发业务，按原始事件决定传播。 |
+| `emulated_only` | 只转发模拟指针时整段传 true，按收到的信息立即处理。 |
 
 返回：[enum InputDisposition] 值。
 
@@ -1384,18 +1387,32 @@ func handle_input_event(event: InputEvent) -> InputDisposition:
 - 首次版本：`10.0.0`
 
 ```gdscript
-func handle_screen_input_event(event: InputEvent) -> InputDisposition:
+func handle_screen_input_event(event: InputEvent, emulated_only: bool = false) -> InputDisposition:
 ```
 
-处理一个使用 Viewport 屏幕坐标的输入事件。 适合从 `_input()` 或自定义全局路由转发事件；事件会先复制并转换到本 Control 的局部画布坐标。`_gui_input()` 已提供局部事件，应直接使用 handle_input_event()。
+处理一个使用 Viewport 屏幕坐标的输入事件。 拖动中画布可能移动时，整段交互应使用此入口，以便在变换前识别长按起点重发。 适合从 `_input()` 或自定义全局路由转发事件；事件会先复制并转换到本 Control 的局部画布坐标。`_gui_input()` 已提供局部事件，应直接使用 handle_input_event()。 长按重放可以沿用已有预览，其他没有有效终点的操作取消。
 
 参数：
 
 | 名称 | 说明 |
 |---|---|
 | `event` | 使用 Viewport 屏幕坐标的 Godot 输入事件。 |
+| `emulated_only` | 只转发模拟指针时整段传 true，完整流请保持默认值。 |
 
-返回：[enum InputDisposition] 值；变换不可逆时返回 [constant InputDisposition.IGNORED]。
+返回：[enum InputDisposition] 值。坐标无法转换时忽略新操作，匹配的结束事件仍会释放捕获。
+
+<a id="member-gfspatialcanvas2d-methods-cancel_input_capture"></a>
+
+### `cancel_input_capture`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+func cancel_input_capture() -> void:
+```
+
+显式取消当前指针交互，保留选择结果与放置预览。后续旧释放不会提交。
 
 <a id="member-gfspatialcanvas2d-methods-set_input_enabled"></a>
 

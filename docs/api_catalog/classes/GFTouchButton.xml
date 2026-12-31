@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFTouchButton" path="addons/gf/standard/input/touch/gf_touch_button.gd" module="standard" extends="GFTouchControl2D" classDigest="cc382b448822669241cc15eccdfbfb3e188a2f090a3e132fd8f403437588cc34">
+<class name="GFTouchButton" path="addons/gf/standard/input/touch/gf_touch_button.gd" module="standard" extends="GFTouchControl2D" classDigest="a42d24ee2b68042d3994a3820688b9c8661c83deb4e855eff600ca2c3950e7ff">
 	<description>GFTouchButton: 通用触屏虚拟按钮节点。
 可直接发送按下/释放信号，也可映射到 Godot InputMap 动作或虚拟手柄按钮事件。
 每次 press 会冻结当时的 action 与虚拟 joypad lane；运行时配置修改从下一次 press 生效。</description>
@@ -61,9 +61,9 @@
 			</tags>
 		</member>
 		<member kind="property" name="accept_mouse_input" decorators="@export_group(&quot;Input&quot;) @export">
-			<signature>var accept_mouse_input: bool = false:</signature>
+			<signature>var accept_mouse_input: bool = false</signature>
 			<description>是否允许鼠标左键模拟触屏。默认关闭，避免触屏控件在桌面端隐式接管鼠标输入。
-活动 mouse press 期间关闭该选项会先完成当前 press 的 release。</description>
+修改只影响下一次按下。若要立即停止当前交互，调用 release()。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="since">11.0.0</tag>

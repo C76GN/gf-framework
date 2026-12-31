@@ -1139,6 +1139,14 @@
     "en": "Resource paths: %d. Invalid: %d.",
     "zh_CN": "%d 个资源路径，%d 个无效"
   },
+  "editor.resource_path_array_editor_property.resource_paths_mixed": {
+    "en": "Resource paths: %d. Invalid: %d. Unverified: %d.",
+    "zh_CN": "%d 个资源路径，%d 个无效，%d 个待核实"
+  },
+  "editor.resource_path_array_editor_property.resource_paths_unverified": {
+    "en": "Resource paths: %d. Unverified: %d.",
+    "zh_CN": "%d 个资源路径，%d 个待核实"
+  },
   "editor.resource_path_editor_property.could_not_resolve_the_uid_resource_path": {
     "en": "Could not resolve the UID resource path: %s",
     "zh_CN": "无法解析 UID 资源路径: %s",
@@ -1149,10 +1157,25 @@
     "zh_CN": "只支持 res:// 或 uid:// 资源路径: %s",
     "source": "只支持 res:// 或 uid:// 资源路径: %s"
   },
+  "editor.resource_path_editor_property.type_unverified": {
+    "en": "Resource type unverified: %s",
+    "zh_CN": "资源类型待核实: %s",
+    "source": "资源类型待核实: %s"
+  },
   "editor.resource_path_editor_property.resource_missing_or_type_mismatch": {
     "en": "Resource missing or type mismatch: %s",
     "zh_CN": "资源不存在或类型不匹配: %s",
     "source": "资源不存在或类型不匹配: %s"
+  },
+  "editor.resource_path_editor_property.uid_conflict": {
+    "en": "The UID does not resolve to the selected file. The path was kept. Rescan and check %s",
+    "zh_CN": "UID 未指向所选文件，已保留路径。请重新扫描并确认：%s",
+    "source": "UID 未指向所选文件，已保留路径。请重新扫描并确认：%s"
+  },
+  "editor.resource_path_editor_property.uid_required": {
+    "en": "This field requires a UID. Rescan and verify that the UID resolves to %s",
+    "zh_CN": "该字段要求 UID。请先确认 UID 指向所选文件并重新扫描：%s",
+    "source": "该字段要求 UID。请先确认 UID 指向所选文件并重新扫描：%s"
   },
   "editor.resource_path_picker_control.browse_project_resources": {
     "en": "Browse project resources",

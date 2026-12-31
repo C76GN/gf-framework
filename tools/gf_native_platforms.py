@@ -219,7 +219,7 @@ def check_linux_symbol_versions(library: Path) -> None:
 def build(target: str, stage: Path, ndk: Path | None) -> None:
     environment = os.environ.copy()
     if target in (IOS, SIM):
-        # Godot 4.7 的 iOS 模板以 iOS 15 为最低部署版本。
+        # Godot 4.8 的 iOS 模板以 iOS 15 为最低部署版本。
         environment['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
     if target in (ANDROID_ARM, ANDROID_X64):
         if ndk is None:

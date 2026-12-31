@@ -12,6 +12,7 @@ enum SmokePhase {
 	WAIT_NETWORK_PROPERTY,
 	WAIT_NETWORK_PATH_ROW,
 	WAIT_RESOURCE_DIALOG,
+	CHECK_SUBMISSIONS,
 }
 
 
@@ -22,6 +23,7 @@ const _GF_PLUGIN_PROJECT_SETTINGS_SCRIPT = preload("res://addons/gf/kernel/edito
 const _GF_EXTENSION_SETTINGS_SCRIPT = preload("res://addons/gf/kernel/extension/gf_extension_settings.gd")
 const _GF_EDITOR_CONTRIBUTION_REGISTRY_SCRIPT = preload("res://addons/gf/kernel/editor/gf_editor_contribution_registry.gd")
 const _GF_NETWORK_EDITOR_ACTIONS_SCRIPT = preload("res://addons/gf/extensions/network/editor/gf_network_editor_actions.gd")
+const _PATH_EDITOR = preload("res://addons/gf/kernel/editor/gf_resource_path_editor_property.gd")
 const _GF_VARIANT_ACCESS_SCRIPT = preload("res://addons/gf/kernel/core/gf_variant_access.gd")
 const _STANDARD_CONTRIBUTIONS_PATH: String = "res://addons/gf/standard/editor/gf_editor_contributions.json"
 const _EXTENSIONS_SECTION: String = "gf/extensions"
@@ -31,6 +33,13 @@ const _DIALOG_CLASS: String = "ProjectSettingsEditor"
 const _RESOURCE_PATH_BROWSE_BUTTON_NAME: StringName = &"ResourcePathBrowseButton"
 const _STARTUP_FRAME_COUNT: int = 3
 const _UI_WAIT_FRAME_LIMIT: int = 180
+
+
+# --- 导出变量 ---
+
+@export_file("*.tscn") var scene_file: String = ""
+@export_custom(GFResourcePathHint.RESOURCE_PATH, "GFNetworkContract") var contract_path: String = ""
+@export_custom(GFResourcePathHint.RESOURCE_PATH_ARRAY, "GFNetworkContract") var contract_paths: PackedStringArray = ["", ""]
 
 
 # --- 私有变量 ---
@@ -269,7 +278,10 @@ func _run_network_smoke(project_settings_dialog: Window, editor_property: Editor
 	]:
 		if not _check_section_presentation(project_settings_dialog, section_expectation):
 			return
-	var add_button: Button = _find_button_by_tooltip(editor_property, "添加资源路径")
+	var add_button: Button = _find_button_by_tooltip(
+		editor_property,
+		GFEditorText.text("editor.resource_path_array_editor_property.add_resource_path")
+	)
 	if add_button == null:
 		_fail("network resource path array has no add command")
 		return
@@ -317,9 +329,154 @@ func _run_resource_dialog_smoke() -> void:
 		_fail("local resource file dialog disappeared")
 		return
 	file_dialog.hide()
+	project_settings_dialog.hide()
+	_phase = SmokePhase.CHECK_SUBMISSIONS
+	_check_path_refresh.call_deferred()
 
+
+func _check_path_refresh() -> void:
+	# 编辑器允许挂载尚未解析出父类的脚本。直接构造此状态，避免引入预期的解析错误。
+	var unresolved: GDScript = GDScript.new()
+	unresolved.source_code = 'extends "res://missing_parent.gd"\n'
+	var partial: Resource = Resource.new()
+	partial.set_script(unresolved)
+	var state: String = _PATH_EDITOR._loaded_type_state(
+		partial,
+		"GFNetworkContract",
+		{},
+		{}
+	)
+	if partial.get_script() != unresolved or state != _PATH_EDITOR.STATUS_UNVERIFIED:
+		_fail("An unresolved parent script must leave the resource type unverified")
+		return
+	var prefix: String = "res://gf-inspector-%d-" % Time.get_ticks_usec()
+	var first: String = prefix + "one.tres"
+	var second: String = prefix + "two.tres"
+	var issue: String = await _exercise_path_refresh(first, second)
+	EditorInterface.inspect_object(null)
+	await get_tree().process_frame
+	for path: String in [first, second]:
+		if FileAccess.file_exists(path):
+			var _removed: Error = DirAccess.remove_absolute(path)
+	if not issue.is_empty():
+		_fail(issue)
+		return
 	print("GF_PROJECT_SETTINGS_INSPECTOR_EDITOR_SMOKE_OK")
 	_finish(0)
+
+
+func _exercise_path_refresh(first: String, second: String) -> String:
+	if ResourceSaver.save(
+		GFInputDeadzoneModifier.new(),
+		first
+	) != OK or ResourceSaver.save(
+		GFInputDeadzoneModifier.new(),
+		second
+	) != OK:
+		return "Cannot create the incompatible resource fixtures"
+	EditorInterface.inspect_object(self)
+	await get_tree().create_timer(0.3).timeout
+	var inspector: EditorInspector = EditorInterface.get_inspector()
+	var native_file: EditorProperty = _find_editor_property(inspector, "scene_file")
+	if native_file == null or native_file.get_script() != null:
+		return "Ordinary file hints must use the native property editor"
+	var single: EditorProperty = _find_editor_property(inspector, "contract_path")
+	var multiple: EditorProperty = _find_editor_property(inspector, "contract_paths")
+	if single == null or multiple == null:
+		return "Resource path editors were not created"
+	var status: Label = single.get("_status_label")
+	var summary: Label = multiple.get("_summary_label")
+	var rows: VBoxContainer = multiple.get("_rows_root")
+	if (
+		status == null
+		or summary == null
+		or rows == null
+	):
+		return "Inspector did not use the GF path controls"
+	var invalid: String = GFEditorText.text("editor.resource_path_array_editor_property.resource_paths_invalid")
+	var uid: String = ResourceUID.id_to_text(ResourceLoader.get_resource_uid(first))
+	for address: String in [first, uid]:
+		_submit_address(single, address)
+		_submit_address(
+			rows.get_child(0),
+			address
+		)
+		var expected: String = GFEditorText.text("editor.resource_path_editor_property.resource_missing_or_type_mismatch") % address
+		await get_tree().create_timer(0.5).timeout
+		if status.text != expected or summary.text != invalid % [2, 1]:
+			return "The explicit type mismatch disappeared on Inspector refresh"
+		_submit_address(
+			rows.get_child(1),
+			second
+		)
+		await get_tree().create_timer(0.5).timeout
+		if summary.text != invalid % [2, 2]:
+			return "Editing a different row discarded an invalid entry"
+		_submit_address(
+			rows.get_child(1),
+			""
+		)
+	if ResourceSaver.save(
+		GFNetworkContract.new(),
+		first
+	) != OK:
+		return "Cannot replace the test resource"
+	single.update_property()
+	multiple.update_property()
+	var pending: String = GFEditorText.text("editor.resource_path_array_editor_property.resource_paths_unverified")
+	var pending_message: String = GFEditorText.text("editor.resource_path_editor_property.type_unverified") % uid
+	if status.text != pending_message or summary.text != pending % [2, 1]:
+		return "The previous type error survived a file change"
+	_submit_address(single, uid)
+	_submit_address(
+		rows.get_child(0),
+		uid
+	)
+	await get_tree().create_timer(0.5).timeout
+	var complete: String = GFEditorText.text("editor.resource_path_array_editor_property.resource_paths") % 2
+	if summary.text != complete or status.text != uid + " -> " + first:
+		return "Reconfirming the unchanged UID did not verify the replacement file"
+	# 模拟文件管理器在扫描前复制同一资源，两个文件都声称同一个 UID。
+	var file: FileAccess = FileAccess.open(second, FileAccess.WRITE)
+	if file == null:
+		return "Cannot create the duplicate UID fixture"
+	var _written: bool = file.store_string(FileAccess.get_file_as_string(first))
+	file.close()
+	var claimed: int = ResourceLoader.get_resource_uid(second)
+	if claimed != ResourceUID.text_to_id(uid) or ResourceUID.get_id_path(claimed) != first:
+		return "The duplicate UID fixture must still resolve to the original file"
+	_submit_address(single, second)
+	_submit_address(
+		rows.get_child(0),
+		second
+	)
+	await get_tree().process_frame
+	var warning: String = GFEditorText.text("editor.resource_path_editor_property.uid_conflict") % second
+	if contract_path != second or contract_paths[0] != second:
+		return "Submitting a copied resource redirected a field to the original file"
+	if status.text != warning:
+		return "A verified resource with a conflicting UID must warn and keep the selected path"
+	for label: Label in rows.get_child(0).find_children(
+		"*",
+		"Label",
+		true,
+		false
+	):
+		if label.text == warning:
+			return ""
+	return "The array did not retain the UID conflict warning"
+
+
+func _submit_address(parent: Node, address: String) -> void:
+	var edits: Array[Node] = parent.find_children(
+		"*",
+		"LineEdit",
+		true,
+		false
+	)
+	var line: LineEdit = edits[0] as LineEdit
+	line.text = address
+	line.text_submitted.emit(address)
 
 
 func _get_custom_tooltip_text(editor_property: EditorProperty) -> String:

@@ -24,6 +24,64 @@ func after_each() -> void:
 
 # --- 测试方法 ---
 
+func test_fullscreen_toggle_uses_actual_mode_after_a_system_shortcut() -> void:
+	var display: FakeWindowDisplaySettingsUtility = FakeWindowDisplaySettingsUtility.new()
+	display.init()
+	display.engine_size = Vector2i(924, 568)
+	display.set_window_size(display.engine_size)
+	display.set_window_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	for fullscreen: DisplayServer.WindowMode in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN,]:
+		display.engine_mode = fullscreen
+		display.engine_size = Vector2i(1920, 1080)
+		assert_eq(
+			display.get_window_mode(),
+			DisplayServer.WINDOW_MODE_WINDOWED
+		)
+		display.toggle_fullscreen()
+		assert_eq(display.engine_mode, DisplayServer.WINDOW_MODE_WINDOWED)
+		assert_eq(
+			display.engine_size,
+			Vector2i(924, 568)
+		)
+
+	display.set_fullscreen(true)
+	display.engine_mode = DisplayServer.WINDOW_MODE_WINDOWED
+	display.toggle_fullscreen()
+	assert_eq(display.engine_mode, DisplayServer.WINDOW_MODE_FULLSCREEN)
+	display.dispose()
+
+
+func test_capture_window_mode_is_explicit_and_does_not_reapply_the_window() -> void:
+	var display: FakeWindowDisplaySettingsUtility = FakeWindowDisplaySettingsUtility.new()
+	display.init()
+	watch_signals(display)
+	display.engine_mode = DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+	display.capture_window_mode()
+	display.engine_mode = DisplayServer.WINDOW_MODE_MINIMIZED
+	display.capture_window_mode()
+	assert_eq(
+		display.get_window_mode(),
+		DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+	)
+	assert_eq(display.engine_mode, DisplayServer.WINDOW_MODE_MINIMIZED)
+	display.engine_mode = DisplayServer.WINDOW_MODE_WINDOWED
+	display.engine_size = Vector2i(950, 510)
+	display.capture_window_mode()
+	assert_eq(
+		display.get_window_mode(),
+		DisplayServer.WINDOW_MODE_WINDOWED
+	)
+	assert_eq(
+		display.get_window_size(),
+		display.engine_size
+	)
+	assert_signal_not_emitted(display, "display_setting_applied")
+	display.engine_mode = DisplayServer.WINDOW_MODE_FULLSCREEN
+	display.apply_window_mode()
+	assert_eq(display.engine_mode, DisplayServer.WINDOW_MODE_WINDOWED)
+	display.dispose()
+
+
 func test_runtime_locale_works_without_settings_utility() -> void:
 	var display: GFDisplaySettingsUtility = GFDisplaySettingsUtility.new()
 	display.init()

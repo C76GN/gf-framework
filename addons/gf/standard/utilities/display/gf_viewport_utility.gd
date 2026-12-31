@@ -682,7 +682,7 @@ func get_window_safe_areas(window: Window, sampler: Callable = Callable()) -> Di
 		var screen: int = DisplayServer.window_get_current_screen(window_id)
 		var visible: Rect2i = DisplayServer.screen_get_usable_rect(screen)
 		if OS.get_name() in ["Android", "iOS"]:
-			visible = DisplayServer.get_display_safe_area()
+			visible = DisplayServer.get_display_safe_area(screen)
 		sample = { "surface": surface, "visible": visible }
 	var mapping: Dictionary = GFWindowLayout.measure(window)
 	if not mapping.ok:

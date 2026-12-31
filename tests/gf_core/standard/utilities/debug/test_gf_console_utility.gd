@@ -766,6 +766,31 @@ func test_suggest_command_arguments_uses_definition_suggester() -> void:
 	)
 
 
+func test_optional_fuzzy_tab_only_displays_hints_without_replacing_or_executing() -> void:
+	var cb: Callable = func(_args: PackedStringArray) -> void:
+		fail_test("A completion suggestion must not execute a command.")
+	_register_command(
+		"teleport",
+		cb,
+		"传送。"
+	)
+	_console.clear_output()
+	_console._console_gui._input_field.text = "tlprt"
+	_console._console_gui._apply_command_completion()
+	_console.flush_output()
+	assert_false("\n".join(_get_console_output_lines()).contains("teleport"))
+
+	_console.fuzzy_completion_enabled = true
+	_console._console_gui._apply_command_completion()
+	_console.flush_output()
+	assert_true("\n".join(_get_console_output_lines()).contains("teleport"))
+	assert_eq(_console._console_gui._input_field.text, "tlprt")
+	assert_true(_console.suggest_commands("tlprt").is_empty())
+	_console._console_gui._input_field.text = "telepo"
+	_console._console_gui._apply_command_completion()
+	assert_eq(_console._console_gui._input_field.text, "teleport ")
+
+
 func test_console_tab_completion_applies_single_argument_suggestion() -> void:
 	var cb: Callable = func(_args: PackedStringArray) -> void:
 		pass

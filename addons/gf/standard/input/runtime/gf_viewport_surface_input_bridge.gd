@@ -1429,7 +1429,11 @@ func _dispatch_event(
 		pointer_id
 	)
 	var expected_epoch: int = _begin_pointer_dispatch(pointer_key)
-	target.push_input(event, true)
+	GFVirtualInputBridge.push_viewport_input(
+		target,
+		event,
+		true
+	)
 	var completed: bool = _dispatch_expectation_holds(
 		expected_record,
 		expect_active_record,

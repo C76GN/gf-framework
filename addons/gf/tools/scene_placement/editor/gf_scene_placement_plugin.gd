@@ -83,6 +83,16 @@ var _stroke_previews: Array[RID] = []
 ## [br]
 var _collision_mask: int = 0
 
+## 同一插件的连续表面拾取复用查询参数，避免每次移动重新分配。
+## [br]
+## @api private
+var _surface_query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.new()
+
+## 只在本次查询命中时读取。未命中时引擎不会清除上次命中的字段。
+## [br]
+## @api private
+var _surface_result: PhysicsIntersectRayResult3D = PhysicsIntersectRayResult3D.new()
+
 ## 本次会话固定的线框代理尺寸。
 ## [br]
 ## @api private
@@ -412,14 +422,12 @@ func _update_pointer(camera: Camera3D, position: Vector2) -> void:
 		var distance_value: Variant = _options.get("max_distance")
 		if distance_value is float:
 			distance = distance_value
-		var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
-			origin,
-			origin + direction * distance,
-			_collision_mask
-		)
-		query.collide_with_areas = false
-		if world != null and world.direct_space_state != null:
-			input_data["hit"] = world.direct_space_state.intersect_ray(query)
+		_surface_query.from = origin
+		_surface_query.to = origin + direction * distance
+		_surface_query.collision_mask = _collision_mask
+		var space: PhysicsDirectSpaceState3D = world.direct_space_state if world != null else null
+		if space != null and space.intersect_ray_into(_surface_query, _surface_result):
+			input_data["hit"] = { "position": _surface_result.get_position(), "normal": _surface_result.get_normal(), }
 	var state: GFEditorPickOperation.State = _operation.pick(input_data)
 	if state != GFEditorPickOperation.State.READY:
 		_clear_cursor_preview()
