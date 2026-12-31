@@ -178,6 +178,11 @@ class _Compiler extends RefCounted:
 				failed = true
 				return null
 			return source
+		# 泛型本身可以引用脚本，即使集合为空也会被资源保存器收集。
+		if slot == _Slot.DATA and _uses_script_type(source):
+			error = "ir_resource_adapter_required"
+			failed = true
+			return null
 		var bucket: Array = containers.bucket(source)
 		for entry: Array in bucket:
 			if is_same(
@@ -234,6 +239,16 @@ class _Compiler extends RefCounted:
 			value.template = GFVariantData.duplicate_graph(source)
 		value.complete = true
 		return value
+
+
+	func _uses_script_type(source: Variant) -> bool:
+		if source is Array:
+			var items: Array = source
+			return items.get_typed_script() != null
+		if source is Dictionary:
+			var fields: Dictionary = source
+			return fields.get_typed_key_script() != null or fields.get_typed_value_script() != null
+		return false
 
 
 	func _link(value: _Value) -> _Value:

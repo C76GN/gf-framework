@@ -46,7 +46,6 @@ var program_id: StringName
 - API：`public`
 
 ```gdscript
-@export_storage
 var parameters: Dictionary = {}
 ```
 

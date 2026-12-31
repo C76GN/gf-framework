@@ -35,6 +35,10 @@ static func stored_fields(resource: Resource) -> Array[StringName]:
 		var key: StringName = GFVariantData.get_option_string_name(property, "name")
 		if resource is GDScript and key == &"script/source":
 			continue
+		# 持久化块只用于引擎存储。构建、取证与复制始终查看同一份有效声明。
+		if resource is GFConfigRuleDeclaration and key == &"_parameter_values":
+			result.append(&"metadata")
+			key = &"parameters"
 		result.append(key)
 	return result
 

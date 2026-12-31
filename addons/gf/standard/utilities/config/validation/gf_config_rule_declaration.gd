@@ -25,6 +25,11 @@ const _SNAPSHOT = preload("../gf_config_value_snapshot.gd")
 ## @api private
 const _TYPES = preload("../gf_config_value_types.gd")
 
+## 仅转换声明参数。实际程序由注册表绑定。
+## [br]
+## @api private
+const _VALUES = preload("../gf_config_rule_values.gd")
+
 
 # --- 静态变量 ---
 
@@ -44,10 +49,117 @@ static var _programs: Dictionary[StringName, GDScript] = {}
 ## 自定义规则的存储属性。通用字段由规则基类提供。
 ## [br]
 ## @api public
-@export_storage var parameters: Dictionary = {}
+var parameters: Dictionary = {}
+
+## 无法读取的声明不能变成空参程序。
+## [br]
+## @api private
+var _decoded: bool = true
+
+## 以参数声明替代原生泛型的隐式序列化。显式空映射也有自己的根节点。
+## [br]
+## @api private
+@export_storage var _parameter_values: Array:
+	get:
+		return _VALUES.encode({ "fields": parameters, "metadata": metadata }) if _decoded else []
+	set(rows):
+		var decoded: Variant = _VALUES.decode(rows)
+		_decoded = decoded is Dictionary
+		if _decoded:
+			var arguments: Dictionary = decoded
+			_decoded = (
+				arguments.size() == 2
+				and arguments.get("fields") is Dictionary
+				and arguments.get("metadata") is Dictionary
+			)
+			if _decoded:
+				parameters = arguments.fields
+				metadata = arguments.metadata
+				return
+		parameters = {}
+		metadata = {}
+
+
+# --- Godot 生命周期方法 ---
+
+## 参数和规则元数据可以使用同一个局部声明。不能再让引擎独立写入一份无类型的副本。
+## [br]
+## @api private
+func _validate_property(property: Dictionary) -> void:
+	if property.name == &"metadata":
+		var usage: int = property.usage
+		property.usage = usage & ~PROPERTY_USAGE_STORAGE
 
 
 # --- 公共方法 ---
+
+## 提取作者规则。纯内存副本可直接使用当前脚本，交付必须有稳定标识。
+## [br]
+## @api framework_internal
+static func capture(source: GFConfigValidationRule, require_id: bool = true) -> GFConfigRuleDeclaration:
+	var script: GDScript = source.get_script()
+	if script == GFConfigRuleDeclaration:
+		var saved: GFConfigRuleDeclaration = source as GFConfigRuleDeclaration
+		return saved if saved.is_well_formed() else null
+	if script == null or not _TYPES.can_construct(script):
+		return null
+	var rule: GFConfigRuleDeclaration = GFConfigRuleDeclaration.new()
+	rule.program_id = GFConfigRuleDeclaration.identify(script)
+	if rule.program_id == &"" and require_id:
+		return null
+	rule.rule_id = source.get_rule_id()
+	rule.severity = source.severity
+	rule.enabled = source.enabled
+	rule.allow_null = source.allow_null
+	rule.metadata = source.metadata
+	rule.resource_name = source.resource_name
+	rule.resource_local_to_scene = source.resource_local_to_scene
+	for name: StringName in source.get_meta_list():
+		rule.set_meta(
+			name,
+			source.get_meta(name)
+		)
+	for info: Dictionary in GFConfigRuleDeclaration.parameter_definitions(source):
+		var key: StringName = info.name
+		rule.parameters[key] = source.get(key)
+	return rule
+
+
+## 缺少程序标识或参数损坏时禁止执行和再次封存。
+## [br]
+## @api framework_internal
+func is_well_formed() -> bool:
+	return program_id != &"" and _decoded
+
+
+## 在保存前确认能生成声明。空参数表本身也占一个节点。
+## [br]
+## @api framework_internal
+func has_storable_parameters() -> bool:
+	return is_well_formed() and not _parameter_values.is_empty()
+
+
+## 作者规则沿用完整绑定，编译后的声明只复制数据，不构造业务程序。
+## [br]
+## @api framework_internal
+static func copy_rule(source: GFConfigValidationRule) -> GFConfigValidationRule:
+	var declaration: GFConfigRuleDeclaration = capture(source, false)
+	if declaration == null:
+		return null
+	if not source is GFConfigRuleDeclaration:
+		var script: GDScript = source.get_script()
+		return declaration._bind(script)
+	var binding: _SNAPSHOT.Binding = _SNAPSHOT.Binding.new()
+	var copy: Variant = binding.materialize(_arguments(source, declaration.parameters))
+	if not copy is Dictionary:
+		return null
+	var arguments: Dictionary = copy
+	var result: GFConfigRuleDeclaration = GFConfigRuleDeclaration.new()
+	result.program_id = declaration.program_id
+	result.parameters = arguments.fields
+	declaration._apply_common(result, arguments)
+	return result if binding.matches(_arguments(result, result.parameters)) else null
+
 
 ## 登记可用于执行声明的项目规则。同名不同实现不能覆盖已有登记。
 ## [br]
@@ -113,6 +225,7 @@ static func program_dependencies() -> Array:
 	var paths: Array = [
 		(GFConfigRuleDeclaration as GDScript).resource_path,
 		(_SNAPSHOT as GDScript).resource_path,
+		(_VALUES as GDScript).resource_path,
 		(_TYPES as GDScript).resource_path,
 	]
 	for program: GDScript in _builtins():
@@ -252,7 +365,25 @@ static func _builtin(key: StringName) -> GDScript:
 	return null
 
 
-## 只有执行入口可以查找已注册的项目程序。
+## 只从已经验证的参数副本设置规则通用字段。
+## [br]
+## @api private
+func _apply_common(rule: GFConfigValidationRule, arguments: Dictionary) -> void:
+	rule.resource_name = resource_name
+	rule.resource_local_to_scene = resource_local_to_scene
+	for name: StringName in arguments.attributes:
+		rule.set_meta(
+			name,
+			arguments.attributes[name]
+		)
+	rule.rule_id = rule_id
+	rule.enabled = enabled
+	rule.severity = severity
+	rule.allow_null = allow_null
+	rule.metadata = arguments.metadata
+
+
+## 仅在执行校验时解析程序。
 ## [br]
 ## @api private
 func _resolve() -> GFConfigValidationRule:
@@ -264,6 +395,8 @@ func _resolve() -> GFConfigValidationRule:
 ## [br]
 ## @api private
 func _bind(program: GDScript) -> GFConfigValidationRule:
+	if not _decoded:
+		return null
 	if (
 		program == null
 		or not program.can_instantiate()
@@ -291,18 +424,7 @@ func _bind(program: GDScript) -> GFConfigValidationRule:
 	if not copy is Dictionary:
 		return null
 	var arguments: Dictionary = copy
-	rule.resource_name = resource_name
-	rule.resource_local_to_scene = resource_local_to_scene
-	for name: StringName in arguments.attributes:
-		rule.set_meta(
-			name,
-			arguments.attributes[name]
-		)
-	rule.rule_id = rule_id
-	rule.enabled = enabled
-	rule.severity = severity
-	rule.allow_null = allow_null
-	rule.metadata = arguments.metadata
+	_apply_common(rule, arguments)
 	var inputs: Dictionary = arguments.fields
 	if not rule._bind_parameters(inputs):
 		return null

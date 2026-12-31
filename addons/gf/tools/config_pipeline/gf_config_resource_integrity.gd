@@ -95,6 +95,20 @@ func _visit(
 		return false
 	if typeof(source) != typeof(actual):
 		return _mismatch(path)
+	# Object 附加属性由引擎直接写入，文本库转二进制时无法保留裸容器的泛型。
+	if (
+		_native
+		and _rule != null
+		and _rule.engine_attribute
+	):
+		if source is Array:
+			var items: Array = source
+			if items.is_typed():
+				return _mismatch(path)
+		if source is Dictionary:
+			var fields: Dictionary = source
+			if fields.is_typed():
+				return _mismatch(path)
 	if (
 		_reading_back
 		and _rule != null
@@ -279,11 +293,16 @@ func _resource(
 		path += "(%s)" % table.get_table_key()
 	if _rule != null and source.get_meta_list() != actual.get_meta_list():
 		return _mismatch(path)
-	for info: Dictionary in source.get_property_list():
-		var usage: int = info["usage"]
-		if not (usage & PROPERTY_USAGE_STORAGE):
-			continue
-		var field: StringName = info["name"]
+	if source is GFConfigRuleDeclaration:
+		var declaration: GFConfigRuleDeclaration = source
+		var other: GFConfigRuleDeclaration = actual as GFConfigRuleDeclaration
+		if (
+			not declaration.has_storable_parameters()
+			or other == null
+			or not other.is_well_formed()
+		):
+			return _mismatch(path)
+	for field: StringName in _TYPES.stored_fields(source):
 		if (
 			field == &"script"
 			or field == &"resource_scene_unique_id"
@@ -293,6 +312,8 @@ func _resource(
 			)
 		):
 			continue
+		if source is GFConfigRuleDeclaration:
+			_rule.engine_attribute = str(field).begins_with("metadata/")
 		var value: Variant = source.get(field)
 		var stored: Variant = actual.get(field) if _reading_back else value
 		if not _visit(
@@ -352,6 +373,7 @@ func _mismatch(path: String) -> bool:
 
 ## 只在一条声明内建立双向对应。候选桶只用于加速，重复引用以实际身份判断。
 class _RuleReferences extends RefCounted:
+	var engine_attribute: bool = false
 	var _inputs: _TYPES.CandidateIndex = _TYPES.CandidateIndex.new()
 	var _outputs: _TYPES.CandidateIndex = _TYPES.CandidateIndex.new()
 	var _resources: Dictionary[Resource, Resource] = {}

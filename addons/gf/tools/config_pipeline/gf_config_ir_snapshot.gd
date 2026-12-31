@@ -115,30 +115,4 @@ class _TableCompiler extends _Compiler:
 
 	# 只读取一次作者的声明属性。通用字段与业务参数都进入同一次编译。
 	func _rule(resource: Resource) -> Resource:
-		var source: GFConfigValidationRule = resource as GFConfigValidationRule
-		var script: GDScript = source.get_script()
-		if script == GFConfigRuleDeclaration:
-			var saved: GFConfigRuleDeclaration = source as GFConfigRuleDeclaration
-			return saved if saved.program_id != &"" else null
-		if script == null or not _FIELDS.can_construct(script):
-			return null
-		var rule: GFConfigRuleDeclaration = GFConfigRuleDeclaration.new()
-		rule.program_id = GFConfigRuleDeclaration.identify(script)
-		if rule.program_id == &"":
-			return null
-		rule.rule_id = source.get_rule_id()
-		rule.severity = source.severity
-		rule.enabled = source.enabled
-		rule.allow_null = source.allow_null
-		rule.metadata = source.metadata
-		rule.resource_name = source.resource_name
-		rule.resource_local_to_scene = source.resource_local_to_scene
-		for name: StringName in source.get_meta_list():
-			rule.set_meta(
-				name,
-				source.get_meta(name)
-			)
-		for info: Dictionary in GFConfigRuleDeclaration.parameter_definitions(source):
-			var key: StringName = info.name
-			rule.parameters[key] = source.get(key)
-		return rule
+		return GFConfigRuleDeclaration.capture(resource as GFConfigValidationRule)

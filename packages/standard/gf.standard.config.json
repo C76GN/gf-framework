@@ -54,6 +54,8 @@
     "addons/gf/standard/utilities/config/gf_resource_config_provider.gd.uid",
     "addons/gf/standard/utilities/config/validation/gf_message_parameters_validation_rule.gd",
     "addons/gf/standard/utilities/config/validation/gf_message_parameters_validation_rule.gd.uid",
+    "addons/gf/standard/utilities/config/gf_config_rule_values.gd",
+    "addons/gf/standard/utilities/config/gf_config_rule_values.gd.uid",
     "addons/gf/standard/utilities/config/gf_config_value_snapshot.gd",
     "addons/gf/standard/utilities/config/gf_config_value_snapshot.gd.uid",
     "addons/gf/standard/utilities/config/gf_config_value_types.gd",

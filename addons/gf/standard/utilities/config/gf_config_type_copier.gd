@@ -308,7 +308,11 @@ func _copy_rules(rules: Array[GFConfigValidationRule]) -> Array[GFConfigValidati
 		if not admit_rule_copy(rule, _budget):
 			_fail_budget()
 			break
-		result.append(rule.duplicate_rule() if rule != null else null)
+		var rule_copy: GFConfigValidationRule = rule.duplicate_rule() if rule != null else null
+		if rule != null and rule_copy == null:
+			_add_issue("schema_copy_failed", "无法复制校验规则。")
+			break
+		result.append(rule_copy)
 	return result
 
 

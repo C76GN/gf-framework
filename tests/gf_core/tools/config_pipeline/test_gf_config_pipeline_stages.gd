@@ -935,6 +935,148 @@ static var pool: Array = [7]
 		)
 
 
+func test_rule_declaration_survives_schema_copy_exports_and_binary_conversion() -> void:
+	const SOURCE: String = """extends GFConfigValidationRule
+@export_storage var left: Array[int] = [7]
+@export_storage var right: Array[int] = []
+@export_storage var tiers: Dictionary[int, String] = { 7: "start", 12: "next" }
+
+func _validate_record(row: Dictionary, ctx: Dictionary, report: Dictionary) -> void:
+	var total: int = left[0] if is_same(left, right) else left[0] + right[0]
+	if row.id > total:
+		_add_issue(report, ctx, "quota", "Budget exceeded")
+"""
+	var root: String = "user://gf-author/" + GFUuid.generate_v4()
+	var script: GDScript = ResourceLoader.load(
+		_write_text(
+			root + ".gd",
+			SOURCE
+		)
+	)
+	var author: GFConfigValidationRule = script.new()
+	author.set(
+		&"right",
+		author.get(&"left")
+	)
+	assert_true(GFConfigRuleDeclaration.register_program(script))
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"quota"
+	profile.input_roots = PackedStringArray(["user://gf-author"])
+	profile.generated_root = "user://generated"
+	var schema: GFConfigTableSchema = _make_item_schema()
+	schema.record_validation_rules.append(author)
+	var csv: String = root + ".csv"
+	profile.sources.append(_make_source(csv, schema))
+	var valid: String = "id,name,power\n7,Apple,3\n"
+	var invalid: String = "id,name,power\n8,Apple,3\n"
+	for extension: String in ["tres", "res"]:
+		profile.output_path = _track_path("user://generated/" + GFUuid.generate_v4() + "." + extension)
+		var _original: String = _write_text(csv, valid)
+		_assert_outcome(
+			pipeline.export_profile(profile),
+			true
+		)
+		var hash_before: String = FileAccess.get_sha256(profile.output_path)
+		var db: GFConfigDatabaseResource = ResourceLoader.load(
+			profile.output_path,
+			"",
+			ResourceLoader.CACHE_MODE_IGNORE_DEEP
+		)
+		assert_not_null(db)
+		if db == null:
+			continue
+		var copy: GFConfigTableSchema = db.get_schemas()[0]
+		var rule: GFConfigRuleDeclaration = copy.record_validation_rules[0]
+		var fields: Dictionary = rule.parameters
+		var first: Array = fields.left
+		var tiers: Dictionary = fields.tiers
+		var original: Array = author.get(&"left")
+		var expected: Dictionary = author.get(&"tiers")
+		var second: Array = fields.right
+		assert_true(first.is_same_typed(original))
+		assert_true(tiers.is_same_typed(expected))
+		assert_same(first, second)
+		assert_true(
+			GFVariantData.get_option_bool(
+				rule.validate_record({ "id": 7 }),
+				"ok"
+			)
+		)
+		_assert_rule_rejects(
+			rule,
+			{ "id": 8 },
+			"quota"
+		)
+		var _replacement: String = _write_text(csv, invalid)
+		for candidate: GFConfigTableSchema in [schema, copy]:
+			profile.sources[0].schema = candidate
+			_assert_outcome(
+				pipeline.export_profile(profile),
+				false
+			)
+			assert_eq(
+				FileAccess.get_sha256(profile.output_path),
+				hash_before
+			)
+		profile.sources[0].schema = schema
+	GFConfigRuleDeclaration.unregister_program(script)
+
+
+func test_rule_declaration_rejects_script_types_even_without_elements() -> void:
+	var list: Array[GFConfigTableSchema] = []
+	var keys: Dictionary[GFConfigTableSchema, int] = {}
+	var values: Dictionary[String, GFConfigTableSchema] = {}
+	for payload: Variant in [
+		list,
+		keys,
+		values,
+	]:
+		var rule: GFConfigRuleDeclaration = GFConfigRuleDeclaration.new()
+		rule.program_id = &"test.policy"
+		rule.parameters = {
+			"nested": [payload],
+		}
+		var schema: GFConfigTableSchema = _make_item_schema()
+		schema.record_validation_rules.append(rule)
+		var table: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+			&"items",
+			"",
+			&"csv",
+			[],
+			schema
+		)
+		_assert_outcome(
+			table.validate_contract(),
+			false
+		)
+		assert_null(schema.duplicate_schema())
+
+
+func test_rule_declaration_rejects_invalid_local_references_and_preserves_distinct_values() -> void:
+	const Values = preload("res://addons/gf/standard/utilities/config/gf_config_rule_values.gd")
+	var quota: Array[int] = [7]
+	quota.make_read_only()
+	var fields: Dictionary = {
+		"left": quota,
+		"right": quota,
+		"independent": [7],
+	}
+	var rows: Array = Values.encode(fields)
+	var restored: Dictionary = Values.decode(rows)
+	var frozen: Array = restored.left
+	var right: Array = restored.right
+	var independent: Array = restored.independent
+	assert_same(frozen, right)
+	assert_not_same(frozen, independent)
+	assert_true(frozen.is_read_only())
+	assert_true(frozen.is_same_typed(quota))
+	var root: Array = rows.back()
+	var members: Array = root.back()
+	members[1] = rows.size() - 1
+	assert_true(Values.decode(rows) == null)
+
+
 func test_rule_binding_round_trip_preserves_effective_range_and_external_curve() -> void:
 	const SOURCE: String = """extends GFConfigValidationRule
 @export_storage var minimum: int = 100
@@ -1153,23 +1295,53 @@ func _validate_record(_row: Dictionary, ctx: Dictionary, report: Dictionary) -> 
 				"success"
 			)
 		)
+		rule.parameters = { "tiers": tiers }
+		var allowed: Dictionary[int, String] = { 7: "first" }
+		rule.metadata = {
+			"other": tiers,
+			"nested": [allowed],
+		}
+		_assert_outcome(
+			pipeline.save_database(db, path),
+			true
+		)
+		var loaded: GFConfigDatabaseResource = ResourceLoader.load(
+			path,
+			"",
+			ResourceLoader.CACHE_MODE_IGNORE_DEEP
+		)
+		var saved: GFConfigRuleDeclaration = loaded.tables[0].schema.record_validation_rules[0]
+		var frozen: Array = saved.parameters.tiers
+		assert_true(frozen.is_read_only())
+		var other: Array = saved.metadata.other
+		var reloaded: Dictionary = saved.metadata.nested[0]
+		assert_same(frozen, other)
+		assert_true(reloaded.is_same_typed(allowed))
 		var digest: String = FileAccess.get_sha256(path)
 		for loss: String in [
 			"sharing",
-			"readonly",
 			"order",
+			"type",
 		]:
 			if loss == "order" and extension != "tres":
 				continue
-			rule.parameters = { "tiers": tiers if loss == "readonly" else first }
+			rule.parameters = { "tiers": first }
 			rule.metadata = {}
+			# Object 附加属性由 Godot 单独写入。跨出参数声明的引用不能丢失后继续发布。
 			if loss == "sharing":
-				rule.metadata = { "other": first }
+				rule.set_meta(&"outside", first)
+			elif loss == "type":
+				rule.set_meta(
+					&"outside",
+					[allowed]
+				)
 			elif loss == "order":
-				rule.metadata = {
-					"nested": { "z_low": 7, "a_high": 99 },
-				}
+				rule.set_meta(
+					&"outside",
+					{ "z_low": 7, "a_high": 99 }
+				)
 			var failed: Dictionary = pipeline.save_database(db, path)
+			rule.remove_meta(&"outside")
 			assert_false(
 				GFVariantData.get_option_bool(failed, "success"),
 				loss + extension

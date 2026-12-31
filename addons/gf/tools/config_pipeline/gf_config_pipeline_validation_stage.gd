@@ -31,7 +31,7 @@ const STAGE_ID: String = "gf.config.validation.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 11
+const IMPLEMENTATION_VERSION: int = 12
 
 
 # --- 私有变量 ---

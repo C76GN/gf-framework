@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "60fef79996a6ef8a97371e99203cd4700cef29ba358ba49b8cd29a0a5af510bd",
+  "source_digest": "82d86040a0b73769451c2c16c31ce8e47527a189fccd90fcc9e8957cc72ea465",
   "class_count": 973,
   "autoload_count": 1,
   "package_count": 64,
@@ -21261,7 +21261,7 @@
         {
           "kind": "const",
           "name": "IMPLEMENTATION_VERSION",
-          "signature": "const IMPLEMENTATION_VERSION: int = 11",
+          "signature": "const IMPLEMENTATION_VERSION: int = 12",
           "summary": "Validation 阶段的实现版本；改变语义校验或 IR 生成语义时递增。",
           "visibility": "public"
         },

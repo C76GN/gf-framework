@@ -116,7 +116,9 @@ godot --headless --path . -s res://addons/gf/tools/config_pipeline/gf_config_pip
 
 ### 迁移到显式来源标识
 
-编译器契约升级到 **21**。请重新导出数据库、清单并取得新的作者输入凭据。使用自定义校验规则的项目请[迁移规则读取和运行时登记](../../standard/utilities/io/config-remote-outbox/config-provider/relations-builds/indexes-references.md#compiled-rules)。项目工厂通过 `confirm_source_keys` 登记使用稳定来源键的 Reader、Layout 和 Validation 具体脚本。删除旧的类常量。登记父类不会自动放行子类，替换实现后应在工厂中明确登记新脚本。未登记时，Profile 构建、导出和独立清单查询都会报告 `source_key_migration_required`。
+使用 `godot --headless --script res://tools/benchmarks/config_ir.gd` 可比较 1,000、2,000、4,000 行不同值、独立空数组、等值独立数组和共享数组的 IR 封存与读取耗时。每组输出三次测量的中位数。计时结束后核验行内容和引用隔离。大量独立等值容器仍可能触发平方级比较，请在相同引擎和机器上对照。
+
+编译器契约升级到 **22**。请重新导出数据库、清单并取得新的作者输入凭据。使用自定义校验规则的项目请[迁移规则读取和运行时登记](../../standard/utilities/io/config-remote-outbox/config-provider/relations-builds/indexes-references.md#compiled-rules)。项目工厂通过 `confirm_source_keys` 登记使用稳定来源键的 Reader、Layout 和 Validation 具体脚本。删除旧的类常量。登记父类不会自动放行子类，替换实现后应在工厂中明确登记新脚本。未登记时，Profile 构建、导出和独立清单查询都会报告 `source_key_migration_required`。
 
 登记表示项目已核对选表逻辑，GF 无法据此证明实现遵守约定。工厂应直接列出审核过的具体脚本，避免对未知实例调用 `get_script()` 后自动放行。工具在重新加载阶段时按角色把登记转交给对应的实际实现。
 

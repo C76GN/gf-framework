@@ -191,7 +191,7 @@ func validate_table(rows: Array[Dictionary], context: Dictionary = {}) -> Dictio
 ## [br]
 ## @return 新规则。
 func duplicate_rule() -> GFConfigValidationRule:
-	return _variant_to_validation_rule(duplicate(true))
+	return GFConfigRuleDeclaration.copy_rule(self)
 
 
 ## 导出规则摘要。
@@ -422,14 +422,3 @@ func _finalize_report(report: Dictionary, context: Dictionary) -> void:
 ## [br]
 func _severity_to_string() -> String:
 	return "warning" if severity == IssueSeverity.WARNING else "error"
-
-
-## 仅当 Variant 值为 GFConfigValidationRule 时返回该规则。
-## [br]
-## @api private
-## [br]
-func _variant_to_validation_rule(value: Variant) -> GFConfigValidationRule:
-	if value is GFConfigValidationRule:
-		var rule: GFConfigValidationRule = value
-		return rule
-	return null
