@@ -12,10 +12,11 @@ import re
 import subprocess
 import sys
 from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
 from typing import NamedTuple
 
-from gf_validation_test_inventory import collect_test_inventory, scan_gdscript_declarations
+from gf_validation_test_inventory import collect_test_inventory, python_test_declarations, scan_gdscript_declarations
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -109,7 +110,8 @@ def gdscript_findings(source: str, path: str) -> list[Finding]:
 
 
 class _Assertions(ast.NodeVisitor):
-	def __init__(self) -> None:
+	def __init__(self, tree: ast.AST) -> None:
+		self.tests = python_test_declarations(tree)
 		self.scope: list[str] = []
 		self.findings: list[Finding] = []
 
@@ -122,8 +124,8 @@ class _Assertions(ast.NodeVisitor):
 
 	def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
 		body = node.body[int(ast.get_docstring(node) is not None):]
-		if node.name.startswith("test_") and all(isinstance(statement, ast.Pass) for statement in body):
-			self.findings.append(Finding(".".join([*self.scope, node.name]), "empty-test", node.lineno))
+		if node in self.tests and all(isinstance(statement, ast.Pass) for statement in body):
+			self.findings.append(Finding(self.tests[node], "empty-test", node.lineno))
 		self._in_scope(node)
 
 	visit_AsyncFunctionDef = visit_FunctionDef
@@ -148,8 +150,9 @@ def findings(source: str, path: str) -> list[Finding]:
 	"""Use the repository GDScript lexer and the Python parser, never import tests."""
 	if path.endswith(".gd"):
 		return gdscript_findings(source, path)
-	visitor = _Assertions()
-	visitor.visit(ast.parse(source, path))
+	tree = ast.parse(source, path)
+	visitor = _Assertions(tree)
+	visitor.visit(tree)
 	return visitor.findings
 
 
@@ -165,10 +168,10 @@ def new_findings(current: list[Finding], previous: list[Finding]) -> list[Findin
 	return added
 
 
-def comparison_ref() -> str | None:
+def comparison_ref(environment: Mapping[str, str]) -> str | None:
 	"""Only PRs can inherit debt. Delivery jobs inspect the entire checkout."""
-	if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
-		event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+	if environment.get("GITHUB_EVENT_NAME") == "pull_request":
+		event = json.loads(Path(environment["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
 		sha = event["pull_request"]["base"]["sha"]
 		if not re.fullmatch(r"[0-9a-f]{40}", sha):
 			raise ValueError("Missing pull request base SHA")
@@ -186,7 +189,7 @@ def audit(root: Path, base: str | None) -> int:
 	failed = False
 	for record in inventory["files"]:
 		path = record["path"]
-		if not Path(path).name.startswith("test_"):
+		if not Path(path).name.startswith("test" if path.endswith(".py") else "test_"):
 			continue
 		data = (root / path).read_bytes()
 		if hashlib.sha256(data).hexdigest() != record["content_sha256"]:
@@ -210,7 +213,7 @@ def main() -> int:
 	group.add_argument("--base", help="Compare against an explicit Git commit, for example origin/develop.")
 	group.add_argument("--all", action="store_true", help="Include inherited debt and run without Git.")
 	args = parser.parse_args()
-	base = None if args.all else (args.base or comparison_ref())
+	base = None if args.all else (args.base or comparison_ref(os.environ))
 	if base and base.startswith("-"):
 		parser.error("Expected a Git revision")
 	return audit(ROOT, base)

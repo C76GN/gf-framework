@@ -11,7 +11,6 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -55,8 +54,8 @@ func test_check():
 
 	def test_only_prs_get_an_implicit_debt_allowance(self):
 		for event in ("push", "workflow_dispatch", "release", ""):
-			with self.subTest(event=event), mock.patch.dict("os.environ", {"GITHUB_EVENT_NAME": event}):
-				self.assertIsNone(quality.comparison_ref())
+			with self.subTest(event=event):
+				self.assertIsNone(quality.comparison_ref({"GITHUB_EVENT_NAME": event}))
 
 	def test_gut_ignores_examples_and_dynamic_conditions_but_sees_utility_functions(self):
 		source = '''# assert_false(false)
@@ -146,8 +145,7 @@ class TestBattle:
 			path.write_text("\n" + template % ("true", "is_inside_tree()"), encoding="utf-8")
 			self.assertEqual(quality.audit(root, base), 0)
 			path.write_text(template % ("is_inside_tree()", "true"), encoding="utf-8")
-			with mock.patch.object(quality.os, "environ", env):
-				from_event = quality.comparison_ref()
+			from_event = quality.comparison_ref(env)
 			for reference in (base, from_event, None):
 				output = io.StringIO()
 				with contextlib.redirect_stdout(output):
@@ -182,11 +180,10 @@ class TestBattle:
 			event = Path(directory, "event.json")
 			event.write_text(json.dumps({"pull_request": {"base": {"sha": "b" * 40}}}), encoding="utf-8")
 			env = {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_EVENT_PATH": str(event)}
-			with mock.patch.object(quality.os, "environ", env):
-				self.assertEqual(quality.comparison_ref(), "b" * 40)
-				event.write_text("{}", encoding="utf-8")
-				with self.assertRaises(KeyError):
-					quality.comparison_ref()
+			self.assertEqual(quality.comparison_ref(env), "b" * 40)
+			event.write_text("{}", encoding="utf-8")
+			with self.assertRaises(KeyError):
+				quality.comparison_ref(env)
 
 	def test_git_base_accepts_repair_and_rejects_committed_regression_and_new_file(self):
 		with tempfile.TemporaryDirectory() as directory:
@@ -221,6 +218,29 @@ class TestBattle:
 				self.assertEqual(quality.audit(root, base), 1)
 			self.assertIn("test_new.py:1", output.getvalue())
 			self.assertIn("test_old.gd:3", output.getvalue())
+
+	def test_unittest_method_prefix_matches_loader_and_detects_shadowing(self):
+		with tempfile.TemporaryDirectory() as directory:
+			root = Path(directory).resolve()
+			tests = root / "tests/gf_core"
+			tests.mkdir(parents=True)
+			path = tests / "testSave.py"
+			subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+			base = subprocess.check_output(["git", "write-tree"], cwd=root, text=True).strip()
+			for name in ("test", "testSave", "test_save", "test2", "helper"):
+				case = type("Save", (unittest.TestCase,), {name: lambda self: None})
+				expected = unittest.TestLoader().getTestCaseNames(case)
+				source = f"import unittest\nclass Save(unittest.TestCase):\n    def {name}(self): pass\n"
+				path.write_text(source, encoding="utf-8")
+				for ref in (None, base):
+					with self.subTest(name=name, ref=ref), contextlib.redirect_stdout(io.StringIO()):
+						self.assertEqual(quality.audit(root, ref), int(bool(expected)))
+				if expected:
+					path.write_text(source + f"    def {name}(self): self.fail()\n", encoding="utf-8")
+					with self.assertRaisesRegex(TestInventoryInputError, "duplicate_test_id"):
+						quality.audit(root, base)
+			path.write_text("def testing_helper(): pass\n", encoding="utf-8")
+			self.assertEqual(quality.audit(root, None), 0)
 
 	def test_shadowed_python_test_is_not_counted_as_two_cases(self):
 		with tempfile.TemporaryDirectory() as directory:

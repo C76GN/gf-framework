@@ -26,7 +26,7 @@ from gf_package_paths import portable_path_component_is_valid
 
 
 INVENTORY_SCHEMA_VERSION = 1
-DISCOVERY_CONTRACT_VERSION = 3
+DISCOVERY_CONTRACT_VERSION = 4
 TEST_ROOT_PARTS = ("tests", "gf_core")
 TEST_ROOT_LABEL = "tests/gf_core"
 FILE_ATTRIBUTE_REPARSE_POINT = 0x0400
@@ -897,7 +897,12 @@ def _discover_python_tests(text: str, logical_path: str) -> list[str]:
 		raise TestInventoryInputError(
 			f"test_inventory.python_parse_failed:{logical_path}"
 		) from exc
-	tests: list[str] = []
+	return list(python_test_declarations(tree).values())
+
+
+def python_test_declarations(tree: ast.AST) -> dict[ast.AST, str]:
+	"""Share test identities without importing project classes or running the loader."""
+	tests: dict[ast.AST, str] = {}
 
 	def visit_node(node: ast.AST, owners: tuple[str, ...]) -> None:
 		if isinstance(node, ast.ClassDef):
@@ -905,8 +910,10 @@ def _discover_python_tests(text: str, logical_path: str) -> list[str]:
 				visit_node(statement, (*owners, node.name))
 			return
 		if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-			if node.name.startswith("test_"):
-				tests.append(".".join((*owners, node.name)))
+			# unittest discovers method names beginning with test. Module functions
+			# retain the repository's test_ convention. Ignore local helpers.
+			if node.name.startswith("test" if owners else "test_"):
+				tests[node] = ".".join((*owners, node.name))
 			return
 		if isinstance(node, ast.Lambda):
 			return
