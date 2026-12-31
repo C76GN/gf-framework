@@ -23,6 +23,8 @@ TOOLS_ROOT = ROOT / "tools"
 if str(TOOLS_ROOT) not in sys.path:
 	sys.path.insert(0, str(TOOLS_ROOT))
 
+from gf_test_environment import patched_environment  # noqa: E402
+
 import gf_validation_catalog
 import gf_validation_contracts
 import gf_validation_inputs as inputs
@@ -877,8 +879,7 @@ class AffectedGitAuthorityTests(unittest.TestCase):
 				cleanup_complete=True,
 			)
 			with (
-				mock.patch.dict(
-					os.environ,
+				patched_environment(
 					{
 						"PATH": os.fspath(root / "ambient-path"),
 						"GF_VALIDATION_INPUTS_AUTHORITY": "ambient",

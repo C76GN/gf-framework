@@ -35,6 +35,8 @@ if str(ROOT) not in sys.path:
 if str(TOOLS_ROOT) not in sys.path:
 	sys.path.insert(0, str(TOOLS_ROOT))
 
+from gf_test_environment import patched_environment  # noqa: E402
+
 import gdscript_lsp_diagnostics
 import gf_branch_workflow
 import gf_executable_resolution
@@ -90,6 +92,125 @@ def _fixture_process_lease_facade(
 	backend.operation_deadline = lease_deadline - 1.0
 	backend.pid = 7319
 	return gf_process_supervisor.SupervisedProcessLease._from_backend(backend)
+
+
+class TestEnvironmentIsolationTests(unittest.TestCase):
+	def test_empty_name_created_in_scope_does_not_escape_nested_restoration(self) -> None:
+		# Inner restoration can materialize an empty variable missing on initial entry.
+		program = """
+import os, subprocess, sys
+from gf_test_environment import patched_environment
+
+def observe():
+    child = subprocess.check_output([sys.executable, "-B", "-c",
+        "import os; print(repr(os.environ.get('GIT_DIR')))"], text=True)
+    git = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"],
+                         text=True, capture_output=True)
+    print(repr(os.environ.get("GIT_DIR")), child.strip(), git.returncode, git.stdout.strip())
+
+for delete in (False, True):
+    try:
+        with patched_environment({}):
+            os.environ["GIT_DIR"] = ""
+            with patched_environment({}):
+                pass
+            if delete:
+                del os.environ["GIT_DIR"]
+                raise RuntimeError("leave outer")
+    except RuntimeError as exc:
+        if str(exc) != "leave outer":
+            raise
+    observe()
+"""
+		env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+		with tempfile.TemporaryDirectory() as directory:
+			subprocess.run(["git", "init", "-q", directory], env=env, check=True)
+			output = subprocess.check_output(
+				[sys.executable, "-B", "-c", program], cwd=directory,
+				env=dict(env, PYTHONPATH=str(TOOLS_ROOT)), text=True,
+			)
+		self.assertEqual(output.splitlines(), ["None None 0 true"] * 2)
+
+	def test_nested_exception_restores_what_a_real_child_inherits(self) -> None:
+		# The parent provides a genuinely empty variable in the process block.
+		# Reading os.environ in the patched interpreter alone misses this regression.
+		program = """
+import os
+import subprocess
+import sys
+from unittest import mock
+from gf_test_environment import patched_environment
+
+def observe():
+    return subprocess.check_output([
+        sys.executable, "-B", "-c",
+        "import os; print(repr(os.environ.get('GF_TEST_INHERITED')))"
+    ], text=True).strip()
+
+print(observe())
+try:
+    simulated = "nt" if os.name != "nt" else "posix"
+    with mock.patch.object(os, "name", simulated), patched_environment({"GF_TEST_INHERITED": "outer"}):
+        try:
+            with patched_environment({"GF_TEST_INHERITED": ""}, clear=True):
+                print(observe())
+                raise RuntimeError("leave inner")
+        finally:
+            print(observe())
+except RuntimeError as error:
+    if str(error) != "leave inner":
+        raise
+print(observe())
+"""
+		output = subprocess.check_output(
+			[sys.executable, "-B", "-c", program],
+			cwd=TOOLS_ROOT,
+			env=dict(os.environ, GF_TEST_INHERITED=""),
+			text=True,
+		)
+		self.assertEqual(output.splitlines(), ["''", "''", "'outer'", "''"])
+
+	def test_absent_empty_and_nonempty_variables_follow_both_sides_of_every_scope(self) -> None:
+		# Observe the process block with no explicit subprocess env on every transition.
+		program = """
+import json, os, subprocess, sys
+from gf_test_environment import patched_environment
+
+keys = ["GF_CASE_ABSENT", "GF_CASE_EMPTY", "GF_CASE_TEXT"]
+def read():
+    return [os.environ.get(key) for key in keys]
+
+def observe():
+    command = "import json, os; print(json.dumps([os.environ.get(k) for k in " + repr(keys) + "]))"
+    inherited = json.loads(subprocess.check_output([sys.executable, "-B", "-c", command]))
+    print(json.dumps([read(), inherited]))
+
+observe()
+try:
+    with patched_environment(dict.fromkeys(keys, "")):
+        observe()
+        with patched_environment({}, clear=True):
+            observe()
+            with patched_environment(dict.fromkeys(keys, "inside")):
+                observe()
+            observe()
+        observe()
+        raise RuntimeError("unwind")
+except RuntimeError as exc:
+    if str(exc) != "unwind":
+        raise
+observe()
+"""
+		env = dict(os.environ, GF_CASE_EMPTY="", GF_CASE_TEXT="before")
+		env.pop("GF_CASE_ABSENT", None)
+		result = subprocess.check_output(
+			[sys.executable, "-B", "-c", program], cwd=TOOLS_ROOT, env=env, text=True,
+		)
+		initial = [None, "", "before"]
+		empty = [""] * 3
+		missing = [None] * 3
+		states = [initial, empty, missing, ["inside"] * 3, missing, empty, initial]
+		self.assertEqual([json.loads(line) for line in result.splitlines()], [[state, state] for state in states])
 
 
 class BranchWorkflowTests(unittest.TestCase):
@@ -329,7 +450,7 @@ class BranchWorkflowTests(unittest.TestCase):
 			return responses[path]
 
 		with (
-			mock.patch.dict(os.environ, {"GH_TOKEN": "fixture"}),
+			patched_environment({"GH_TOKEN": "fixture"}),
 			mock.patch.object(policy_tool, "BranchHistory", return_value=self.history),
 			mock.patch.object(policy_tool, "github_request", side_effect=request),
 			mock.patch.object(policy_tool, "fetch_required_check_runs", return_value=checks),
@@ -662,8 +783,7 @@ class FrozenProcessAuthorityTests(unittest.TestCase):
 		self.assertEqual(frozen.values()["GF_AUTHORITY_MARKER"], "captured")
 
 	def test_frozen_authority_ignores_later_ambient_mutation(self) -> None:
-		with mock.patch.dict(
-			os.environ,
+		with patched_environment(
 			{"GF_AUTHORITY_AMBIENT_MARKER": "captured"},
 			clear=False,
 		):
@@ -1053,7 +1173,7 @@ os._exit(23)
 			return 0
 		with mock.patch.object(sys, "argv", ["gf", "--keep", "--json-out", "build/result.json", "check"]), mock.patch.object(
 			gf_maintenance, "main", side_effect=work,
-		), mock.patch.dict(os.environ, {gf_maintenance.MAINTENANCE_KEEP_LOGS_ENV_VAR: "0"}):
+		), patched_environment({gf_maintenance.MAINTENANCE_KEEP_LOGS_ENV_VAR: "0"}):
 			self.assertEqual(gf_maintenance.run_main_with_log_hygiene(), 0)
 		self.assertEqual([path.read_text() for path in self.log_root.glob("run-*/gut.log")], ["kept"])
 
@@ -1555,7 +1675,7 @@ os._exit(23)
 			gf_maintenance.MaintenanceLogSession,
 			"finish",
 			return_value={"errors": []},
-		) as finalize, mock.patch.dict(os.environ, {}, clear=False):
+		) as finalize, patched_environment({}, clear=False):
 			exit_code = gf_maintenance.run_main_with_log_hygiene()
 
 		self.assertEqual(exit_code, 0)
@@ -2816,8 +2936,7 @@ class ValidationCatalogContractTests(unittest.TestCase):
 				"fixture frozen environment is invalid"
 			)
 
-		with mock.patch.dict(
-			os.environ,
+		with patched_environment(
 			{sentinel_name: "captured-at-entry"},
 		), mock.patch.object(
 			gf_maintenance,
@@ -3115,8 +3234,7 @@ class ValidationCatalogContractTests(unittest.TestCase):
 				path.mkdir()
 				yield path
 
-			with mock.patch.dict(
-				gf_maintenance.os.environ,
+			with patched_environment(
 				{
 					"GF_GODOT_EXECUTABLE": os.fspath(managed_root / "missing-godot"),
 				},
@@ -3729,8 +3847,7 @@ class ValidationCatalogContractTests(unittest.TestCase):
 				"PATHEXT": ".EXE",
 				"NoDefaultCurrentDirectoryInExePath": "1",
 			}
-			with mock.patch.dict(
-				os.environ,
+			with patched_environment(
 				{"PATH": str(ambient_bin)},
 				clear=True,
 			), mock.patch.object(
@@ -5104,8 +5221,7 @@ class GutLifecycleSmokeBoundaryTests(unittest.TestCase):
 		resolution_error = gf_maintenance.GodotExecutableResolutionError(
 			"fixture unresolved"
 		)
-		with tempfile.TemporaryDirectory() as temporary_directory, mock.patch.dict(
-			gf_gut_lifecycle_smoke.os.environ,
+		with tempfile.TemporaryDirectory() as temporary_directory, patched_environment(
 			{"PATH": "frozen-lifecycle-path"},
 			clear=True,
 		), mock.patch.object(
@@ -5180,8 +5296,7 @@ class GutLifecycleSmokeBoundaryTests(unittest.TestCase):
 		) -> None:
 			real_remover(environment, name, platform_name="nt")
 
-		with tempfile.TemporaryDirectory() as temporary_directory, mock.patch.dict(
-			gf_gut_lifecycle_smoke.os.environ,
+		with tempfile.TemporaryDirectory() as temporary_directory, patched_environment(
 			{"PATH": "ambient-path", "AMBIENT_ONLY": "must-not-leak"},
 			clear=True,
 		), mock.patch.object(
@@ -9471,8 +9586,7 @@ class CorePluginBootstrapSmokeTests(unittest.TestCase):
 			try:
 				os.chdir(ambient_root)
 				for name, path_value, ambient_wrapper in scenarios:
-					with self.subTest(path_entry=name), mock.patch.dict(
-						os.environ,
+					with self.subTest(path_entry=name), patched_environment(
 						{"PATH": str(ambient_wrapper.parent)},
 						clear=True,
 					), mock.patch.object(
@@ -9594,8 +9708,7 @@ class CorePluginBootstrapSmokeTests(unittest.TestCase):
 
 	def test_translation_preview_smoke_isolates_platform_user_directories(self) -> None:
 		base_environment = {"PATH": "frozen-core-path", "FROZEN_MARKER": "captured"}
-		with tempfile.TemporaryDirectory() as temporary_directory, mock.patch.dict(
-			gf_maintenance.os.environ,
+		with tempfile.TemporaryDirectory() as temporary_directory, patched_environment(
 			{"PATH": "ambient-path", "AMBIENT_ONLY": "must-not-leak"},
 			clear=True,
 		):
@@ -9659,8 +9772,7 @@ class CorePluginBootstrapSmokeTests(unittest.TestCase):
 					gf_maintenance.sys,
 					"platform",
 					platform_name,
-				), mock.patch.dict(
-					gf_maintenance.os.environ,
+				), patched_environment(
 					{"PATH": "ambient-path", "AMBIENT_ONLY": "must-not-leak"},
 					clear=True,
 				):
@@ -12104,8 +12216,7 @@ class GutShardPlanIntegrationTests(unittest.TestCase):
 				"PATH": str(frozen_bin),
 				"PATHEXT": ".EXE",
 			}
-			with mock.patch.dict(
-				os.environ,
+			with patched_environment(
 				{"PATH": str(ambient_bin)},
 				clear=True,
 			):
@@ -12200,7 +12311,7 @@ class GutShardPlanIntegrationTests(unittest.TestCase):
 				"PATH": "frozen",
 				"PATHEXT": ".EXE",
 			}
-			with mock.patch.dict(os.environ, {"PATH": str(ambient_bin)}):
+			with patched_environment({"PATH": str(ambient_bin)}):
 				resolved = gf_maintenance.resolve_godot_executable(
 					environment=environment,
 					cwd=root,
@@ -13017,8 +13128,7 @@ class GutShardPlanIntegrationTests(unittest.TestCase):
 			pid=123,
 			notes=(),
 		)
-		with mock.patch.dict(
-			os.environ,
+		with patched_environment(
 			{
 				gf_maintenance.GUT_SHARD_OBSERVATION_NONCE_ENVIRONMENT: (
 					self.OBSERVATION_NONCE
@@ -20185,8 +20295,7 @@ class WorkspaceExecutionBoundaryTests(unittest.TestCase):
 					process_boundary_quiescent=True,
 				)
 			)
-			with mock.patch.dict(
-				gf_maintenance.os.environ,
+			with patched_environment(
 				{"AMBIENT_ONLY": "must-not-leak"},
 				clear=True,
 			), mock.patch.object(
@@ -21512,8 +21621,7 @@ class WorkspaceExecutionBoundaryTests(unittest.TestCase):
 			pid=101,
 			process_boundary_quiescent=True,
 		)
-		with mock.patch.dict(
-			gf_maintenance.os.environ,
+		with patched_environment(
 			{"PATH": "ambient-path", "AMBIENT_ONLY": "must-not-leak"},
 			clear=True,
 		), mock.patch.object(
@@ -25084,7 +25192,7 @@ class FailedCheckRetryTests(unittest.TestCase):
 			)
 
 		with self._saved_report(report) as (root, path), mock.patch.object(gf_maintenance, "ROOT", root):
-			with mock.patch.dict(os.environ, {
+			with patched_environment({
 				"GF_GODOT_EXECUTABLE": str(root / "missing-godot"),
 			}), mock.patch.object(
 				gf_maintenance, "resolve_godot_executable", return_value=resolved_engine,

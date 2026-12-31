@@ -24,6 +24,8 @@ TOOLS_ROOT = ROOT / "tools"
 if str(TOOLS_ROOT) not in sys.path:
 	sys.path.insert(0, str(TOOLS_ROOT))
 
+from gf_test_environment import patched_environment  # noqa: E402
+
 import gf_process_supervisor
 
 
@@ -2103,7 +2105,7 @@ class PosixProcessWatchdogIntegrationTests(unittest.TestCase):
 			lease = None
 			close_attempted = False
 			try:
-				with mock.patch.dict(os.environ, ambient_canary, clear=False):
+				with patched_environment(ambient_canary, clear=False):
 					_slot, lease = self._start_service(
 						[
 							str(Path(sys.executable).resolve()),

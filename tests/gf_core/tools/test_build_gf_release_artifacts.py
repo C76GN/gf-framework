@@ -20,6 +20,8 @@ TOOLS = ROOT / "tools"
 if str(TOOLS) not in sys.path:
 	sys.path.insert(0, str(TOOLS))
 
+from gf_test_environment import patched_environment  # noqa: E402
+
 import build_gf_release_artifacts as release_builder  # noqa: E402
 from gf_process_authority import freeze_process_authority  # noqa: E402
 from gf_process_authority import FrozenProcessAuthority  # noqa: E402
@@ -58,8 +60,7 @@ class ReleaseBuilderProcessAuthorityTests(unittest.TestCase):
 		authority = _process_authority()
 		with (
 			mock.patch.object(release_builder.time, "perf_counter", return_value=100.0) as clock,
-			mock.patch.dict(
-				os.environ,
+			patched_environment(
 				{
 					"PATH": "ambient-path-after-freeze",
 					"GIT_DIR": "ambient-git-dir-after-freeze",

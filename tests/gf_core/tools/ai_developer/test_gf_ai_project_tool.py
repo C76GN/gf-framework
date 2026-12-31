@@ -33,6 +33,8 @@ ISSUE_122_ANALYSIS_FIXTURE_PATH = ISSUE_122_FIXTURE_ROOT / "documentation_refere
 sys.path.insert(0, str(ADDON_ROOT))
 sys.path.insert(0, str(TOOLS_ROOT))
 
+from gf_test_environment import patched_environment  # noqa: E402
+
 from gf_ai import adapters, catalog, cli, context_bundle, contract as contract_module, dependencies, documentation, feedback, mcp, migration, paths, schema, snapshot  # noqa: E402
 from gf_ai.constants import (  # noqa: E402
 	ARTIFACT_POLICY_PATH,
@@ -4010,8 +4012,7 @@ class GFAIDeveloperKitTest(unittest.TestCase):
 			return str(missing_engine)
 
 		with (
-			mock.patch.dict(
-				build_gf_ai_developer_kit.os.environ,
+			patched_environment(
 				{"GF_GODOT_EXECUTABLE": ""},
 				clear=False,
 			),
