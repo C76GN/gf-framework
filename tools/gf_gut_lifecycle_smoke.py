@@ -67,6 +67,7 @@ class Scenario:
 	bootstrap_fixture: str = ""
 	require_terminal_order: bool = False
 	require_bounded_details: bool = False
+	expected_risky_method: str = ""
 
 
 SCENARIOS: tuple[Scenario, ...] = (
@@ -142,6 +143,22 @@ SCENARIOS: tuple[Scenario, ...] = (
 			f"{FIXTURE_ROOT}/lifecycle_gate_orphan_cleanup_post_hook.gd"
 		),
 		expected_orphan_count=1,
+	),
+	Scenario(
+		name="inherited_no_assertions",
+		expected_risky_method="test_empty_observation",
+		fixture="lifecycle_gate_quality_fixture.gd",
+		expect_ok=False,
+		expected_configuration_error=(
+			f"gut_quality_no_asserts {FIXTURE_ROOT}/lifecycle_gate_quality_fixture.gd"
+			"::TestBudget::test_empty_observation"
+		),
+	),
+	Scenario(
+		name="filtered_out_inherited_method",
+		fixture="lifecycle_gate_quality_fixture.gd",
+		expect_ok=True,
+		extra_arguments=("-gunit_test_name=test_debit",),
 	),
 )
 
@@ -350,7 +367,11 @@ def validate_scenario(
 	)
 	if exit_leak_report["has_leaks"]:
 		issues.append("fixture run reported a Godot exit leak")
-	if not gut_report_all_tests_passed(combined_output):
+	if scenario.expected_risky_method:
+		if (f"{scenario.expected_risky_method} did not assert" not in combined_output
+				or "---- 1 pending/risky tests. ----" not in combined_output):
+			issues.append("missing the expected GUT no-assertion result")
+	elif not gut_report_all_tests_passed(combined_output):
 		issues.append("fixture run did not report a non-empty all-tests-passed summary")
 	marker_errors = lifecycle_report.get("marker_errors")
 	if not isinstance(marker_errors, list) or marker_errors:

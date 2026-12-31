@@ -194,7 +194,67 @@ static func record_gut_observation_script_ended() -> void:
 	_mutex.unlock()
 
 
+# GUT 的收集器是本次执行的权威清单。与可选的分片遥测共用测试记录解析，
+# 单项筛选只检查匹配的方法，显式跳过的脚本不要求执行。
+static func _check_collected_tests(scripts: Array, gut_main: GutMain) -> bool:
+	var method_filter: String = gut_main.unit_test_name
+	var selected: bool = not _gut_observation_filter_is_empty(gut_main.get("_select_script"))
+	for value: Variant in scripts:
+		var identity: Dictionary = _gut_observation_script_identity(value)
+		if not identity.get("ok", false) or not value is Object:
+			return _invalid_collection("gut_quality_invalid_script")
+		var suite: Object = value
+		var tests: Variant = suite.get("tests")
+		if not tests is Array:
+			return _invalid_collection("gut_quality_invalid_tests")
+		if suite.get("was_skipped") == true:
+			continue
+		if selected and suite.get("was_run") == false:
+			continue
+		var methods: Array = tests
+		for test: Variant in methods:
+			var captured: Dictionary = _capture_gut_observation_test(test)
+			if not captured.get("ok", false):
+				return _invalid_collection("gut_quality_invalid_test")
+			var record: Dictionary = captured.record
+			var name: String = record.name
+			if not method_filter.is_empty() and not name.contains(method_filter):
+				continue
+			var label: String = (
+				"%s::%s::%s"
+				% [
+					identity.script,
+					identity.inner_class,
+					name,
+				]
+			)
+			if not record.was_run or record.status == GutUtils.TEST_STATUSES.NOT_RUN:
+				return _invalid_collection("gut_quality_not_run " + label)
+			if record.status == GutUtils.TEST_STATUSES.NO_ASSERTS:
+				return _invalid_collection("gut_quality_no_asserts " + label)
+	return true
+
+
+static func _invalid_collection(reason: String) -> bool:
+	record_configuration_error(reason)
+	print("GF GUT quality failure ", reason)
+	return false
+
+
 static func capture_gut_observation(gut_main: GutMain) -> bool:
+	var collector_value: Variant = gut_main.get_test_collector()
+	if not collector_value is Object:
+		record_configuration_error("gut_observation_collector_unavailable")
+		return false
+	var collector: Object = collector_value
+	var raw_scripts: Variant = collector.get("scripts")
+	if not raw_scripts is Array:
+		record_configuration_error("gut_observation_scripts_invalid")
+		return false
+
+	var actual: Array = raw_scripts
+	if not _check_collected_tests(actual, gut_main):
+		return false
 	if not gut_observation_is_enabled():
 		return true
 
@@ -209,16 +269,6 @@ static func capture_gut_observation(gut_main: GutMain) -> bool:
 
 	if (not timing_connected or not _gut_observation_junit_configuration_is_valid(gut_main)):
 		record_configuration_error("gut_observation_configuration_invalid")
-		return false
-
-	var collector_value: Variant = gut_main.get_test_collector()
-	if not collector_value is Object:
-		record_configuration_error("gut_observation_collector_unavailable")
-		return false
-	var collector: Object = collector_value
-	var raw_scripts: Variant = collector.get("scripts")
-	if not raw_scripts is Array:
-		record_configuration_error("gut_observation_scripts_invalid")
 		return false
 
 	var filters_empty: bool = (

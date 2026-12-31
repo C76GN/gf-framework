@@ -100,9 +100,9 @@ func test_platform():
 						self.assertEqual(quality.findings(method.replace("\n", newline), "test_shop.gd"),
 							[(qualified, "empty-test", 2 if nested else 1)])
 
-	def test_uncollected_helpers_and_delegation_are_not_empty_tests(self):
+	def test_inherited_test_is_collected_but_delegation_is_not_empty(self):
 		source = """class Parent extends GutTest:
-	func test_not_collected(): pass
+	func test_inherited(): pass
 class TestChild extends Parent:
 	func test_delegates():
 		pass
@@ -113,8 +113,42 @@ class TestChild extends Parent:
 	func test_empty(): pass
 """
 		self.assertCountEqual(quality.findings(source, "test_child.gd"), [
+			("TestChild.test_inherited", "empty-test", 2),
 			("TestChild._verify", "literal-success", 9), ("TestChild.test_empty", "empty-test", 10)
 		])
+
+	def test_paths_aliases_overrides_and_siblings_use_the_collecting_suite(self):
+		source = """extends GutTest
+const Suite = preload("res://addons/gut/test.gd")
+class TestPath extends "res://addons/gut/test.gd":
+	func test_cost(): pass
+class Shared extends Suite:
+	func test_cost(): pass
+class TestFirst extends Shared:
+	func test_cost(): assert_eq(4, 2 + 2)
+class TestSecond extends Shared:
+	func helper(): pass
+class TestThird extends TestSecond:
+	func helper(): pass
+class TestData extends RefCounted:
+	func test_cost(): pass
+"""
+		self.assertCountEqual(quality.findings(source, "test_shop.gd"), [
+			("TestPath.test_cost", "empty-test", 4),
+			("TestSecond.test_cost", "empty-test", 6),
+			("TestThird.test_cost", "empty-test", 6),
+		])
+
+	def test_top_level_suite_replacement_hides_different_unittest_methods(self):
+		source = """import unittest
+class Store(unittest.TestCase):
+	def testBudget(self): self.fail('budget')
+class Store(unittest.TestCase):
+	def testBuy(self): self.assertEqual(4, 2 + 2)
+"""
+		self.assertEqual(quality.findings(source, "test_store.py"), [("Store", "shadowed-test-class", 4)])
+		distinct = source.replace("class Store(", "class Prices(", 1)
+		self.assertEqual(quality.findings(distinct, "test_store.py"), [])
 
 	def test_git_base_does_not_transfer_existing_debt_between_named_gut_classes(self):
 		with tempfile.TemporaryDirectory() as directory:

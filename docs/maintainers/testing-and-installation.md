@@ -77,7 +77,9 @@ python gf_verify_install.py verify --lock plugin.lock.json --project game --arch
 
 ### 自动检查与人工复核
 
-`test_quality` 通过验证目录进入 Draft quick、Ready 的 framework-static、完整与发布套件。它复用 `tests/gf_core` 声明清单，拒绝同一文件内重复的测试标识。在该目录的 `test_*.gd` 和 `test*.py` 中检查可确定的字面量成功断言和简单空测试体，包括辅助函数内的断言。Python 类方法按 unittest 的默认前缀 test 识别，模块函数沿用 test_，不导入业务代码或执行动态发现。GDScript 使用清单中的完整方法名，内部类的同名方法单独核算。只含 `pass` 的方法无论是否换行、采用 LF 或 CRLF，都按空测试体处理。注释、示例字符串、动态条件和辅助函数转发不按缺少断言处理。
+`test_quality` 通过验证目录进入 Draft quick、Ready 的 framework-static、完整与发布套件。它复用 `tests/gf_core` 声明清单，拒绝同一文件内重复的测试标识。在该目录的 `test_*.gd` 和 `test*.py` 中检查可确定的字面量成功断言和简单空测试体，包括辅助函数内的断言。Python 类方法按 unittest 的默认前缀 test 识别，模块函数沿用 test_，不导入业务代码或执行动态发现。GDScript 使用清单中的完整方法名，内部类的同名方法单独核算。只含 `pass` 的方法无论是否换行、采用 LF 或 CRLF，都按空测试体处理。注释、示例字符串、动态条件和辅助函数转发不按缺少断言处理。Python 同一模块重复定义测试类也会报错，即使新旧方法名不同。
+
+静态快检只识别可确认的声明，包括直接脚本路径、常见的 preload 别名及文件内继承。实际执行以 GUT 的收集器为准。仓库 CLI 通过运行后钩子核对本次选中的脚本、内部类和方法。漏跑或执行后缺少断言会使进程失败，日志给出具体方法。显式 pending、按平台跳过的脚本和筛选范围外的方法不计为漏跑。生命周期冒烟测试用同一份继承夹具验证无断言和按方法筛选两种结果。草稿静态快检不启动完整 GUT，涉及动态发现时还要跑相应的 GUT 套件。
 
 ```sh
 python tools/gf_test_quality.py --base origin/develop

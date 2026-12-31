@@ -26,7 +26,7 @@ from gf_package_paths import portable_path_component_is_valid
 
 
 INVENTORY_SCHEMA_VERSION = 1
-DISCOVERY_CONTRACT_VERSION = 4
+DISCOVERY_CONTRACT_VERSION = 5
 TEST_ROOT_PARTS = ("tests", "gf_core")
 TEST_ROOT_LABEL = "tests/gf_core"
 FILE_ATTRIBUTE_REPARSE_POINT = 0x0400
@@ -49,6 +49,11 @@ _GDSCRIPT_PATH_EXTENDS_PATTERN = re.compile(
 	re.UNICODE,
 )
 _GUT_TEST_SCRIPT_PATH = "res://addons/gut/test.gd"
+# Fast-path only. GUT resolves actual scripts, aliases and method inheritance at runtime.
+_GUT_PRELOAD = re.compile(
+	r"""^const\s+(\w+)\s*:?=\s*preload\s*\(\s*["']res://addons/gut/test\.gd["']\s*\)\s*(?:#.*)?$"""
+)
+_INLINE_PATH_BASE = re.compile(r"""^class\s+(\w+)\s+extends\s+["'](res://[^"']+)["']\s*:""")
 _GDSCRIPT_SIMPLE_ESCAPES = frozenset({
 	"a",
 	"b",
@@ -670,6 +675,8 @@ class GDScriptDeclarations:
 	code: str
 	tests: list[str]
 	methods: dict[int, str]
+	# Qualified implementation -> suites that actually inherit or define it.
+	owners: dict[str, list[str]]
 
 
 def scan_gdscript_declarations(text: str, logical_path: str) -> GDScriptDeclarations:
@@ -688,6 +695,14 @@ def scan_gdscript_declarations(text: str, logical_path: str) -> GDScriptDeclarat
 		indent = len(indent_text.expandtabs(8))
 		while class_stack and indent <= class_stack[-1][0]:
 			class_stack.pop()
+		if masked_line.startswith("const ") and (alias := _GUT_PRELOAD.match(source_line)):
+			class_bases[alias[1]] = _GUT_TEST_SCRIPT_PATH
+			continue
+		if masked_line.startswith("class ") and (path_base := _INLINE_PATH_BASE.match(source_line)):
+			class_stack.append((indent, path_base[1]))
+			class_bases[path_base[1]] = path_base[2]
+			class_tests.setdefault(path_base[1], [])
+			continue
 		class_match = _GDSCRIPT_CLASS_PATTERN.match(masked_line)
 		if class_match is not None:
 			class_name = class_match.group("name")
@@ -723,27 +738,33 @@ def scan_gdscript_declarations(text: str, logical_path: str) -> GDScriptDeclarat
 		elif len(class_stack) == 1 and class_stack[0][0] == 0:
 			class_tests.setdefault(class_stack[0][1], []).append(test_name)
 
-	def inherits_gut_test(class_name: str, visiting: frozenset[str]) -> bool:
-		if class_name in visiting:
-			return False
-		base_name = class_bases.get(class_name, "")
-		if base_name in {"GutTest", _GUT_TEST_SCRIPT_PATH}:
-			return True
-		if base_name not in class_bases:
-			return False
-		return inherits_gut_test(base_name, visiting | {class_name})
-
 	tests = list(top_level_tests)
-	for class_name, method_names in class_tests.items():
-		if not class_name.startswith("Test") or not inherits_gut_test(class_name, frozenset()):
+	owners = {name: [name] for name in top_level_tests}
+	for suite in class_tests:
+		if not suite.startswith("Test"):
 			continue
-		tests.extend(f"{class_name}.{method_name}" for method_name in method_names)
+		lineage: list[str] = []
+		base = suite
+		while base in class_bases and base not in lineage:
+			lineage.append(base)
+			base = class_bases[base]
+		if base not in {"GutTest", _GUT_TEST_SCRIPT_PATH}:
+			continue
+		overridden: set[str] = set()
+		for owner in lineage:
+			for method in class_tests.get(owner, []):
+				if method in overridden:
+					continue
+				name = f"{suite}.{method}"
+				tests.append(name)
+				owners.setdefault(f"{owner}.{method}", []).append(name)
+			overridden.update(class_tests.get(owner, []))
 	for test_name in tests:
 		if not all(part.isidentifier() for part in test_name.split(".")):
 			raise TestInventoryInputError(
 				f"test_inventory.invalid_gdscript_test_name:{logical_path}"
 			)
-	return GDScriptDeclarations(masked, tests, methods)
+	return GDScriptDeclarations(masked, tests, methods, owners)
 
 
 def discover_gdscript_tests(text: str, logical_path: str) -> list[str]:

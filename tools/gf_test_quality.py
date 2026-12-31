@@ -86,10 +86,9 @@ def _pass_only(lines: list[str], start: int, end: int) -> bool:
 
 
 def gdscript_findings(source: str, path: str) -> list[Finding]:
-	"""Use the inventory's actual GUT identities, including inherited inner suites."""
+	"""Use statically visible suites. The post-run hook checks real GUT collections."""
 	scan = scan_gdscript_declarations(source, path)
 	lines = scan.code.split("\n")
-	tests = set(scan.tests)
 	result = []
 	function = "<script>"
 	starts = list(scan.methods)
@@ -100,12 +99,14 @@ def gdscript_findings(source: str, path: str) -> list[Finding]:
 		function = scan.methods.get(number, function)
 		offset += len(text) + 1
 		while match is not None and match.start() < offset:
-			result.append(Finding(function, "literal-success", number))
+			for owner in scan.owners.get(function, [function]):
+				result.append(Finding(owner, "literal-success", number))
 			match = next(matches, None)
 	for number, following in zip(starts, starts[1:] + [len(lines) + 1]):
 		name = scan.methods[number]
-		if name in tests and _pass_only(lines, number - 1, following - 1):
-			result.append(Finding(name, "empty-test", number))
+		if name in scan.owners and _pass_only(lines, number - 1, following - 1):
+			for owner in scan.owners[name]:
+				result.append(Finding(owner, "empty-test", number))
 	return result
 
 
@@ -114,6 +115,17 @@ class _Assertions(ast.NodeVisitor):
 		self.tests = python_test_declarations(tree)
 		self.scope: list[str] = []
 		self.findings: list[Finding] = []
+
+	def visit_Module(self, node: ast.Module) -> None:
+		# A second class binding hides even methods with a different name.
+		suites = {name.split(".", 1)[0] for name in self.tests.values() if "." in name}
+		seen: set[str] = set()
+		for statement in node.body:
+			if isinstance(statement, ast.ClassDef):
+				if statement.name in seen and statement.name in suites:
+					self.findings.append(Finding(statement.name, "shadowed-test-class", statement.lineno))
+				seen.add(statement.name)
+			self.visit(statement)
 
 	def _in_scope(self, node: ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef) -> None:
 		self.scope.append(node.name)
