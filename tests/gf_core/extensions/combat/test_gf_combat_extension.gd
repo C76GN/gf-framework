@@ -98,6 +98,22 @@ class RecordingCombatSystem extends GFCombatSystem:
 		sent_events.append(event_instance)
 
 
+class OwnerProbeEffect extends GFBuffEffect:
+	var owner_types: Array[int] = []
+	var calls: Array[StringName] = []
+
+	func _apply(context: Dictionary) -> Dictionary:
+		calls.append(&"apply")
+		owner_types.append(typeof(context["owner"]))
+		return { "ok": true }
+
+
+	func _remove(context: Dictionary) -> Dictionary:
+		calls.append(&"remove")
+		owner_types.append(typeof(context["owner"]))
+		return { "ok": true }
+
+
 class FailingApplyEffect extends GFBuffEffect:
 	func _apply(_context: Dictionary) -> Dictionary:
 		return { "ok": false, "reason": &"effect_rejected", }
@@ -982,12 +998,32 @@ func test_buff_ignores_freed_owner() -> void:
 		1.0,
 		entity
 	)
+	var probe: OwnerProbeEffect = OwnerProbeEffect.new()
+	buff.effects.append(probe)
 	entity.free()
 
-	var _apply_report: Dictionary = buff.on_apply()
-	var _remove_report: Dictionary = buff.on_remove()
+	var applied: Dictionary = buff.on_apply()
+	var removed: Dictionary = buff.on_remove()
 
-	assert_true(true, "owner 已释放时 Buff 应安全跳过效果应用与移除。")
+	assert_true(GFVariantData.get_option_bool(applied, "ok"))
+	assert_true(GFVariantData.get_option_bool(removed, "ok"))
+	assert_eq(
+		GFVariantData.get_option_string_name(applied, "event"),
+		&"apply"
+	)
+	assert_eq(
+		GFVariantData.get_option_string_name(removed, "event"),
+		&"remove"
+	)
+	assert_eq(
+		probe.calls,
+		[&"apply", &"remove",]
+	)
+	assert_eq(
+		probe.owner_types,
+		[TYPE_NIL, TYPE_NIL,],
+		"效果上下文必须收到空 owner，不能持有已释放的对象。"
+	)
 
 
 ## 测试 GFCombatSystem 的 Buff 驱动。

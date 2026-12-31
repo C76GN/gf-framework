@@ -294,6 +294,19 @@ func test_resource_publication_does_not_reload_over_the_callers_edits() -> void:
 				digest
 			)
 		held.records[0]["name"] = "after"
+		# 合法预演与最终写入使用同一份编辑。即使报告成功，预演也必须保留旧文件。
+		var preview_result: Dictionary = pipeline.save_database(
+			edited,
+			path,
+			{ "dry_run": true }
+		)
+		assert_true(GFVariantData.get_option_bool(preview_result, "success"))
+		assert_false(GFVariantData.get_option_bool(preview_result, "written"))
+		assert_eq(
+			FileAccess.get_sha256(path),
+			digest,
+			"%s 预演改写了旧数据库" % ext
+		)
 		var saved: Dictionary = pipeline.save_database(edited, path)
 		assert_true(GFVariantData.get_option_bool(saved, "written"))
 		var loaded: GFConfigDatabaseResource = _load_database_resource(path)

@@ -916,37 +916,53 @@ func test_partial_commit_rolls_back_payload_and_preserves_old_revision_for_entir
 		OK
 	)
 	var names: Array[String] = ["a.json", "b.json"]
+	# 两个槽位必须可区分。覆盖先查询完整成员与先查询缺标记成员两种恢复入口。
+	for missing: String in names:
+		_check_partial_commit_recovery(names, missing)
+
+
+func _check_partial_commit_recovery(names: Array[String], missing: String) -> void:
+	var previous: Dictionary = {
+		"a.json": { "value": 1, "slot": "a.json" },
+		"b.json": { "value": 1, "slot": "b.json" },
+	}
 	assert_eq(
-		_storage.save_data_group(
-			{
-				"a.json": { "value": 1 },
-				"b.json": { "value": 1 },
-			}
-		),
+		_storage.save_data_group(previous),
 		OK
 	)
-	var old_tokens: Array[String] = [_token("a.json"), _token("b.json")]
+	var old_tokens: Dictionary[String, String] = {}
+	for file_name: String in names:
+		old_tokens[file_name] = _token(file_name)
 	_stage_fully_committed_group(names, 2)
 	assert_eq(
 		DirAccess.remove_absolute(
 			GFVariantData.get_option_string(
-				_descriptor("b.json"),
+				_descriptor(missing),
 				"transaction_commit_path"
 			)
 		),
 		OK
 	)
-	for index: int in range(names.size()):
+	for file_name: String in names:
 		assert_eq(
-			_token(names[index]),
-			old_tokens[index]
+			_token(file_name),
+			old_tokens[file_name]
+		)
+		var read: GFStorageReadResult = _storage.load_data(file_name)
+		assert_true(read.ok)
+		assert_eq(
+			GFVariantData.get_option_int(read.payload, "value"),
+			1
 		)
 		assert_eq(
-			GFVariantData.get_option_int(
-				_storage.load_data(names[index]).payload,
-				"value"
-			),
-			1
+			GFVariantData.get_option_string(read.payload, "slot"),
+			file_name,
+			"缺少 %s 的提交标记时应恢复 %s 自己的数据"
+			% [missing, file_name]
+		)
+		assert_eq(
+			read.get_committed_revision().get_revision(),
+			old_tokens[file_name]
 		)
 	_assert_no_transaction_evidence(names)
 

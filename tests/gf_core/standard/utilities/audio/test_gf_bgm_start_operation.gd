@@ -3860,8 +3860,7 @@ func test_replaced_session_handle_is_exact_and_cannot_stop_replacement() -> void
 
 
 func test_rapid_replacement_supersedes_old_operation_and_quarantines_stale_load() -> void:
-	if not _typed_contract_runtime_ready():
-		assert_true(true, "公开契约缺失已由 test_public_bgm_start_contract_is_frozen 报告。")
+	if _skip_runtime_scenario_until_contract_exists():
 		return
 
 	var asset_utility: DeferredAssetUtility = DeferredAssetUtility.new()
@@ -4044,7 +4043,7 @@ func _global_script_class_exists(class_name_value: StringName) -> bool:
 func _skip_runtime_scenario_until_contract_exists() -> bool:
 	if _typed_contract_runtime_ready():
 		return false
-	assert_true(true, "公开契约缺失已由结构契约测试报告。")
+	fail_test("BGM 启动契约未就绪，无法验证本场景。请检查脚本、全局类和启动方法。")
 	return true
 
 
