@@ -20,6 +20,7 @@ from gf_native_platforms import invoke
 from gf_extension_export_acceptance import owned_projects
 
 MARKER = 'GF_NATIVE_DATA_BATCH='
+POSIX_SHELL = '/bin/sh'
 ABIS = {'arm64-v8a': native.ANDROID_ARM, 'x86_64': native.ANDROID_X64}
 
 
@@ -178,6 +179,23 @@ def check_simulator_diagnostics(engine_log: Path, logs: Path, token: str) -> Non
         acceptance.check_engine_diagnostics((logs / name).read_text(encoding='utf-8'), name, logs)
 
 
+def _run_xcodebuild(command: list[str], log: Path) -> None:
+    """Keep Xcode services from inheriting the supervisor's output pipes."""
+    # exec retains the supervised PID and process group. Only the fixed redirect
+    # is shell syntax. The absolute log path is $0 and the command is argv.
+    try:
+        invoke([POSIX_SHELL, '-c', 'exec "$@" >"$0" 2>&1', str(log.resolve()), *command], 900)
+    except RuntimeError as error:
+        if not log.is_file():
+            raise
+        with log.open('rb') as stream:
+            stream.seek(max(0, log.stat().st_size - 4096))
+            tail = stream.read(4096).decode('utf-8', errors='replace')
+        raise RuntimeError(f'xcodebuild: {error}\\n{tail}') from error
+    if log.stat().st_size > 9_000_000:
+        raise RuntimeError(f'xcodebuild produced oversized output: {log}')
+
+
 def ios(godot: str, project: Path, logs: Path, token: str, simulator: str, profile: str) -> dict:
     package = 'org.godotengine.gfnative.t' + token
     options = (f'application/bundle_identifier="{package}"\napplication/app_store_team_id="GFFIXTURE1"\n'
@@ -192,7 +210,7 @@ def ios(godot: str, project: Path, logs: Path, token: str, simulator: str, profi
               '-derivedDataPath', str(derived)]
     for sdk, destination in [('iphoneos', 'generic/platform=iOS'), ('iphonesimulator', 'id=' + simulator)]:
         signing = ['CODE_SIGNING_ALLOWED=NO'] if sdk == 'iphoneos' else ['CODE_SIGN_IDENTITY=-', 'DEVELOPMENT_TEAM=']
-        invoke([*common, '-sdk', sdk, '-destination', destination, *signing, 'build'], 900, log=logs / (sdk + '.log'))
+        _run_xcodebuild([*common, '-sdk', sdk, '-destination', destination, *signing, 'build'], logs / (sdk + '.log'))
         app, = (derived / f'Build/Products/{profile.capitalize()}-{sdk}').glob('*.app')
         framework = app / 'Frameworks/libgf_native.framework/libgf_native'
         target = native.IOS if sdk == 'iphoneos' else native.SIM

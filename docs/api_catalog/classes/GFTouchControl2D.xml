@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFTouchControl2D" path="addons/gf/standard/input/touch/gf_touch_control_2d.gd" module="standard" extends="Node2D" classDigest="1333682d705ac10b1d3c2a9d7454b724b1927e212a7a85ca6ffa37f7d78f1da6">
+<class name="GFTouchControl2D" path="addons/gf/standard/input/touch/gf_touch_control_2d.gd" module="standard" extends="Node2D" classDigest="753e84708f04149d609a2fb446eacaf0f293d6447cc872a9f24689371e251a4d">
 	<description>GFTouchControl2D: 触屏 Node2D 控件共享底座。
 提供触点捕获、隐藏/离树/process mode 禁用释放、屏幕坐标到画布坐标转换和输入 handled 标记。
 具体按钮、摇杆、滑条或项目自定义触屏控件仍负责自己的形状、输出和业务无关配置。
@@ -125,7 +125,7 @@
 			<tags>
 				<tag name="api">protected</tag>
 				<tag name="param">screen_position: 输入事件在 Viewport 中的屏幕坐标。</tag>
-				<tag name="return">当前画布坐标；尚未取得 Viewport 时返回原坐标。</tag>
+				<tag name="return">当前画布坐标。变换失效时返回 Vector2.INF，尚未入树时返回原坐标。</tag>
 				<tag name="since">12.0.0</tag>
 			</tags>
 		</member>

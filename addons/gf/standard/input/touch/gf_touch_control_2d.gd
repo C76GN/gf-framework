@@ -164,6 +164,7 @@ func handle_pointer_input(event: InputEvent, emulated_only: bool = false) -> voi
 ## @since 8.0.0
 func release() -> void:
 	_mouse_capture = null
+	_stop_projection_watch()
 	var _released_touch: bool = _release_touch_capture()
 
 
@@ -244,6 +245,7 @@ func _try_capture_mouse(event: InputEventMouseButton) -> bool:
 	):
 		return false
 	_mouse_capture = _POINTER_EVENTS.MouseCapture.new(event)
+	_watch_projection()
 	return true
 
 
@@ -269,6 +271,7 @@ func _try_capture_touch(event: InputEventScreenTouch) -> bool:
 	):
 		return false
 	_touch_capture = _TOUCH_CAPTURE.new(event)
+	_watch_projection()
 	return true
 
 
@@ -291,6 +294,7 @@ func _release_touch_capture(event: InputEvent = null) -> bool:
 		return false
 	_touch_capture = null
 	_touch_mouse = null
+	_stop_projection_watch()
 	return true
 
 
@@ -315,12 +319,15 @@ func _touch_matches(event: InputEvent) -> bool:
 ## [br]
 ## @param screen_position: 输入事件在 Viewport 中的屏幕坐标。
 ## [br]
-## @return 当前画布坐标；尚未取得 Viewport 时返回原坐标。
+## @return 当前画布坐标。变换失效时返回 Vector2.INF，尚未入树时返回原坐标。
 ## [br]
 func _screen_to_global_position(screen_position: Vector2) -> Vector2:
 	if not is_inside_tree():
 		return screen_position
-	return get_canvas_transform().affine_inverse() * screen_position
+	var canvas: Transform2D = get_canvas_transform()
+	if not _can_invert(canvas):
+		return Vector2.INF
+	return canvas.affine_inverse() * screen_position
 
 
 ## 若存在当前 Viewport，将本次输入标记为已处理。
@@ -362,6 +369,63 @@ func _can_receive_pointer() -> bool:
 	)
 
 
+## 检查真实可逆性，允许极小但可逆的布局缩放。
+## [br]
+## @api private
+func _can_invert(transform_value: Transform2D) -> bool:
+	var determinant: float = transform_value.determinant()
+	return (
+		transform_value.is_finite()
+		and is_finite(determinant)
+		and determinant != 0.0
+	)
+
+
+## 视口到画布、画布到控件都必须可定位。先校验再求逆，避免把退化变换当命中。
+## [br]
+## @api private
+func _can_locate(point: Vector2) -> bool:
+	var local_to_canvas: Transform2D = get_global_transform()
+	if not point.is_finite() or not _can_invert(local_to_canvas):
+		return false
+	var projected: Vector2 = _screen_to_global_position(point)
+	return projected.is_finite() and (local_to_canvas.affine_inverse() * projected).is_finite()
+
+
+## 静止手指也可能跨越 HUD 动画。只在有捕获时监听，不改变子类的处理开关。
+## [br]
+## @api private
+func _watch_projection() -> void:
+	var tree: SceneTree = get_tree()
+	if not tree.process_frame.is_connected(_check_projection):
+		var _connected: int = tree.process_frame.connect(_check_projection)
+
+
+## 结束捕获后停止逐帧检查。
+## [br]
+## @api private
+func _stop_projection_watch() -> void:
+	if is_inside_tree() and get_tree().process_frame.is_connected(_check_projection):
+		get_tree().process_frame.disconnect(_check_projection)
+
+
+## 即使没有新的指针事件，布局失效也要结束持续输出。
+## [br]
+## @api private
+func _check_projection() -> void:
+	if is_inside_tree() and not _can_locate(Vector2.ZERO):
+		release()
+
+
+## 结束事件已由路由器校验身份，不依赖最后坐标。未命中的初次按下不消费。
+## [br]
+## @api private
+func _needs_valid_position(event: InputEvent) -> bool:
+	if event is InputEventScreenTouch or event is InputEventMouseButton:
+		return event.is_pressed() and not event.is_canceled()
+	return true
+
+
 ## 虚拟手柄或业务回调可同步分派另一事件，重置 Viewport 的 handled 标记。
 ## 退出本层时将消费决定交还原视口，即使控件已离树或更换了视口。
 ## [br]
@@ -370,7 +434,16 @@ func _dispatch_pointer_input(event: InputEvent) -> void:
 	var viewport: Viewport = get_viewport()
 	var outer_handled: bool = _dispatch_handled
 	_dispatch_handled = false
-	_handle_pointer_input(event)
+	var point: Vector2 = GFVariantData.to_vector2(
+		event.get(&"position"),
+		Vector2.INF
+	)
+	if _needs_valid_position(event) and not _can_locate(point):
+		if _touch_capture != null or _mouse_capture != null:
+			_mark_input_as_handled()
+			release()
+	else:
+		_handle_pointer_input(event)
 	if _dispatch_handled and is_instance_valid(viewport):
 		viewport.set_input_as_handled()
 	_dispatch_handled = outer_handled

@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import sys
+import shutil
 import tempfile
 import time
 from dataclasses import replace
@@ -163,6 +164,25 @@ class NativeAcceptanceTests(unittest.TestCase):
                 stream.write_text("thread 'main' panicked at fixture", encoding='utf-8')
                 with self.assertRaisesRegex(RuntimeError, stream.name):
                     platform_acceptance.check_simulator_diagnostics(engine, self.directory, 'fixture')
+
+    def test_xcode_uses_regular_log_fds_and_preserves_native_exit_and_arguments(self):
+        shell = Path('/bin/sh')
+        if sys.platform == 'win32':
+            shell = Path(shutil.which('git') or 'git').resolve().parents[1] / 'bin/sh.exe'
+        if not shell.is_file():
+            self.skipTest('Requires a POSIX shell or Git for Windows.')
+        program = (
+            'import os,stat,sys; '
+            'assert all(stat.S_ISREG(os.fstat(i).st_mode) for i in (1,2)); '
+            'print(sys.argv[1]); print("diagnostic",file=sys.stderr); sys.exit(int(sys.argv[2]))'
+        )
+        with tempfile.TemporaryDirectory() as directory, patch.object(platform_acceptance, 'POSIX_SHELL', str(shell)):
+            log = Path(directory) / 'Simulator & Debug.log'
+            args = [sys.executable, '-c', program, 'Game $HOME & Build']
+            platform_acceptance._run_xcodebuild([*args, '0'], log)
+            self.assertCountEqual(log.read_text(encoding='utf-8').splitlines(), ['Game $HOME & Build', 'diagnostic'])
+            with self.assertRaisesRegex(RuntimeError, r'(?s)exit 7.*diagnostic'):
+                platform_acceptance._run_xcodebuild([*args, '7'], log)
 
     def test_ios_rejects_diagnostics_before_and_after_the_fixture_starts(self):
         engine = self.directory / 'godot.log'

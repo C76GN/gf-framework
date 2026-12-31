@@ -244,7 +244,7 @@ func _screen_to_global_position(screen_position: Vector2) -> Vector2:
 |---|---|
 | `screen_position` | 输入事件在 Viewport 中的屏幕坐标。 |
 
-返回：当前画布坐标；尚未取得 Viewport 时返回原坐标。
+返回：当前画布坐标。变换失效时返回 Vector2.INF，尚未入树时返回原坐标。
 
 <a id="member-gftouchcontrol2d-methods-_mark_input_as_handled"></a>
 

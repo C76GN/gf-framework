@@ -122,6 +122,179 @@ func test_touch_button_mouse_and_action_bridges_are_opt_in_by_default() -> void:
 	assert_false(button.emit_joypad_button, "触屏按钮默认不应发送虚拟手柄事件。")
 
 
+func test_projection_loss_does_not_claim_a_button_or_an_action() -> void:
+	InputMap.add_action(_TOUCH_BUTTON_ACTION)
+	var hud: CanvasLayer = CanvasLayer.new()
+	add_child(hud)
+	var button: GFTouchButton = GFTouchButton.new()
+	button.position = Vector2(0, 128)
+	button.action_name = _TOUCH_BUTTON_ACTION
+	button.accept_mouse_input = true
+	hud.add_child(button)
+	await get_tree().process_frame
+	for manual: bool in [true, false]:
+		button.set_process_input(not manual)
+		for mouse: bool in [false, true]:
+			for x: float in [
+				1.0,
+				0.0,
+				1.0,
+			]:
+				hud.transform = Transform2D(
+					Vector2(x, 0),
+					Vector2.DOWN,
+					Vector2.ZERO
+				)
+				var point: Vector2 = Vector2(690, 128)
+				for down: bool in [true, false]:
+					var event: InputEvent = _make_mouse_button_event(down, point) as InputEvent if mouse else _make_touch_event(
+						2,
+						down,
+						point
+					)
+					if manual:
+						button.handle_pointer_input(event)
+					else:
+						get_viewport().push_input(event, true)
+					assert_false(button.is_pressed())
+					assert_false(Input.is_action_pressed(_TOUCH_BUTTON_ACTION))
+	# 小行列式仍能精确反解时正常命中。松手无需反解坐标。
+	hud.transform = Transform2D(
+		Vector2(0.001, 0),
+		Vector2(0, 0.001),
+		Vector2.ZERO
+	)
+	button.handle_pointer_input(
+		_make_touch_event(
+			3,
+			true,
+			Vector2(0.01, 0.128)
+		)
+	)
+	assert_true(button.is_pressed())
+	hud.transform = Transform2D(
+		Vector2.ZERO,
+		Vector2.DOWN,
+		Vector2.ZERO
+	)
+	button.handle_pointer_input(
+		_make_touch_event(
+			3,
+			false,
+			Vector2.ZERO
+		)
+	)
+	assert_false(button.is_pressed())
+	assert_false(Input.is_action_pressed(_TOUCH_BUTTON_ACTION))
+	hud.free()
+
+
+func test_projection_loss_invalidates_only_the_owned_stick_and_requires_a_new_press() -> void:
+	var hud: CanvasLayer = CanvasLayer.new()
+	add_child(hud)
+	var stick: GFTouchJoystick = GFTouchJoystick.new()
+	stick.position = Vector2(0, 128)
+	hud.add_child(stick)
+	var point: Vector2 = Vector2(32, 128)
+	var drag: InputEventScreenDrag = InputEventScreenDrag.new()
+	drag.index = 2
+	drag.position = Vector2(55, 152)
+	var ends: Array[int] = []
+	var _connected: int = stick.joystick_released.connect(
+		func() -> void:
+			ends.append(stick.get_active_touch_index())
+	)
+	for action: String in [
+		"drag",
+		"idle",
+		"cancel",
+		"parent",
+	]:
+		stick.handle_pointer_input(
+			_make_touch_event(
+				2,
+				true,
+				point
+			)
+		)
+		assert_true(stick.is_touch_active())
+		assert_gt(
+			stick.get_direction().x,
+			0.0
+		)
+		var before: int = ends.size()
+		if action == "parent":
+			stick.transform = Transform2D(
+				Vector2.ONE,
+				Vector2.ONE,
+				stick.position
+			)
+		else:
+			hud.transform = Transform2D(
+				Vector2.ZERO,
+				Vector2.DOWN,
+				Vector2.ZERO
+			)
+		var foreign: InputEventScreenTouch = _make_touch_event(
+			2,
+			false,
+			point
+		)
+		foreign.device = 17
+		stick.handle_pointer_input(foreign)
+		assert_true(stick.is_touch_active())
+		if action == "idle":
+			await get_tree().process_frame
+			await get_tree().process_frame
+		elif action == "cancel":
+			var cancel: InputEventScreenTouch = _make_touch_event(
+				2,
+				false,
+				point
+			)
+			cancel.canceled = true
+			stick.handle_pointer_input(cancel)
+		else:
+			stick.handle_pointer_input(drag)
+		assert_false(
+			stick.is_touch_active(),
+			action
+		)
+		assert_eq(
+			stick.get_direction(),
+			Vector2.ZERO,
+			action
+		)
+		assert_eq(
+			ends.size(),
+			before + 1,
+			action
+		)
+		hud.transform = Transform2D.IDENTITY
+		stick.transform = Transform2D(
+			0.0,
+			Vector2(0, 128)
+		)
+		stick.handle_pointer_input(drag)
+		assert_eq(
+			stick.get_direction(),
+			Vector2.ZERO,
+			action
+		)
+		stick.handle_pointer_input(
+			_make_touch_event(
+				2,
+				false,
+				point
+			)
+		)
+		assert_eq(
+			ends.size(),
+			before + 1
+		)
+	hud.free()
+
+
 func test_delivery_boundary_hud_uses_its_own_layer_in_both_routes() -> void:
 	var viewport: Viewport = get_viewport()
 	var original: Transform2D = viewport.canvas_transform

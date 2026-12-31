@@ -2307,7 +2307,7 @@ func test_typed_load_failed_super_can_fall_back_to_sync_custom_commit() -> void:
 
 	utility.tick(0.0)
 
-	assert_engine_error("Required object \"rp_scene\" is null.", "测试显式接纳 super 使用 null PackedScene 的原生拒绝诊断。")
+	assert_engine_error("Required object \"p_scene\" is null.", "测试显式接纳 super 使用 null PackedScene 的原生拒绝诊断。")
 	assert_push_error("[GFSceneUtility][scene_utility.target_transition_failed] Cannot switch to the target scene, error code: %d." % ERR_INVALID_PARAMETER)
 	assert_true(utility.framework_change_failed)
 	_assert_typed_terminal(

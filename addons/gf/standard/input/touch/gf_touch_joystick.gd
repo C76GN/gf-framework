@@ -436,18 +436,19 @@ func _handle_touch(event: InputEventScreenTouch) -> void:
 		if _touch_matches(event):
 			_mark_input_as_handled()
 		return
+	if not event.pressed:
+		if _touch_matches(event):
+			_mark_input_as_handled()
+			release()
+		return
 	var global_pos: Vector2 = _screen_to_global_position(event.position)
 	var local_pos: Vector2 = to_local(global_pos)
-	if event.pressed:
-		if not is_touch_active() and _can_begin_at(local_pos, event.position):
-			_begin_touch(
-				event,
-				global_pos,
-				local_pos
-			)
-	elif _touch_matches(event):
-		_mark_input_as_handled()
-		release()
+	if not is_touch_active() and _can_begin_at(local_pos, event.position):
+		_begin_touch(
+			event,
+			global_pos,
+			local_pos
+		)
 
 
 ## 只处理当前捕获触点；越出配置的 active_region 时释放，否则按拖动位置更新方向。
