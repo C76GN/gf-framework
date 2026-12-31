@@ -38,6 +38,11 @@ const _CONFIG_VALIDATION_REPORT = preload("res://addons/gf/standard/utilities/co
 
 # --- 导出变量 ---
 
+## 编译时绑定的程序标识。独立脚本默认使用其资源路径，内部类须显式指定。
+## [br]
+## @api public
+@export var program_id: StringName = &""
+
 ## 规则稳定标识。为空时使用规则类型默认标识。
 ## [br]
 ## @api public

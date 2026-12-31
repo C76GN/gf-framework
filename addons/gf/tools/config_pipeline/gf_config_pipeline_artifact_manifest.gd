@@ -82,7 +82,7 @@ const _DIGEST_CHUNK_BYTES: int = 64 * 1024
 ## [br]
 ## @api private
 ## [br]
-const _COMPILER_CONTRACT_VERSION: int = 22
+const _COMPILER_CONTRACT_VERSION: int = 23
 
 ## source receipt 格式标识。
 ## [br]
@@ -2778,6 +2778,13 @@ func _profile_digest(
 		"success",
 		true
 	):
+		return ""
+	if not evidence.validate_rule_bindings():
+		_set_digest_budget_failure(
+			budget,
+			"rule_binding_mismatch",
+			"请在作者规则上显式设置唯一的 program_id，并核对程序登记。"
+		)
 		return ""
 	var digest: String = evidence.hash_profile(
 		resources,

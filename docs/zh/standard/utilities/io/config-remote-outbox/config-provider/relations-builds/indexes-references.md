@@ -51,7 +51,21 @@ func uninstall_rules() -> void:
     GFConfigRuleDeclaration.unregister_program(SceneRole)
 ```
 
-内部类要在编译前和运行时使用同一显式标识登记，例如 `register_program(LevelRules.Entry, &"levels.entry.v1")`。程序必须支持无参构造。不要在同一编译任务期间切换登记。重复登记不同实现会返回 `false`，缺少程序时执行校验返回 `rule_program_unavailable`。每次校验创建独立实例及参数副本，项目逻辑仍需自行管理其全局状态。清单契约 22 要求重新导出数据库和清单。
+内部类或使用业务别名的程序，要在**作者规则**上保存 `program_id`。该字段选择程序，`rule_id` 用来定位业务错误。登记只让当前进程能够解析已声明的程序，不参与编译时的名称选择。请保持独立脚本的默认路径，或像下面这样在作者配置和执行端使用相同的名称。
+
+```gdscript
+var rule := LevelRules.Entry.new()
+rule.program_id = &"levels.entry.v1"
+schema.table_validation_rules.append(rule)
+# 需要显式复验数据库的进程还要检查登记结果。
+var installed := GFConfigRuleDeclaration.register_program(LevelRules.Entry, rule.program_id)
+```
+
+校验程序须支持无参构造。先保存作者声明，再重启后台作业。宿主已为此脚本登记不同名称时，先解除旧登记并修正声明。登记冲突会返回 `false`。加载数据库无需业务代码，显式执行却缺少程序时返回 `rule_program_unavailable`。
+
+每次值、元素或记录校验使用独立的临时实例，执行过程中的成员变化不会写回作者声明或交付物。依靠成员变量保存上一行、余额或去重集合的规则，请迁至 `_validate_table(rows, context, report)`，在一次整表调用内维护状态，按项目定义的行序比较。进程全局变量、时钟和未声明的外部读取仍由项目负责。
+
+编译器契约 23 更新了输入凭据。重导数据库和清单，重新取得审核摘要，勿沿用旧作业终态。回退时一起恢复旧数据库、清单及其配套运行版本。
 
 ### 持久化规则参数
 
@@ -60,7 +74,7 @@ func uninstall_rules() -> void:
 - `parameters` 和规则的 `metadata` 共同记录参数值、数组元素类型、字典键值类型、只读状态和局部引用。读取时只允许引用已完成的值，缺项、循环引用、类型不符均不能按默认值执行。两处引用同一个额度时，复制 Schema、导出或打包都只保留一份额度。相同内容的独立数组仍然独立。
 - 表间关系使用稳定的业务键，优先级用数组表达。局部编号只在单条规则内有效。不要用对象地址作为业务标识。
 - `Curve`、`Gradient` 等原生资源走资源适配。项目脚本类型不能进入值声明，空的 `Array[Piece]` 和 `Dictionary[String, Piece]` 也会引用业务脚本。请转换为原生值或业务键。
-- 使用 `rule.metadata` 保存有类型的附加参数。`Object.set_meta()` 由引擎单独保存。原生资源交付拒绝这里的强类型容器，防止导出 PCK 时丢失类型。承载无法保真的跨边界共享、只读状态或顺序时，暂存核验也会拒绝替换原文件。
+- 使用 `rule.metadata` 保存有类型的附加参数。`Object.set_meta()` 由引擎单独保存。原生资源交付拒绝这里的强类型容器，包括嵌套在调色板等原生资源的附加属性中的容器，防止导出 PCK 时丢失类型。承载无法保真的跨边界共享、只读状态或顺序时，暂存核验也会拒绝替换原文件。
 - 升级后从作者输入重新导出数据库和清单。保留 Godot 的文本资源转二进制选项即可。需要为项目自定义规则验证打包结果时，分别冷读文本、二进制和发布包，检查同一组合法与非法数据。
 
 使用 `godot --headless --script res://tools/benchmarks/config_ir.gd` 可比较 1,000、2,000、4,000 行不同值、独立空数组、等值独立数组和共享数组的 IR 封存与读取耗时。每组输出三次测量的中位数。计时结束后核验行内容和引用隔离。大量独立等值容器仍可能触发平方级比较，请在相同引擎和机器上对照。

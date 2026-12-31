@@ -935,6 +935,241 @@ static var pool: Array = [7]
 		)
 
 
+func test_rule_scope_rechecks_each_record_and_keeps_explicit_table_state() -> void:
+	const SOURCE: String = """extends GFConfigValidationRule
+@export_storage var credits: Array[int] = [7]
+var last: int = 0
+
+func _validate_record(row: Dictionary, ctx: Dictionary, report: Dictionary) -> void:
+	if row.id > last + credits[0]:
+		_add_issue(report, ctx, "excess", "Seven per row")
+	last = row.id
+	credits[0] = 20
+
+func _validate_table(rows: Array[Dictionary], ctx: Dictionary, report: Dictionary) -> void:
+	for row: Dictionary in rows:
+		if row.record.id > last + credits[0]:
+			_add_issue(report, ctx, "gap", "Seven per step")
+		last = row.record.id
+"""
+	var profile: GFConfigPipelineProfile = _author_rule_profile(SOURCE)
+	var schema: GFConfigTableSchema = profile.sources[0].schema
+	var author: GFConfigValidationRule = schema.record_validation_rules[0]
+	var script: GDScript = author.get_script()
+	assert_true(GFConfigRuleDeclaration.register_program(script))
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var csv: String = profile.sources[0].source_path
+	var valid: String = "id,name,power\n7,Apple,3\n"
+	var pair: String = valid + "8,Pear,4\n"
+	for extension: String in ["tres", "res"]:
+		profile.output_path = _track_path(profile.generated_root + "/" + str(profile.profile_id) + "." + extension)
+		var _first: String = _write_text(csv, valid)
+		_assert_outcome(
+			pipeline.export_profile(profile),
+			true
+		)
+		var db: GFConfigDatabaseResource = _load_rule_database(profile)
+		if db == null:
+			continue
+		var rule: GFConfigRuleDeclaration = db.tables[0].schema.record_validation_rules[0]
+		var credits: Array = rule.parameters.credits
+		assert_eq(
+			credits,
+			[7]
+		)
+		_assert_rule_rejects(
+			rule,
+			{ "id": 8 },
+			"excess"
+		)
+		var _both: String = _write_text(csv, pair)
+		_assert_rule_publish_denied(profile, pipeline)
+		schema.record_validation_rules.clear()
+		schema.table_validation_rules.append(author)
+		_assert_outcome(
+			pipeline.export_profile(profile),
+			true
+		)
+		db = _load_rule_database(profile)
+		if db != null:
+			assert_eq(
+				db.tables[0].get_records().size(),
+				2
+			)
+			assert_true(
+				GFVariantData.get_option_bool(
+					db.validate_database(),
+					"ok"
+				)
+			)
+		var _gap: String = _write_text(
+			csv,
+			valid + "15,Pear,4\n"
+		)
+		_assert_rule_publish_denied(profile, pipeline)
+		schema.table_validation_rules.clear()
+		schema.record_validation_rules.append(author)
+	GFConfigRuleDeclaration.unregister_program(script)
+
+
+func test_rule_metadata_crosses_native_boundaries_without_losing_type() -> void:
+	const SOURCE: String = """extends GFConfigValidationRule
+@export_storage var palette: Gradient
+"""
+	var profile: GFConfigPipelineProfile = _author_rule_profile(SOURCE)
+	var rule: GFConfigValidationRule = profile.sources[0].schema.record_validation_rules[0]
+	var gradient: Gradient = Gradient.new()
+	rule.set(&"palette", gradient)
+	var tiers: Array[int] = [7, 12]
+	var names: Dictionary[int, String] = {}
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	for extension: String in ["tres", "res"]:
+		profile.output_path = _track_path(profile.generated_root + "/" + str(profile.profile_id) + "." + extension)
+		var declared: Array = [
+			gradient,
+			tiers,
+			names,
+		]
+		rule.metadata = { "choices": declared }
+		_assert_outcome(
+			pipeline.export_profile(profile),
+			true
+		)
+		var db: GFConfigDatabaseResource = _load_rule_database(profile)
+		if db == null:
+			continue
+		var saved: GFConfigValidationRule = db.tables[0].schema.record_validation_rules[0]
+		var choices: Array = saved.metadata.choices
+		var saved_tiers: Array = choices[1]
+		var saved_names: Dictionary = choices[2]
+		assert_true(saved_tiers.is_same_typed(tiers))
+		assert_true(saved_names.is_same_typed(names))
+		for value: Variant in [tiers, names]:
+			var data: Array = [value]
+			gradient.set_meta(
+				&"tiers",
+				{ "values": data }
+			)
+			_assert_rule_publish_denied(profile, pipeline)
+			gradient.remove_meta(&"tiers")
+
+
+func test_rule_program_is_an_author_input_in_commands_and_workers() -> void:
+	const Job = preload("res://addons/gf/tools/config_pipeline/editor/gf_config_background_job.gd")
+	var profile: GFConfigPipelineProfile = _author_rule_profile("extends GFConfigValidationRule\n")
+	var author: GFConfigValidationRule = profile.sources[0].schema.record_validation_rules[0]
+	var script: GDScript = author.get_script()
+	author.program_id = &"items.tiers.v1"
+	assert_true(GFConfigRuleDeclaration.register_program(script, author.program_id))
+	var path: String = _track_path(profile.sources[0].source_path + ".tres")
+	profile.output_path = _track_path(profile.generated_root + "/" + str(profile.profile_id) + ".tres")
+	var args: PackedStringArray = [
+		"--profile",
+		path,
+		"--operation",
+		"export",
+	]
+	assert_eq(
+		ResourceSaver.save(profile, path),
+		OK
+	)
+	var receipt: Dictionary = GFConfigPipelineArtifactManifest.new().capture_inputs(profile)
+	_assert_outcome(receipt, true)
+	for worker: bool in [false, true]:
+		var result: Dictionary = {}
+		if worker:
+			var job: Job = Job.new()
+			assert_true(job.start(args))
+			var deadline: int = Time.get_ticks_msec() + 60000
+			while result.is_empty() and Time.get_ticks_msec() < deadline:
+				await get_tree().process_frame
+				result = job.poll()
+			if result.is_empty():
+				job.cancel()
+		else:
+			result = GFConfigPipelineCommand.new().run(args)
+		_assert_outcome(result, true)
+		var db: GFConfigDatabaseResource = _load_rule_database(profile)
+		if db != null:
+			var saved: GFConfigValidationRule = db.tables[0].schema.record_validation_rules[0]
+			assert_eq(saved.program_id, &"items.tiers.v1")
+			assert_true(
+				GFVariantData.get_option_bool(
+					db.validate_database(),
+					"ok"
+				)
+			)
+	GFConfigRuleDeclaration.unregister_program(script)
+	author.program_id = &"items.tiers.v2"
+	var before: String = FileAccess.get_sha256(profile.output_path)
+	var current: Dictionary = GFConfigPipelineArtifactManifest.new().capture_inputs(profile)
+	_assert_outcome(current, true)
+	assert_ne(
+		str(receipt.digest),
+		str(current.digest)
+	)
+	_assert_outcome(
+		GFConfigPipeline.new().export_profile(
+			profile,
+			{ "expected_input_digest": receipt.digest }
+		),
+		false
+	)
+	assert_eq(
+		FileAccess.get_sha256(profile.output_path),
+		before
+	)
+
+
+func _author_rule_profile(code: String) -> GFConfigPipelineProfile:
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = StringName("rule_" + GFUuid.generate_v4())
+	profile.input_roots = PackedStringArray(["user://gf-author"])
+	profile.generated_root = "user://generated"
+	var path: String = "user://gf-author/" + str(profile.profile_id)
+	var script: GDScript = ResourceLoader.load(
+		_write_text(
+			path + ".gd",
+			code
+		)
+	)
+	var schema: GFConfigTableSchema = _make_item_schema()
+	schema.record_validation_rules.append(script.new())
+	var csv: String = _write_text(
+		path + ".csv",
+		"id,name,power\n7,Apple,3\n"
+	)
+	profile.sources.append(_make_source(csv, schema))
+	return profile
+
+
+func _assert_rule_publish_denied(profile: GFConfigPipelineProfile, pipeline: GFConfigPipeline) -> void:
+	var before: String = FileAccess.get_sha256(profile.output_path)
+	assert_false(before.is_empty())
+	for preview: bool in [true, false]:
+		_assert_outcome(
+			pipeline.export_profile(
+				profile,
+				{ "dry_run": preview }
+			),
+			false
+		)
+		assert_eq(
+			FileAccess.get_sha256(profile.output_path),
+			before
+		)
+
+
+func _load_rule_database(profile: GFConfigPipelineProfile) -> GFConfigDatabaseResource:
+	var db: GFConfigDatabaseResource = ResourceLoader.load(
+		profile.output_path,
+		"",
+		ResourceLoader.CACHE_MODE_IGNORE_DEEP
+	)
+	assert_not_null(db)
+	return db
+
+
 func test_rule_declaration_survives_schema_copy_exports_and_binary_conversion() -> void:
 	const SOURCE: String = """extends GFConfigValidationRule
 @export_storage var left: Array[int] = [7]
@@ -1496,6 +1731,7 @@ func test_ir_rule_builtin_value_table_and_registered_internal_program_are_bound_
 	limit.maximum = 10
 	schema.columns[0].validation_rules.append(limit)
 	var rule: _TableRule = _TableRule.new()
+	rule.program_id = &"items.limit"
 	assert_true(GFConfigRuleDeclaration.register_program(_TableRule, &"items.limit"))
 	assert_false(GFConfigRuleDeclaration.register_program(_TableRule, &"other"))
 	schema.table_validation_rules.append(rule)

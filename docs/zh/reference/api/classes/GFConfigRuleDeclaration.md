@@ -15,7 +15,6 @@
 
 | 类型 | 名称 | 签名 |
 |---|---|---|
-| 属性 | [`program_id`](#member-gfconfigruledeclaration-properties-program_id) | `var program_id: StringName` |
 | 属性 | [`parameters`](#member-gfconfigruledeclaration-properties-parameters) | `var parameters: Dictionary = {}` |
 | 方法 | [`register_program`](#member-gfconfigruledeclaration-methods-register_program) | `static func register_program(program: GDScript, identifier: StringName = &"") -> bool:` |
 | 方法 | [`unregister_program`](#member-gfconfigruledeclaration-methods-unregister_program) | `static func unregister_program(program: GDScript) -> void:` |
@@ -25,19 +24,6 @@
 | 方法 | [`validate_table`](#member-gfconfigruledeclaration-methods-validate_table) | `func validate_table(rows: Array[Dictionary], context: Dictionary = {}) -> Dictionary:` |
 
 ## 属性
-
-<a id="member-gfconfigruledeclaration-properties-program_id"></a>
-
-### `program_id`
-
-- API：`public`
-
-```gdscript
-@export_storage
-var program_id: StringName
-```
-
-程序的稳定标识，和业务诊断所用的 rule_id 分开。
 
 <a id="member-gfconfigruledeclaration-properties-parameters"></a>
 

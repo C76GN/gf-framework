@@ -89,7 +89,8 @@ func _visit(
 	actual: Variant,
 	path: String,
 	depth: int,
-	named_fields: bool = false
+	named_fields: bool = false,
+	native_field: bool = false
 ) -> bool:
 	if not _budget.check_depth(depth, "resource") or not _budget.consume_work(1, "resource"):
 		return false
@@ -99,7 +100,7 @@ func _visit(
 	if (
 		_native
 		and _rule != null
-		and _rule.engine_attribute
+		and native_field
 	):
 		if source is Array:
 			var items: Array = source
@@ -137,7 +138,8 @@ func _visit(
 			saved_map,
 			path,
 			depth,
-			named_fields
+			named_fields,
+			native_field
 		)
 	if source is Array and actual is Array:
 		var source_array: Array = source
@@ -150,7 +152,9 @@ func _visit(
 				stored_array[index],
 				"%s[%d]"
 				% [path, index],
-				depth + 1
+				depth + 1,
+				false,
+				native_field
 			):
 				return false
 		return true
@@ -217,7 +221,8 @@ func _dictionary(
 	actual: Dictionary,
 	path: String,
 	depth: int,
-	named_fields: bool
+	named_fields: bool,
+	native_field: bool
 ) -> bool:
 	if source.size() != actual.size() or not source.is_same_typed(actual):
 		return _mismatch(path)
@@ -256,14 +261,18 @@ func _dictionary(
 			key,
 			saved_keys[key] if _reading_back else key,
 			label,
-			depth + 1
+			depth + 1,
+			false,
+			native_field
 		):
 			return false
 		if not _visit(
 			source[key],
 			actual[key],
 			label,
-			depth + 1
+			depth + 1,
+			false,
+			native_field
 		):
 			return false
 	return true
@@ -312,8 +321,6 @@ func _resource(
 			)
 		):
 			continue
-		if source is GFConfigRuleDeclaration:
-			_rule.engine_attribute = str(field).begins_with("metadata/")
 		var value: Variant = source.get(field)
 		var stored: Variant = actual.get(field) if _reading_back else value
 		if not _visit(
@@ -321,7 +328,8 @@ func _resource(
 			stored,
 			path + "." + str(field),
 			depth + 1,
-			source is GFConfigRuleDeclaration and field == &"parameters"
+			source is GFConfigRuleDeclaration and field == &"parameters",
+			not source is GFConfigRuleDeclaration or str(field).begins_with("metadata/")
 		):
 			return false
 	return true
@@ -373,7 +381,6 @@ func _mismatch(path: String) -> bool:
 
 ## 只在一条声明内建立双向对应。候选桶只用于加速，重复引用以实际身份判断。
 class _RuleReferences extends RefCounted:
-	var engine_attribute: bool = false
 	var _inputs: _TYPES.CandidateIndex = _TYPES.CandidateIndex.new()
 	var _outputs: _TYPES.CandidateIndex = _TYPES.CandidateIndex.new()
 	var _resources: Dictionary[Resource, Resource] = {}

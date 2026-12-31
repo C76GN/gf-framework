@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigRuleDeclaration" path="addons/gf/standard/utilities/config/validation/gf_config_rule_declaration.gd" module="standard" extends="GFConfigValidationRule" classDigest="b0aaddd5772cc09190975e4895663c3f36d21af7f211c3a3b54e366e62574045">
+<class name="GFConfigRuleDeclaration" path="addons/gf/standard/utilities/config/validation/gf_config_rule_declaration.gd" module="standard" extends="GFConfigValidationRule" classDigest="78ce6861d1e5c3981814514afd86904f163376f7e5a15c64e86d923ad159b50d">
 	<description>GFConfigRuleDeclaration: 编译后保存在表结构中的校验声明。
 读取声明只需要程序标识和参数。执行校验时才从受信任的注册表创建独立规则。</description>
 	<tags>
@@ -11,13 +11,6 @@
 	<enums />
 	<constants />
 	<properties>
-		<member kind="property" name="program_id" decorators="@export_storage">
-			<signature>var program_id: StringName</signature>
-			<description>程序的稳定标识，和业务诊断所用的 rule_id 分开。</description>
-			<tags>
-				<tag name="api">public</tag>
-			</tags>
-		</member>
 		<member kind="property" name="parameters">
 			<signature>var parameters: Dictionary = {}</signature>
 			<description>自定义规则的存储属性。通用字段由规则基类提供。</description>

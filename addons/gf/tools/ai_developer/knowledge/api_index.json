@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "82d86040a0b73769451c2c16c31ce8e47527a189fccd90fcc9e8957cc72ea465",
+  "source_digest": "21efe59bee944d9cd15ea776fdb9795050dd2a8b5c85a62e15e6a58c6fa8a289",
   "class_count": 973,
   "autoload_count": 1,
   "package_count": 64,
@@ -21261,7 +21261,7 @@
         {
           "kind": "const",
           "name": "IMPLEMENTATION_VERSION",
-          "signature": "const IMPLEMENTATION_VERSION: int = 12",
+          "signature": "const IMPLEMENTATION_VERSION: int = 13",
           "summary": "Validation 阶段的实现版本；改变语义校验或 IR 生成语义时递增。",
           "visibility": "public"
         },
@@ -21713,13 +21713,6 @@
       "category": "resource_definition",
       "since": "unreleased",
       "members": [
-        {
-          "kind": "var",
-          "name": "program_id",
-          "signature": "var program_id: StringName",
-          "summary": "程序的稳定标识，和业务诊断所用的 rule_id 分开。",
-          "visibility": "public"
-        },
         {
           "kind": "var",
           "name": "parameters",
@@ -23501,6 +23494,13 @@
           "name": "IssueSeverity",
           "signature": "enum IssueSeverity {\n\t## 警告，不阻止报告通过。\n\tWARNING,\n\t## 错误，会让报告失败。\n\tERROR,\n}",
           "summary": "校验问题严重级别。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "program_id",
+          "signature": "var program_id: StringName = &\"\"",
+          "summary": "编译时绑定的程序标识。独立脚本默认使用其资源路径，内部类须显式指定。",
           "visibility": "public"
         },
         {

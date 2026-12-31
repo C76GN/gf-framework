@@ -31,7 +31,7 @@ const STAGE_ID: String = "gf.config.validation.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 12
+const IMPLEMENTATION_VERSION: int = 13
 
 
 # --- 私有变量 ---
@@ -187,6 +187,7 @@ func compile_table(
 		return _make_budget_failure(source, budget)
 	var copy_options: Dictionary = { "work_budget": budget }
 	var copier: GFConfigTypeCopier = GFConfigTypeCopier.new(copy_options)
+	copier._freeze_rules = true
 	copy_options["__gf_config_type_copier"] = copier
 	var schema: GFConfigTableSchema
 	if schema_to_copy != null:

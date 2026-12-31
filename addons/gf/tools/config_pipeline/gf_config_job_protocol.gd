@@ -13,7 +13,7 @@ const JOBS_ROOT: String = "user://gf-config/jobs"
 ## 进程间终态协议的格式身份。
 ## [br]
 ## @api private
-const _FORMAT: String = "gf.config.export_job.v3"
+const _FORMAT: String = "gf.config.export_job.v4"
 
 
 # --- 框架内部方法 ---

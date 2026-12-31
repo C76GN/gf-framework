@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigValidationRule" path="addons/gf/standard/utilities/config/validation/gf_config_validation_rule.gd" module="standard" extends="Resource" classDigest="06fc77f05778e0f40079bc98c4093a186ee5bc924b4e2510b465f9ebe738da5e">
+<class name="GFConfigValidationRule" path="addons/gf/standard/utilities/config/validation/gf_config_validation_rule.gd" module="standard" extends="Resource" classDigest="fe6c052f56f4e675f0c7cd2f3e2892aa2f2280e4a457ecd6a38d8e87302f5e75">
 	<description>GFConfigValidationRule: 导表校验规则基类。
 用于把字段、记录或整表校验拆成可组合 Resource，便于项目按需声明范围、
 正则、资源路径或本地化 key 等规则，而不把业务表结构写进框架。</description>
@@ -25,6 +25,13 @@
 	</enums>
 	<constants />
 	<properties>
+		<member kind="property" name="program_id" decorators="@export">
+			<signature>var program_id: StringName = &amp;""</signature>
+			<description>编译时绑定的程序标识。独立脚本默认使用其资源路径，内部类须显式指定。</description>
+			<tags>
+				<tag name="api">public</tag>
+			</tags>
+		</member>
 		<member kind="property" name="rule_id" decorators="@export">
 			<signature>var rule_id: StringName = &amp;""</signature>
 			<description>规则稳定标识。为空时使用规则类型默认标识。</description>

@@ -16,6 +16,7 @@
 | 类型 | 名称 | 签名 |
 |---|---|---|
 | 枚举 | [`IssueSeverity`](#member-gfconfigvalidationrule-enums-issueseverity) | `enum IssueSeverity` |
+| 属性 | [`program_id`](#member-gfconfigvalidationrule-properties-program_id) | `var program_id: StringName = &""` |
 | 属性 | [`rule_id`](#member-gfconfigvalidationrule-properties-rule_id) | `var rule_id: StringName = &""` |
 | 属性 | [`enabled`](#member-gfconfigvalidationrule-properties-enabled) | `var enabled: bool = true` |
 | 属性 | [`severity`](#member-gfconfigvalidationrule-properties-severity) | `var severity: IssueSeverity = IssueSeverity.ERROR` |
@@ -55,6 +56,19 @@ enum IssueSeverity {
 校验问题严重级别。
 
 ## 属性
+
+<a id="member-gfconfigvalidationrule-properties-program_id"></a>
+
+### `program_id`
+
+- API：`public`
+
+```gdscript
+@export
+var program_id: StringName = &""
+```
+
+编译时绑定的程序标识。独立脚本默认使用其资源路径，内部类须显式指定。
 
 <a id="member-gfconfigvalidationrule-properties-rule_id"></a>
 

@@ -41,11 +41,6 @@ static var _programs: Dictionary[StringName, GDScript] = {}
 
 # --- 导出变量 ---
 
-## 程序的稳定标识，和业务诊断所用的 rule_id 分开。
-## [br]
-## @api public
-@export_storage var program_id: StringName
-
 ## 自定义规则的存储属性。通用字段由规则基类提供。
 ## [br]
 ## @api public
@@ -55,6 +50,11 @@ var parameters: Dictionary = {}
 ## [br]
 ## @api private
 var _decoded: bool = true
+
+## 仅作者校验期间绑定，声明快照、IR 和落盘数据均不带程序对象。
+## [br]
+## @api private
+var _validation_program: GDScript
 
 ## 以参数声明替代原生泛型的隐式序列化。显式空映射也有自己的根节点。
 ## [br]
@@ -104,8 +104,8 @@ static func capture(source: GFConfigValidationRule, require_id: bool = true) -> 
 	if script == null or not _TYPES.can_construct(script):
 		return null
 	var rule: GFConfigRuleDeclaration = GFConfigRuleDeclaration.new()
-	rule.program_id = GFConfigRuleDeclaration.identify(script)
-	if rule.program_id == &"" and require_id:
+	rule.program_id = _program_key(source)
+	if require_id and not _matches_program(rule.program_id, script):
 		return null
 	rule.rule_id = source.get_rule_id()
 	rule.severity = source.severity
@@ -139,6 +139,64 @@ func has_storable_parameters() -> bool:
 	return is_well_formed() and not _parameter_values.is_empty()
 
 
+## 程序名称只来自作者声明、内置类型或独立脚本路径。进程登记仅在绑定时核对。
+## [br]
+## @api framework_internal
+static func _program_key(source: GFConfigValidationRule) -> StringName:
+	if source is GFConfigRuleDeclaration:
+		return source.program_id
+	var script: GDScript = source.get_script()
+	if script == null:
+		return &""
+	if script in _builtins():
+		var name: StringName = script.get_global_name()
+		return name if source.program_id in [&"", name] else &""
+	if source.program_id == &"":
+		return StringName(script.resource_path)
+	return source.program_id if _builtin(source.program_id) == null else &""
+
+
+## 同一作者程序不能由宿主和执行端解释为不同标识。无登记的编译端可使用声明的脚本。
+## [br]
+## @api framework_internal
+static func _matches_program(key: StringName, program: GDScript) -> bool:
+	if (
+		key == &""
+		or program == null
+		or _programs.get(key, program) != program
+	):
+		return false
+	var registered: Variant = _programs.find_key(program)
+	return registered == null or registered == key
+
+
+## 固定校验声明与本次已确定的程序。执行状态不进入声明。
+## [br]
+## @api private
+static func _freeze_rule(source: GFConfigValidationRule) -> GFConfigRuleDeclaration:
+	var declaration: GFConfigRuleDeclaration = capture(source)
+	if declaration == null:
+		return null
+	var program: GDScript
+	if source is GFConfigRuleDeclaration:
+		program = declaration._validation_program
+		if program == null:
+			program = _programs.get(
+				declaration.program_id,
+				_builtin(declaration.program_id)
+			)
+	else:
+		program = source.get_script()
+	if not _matches_program(declaration.program_id, program):
+		return null
+	var frozen: GFConfigRuleDeclaration = copy_rule(declaration) as GFConfigRuleDeclaration
+	# 空表也要完成一次绑定验证。此处只保留程序入口，不复用可变实例。
+	if frozen == null or frozen._bind(program) == null:
+		return null
+	frozen._validation_program = program
+	return frozen
+
+
 ## 作者规则沿用完整绑定，编译后的声明只复制数据，不构造业务程序。
 ## [br]
 ## @api framework_internal
@@ -148,6 +206,8 @@ static func copy_rule(source: GFConfigValidationRule) -> GFConfigValidationRule:
 		return null
 	if not source is GFConfigRuleDeclaration:
 		var script: GDScript = source.get_script()
+		# 独立编辑副本应保留作者是否指定标识的选择。
+		declaration.program_id = source.program_id
 		return declaration._bind(script)
 	var binding: _SNAPSHOT.Binding = _SNAPSHOT.Binding.new()
 	var copy: Variant = binding.materialize(_arguments(source, declaration.parameters))
@@ -155,7 +215,7 @@ static func copy_rule(source: GFConfigValidationRule) -> GFConfigValidationRule:
 		return null
 	var arguments: Dictionary = copy
 	var result: GFConfigRuleDeclaration = GFConfigRuleDeclaration.new()
-	result.program_id = declaration.program_id
+	result._validation_program = declaration._validation_program
 	result.parameters = arguments.fields
 	declaration._apply_common(result, arguments)
 	return result if binding.matches(_arguments(result, result.parameters)) else null
@@ -246,6 +306,7 @@ static func parameter_definitions(rule: GFConfigValidationRule) -> Array[Diction
 			&"script",
 			&"resource_local_to_scene",
 			&"resource_name",
+			&"program_id",
 			&"rule_id",
 			&"severity",
 			&"enabled",
@@ -376,6 +437,7 @@ func _apply_common(rule: GFConfigValidationRule, arguments: Dictionary) -> void:
 			name,
 			arguments.attributes[name]
 		)
+	rule.program_id = program_id
 	rule.rule_id = rule_id
 	rule.enabled = enabled
 	rule.severity = severity
@@ -387,6 +449,8 @@ func _apply_common(rule: GFConfigValidationRule, arguments: Dictionary) -> void:
 ## [br]
 ## @api private
 func _resolve() -> GFConfigValidationRule:
+	if _validation_program != null:
+		return _bind(_validation_program)
 	var program: GDScript = _programs.get(program_id)
 	return _bind(program if program != null else _builtin(program_id))
 
@@ -448,6 +512,7 @@ static func _arguments(rule: GFConfigValidationRule, fields: Dictionary) -> Dict
 		"fields": fields,
 		"attributes": attributes,
 		"metadata": rule.metadata,
+		"program_id": rule.program_id,
 		"rule_id": rule.rule_id,
 		"enabled": rule.enabled,
 		"severity": rule.severity,
@@ -493,7 +558,11 @@ static func _accepts_parameter(
 ## [br]
 ## @api private
 func _unbound(context: Dictionary) -> Dictionary:
-	var missing: bool = not _programs.has(program_id) and _builtin(program_id) == null
+	var missing: bool = (
+		_validation_program == null
+		and not _programs.has(program_id)
+		and _builtin(program_id) == null
+	)
 	var message: String = "Rule program unavailable: %s" if missing else "Rule parameter binding failed: %s"
 	var report: Dictionary = _make_report(context)
 	_CONFIG_VALIDATION_REPORT.new().add_issue(

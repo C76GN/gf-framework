@@ -672,12 +672,12 @@ func duplicate_schema(options: Dictionary = {}) -> GFConfigTableSchema:
 	for reference_definition: GFConfigTableReference in references:
 		schema.references.append(reference_definition.duplicate_reference() if reference_definition != null else null)
 	for rule: GFConfigValidationRule in record_validation_rules:
-		var rule_copy: GFConfigValidationRule = rule.duplicate_rule() if rule != null else null
+		var rule_copy: GFConfigValidationRule = copier._copy_rule(rule)
 		if rule != null and rule_copy == null:
 			return null
 		schema.record_validation_rules.append(rule_copy)
 	for rule: GFConfigValidationRule in table_validation_rules:
-		var rule_copy: GFConfigValidationRule = rule.duplicate_rule() if rule != null else null
+		var rule_copy: GFConfigValidationRule = copier._copy_rule(rule)
 		if rule != null and rule_copy == null:
 			return null
 		schema.table_validation_rules.append(rule_copy)

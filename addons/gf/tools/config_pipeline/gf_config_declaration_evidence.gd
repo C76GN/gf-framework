@@ -204,6 +204,25 @@ func mismatched_script() -> String:
 	return ""
 
 
+## 已采集节点中的作者规则逐项核对，宿主不构造或运行规则，运行时登记不参与名称选择。
+## [br]
+## @api framework_internal
+func validate_rule_bindings() -> bool:
+	var bindings: Dictionary[StringName, GDScript] = {}
+	for node: Resource in _nodes:
+		if not node is GFConfigValidationRule or node is GFConfigRuleDeclaration:
+			continue
+		var author: GFConfigValidationRule = node
+		var program: GDScript = author.get_script()
+		var identity: StringName = GFConfigRuleDeclaration._program_key(author)
+		if not GFConfigRuleDeclaration._matches_program(identity, program):
+			return false
+		if bindings.get(identity, program) != program:
+			return false
+		bindings[identity] = program
+	return true
+
+
 ## 返回声明中所有资源的宿主文件。内嵌资源归属于其外层文件。
 ## [br]
 ## @api framework_internal
@@ -398,7 +417,13 @@ func hash_profile(dependencies: Array[Dictionary], limits: Dictionary) -> String
 		&"hash",
 		true
 	)
-	var encoded: Dictionary = encoder.encode({ "declaration": _declaration, "resources": dependencies })
+	var encoded: Dictionary = encoder.encode(
+		{
+			"rule_binding": 1,
+			"declaration": _declaration,
+			"resources": dependencies,
+		}
+	)
 	return GFVariantData.get_option_string(encoded, "hash")
 
 
