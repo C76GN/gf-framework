@@ -4556,6 +4556,7 @@ func _on_focus_exited() -> void:
 ## [br]
 ## @api private
 class _GuiPointerSample extends RefCounted:
+	var source: InputEvent
 	var original: InputEvent
 	var generation: int
 	var projected: bool
@@ -4567,7 +4568,8 @@ class _GuiPointerSample extends RefCounted:
 		valid: bool
 	) -> void:
 		projected = valid
-		original = event
+		source = event
+		original = event.xformed_by(Transform2D.IDENTITY) if event != null else null
 		generation = current
 
 
@@ -4576,48 +4578,53 @@ class _GuiPointerSample extends RefCounted:
 ## @api private
 class _GuiPointerWatch extends Node:
 	var canvas: GFSpatialCanvas2D
-	# 输入对象可在同一轮被重复投递，更新其最近一次分派的捕获代次。
-	var _pending: Dictionary[InputEvent, int] = {}
+	var _native_samples: Array = []
 	var _delivered: Dictionary[InputEvent, _GuiPointerSample] = {}
 	var _cleanup_queued: bool = false
 
 
-	# 画布可能在其他节点的 _input 中启用。先保留视口原始按下，接纳和消费仍由画布决定。
 	func _input(event: InputEvent) -> void:
 		if not canvas._is_pointer_action_event(event):
 			return
 		_queue_cleanup()
-		var _previous: bool = _pending.erase(event)
-		_pending[event] = canvas._capture_generation
+		_pending().append(
+			_GuiPointerSample.new(
+				event,
+				canvas._capture_generation,
+				canvas._can_project(canvas.get_global_transform_with_canvas())
+			)
+		)
 
 
-	# Control 先发信号再调用虚方法。子类可以转发或忽略，不要求调用 super 或消费事件。
-	func mark_delivered(local: InputEvent) -> void:
-		if not canvas._is_pointer_action_event(local):
-			return
-		_queue_cleanup()
-		var projected: bool = canvas._can_project(canvas.get_global_transform_with_canvas())
-		var ordered: Array = _pending.keys()
-		for index: int in range(
-			ordered.size() - 1,
+	func _pending() -> Array:
+		return GFVirtualInputBridge._viewport_samples(self, _native_samples)
+
+
+	# 未处理阶段保留对象身份。GUI 局部副本只接纳唯一候选，不按坐标或先后猜测。
+	func _claim(event: InputEvent, gui: bool) -> _GuiPointerSample:
+		var pending: Array = _pending()
+		var found: _GuiPointerSample = null
+		var ambiguous: bool = false
+		for i: int in range(
+			pending.size() - 1,
 			-1,
 			-1
 		):
-			var original: InputEvent = ordered[index]
-			if _same_pointer(original, local):
-				_delivered[local] = _GuiPointerSample.new(
-					original,
-					_pending[original],
-					projected
-				)
-				var _received: bool = _pending.erase(original)
-				return
-		# 没有原始样本时只确认 GUI 送达，不将冒泡后的局部坐标冒充视口位置。
-		_delivered[local] = _GuiPointerSample.new(
-			null,
-			canvas._capture_generation,
-			projected
-		)
+			var candidate: _GuiPointerSample = pending[i]
+			if not (_same_pointer(candidate.original, event) if gui else candidate.source == event):
+				continue
+			ambiguous = found != null
+			found = candidate
+			pending.remove_at(i)
+		var unobserved: bool = gui and found == null
+		if ambiguous or unobserved:
+			# 未观察到的 GUI 副本也没有资格继承当前代次。不能把旧松手交给同步新建的捕获。
+			return _GuiPointerSample.new(
+				null,
+				-1,
+				false
+			)
+		return found
 
 
 	func _same_pointer(original: InputEvent, local: InputEvent) -> bool:
@@ -4634,6 +4641,16 @@ class _GuiPointerWatch extends Node:
 		if original is InputEventMouseButton:
 			return (original as InputEventMouseButton).button_index == (local as InputEventMouseButton).button_index
 		return true
+
+
+	# 信号只确认 GUI 送达。子类仍可自行忽略、转发或允许冒泡。
+	func mark_delivered(local: InputEvent) -> void:
+		if not canvas._is_pointer_action_event(local):
+			return
+		_queue_cleanup()
+		var sample: _GuiPointerSample = _claim(local, true)
+		sample.projected = sample.projected and canvas._can_project(canvas.get_global_transform_with_canvas())
+		_delivered[local] = sample
 
 
 	# 查询只核对送达代次，不取走事件。过期事件经重复查询、转发或默认分派也不能重新生效。
@@ -4662,10 +4679,12 @@ class _GuiPointerWatch extends Node:
 
 
 	func _unhandled_input(event: InputEvent) -> void:
-		if not _pending.has(event):
+		if not canvas._is_pointer_action_event(event):
 			return
-		var generation: int = _pending[event]
-		var _removed: bool = _pending.erase(event)
+		var sample: _GuiPointerSample = _claim(event, false)
+		if sample == null:
+			return
+		var generation: int = sample.generation
 		# 首按前也要结束未命中 GUI 的分派，避免嵌套事件在恢复外层时被错用。
 		if (
 			not canvas._gui_capture
@@ -4674,7 +4693,7 @@ class _GuiPointerWatch extends Node:
 		):
 			return
 		var viewport: Viewport = get_viewport()
-		var disposition: InputDisposition = canvas.handle_screen_input_event(event)
+		var disposition: InputDisposition = canvas.handle_screen_input_event(sample.original)
 		if disposition == InputDisposition.CONSUMED and is_instance_valid(viewport):
 			viewport.set_input_as_handled()
 
@@ -4688,5 +4707,5 @@ class _GuiPointerWatch extends Node:
 
 	func _clear() -> void:
 		_cleanup_queued = false
-		_pending.clear()
+		_native_samples.clear()
 		_delivered.clear()

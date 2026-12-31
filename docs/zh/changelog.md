@@ -166,6 +166,8 @@
 
 ### 🔧 API 变动说明 (API Changes)
 
+- 同一视口内同步投递下一次输入时，使用 `GFVirtualInputBridge.push_viewport_input()` 隔离内外层回调。画布会忽略归属不明的 GUI 副本，普通输入无需转发。[接管规则](standard/input-flow/spatial-canvas-2d.md)
+
 - `GFInputBinding.match_device` 启用时严格比较设备 ID。键盘和鼠标的 0 只匹配 0。
 - 新增 `GFDisplaySettingsUtility.capture_window_mode()`，供项目显式记住系统切换后的窗口模式。[控制台](standard/utilities/runtime/debug-observability/developer-console/command-registration.md)可以通过 `fuzzy_completion_enabled` 开启 Tab 模糊提示，默认关闭。
 

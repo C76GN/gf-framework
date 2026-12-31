@@ -209,7 +209,11 @@ static func _click(viewport: Viewport, target: BaseButton) -> String:
 	var motion: InputEventMouseMotion = InputEventMouseMotion.new()
 	motion.position = point
 	motion.global_position = point
-	viewport.push_input(motion, true)
+	GFVirtualInputBridge.push_viewport_input(
+		viewport,
+		motion,
+		true
+	)
 	if not is_instance_valid(viewport) or not is_instance_valid(target):
 		return "fixture_lost"
 	var hovered: Control = viewport.gui_get_hovered_control()
@@ -249,12 +253,20 @@ static func _push_activation(
 			click.button_index = MOUSE_BUTTON_LEFT
 			click.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
 			click.pressed = pressed
-			viewport.push_input(click, true)
+			GFVirtualInputBridge.push_viewport_input(
+				viewport,
+				click,
+				true
+			)
 		else:
 			var accept: InputEventAction = InputEventAction.new()
 			accept.action = &"ui_accept"
 			accept.pressed = pressed
-			viewport.push_input(accept, true)
+			GFVirtualInputBridge.push_viewport_input(
+				viewport,
+				accept,
+				true
+			)
 	if is_instance_valid(button) and button.pressed.is_connected(observe):
 		button.pressed.disconnect(observe)
 	if not is_instance_valid(viewport):

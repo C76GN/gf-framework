@@ -15,6 +15,7 @@ InputMap 与虚拟手柄事件桥接工具。 将触屏按钮、虚拟摇杆或�
 
 | 类型 | 名称 | 签名 |
 |---|---|---|
+| 方法 | [`push_viewport_input`](#member-gfvirtualinputbridge-methods-push_viewport_input) | `static func push_viewport_input( viewport: Viewport, event: InputEvent, in_local_coords: bool = false ) -> void:` |
 | 方法 | [`press_action`](#member-gfvirtualinputbridge-methods-press_action) | `static func press_action( action_id: StringName, owner: Object, channel_id: StringName = &"default", strength: float = 1.0 ) -> bool:` |
 | 方法 | [`release_action`](#member-gfvirtualinputbridge-methods-release_action) | `static func release_action( action_id: StringName, owner: Object, channel_id: StringName = &"default" ) -> bool:` |
 | 方法 | [`release_owner`](#member-gfvirtualinputbridge-methods-release_owner) | `static func release_owner(owner: Object) -> bool:` |
@@ -24,6 +25,27 @@ InputMap 与虚拟手柄事件桥接工具。 将触屏按钮、虚拟摇杆或�
 | 方法 | [`emit_joypad_axis`](#member-gfvirtualinputbridge-methods-emit_joypad_axis) | `static func emit_joypad_axis( device_id: int, axis: JoyAxis, value: float ) -> void:` |
 
 ## 方法
+
+<a id="member-gfvirtualinputbridge-methods-push_viewport_input"></a>
+
+### `push_viewport_input`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+static func push_viewport_input( viewport: Viewport, event: InputEvent, in_local_coords: bool = false ) -> void:
+```
+
+在当前输入回调内向同一视口同步投递新输入时使用。嵌套调用返回即恢复外层事件的交付范围。 普通系统输入无需转发。沿用 Viewport 的坐标换算、GUI 冒泡和消费规则。
+
+参数：
+
+| 名称 | 说明 |
+|---|---|
+| `viewport` | 接收输入的在树视口。 |
+| `event` | 本次投递的输入。不会向其写入派发标记。 |
+| `in_local_coords` | 位置是否已经位于目标视口坐标系，与 Viewport.push_input 一致。 |
 
 <a id="member-gfvirtualinputbridge-methods-press_action"></a>
 

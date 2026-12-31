@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFVirtualInputBridge" path="addons/gf/standard/input/common/gf_virtual_input_bridge.gd" module="standard" extends="RefCounted" classDigest="5c5d780a74d62ae2646b381ba67a1bf720f8361fa9d52d96e993194295610899">
+<class name="GFVirtualInputBridge" path="addons/gf/standard/input/common/gf_virtual_input_bridge.gd" module="standard" extends="RefCounted" classDigest="5c80462f86cf9609b36d47b3969ed0c904eb9430a422586b6e9b674282733eac">
 	<description>GFVirtualInputBridge: InputMap 与虚拟手柄事件桥接工具。
 将触屏按钮、虚拟摇杆或项目自定义输入源写入 Godot InputMap action，
 或发送虚拟 joypad button/axis 事件。它不创建 InputMap 动作，也不绑定玩家席位。</description>
@@ -13,6 +13,18 @@
 	<constants />
 	<properties />
 	<methods>
+		<member kind="method" name="push_viewport_input">
+			<signature>static func push_viewport_input( viewport: Viewport, event: InputEvent, in_local_coords: bool = false ) -&gt; void:</signature>
+			<description>在当前输入回调内向同一视口同步投递新输入时使用。嵌套调用返回即恢复外层事件的交付范围。
+普通系统输入无需转发。沿用 Viewport 的坐标换算、GUI 冒泡和消费规则。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">viewport: 接收输入的在树视口。</tag>
+				<tag name="param">event: 本次投递的输入。不会向其写入派发标记。</tag>
+				<tag name="param">in_local_coords: 位置是否已经位于目标视口坐标系，与 Viewport.push_input 一致。</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
 		<member kind="method" name="press_action">
 			<signature>static func press_action( action_id: StringName, owner: Object, channel_id: StringName = &amp;"default", strength: float = 1.0 ) -&gt; bool:</signature>
 			<description>以指定 owner 身份按下 InputMap action。</description>

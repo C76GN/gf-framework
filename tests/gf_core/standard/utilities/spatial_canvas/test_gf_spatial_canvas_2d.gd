@@ -4722,6 +4722,168 @@ func _exercise_gui_replay(mode: String, fresh: bool) -> void:
 	await get_tree().process_frame
 
 
+class PlacementHandoff extends Control:
+	var replace: Callable
+
+
+	func _gui_input(event: InputEvent) -> void:
+		if not event is InputEventMouseButton and not event is InputEventScreenTouch:
+			return
+		var point: Vector2 = event.get("position")
+		if event.is_pressed():
+			return
+		if point.x == 115 and replace.is_valid():
+			var run: Callable = replace
+			replace = Callable()
+			run.call()
+		elif point.x in [115.0, 190.0]:
+			accept_event()
+
+
+func test_gui_nested_release_requires_one_unambiguous_delivery() -> void:
+	var viewport: Viewport = get_viewport()
+	var picking: bool = viewport.physics_object_picking
+	viewport.physics_object_picking = false
+	for mouse: bool in [false, true]:
+		for mode: String in [
+			"outside",
+			"same_place",
+			"reuse",
+			"accepted",
+			"native_ambiguous",
+		]:
+			await _exercise_nested_release(mouse, mode)
+	viewport.physics_object_picking = picking
+
+
+func _exercise_nested_release(mouse: bool, mode: String) -> void:
+	var canvas: GFSpatialCanvas2D = GFSpatialCanvas2D.new()
+	canvas.size = Vector2(200, 200)
+	var child: PlacementHandoff = PlacementHandoff.new()
+	child.size = canvas.size
+	child.mouse_filter = Control.MOUSE_FILTER_PASS
+	canvas.add_child(child)
+	add_child(canvas)
+	var policy: GFSpatialCanvasInputPolicy = canvas.get_input_policy()
+	policy.touch_primary_behavior = GFSpatialCanvasInputPolicy.TouchPrimaryBehavior.SELECT
+	policy.consume_handled_events = false
+	assert_true(canvas.set_input_policy(policy))
+	await get_tree().process_frame
+	var history: Array = []
+	var _connected: int = canvas.history_operation_requested.connect(
+		func(operation: Dictionary) -> void:
+			var world: Vector2 = operation.world_position
+			var kind: StringName = operation.type_id
+			assert_eq(kind, &"B")
+			history.append(world.x)
+	)
+	var viewport: Viewport = canvas.get_viewport()
+	var bounds: Rect2 = Rect2(
+		0,
+		0,
+		2,
+		2
+	)
+	var _first: int = canvas.begin_placement(&"A", bounds)
+	viewport.push_input(
+		_handoff_event(
+			mouse,
+			105,
+			true
+		),
+		true
+	)
+	var release: InputEvent = _handoff_event(
+		mouse,
+		115,
+		false
+	)
+	release.set_meta(&"caller", "keep")
+	child.replace = func() -> void:
+		var _cancelled: Dictionary = canvas.cancel_placement()
+		var _second: int = canvas.begin_placement(&"B", bounds)
+		var down: InputEvent = _handoff_event(
+			mouse,
+			150,
+			true
+		)
+		var x: int = 115 if mode == "same_place" else 190
+		if mode == "accepted":
+			x = 175
+		var up: InputEvent = release if mode == "reuse" else _handoff_event(
+			mouse,
+			x,
+			false
+		)
+		if mode == "native_ambiguous":
+			viewport.push_input(down, true)
+			viewport.push_input(up, true)
+		else:
+			GFVirtualInputBridge.push_viewport_input(
+				viewport,
+				down,
+				true
+			)
+			GFVirtualInputBridge.push_viewport_input(
+				viewport,
+				up,
+				true
+			)
+		var action: InputEventAction = InputEventAction.new()
+		action.action = &"ui_accept"
+		viewport.push_input(action, true)
+	viewport.push_input(release, true)
+	assert_eq(
+		release.get_meta_list(),
+		[&"caller"]
+	)
+	assert_eq(
+		history,
+		[75.0] if mode == "accepted" else [],
+		mode
+	)
+	viewport.push_input(
+		_handoff_event(
+			mouse,
+			170,
+			false
+		),
+		true
+	)
+	assert_eq(
+		history,
+		[75.0] if mode == "accepted" else [70.0],
+		mode
+	)
+	canvas.free()
+
+
+func _handoff_event(
+	mouse: bool,
+	x: int,
+	pressed: bool
+) -> InputEvent:
+	var point: Vector2 = Vector2(x, 100)
+	var event: InputEvent
+	if mouse:
+		var button: InputEventMouseButton = _mouse_button(
+			MOUSE_BUTTON_LEFT,
+			point,
+			pressed
+		)
+		button.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+		button.global_position = point
+		event = button
+	else:
+		event = _touch_event(
+			3,
+			pressed,
+			point
+		)
+	event.device = 5
+	return event
+
+
 func test_gui_reusing_an_input_object_cannot_resubmit_an_ignored_release() -> void:
 	var canvas: RoutingCanvas = RoutingCanvas.new()
 	canvas.mode = "skip"

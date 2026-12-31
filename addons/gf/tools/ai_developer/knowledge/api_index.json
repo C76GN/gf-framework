@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "cd4ccf035cbf9355cb5829a23be8800923e31daf8ea619a3176129ba207d9fd9",
+  "source_digest": "e79c425a3800f6bc2096b25c704adf58acea85102d5420bf03604a3027e8533d",
   "class_count": 970,
   "autoload_count": 1,
   "package_count": 64,
@@ -105355,6 +105355,13 @@
       "category": "runtime_service",
       "since": "8.0.0",
       "members": [
+        {
+          "kind": "func",
+          "name": "push_viewport_input",
+          "signature": "static func push_viewport_input( viewport: Viewport, event: InputEvent, in_local_coords: bool = false ) -> void",
+          "summary": "在当前输入回调内向同一视口同步投递新输入时使用。嵌套调用返回即恢复外层事件的交付范围。",
+          "visibility": "public"
+        },
         {
           "kind": "func",
           "name": "press_action",
