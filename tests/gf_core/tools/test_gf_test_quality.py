@@ -21,6 +21,43 @@ from gf_validation_test_inventory import TestInventoryInputError
 
 
 class TestQualityTests(unittest.TestCase):
+	def test_gut_static_suites_and_balanced_literal_arguments(self):
+		source = """extends GutTest
+static func test_empty(): pass
+func test_check():
+	self.assert_true(((true)), "reason")
+	assert_false( (
+		(false)
+	))
+	assert_true((true) and flag)
+	assert_false(((false) if flag else true))
+	assert_true((true == flag))
+	assert_false(call(false))
+"""
+		self.assertCountEqual(quality.findings(source, "test_demo.gd"), [
+			quality.Finding("test_empty", "empty-test", 2),
+			quality.Finding("test_check", "literal-success", 4),
+			quality.Finding("test_check", "literal-success", 5),
+		])
+
+	def test_unittest_expr_keyword_obeys_the_same_rule_as_positional_arguments(self):
+		source = """def test_checks(self):
+	self.assertTrue(msg="reason", expr=True)
+	self.assertFalse(expr=False)
+	self.assertFalse(expr=condition, msg=False)
+	self.assertTrue(expr=False)
+	self.assertTrue(condition, msg=True)
+"""
+		self.assertEqual(quality.findings(source, "test_demo.py"), [
+			quality.Finding("test_checks", "literal-success", 2),
+			quality.Finding("test_checks", "literal-success", 3),
+		])
+
+	def test_only_prs_get_an_implicit_debt_allowance(self):
+		for event in ("push", "workflow_dispatch", "release", ""):
+			with self.subTest(event=event), mock.patch.dict("os.environ", {"GITHUB_EVENT_NAME": event}):
+				self.assertIsNone(quality.comparison_ref())
+
 	def test_gut_ignores_examples_and_dynamic_conditions_but_sees_utility_functions(self):
 		source = '''# assert_false(false)
 const CODE = """assert_true(true)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Block new inert test bodies and literal success assertions in repository tests."""
+"""Block inert test bodies and literal success assertions in repository tests."""
 
 from __future__ import annotations
 
@@ -19,9 +19,26 @@ from gf_validation_test_inventory import collect_test_inventory, scan_gdscript_d
 
 
 ROOT = Path(__file__).resolve().parents[1]
-_LITERAL_SUCCESS = re.compile(
-	r"(?<![\w.])(?:self\.)?(?:assert_true\s*\(\s*true|assert_false\s*\(\s*false)\s*(?=[,)])"
-)
+_ASSERT_CALL = re.compile(r"(?<![\w.])(?:self\.)?assert_(true|false)\s*\(")
+_SPACE = re.compile(r"\s*")
+
+
+def _literal_success(code: str, call: re.Match[str]) -> bool:
+	"""Accept only a complete boolean literal, with any number of balanced groups."""
+	pos = _SPACE.match(code, call.end()).end()
+	groups = 0
+	while code.startswith("(", pos):
+		groups += 1
+		pos = _SPACE.match(code, pos + 1).end()
+	literal = call.group(1)
+	if not code.startswith(literal, pos):
+		return False
+	pos = _SPACE.match(code, pos + len(literal)).end()
+	for _ in range(groups):
+		if not code.startswith(")", pos):
+			return False
+		pos = _SPACE.match(code, pos + 1).end()
+	return code.startswith((",", ")"), pos)
 
 
 class Finding(NamedTuple):
@@ -75,7 +92,7 @@ def gdscript_findings(source: str, path: str) -> list[Finding]:
 	result = []
 	function = "<script>"
 	starts = list(scan.methods)
-	matches = iter(_LITERAL_SUCCESS.finditer(scan.code))
+	matches = (call for call in _ASSERT_CALL.finditer(scan.code) if _literal_success(scan.code, call))
 	match = next(matches, None)
 	offset = 0
 	for number, text in enumerate(lines, 1):
@@ -118,10 +135,12 @@ class _Assertions(ast.NodeVisitor):
 	def visit_Call(self, node: ast.Call) -> None:
 		func = node.func
 		if (isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name)
-				and func.value.id == "self" and func.attr in ("assertTrue", "assertFalse")
-				and node.args and isinstance(node.args[0], ast.Constant)
-				and node.args[0].value is (func.attr == "assertTrue")):
-			self.findings.append(Finding(".".join(self.scope), "literal-success", node.lineno))
+				and func.value.id == "self" and func.attr in ("assertTrue", "assertFalse")):
+			expr = node.args[0] if node.args else next(
+				(key.value for key in node.keywords if key.arg == "expr"), None
+			)
+			if isinstance(expr, ast.Constant) and expr.value is (func.attr == "assertTrue"):
+				self.findings.append(Finding(".".join(self.scope), "literal-success", node.lineno))
 		self.generic_visit(node)
 
 
@@ -146,15 +165,15 @@ def new_findings(current: list[Finding], previous: list[Finding]) -> list[Findin
 	return added
 
 
-def comparison_ref() -> str:
-	"""CI checks the complete pull request. Local runs check edits against HEAD."""
+def comparison_ref() -> str | None:
+	"""Only PRs can inherit debt. Delivery jobs inspect the entire checkout."""
 	if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
 		event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
 		sha = event["pull_request"]["base"]["sha"]
 		if not re.fullmatch(r"[0-9a-f]{40}", sha):
 			raise ValueError("Missing pull request base SHA")
 		return sha
-	return "HEAD"
+	return None
 
 
 def audit(root: Path, base: str | None) -> int:

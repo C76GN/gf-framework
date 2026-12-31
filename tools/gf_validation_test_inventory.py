@@ -716,7 +716,7 @@ def scan_gdscript_declarations(text: str, logical_path: str) -> GDScriptDeclarat
 			continue
 		test_name = method.group("name")
 		methods[number] = ".".join([name for _, name in class_stack] + [test_name])
-		if method.group("static") or not test_name.startswith("test_"):
+		if not test_name.startswith("test_"):
 			continue
 		if indent == 0:
 			top_level_tests.append(test_name)
