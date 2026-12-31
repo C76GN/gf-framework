@@ -104,6 +104,7 @@ branch.
 ## Required Repository Updates
 
 - Runtime or editor behavior changes require focused tests.
+- For recurring defects, follow the [architecture review procedure](docs/maintainers/architecture-principles.md#同类问题复发时). Identify the consumer, the decision owner and the evidence that distinguishes the failing case from a valid control.
 - Follow the [test quality acceptance criteria](docs/maintainers/testing-and-installation.md#测试质量验收).
   Describe the observable contract and one fault the test detects. For consolidation
   or removal, compare fault detection, platform reach, maintenance and runtime

@@ -14,7 +14,9 @@
 
 ## Verification
 
-<!-- State the observable outcome and the fault that broke it, with the failing check and clean control.
+<!-- For high-risk changes, name the consumer and the decision owner. Give a failing example, its valid control and an equivalent entry point.
+For a recurrence, identify the assumption that failed, alternatives considered and code removed.
+Include replay commands or evidence links, the final observable result and any unverified boundary.
 For test merges/removals compare independent faults, platforms, runtime and maintenance before/after.
 See docs/maintainers/testing-and-installation.md (测试质量验收). -->
 

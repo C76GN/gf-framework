@@ -32,6 +32,8 @@ from gf_maintenance import (
 	has_gdscript_reload_warning,
 	has_godot_script_error,
 	parse_gut_lifecycle_gate_output,
+	prepare_gut_shard_junit_output,
+	gut_shard_observation_environment,
 )
 from gf_parallel_validation import WorkspaceProcessBoundaryError
 from gf_process_supervisor import (
@@ -68,6 +70,8 @@ class Scenario:
 	require_terminal_order: bool = False
 	require_bounded_details: bool = False
 	expected_risky_method: str = ""
+	observe: bool = False
+	partial_assertions: bool = False
 
 
 SCENARIOS: tuple[Scenario, ...] = (
@@ -159,6 +163,29 @@ SCENARIOS: tuple[Scenario, ...] = (
 		fixture="lifecycle_gate_quality_fixture.gd",
 		expect_ok=True,
 		extra_arguments=("-gunit_test_name=test_debit",),
+	),
+	*(
+		Scenario(
+			name="duplicate_test" + suffix,
+			fixture="lifecycle_gate_double_booking.gd",
+			observe=observe,
+			expect_ok=False,
+			expected_configuration_error=(
+				f"gut_quality_duplicate_test {FIXTURE_ROOT}/lifecycle_gate_double_booking.gd"
+				"::TestLedger::test_debit count=2"
+			),
+		)
+		for suffix, observe in (("", False), ("_observed", True))
+	),
+	*(
+		Scenario(
+			name="distinct_suites" + suffix,
+			fixture="lifecycle_gate_distinct_suites.gd",
+			observe=observe,
+			expect_ok=True,
+			partial_assertions=True,
+		)
+		for suffix, observe in (("", False), ("_observed", True))
 	),
 )
 
@@ -259,6 +286,13 @@ def run_scenario(
 		GUT_SHARD_OBSERVATION_PATH_ENVIRONMENT,
 	):
 		remove_owned_environment_value(environment, observation_name)
+	output = None
+	if scenario.observe:
+		output = prepare_gut_shard_junit_output()
+		settings = gut_shard_observation_environment(output)
+		for name in (GUT_SHARD_OBSERVATION_NONCE_ENVIRONMENT, GUT_SHARD_OBSERVATION_PATH_ENVIRONMENT):
+			set_owned_environment_value(environment, name, settings[name])
+		command.append(f"-gjunit_xml_file={output.path.as_posix()}")
 	if scenario.bootstrap_fixture:
 		set_owned_environment_value(
 			environment,
@@ -321,6 +355,23 @@ def run_scenario(
 		log_text,
 		lifecycle_report,
 	)
+	if output is not None:
+		if not output.path.is_file():
+			issues.append("missing observed JUnit report")
+		if scenario.expect_ok:
+			try:
+				evidence = json.loads(output.provenance_path.read_text(encoding="utf-8"))
+				actual = sorted(
+					(suite["inner_class"], method["name"])
+					for suite in evidence["scripts"] for method in suite["tests"]
+				)
+				if evidence["nonce"] != output.nonce or actual != [
+					("TestClient", "test_cost"), ("TestClient", "test_debit"), ("TestServer", "test_balance"),
+					("TestServer", "test_debit"),
+				]:
+					issues.append("unexpected test identities in observed suites")
+			except (OSError, KeyError, ValueError, TypeError) as error:
+				issues.append(f"incomplete observed test evidence: {error}")
 	if process_result.timed_out:
 		issues.append(
 			f"scenario exceeded {SCENARIO_TIMEOUT_SECONDS}s or process-tree cleanup failed"
@@ -367,6 +418,10 @@ def validate_scenario(
 	)
 	if exit_leak_report["has_leaks"]:
 		issues.append("fixture run reported a Godot exit leak")
+	if scenario.partial_assertions and (
+		"Test did not assert" not in combined_output or "test_cost<parameterized>" not in combined_output
+	):
+		issues.append("missing GUT warning for one parameter without assertions")
 	if scenario.expected_risky_method:
 		if (f"{scenario.expected_risky_method} did not assert" not in combined_output
 				or "---- 1 pending/risky tests. ----" not in combined_output):

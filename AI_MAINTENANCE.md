@@ -2,6 +2,8 @@
 
 ## 核心规则
 
+同类缺陷复发时先按[架构原则](docs/maintainers/architecture-principles.md#同类问题复发时)验证判定依据和相反对照。列出等价入口、会丢失的信息、删除条件和未验证边界。
+
 测试修改遵循[测试质量验收](docs/maintainers/testing-and-installation.md#测试质量验收)。用可观察结果与故障对照说明检出能力。合并或删除用例前核对独立故障、平台、诊断和前后成本，证据不足时保留。
 
 框架承载可独立复用的机制。游戏规则、平台 SDK 适配和项目目录选择归项目。评估新接口时，用一个实际调用点说明它解决的问题，核对已有模块能否承担该职责。[架构设计原则](docs/maintainers/architecture-principles.md)

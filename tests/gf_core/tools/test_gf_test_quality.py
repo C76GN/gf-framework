@@ -135,6 +135,7 @@ class TestData extends RefCounted:
 """
 		self.assertCountEqual(quality.findings(source, "test_shop.gd"), [
 			("TestPath.test_cost", "empty-test", 4),
+			("TestFirst.test_cost", "empty-test", 6),
 			("TestSecond.test_cost", "empty-test", 6),
 			("TestThird.test_cost", "empty-test", 6),
 		])
@@ -275,6 +276,23 @@ class TestBattle:
 						quality.audit(root, base)
 			path.write_text("def testing_helper(): pass\n", encoding="utf-8")
 			self.assertEqual(quality.audit(root, None), 0)
+
+	def test_visible_gut_override_is_rejected_in_both_audit_modes(self):
+		with tempfile.TemporaryDirectory() as directory:
+			root = Path(directory).resolve()
+			tests = root / "tests/gf_core"
+			tests.mkdir(parents=True)
+			path = tests / "test_price.gd"
+			subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+			base = subprocess.check_output(["git", "write-tree"], cwd=root, text=True).strip()
+			path.write_text(
+				"extends GutTest\nclass Base extends GutTest:\n\tfunc test_cost(): fail_test('base')\n"
+				"class TestChild extends Base:\n\tfunc test_cost(): assert_eq(4, 2 + 2)\n",
+				encoding="utf-8",
+			)
+			for comparison in (base, None):
+				with self.assertRaisesRegex(TestInventoryInputError, "duplicate_test_id"):
+					quality.audit(root, comparison)
 
 	def test_shadowed_python_test_is_not_counted_as_two_cases(self):
 		with tempfile.TemporaryDirectory() as directory:

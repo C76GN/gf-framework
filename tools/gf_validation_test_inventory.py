@@ -750,15 +750,12 @@ def scan_gdscript_declarations(text: str, logical_path: str) -> GDScriptDeclarat
 			base = class_bases[base]
 		if base not in {"GutTest", _GUT_TEST_SCRIPT_PATH}:
 			continue
-		overridden: set[str] = set()
+		# Preserve the collector multiplicity. A shadowing test is not a replacement for the base case.
 		for owner in lineage:
 			for method in class_tests.get(owner, []):
-				if method in overridden:
-					continue
 				name = f"{suite}.{method}"
 				tests.append(name)
 				owners.setdefault(f"{owner}.{method}", []).append(name)
-			overridden.update(class_tests.get(owner, []))
 	for test_name in tests:
 		if not all(part.isidentifier() for part in test_name.split(".")):
 			raise TestInventoryInputError(

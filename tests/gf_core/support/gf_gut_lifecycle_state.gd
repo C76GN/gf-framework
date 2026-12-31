@@ -196,7 +196,11 @@ static func record_gut_observation_script_ended() -> void:
 
 # GUT 的收集器是本次执行的权威清单。与可选的分片遥测共用测试记录解析，
 # 单项筛选只检查匹配的方法，显式跳过的脚本不要求执行。
-static func _check_collected_tests(scripts: Array, gut_main: GutMain) -> bool:
+static func _check_collected_tests(
+	scripts: Array,
+	gut_main: GutMain,
+	observations: Dictionary
+) -> bool:
 	var method_filter: String = gut_main.unit_test_name
 	var selected: bool = not _gut_observation_filter_is_empty(gut_main.get("_select_script"))
 	for value: Variant in scripts:
@@ -207,17 +211,30 @@ static func _check_collected_tests(scripts: Array, gut_main: GutMain) -> bool:
 		var tests: Variant = suite.get("tests")
 		if not tests is Array:
 			return _invalid_collection("gut_quality_invalid_tests")
-		if suite.get("was_skipped") == true:
-			continue
-		if selected and suite.get("was_run") == false:
-			continue
+		var key: String = identity.key
+		if observations.has(key):
+			return _invalid_collection(
+				"gut_quality_duplicate_suite %s::%s"
+				% [identity.script, identity.inner_class]
+			)
+		var excluded: bool = selected and suite.get("was_run") == false
+		var chosen: bool = suite.get("was_skipped") != true and not excluded
 		var methods: Array = tests
+		var records: Array[Dictionary] = []
+		var counts: Dictionary[String, int] = {}
 		for test: Variant in methods:
 			var captured: Dictionary = _capture_gut_observation_test(test)
 			if not captured.get("ok", false):
 				return _invalid_collection("gut_quality_invalid_test")
+			records.append(captured)
+			var name: String = captured.record.name
+			counts[name] = counts.get(name, 0) + 1
+		observations[key] = records
+		for captured: Dictionary in records:
 			var record: Dictionary = captured.record
 			var name: String = record.name
+			if not chosen:
+				continue
 			if not method_filter.is_empty() and not name.contains(method_filter):
 				continue
 			var label: String = (
@@ -228,6 +245,11 @@ static func _check_collected_tests(scripts: Array, gut_main: GutMain) -> bool:
 					name,
 				]
 			)
+			if counts[name] > 1:
+				return _invalid_collection(
+					"gut_quality_duplicate_test %s count=%d"
+					% [label, counts[name]]
+				)
 			if not record.was_run or record.status == GutUtils.TEST_STATUSES.NOT_RUN:
 				return _invalid_collection("gut_quality_not_run " + label)
 			if record.status == GutUtils.TEST_STATUSES.NO_ASSERTS:
@@ -253,7 +275,12 @@ static func capture_gut_observation(gut_main: GutMain) -> bool:
 		return false
 
 	var actual: Array = raw_scripts
-	if not _check_collected_tests(actual, gut_main):
+	var observations: Dictionary = {}
+	if not _check_collected_tests(
+		actual,
+		gut_main,
+		observations
+	):
 		return false
 	if not gut_observation_is_enabled():
 		return true
@@ -279,11 +306,11 @@ static func capture_gut_observation(gut_main: GutMain) -> bool:
 	)
 	var unfiltered: bool = filters_empty
 	var scripts: Array[Dictionary] = []
-	var seen_script_keys: Dictionary = {}
 	var script_values: Array = raw_scripts
 	for raw_script: Variant in script_values:
 		var captured_script: Dictionary = _capture_gut_observation_script(
 			raw_script,
+			observations,
 			durations_usec,
 			implicit_end_keys
 		)
@@ -296,27 +323,12 @@ static func capture_gut_observation(gut_main: GutMain) -> bool:
 			record_configuration_error("gut_observation_script_invalid")
 			return false
 		var script_record: Dictionary = record_value
-		var identity: Dictionary = _gut_observation_record_identity(script_record)
-		var identity_ok_value: Variant = identity.get("ok", false)
-		var script_key_value: Variant = identity.get("key", "")
-		if (
-			not identity_ok_value is bool
-			or not identity_ok_value
-			or not script_key_value is String
-		):
-			record_configuration_error("gut_observation_script_identity_invalid")
-			return false
-		var script_key: String = script_key_value
-		if seen_script_keys.has(script_key):
-			record_configuration_error("gut_observation_script_duplicate")
-			return false
-		seen_script_keys[script_key] = true
 		scripts.append(script_record)
 		var complete_value: Variant = captured_script.get("complete", false)
 		if not complete_value is bool or not complete_value:
 			unfiltered = false
 
-	if durations_usec.size() != seen_script_keys.size():
+	if durations_usec.size() != observations.size():
 		unfiltered = false
 	scripts.sort_custom(_compare_gut_observation_script_records)
 	var snapshot: Dictionary = {
@@ -571,28 +583,13 @@ static func _gut_observation_script_identity(value: Variant) -> Dictionary:
 	}
 
 
-static func _gut_observation_record_identity(record: Dictionary) -> Dictionary:
-	var script_result: Dictionary = _gut_observation_required_text(
-		record.get("script"),
-		false
-	)
-	var inner_result: Dictionary = _gut_observation_required_text(
-		record.get("inner_class"),
-		true
-	)
-	if not script_result.get("ok", false) or not inner_result.get("ok", false):
-		return { "ok": false }
-	var script: String = script_result.get("value", "")
-	var inner_class: String = inner_result.get("value", "")
-	return { "ok": true, "key": _gut_observation_script_key(script, inner_class), }
-
-
 static func _gut_observation_script_key(script: String, inner_class: String) -> String:
 	return script + "\u001f" + inner_class
 
 
 static func _capture_gut_observation_script(
 	raw_script: Variant,
+	observations: Dictionary,
 	durations_usec: Dictionary,
 	implicit_end_keys: Dictionary
 ) -> Dictionary:
@@ -602,7 +599,7 @@ static func _capture_gut_observation_script(
 	var script_object: Object = raw_script
 	var was_run_result: Dictionary = _gut_observation_required_bool(script_object.get("was_run"))
 	var was_skipped_result: Dictionary = _gut_observation_required_bool(script_object.get("was_skipped"))
-	var raw_tests: Variant = script_object.get("tests")
+	var raw_tests: Variant = observations.get(identity.key)
 	var raw_lifecycle_tests: Variant = script_object.get("setup_teardown_tests")
 	if (
 		not was_run_result.get("ok", false)
@@ -613,31 +610,14 @@ static func _capture_gut_observation_script(
 		return { "ok": false }
 
 	var tests: Array[Dictionary] = []
-	var seen_test_names: Dictionary = {}
 	var testcase_assertion_count: int = 0
 	var all_tests_ran: bool = true
 	var test_values: Array = raw_tests
-	for raw_test: Variant in test_values:
-		var captured_test: Dictionary = _capture_gut_observation_test(raw_test)
-		if not captured_test.get("ok", false):
-			return { "ok": false }
-		var record_value: Variant = captured_test.get("record")
-		if not record_value is Dictionary:
-			return { "ok": false }
-		var test_record: Dictionary = record_value
-		var test_name_value: Variant = test_record.get("name")
-		if not test_name_value is String:
-			return { "ok": false }
-		var test_name: String = test_name_value
-		if seen_test_names.has(test_name):
-			return { "ok": false }
-		seen_test_names[test_name] = true
-		var assertion_count_value: Variant = test_record.get("assertion_count")
-		if not assertion_count_value is int:
-			return { "ok": false }
-		testcase_assertion_count += assertion_count_value
-		tests.append(test_record)
-		if not captured_test.get("complete", false):
+	for captured: Dictionary in test_values:
+		var record: Dictionary = captured.record
+		testcase_assertion_count += record.assertion_count
+		tests.append(record)
+		if not captured.complete:
 			all_tests_ran = false
 	tests.sort_custom(_compare_gut_observation_test_records)
 
