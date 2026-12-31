@@ -240,6 +240,11 @@ var _direction: Vector2 = Vector2.ZERO
 ## [br]
 var _rest_global_position: Vector2 = Vector2.ZERO
 
+## 父变换无法求逆时，用按下前的局部坐标恢复布局。
+## [br]
+## @api private
+var _rest_local_position: Vector2 = Vector2.ZERO
+
 ## 是否已为当前空 active_region 发出缺失警告。
 ## [br]
 ## @api private
@@ -401,7 +406,7 @@ func release() -> void:
 	_sample_revision += 1
 	_set_direction(Vector2.ZERO, Vector2.ZERO)
 	if _gesture_binding_active and _position_mode_uses_touch_origin(_active_position_mode):
-		global_position = _rest_global_position
+		_restore_origin()
 	_clear_gesture_binding()
 	_release_in_progress = false
 	joystick_released.emit()
@@ -488,6 +493,7 @@ func _begin_touch(
 	_capture_gesture_binding()
 	if _position_mode_uses_touch_origin(_active_position_mode):
 		_rest_global_position = global_position
+		_rest_local_position = position
 		global_position = global_pos
 		local_pos = Vector2.ZERO
 	_knob_position = Vector2.ZERO
@@ -495,6 +501,24 @@ func _begin_touch(
 	if revision != _sample_revision or not _touch_matches(event):
 		return
 	_update_from_local_position(local_pos)
+
+
+## 正常布局变换后仍恢复全局起点。父级已不可逆时，不能再经由 global_position 隐式求逆。
+## [br]
+## @api private
+func _restore_origin() -> void:
+	var parent: Node = get_parent()
+	if top_level or not parent is CanvasItem:
+		position = _rest_global_position
+		return
+	var item: CanvasItem = parent
+	var basis: Transform2D = item.get_global_transform()
+	if _can_invert(basis):
+		var restored: Vector2 = basis.affine_inverse() * _rest_global_position
+		if restored.is_finite():
+			position = restored
+			return
+	position = _rest_local_position
 
 
 ## 检查当前活动范围与摇杆起点。

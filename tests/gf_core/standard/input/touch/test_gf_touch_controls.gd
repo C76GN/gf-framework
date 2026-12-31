@@ -122,6 +122,68 @@ func test_touch_button_mouse_and_action_bridges_are_opt_in_by_default() -> void:
 	assert_false(button.emit_joypad_button, "触屏按钮默认不应发送虚拟手柄事件。")
 
 
+func test_joystick_restores_origin_without_inverting_a_collapsed_parent() -> void:
+	var holder: Node2D = Node2D.new()
+	add_child_autofree(holder)
+	var rest: Vector2 = Vector2(32, 128)
+	var point: Vector2 = Vector2(64, 128)
+	var drag: InputEventScreenDrag = InputEventScreenDrag.new()
+	drag.index = 2
+	drag.position = Vector2(190, 145)
+	for mode: GFTouchJoystick.PositionMode in [
+		GFTouchJoystick.PositionMode.FIXED,
+		GFTouchJoystick.PositionMode.RELATIVE,
+		GFTouchJoystick.PositionMode.FOLLOW,
+	]:
+		var stick: GFTouchJoystick = GFTouchJoystick.new()
+		stick.position_mode = mode
+		holder.add_child(stick)
+		for collapsed: bool in [true, false]:
+			holder.transform = Transform2D.IDENTITY
+			stick.position = rest
+			stick.handle_pointer_input(
+				_make_touch_event(
+					2,
+					true,
+					point
+				)
+			)
+			stick.handle_pointer_input(drag)
+			assert_true(stick.is_touch_active())
+			assert_gt(
+				stick.get_direction().x,
+				0.0
+			)
+			holder.transform = Transform2D(
+				Vector2.ZERO if collapsed else Vector2.RIGHT,
+				Vector2.DOWN,
+				Vector2(2, 10)
+			)
+			await get_tree().process_frame
+			await get_tree().process_frame
+			assert_eq(
+				stick.is_touch_active(),
+				not collapsed
+			)
+			stick.handle_pointer_input(
+				_make_touch_event(
+					2,
+					false,
+					point
+				)
+			)
+			assert_false(stick.is_touch_active())
+			assert_eq(
+				stick.get_direction(),
+				Vector2.ZERO
+			)
+			if collapsed or mode == GFTouchJoystick.PositionMode.FIXED:
+				assert_eq(stick.position, rest)
+			else:
+				assert_eq(stick.global_position, rest)
+		stick.free()
+
+
 func test_projection_loss_does_not_claim_a_button_or_an_action() -> void:
 	InputMap.add_action(_TOUCH_BUTTON_ACTION)
 	var hud: CanvasLayer = CanvasLayer.new()
