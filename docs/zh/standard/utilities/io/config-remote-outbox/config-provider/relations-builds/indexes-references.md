@@ -11,7 +11,7 @@
 - 字段按值声明。标量、Packed 数组、数组和字典保留类型、顺序及只读约束。业务扩展用主键表达关系，切勿把对象地址或两次读取间的 `is_same()` 结果当作业务 ID。
 - 表记录、默认值、元数据和来源映射只接收声明数据。保留类型、顺序和同一次物化中的局部共享。下一次读取或另一个目标会得到独立的可写结果。不能用内存地址表示跨表关系。
 - Godot 原生 `Curve`、`Gradient` 等按有序存储字段还原，临时 getter 的结果按值核验。独立文件保留路径，导出时核验文件和内存内容。要把当前编辑结果作为内嵌值，请显式提供不带文件路径的独立副本。消费目标裁剪 Schema 时生成新的内嵌声明，完整发布仍保留原 Schema 的外部引用。
-- Reader、Layout、Validator、Target 和 Writer 仍可执行项目逻辑。Schema 的校验规则只在指定的规则字段中绑定。规则的可写参数必须留在本次绑定中。不要把校验器实例或规则数组当成行数据、元数据传入。
+- Reader、Layout、Validator、Target 和 Writer 仍可执行项目逻辑。编译器只从 Schema 的规则字段采集校验声明。不要把校验器实例或规则数组当成行数据、元数据传入。
 
 ### 把项目资源转换为配置值
 
@@ -25,6 +25,33 @@ func growth_record(settings: GrowthSettings) -> Dictionary:
 把这条记录放入 `growth` 表。角色表保留 `growth_id`，游戏或项目 Writer 需要业务对象时再构造。若运行时应跟随独立文件更新，可在 Schema 中声明资源路径字段，保存稳定地址并用资源路径规则检查。Reader 读取的外部文件仍须声明为输入依赖。
 
 直接把带业务脚本的对象放入 IR 将得到 `ir_resource_adapter_required`，包括任意层级的容器和自定义 Schema 子类。即使该对象能无参构造，也须先提取数据。构建时将自定义 Schema 转换为框架的 Schema 与列声明。不可还原的字段、循环和运行时句柄依然会阻止交付。
+
+## 从作者校验规则迁移到编译声明 {#compiled-rules}
+
+作者仍在 Schema 中配置 `GFConfigValidationRule`。编译器采集字段、元素、记录和整表规则的程序标识、规则 ID、启用状态、级别、空值策略、元数据和存储属性。只有导出控制和校验逻辑用到的普通变量请留在脚本中。参与校验的项目参数使用 `@export` 或 `@export_storage` 声明，遵守与记录相同的数据约束。原生 Curve、Gradient 等由资源适配器处理。
+
+IR 和数据库里的规则是 `GFConfigRuleDeclaration`。读取、描述或再次物化不会构造项目校验器。含转换规则的外置 Schema 或列会生成随库内嵌的派生声明，以免重载时重新引入作者脚本。修改这类文件后需要重新导表。无需转换的完整外置 Schema 保留原引用。
+
+例如原先用 `rule.require_knot` 读取项目参数，可在交付侧改为以下写法。
+
+```gdscript
+var rule: GFConfigRuleDeclaration = column.validation_rules[0]
+var required: bool = rule.parameters[&"require_knot"]
+```
+
+内置程序由 GF 提供。只查询记录的游戏无需登记项目程序。需要对交付数据再次执行项目校验时，在项目启动代码中登记脚本。默认程序标识为脚本路径，声明本身没有加载任意路径的权限。
+
+```gdscript
+const SceneRole = preload("res://rules/scene_role.gd")
+
+func install_rules() -> bool:
+    return GFConfigRuleDeclaration.register_program(SceneRole)
+
+func uninstall_rules() -> void:
+    GFConfigRuleDeclaration.unregister_program(SceneRole)
+```
+
+内部类要在编译前和运行时使用同一显式标识登记，例如 `register_program(LevelRules.Entry, &"levels.entry.v1")`。程序必须支持无参构造。不要在同一编译任务期间切换登记。重复登记不同实现会返回 `false`，缺少程序时执行校验返回 `rule_program_unavailable`。每次校验创建独立实例及参数副本，项目逻辑仍需自行管理其全局状态。清单契约 20 要求重新导出，旧数据库没有此隔离保证。
 
 ## 运行时查询
 

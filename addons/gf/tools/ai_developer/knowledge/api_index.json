@@ -2,8 +2,8 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "edc998ed1de3f3416e5179382761ccbb6212a52305a477b5328b88a7a3b609ba",
-  "class_count": 972,
+  "source_digest": "2bedfaa73f378adf287cd487010476bde9fc1d024e0cda6e74d08417e3c9f631",
+  "class_count": 973,
   "autoload_count": 1,
   "package_count": 64,
   "packages": [
@@ -21261,7 +21261,7 @@
         {
           "kind": "const",
           "name": "IMPLEMENTATION_VERSION",
-          "signature": "const IMPLEMENTATION_VERSION: int = 9",
+          "signature": "const IMPLEMENTATION_VERSION: int = 10",
           "summary": "Validation 阶段的实现版本；改变语义校验或 IR 生成语义时递增。",
           "visibility": "public"
         },
@@ -21699,6 +21699,75 @@
           "signature": "func _validate_value( value: Variant, context: Dictionary, report: Dictionary ) -> void",
           "summary": "校验单个字段值是否是存在且扩展名允许的资源路径。",
           "visibility": "protected"
+        }
+      ]
+    },
+    "GFConfigRuleDeclaration": {
+      "owner_kind": "class",
+      "extends": "GFConfigValidationRule",
+      "module": "standard",
+      "package_id": "gf.standard.config",
+      "path": "addons/gf/standard/utilities/config/validation/gf_config_rule_declaration.gd",
+      "summary": "GFConfigRuleDeclaration: 编译后保存在表结构中的校验声明。 读取声明只需要程序标识和参数。执行校验时才从受信任的注册表创建独立规则。",
+      "visibility": "public",
+      "category": "resource_definition",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "var",
+          "name": "program_id",
+          "signature": "var program_id: StringName",
+          "summary": "程序的稳定标识，和业务诊断所用的 rule_id 分开。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "parameters",
+          "signature": "var parameters: Dictionary = {}",
+          "summary": "自定义规则的存储属性。通用字段由规则基类提供。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "register_program",
+          "signature": "static func register_program(program: GDScript, identifier: StringName = &\"\") -> bool",
+          "summary": "登记可用于执行声明的项目规则。同名不同实现不能覆盖已有登记。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "unregister_program",
+          "signature": "static func unregister_program(program: GDScript) -> void",
+          "summary": "仅注销项目本次登记的实现。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "describe",
+          "signature": "func describe() -> Dictionary",
+          "summary": "仅描述声明，不执行校验代码。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "validate_value",
+          "signature": "func validate_value(value: Variant, context: Dictionary = {}) -> Dictionary",
+          "summary": "使用单独的规则实例校验字段。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "validate_record",
+          "signature": "func validate_record(record: Dictionary, context: Dictionary = {}) -> Dictionary",
+          "summary": "使用单独的规则实例校验记录。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "validate_table",
+          "signature": "func validate_table(rows: Array[Dictionary], context: Dictionary = {}) -> Dictionary",
+          "summary": "使用单独的规则实例校验整表。",
+          "visibility": "public"
         }
       ]
     },

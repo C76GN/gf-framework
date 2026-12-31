@@ -82,7 +82,7 @@ const _DIGEST_CHUNK_BYTES: int = 64 * 1024
 ## [br]
 ## @api private
 ## [br]
-const _COMPILER_CONTRACT_VERSION: int = 19
+const _COMPILER_CONTRACT_VERSION: int = 20
 
 ## source receipt 格式标识。
 ## [br]

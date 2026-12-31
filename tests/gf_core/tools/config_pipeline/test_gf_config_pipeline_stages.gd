@@ -576,7 +576,7 @@ func _nested_value(field: Dictionary, depth: int) -> Dictionary:
 	return data
 
 
-func test_ir_boundary_propagates_nested_failures_without_reserving_business_keys() -> void:
+func test_ir_boundary_reads_data_without_running_setters_or_reserving_business_keys() -> void:
 	const SOURCE: String = """extends GFConfigValidationRule
 static var discard: bool = false
 @export var tag: String:
@@ -639,19 +639,14 @@ static var discard: bool = false
 			database.describe(),
 			database.duplicate_ir().describe(),
 		]:
-			assert_eq(read.success, not discard)
-			if discard:
-				assert_false(read.error.is_empty())
-				assert_true(read.value == null)
+			assert_true(read.success)
 		var output: Dictionary = target.materialize_database(database)
-		var succeeded: bool = output.success
-		assert_eq(succeeded, not discard)
-		if not discard:
-			var saved: Resource = output.database.tables[0].schema.columns[0].validation_rules[0]
-			assert_eq(
-				str(saved.get(&"tag")),
-				"preserved"
-			)
+		assert_true(GFVariantData.get_option_bool(output, "success"))
+		var saved: GFConfigRuleDeclaration = output.database.tables[0].schema.columns[0].validation_rules[0]
+		assert_eq(
+			str(saved.parameters.tag),
+			"preserved"
+		)
 	var absent: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
 		&"x",
 		"",
@@ -663,7 +658,7 @@ static var discard: bool = false
 	assert_true(missing.value == null)
 
 
-func test_ir_boundary_rejects_setters_that_split_shared_containers() -> void:
+func test_ir_boundary_preserves_shared_parameters_even_if_author_setter_would_split_them() -> void:
 	const SOURCE: String = """extends GFConfigValidationRule
 static var split: bool = false
 @export var labels: Array[String]:
@@ -693,17 +688,14 @@ static var split: bool = false
 		true
 	)
 	script.set(&"split", true)
-	var failed: GFConfigIRReadResult = table.get_schema()
-	script.set(&"split", false)
-	assert_false(failed.success)
-	assert_true(failed.value == null)
 	var read: GFConfigIRReadResult = table.get_schema()
+	script.set(&"split", false)
 	assert_true(read.success)
 	var saved: GFConfigTableSchema = read.value
 	assert_true(
 		is_same(
 			saved.metadata.labels,
-			saved.record_validation_rules[0].get(&"labels")
+			(saved.record_validation_rules[0] as GFConfigRuleDeclaration).parameters.labels
 		)
 	)
 	assert_false(is_same(labels, saved.metadata.labels))
@@ -927,16 +919,9 @@ static var pool: Array = [7]
 	]:
 		script.set(&"mode", mode)
 		var view: GFConfigIRReadResult = table.duplicate_ir().get_schema()
-		assert_eq(
-			view.success,
-			mode.is_empty(),
-			mode
-		)
-		if not mode.is_empty():
-			assert_true(view.value == null)
-			continue
-		var rule: GFConfigValidationRule = view.value.record_validation_rules[0]
-		var fields: Dictionary = rule.get(&"points")
+		assert_true(view.success, mode)
+		var rule: GFConfigRuleDeclaration = view.value.record_validation_rules[0]
+		var fields: Dictionary = rule.parameters.points
 		var first: Array = fields.first
 		assert_eq(
 			first,
@@ -948,6 +933,199 @@ static var pool: Array = [7]
 			second,
 			[7]
 		)
+
+
+func test_ir_rule_data_survives_pooling_external_schema_and_database_reload_without_business_code() -> void:
+	const SOURCE: String = """extends GFConfigValidationRule
+static var pool: Array = [7]
+static var calls: int = 0
+static var pooling: bool = false
+@export_storage var limits: Resource:
+	set(value):
+		calls += 1
+		limits = value
+		if pooling and limits != null:
+			limits.set_meta(&"points", pool)
+
+func _validate_record(row: Dictionary, context: Dictionary, report: Dictionary) -> void:
+	if not get_meta(&"allowed", false) or row.id > limits.get_meta(&"points")[0]:
+		_add_issue(report, context, "over_limit", "Limit exceeded")
+	limits.get_meta(&"points")[0] = 99
+"""
+	var root: String = "user://gf-author/" + GFUuid.generate_v4()
+	var script: GDScript = ResourceLoader.load(
+		_write_text(
+			root + ".gd",
+			SOURCE
+		)
+	)
+	var author: GFConfigValidationRule = script.new()
+	var limits: Resource = Resource.new()
+	limits.set_meta(
+		&"points",
+		[7]
+	)
+	author.set(&"limits", limits)
+	author.set_meta(&"allowed", true)
+	var schema: GFConfigTableSchema = _make_item_schema()
+	schema.record_validation_rules.append(author)
+	var schema_path: String = root + ".tres"
+	_temporary_paths.append(schema_path)
+	assert_eq(
+		ResourceSaver.save(schema, schema_path),
+		OK
+	)
+	schema.set_path_cache(schema_path)
+	script.set(&"calls", 0)
+	script.set(&"pooling", true)
+	var table: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+		schema.table_name,
+		"",
+		&"csv",
+		[],
+		schema
+	)
+	var target: GFConfigPipelineTargetStage = GFConfigPipelineTargetStage.new()
+	var earlier: GFConfigTableSchema = table.get_schema().value
+	var first: GFConfigTableSchema = target.materialize_table(table).table.schema
+	var second: GFConfigTableSchema = target.materialize_table(table.duplicate_ir()).table.schema
+	assert_eq(second.resource_path, "")
+	_rule_points(first)[0] = 42
+	assert_eq(
+		_rule_points(first),
+		[42]
+	)
+	assert_eq(
+		_rule_points(second),
+		[7]
+	)
+	assert_eq(
+		_rule_points(earlier),
+		[7]
+	)
+	assert_eq(
+		GFVariantData.as_array(limits.get_meta(&"points")),
+		[7]
+	)
+	assert_eq(
+		GFVariantData.to_int(script.get(&"calls")),
+		0
+	)
+	script.set(&"pooling", false)
+	for extension: String in [".res", ".tres"]:
+		var output: String = root + "-output" + extension
+		_temporary_paths.append(output)
+		var item: GFConfigTableResource = target.materialize_table(table).table
+		assert_eq(
+			ResourceSaver.save(item, output),
+			OK
+		)
+		var restored: GFConfigTableResource = ResourceLoader.load(
+			output,
+			"",
+			ResourceLoader.CACHE_MODE_IGNORE_DEEP
+		)
+		assert_eq(
+			_rule_points(restored.schema),
+			[7]
+		)
+		var rule: GFConfigValidationRule = restored.schema.record_validation_rules[0]
+		assert_true(rule is GFConfigRuleDeclaration)
+		assert_false(
+			GFVariantData.get_option_bool(
+				rule.validate_record({ "id": 8 }),
+				"ok"
+			)
+		)
+		assert_eq(
+			GFVariantData.to_int(script.get(&"calls")),
+			0
+		)
+		assert_true(GFConfigRuleDeclaration.register_program(script))
+		assert_true(
+			GFVariantData.get_option_bool(
+				rule.validate_record({ "id": 7 }),
+				"ok"
+			)
+		)
+		var result: Dictionary = rule.validate_record({ "id": 8 })
+		GFConfigRuleDeclaration.unregister_program(script)
+		assert_eq(
+			str(result.issues[0].kind),
+			"over_limit"
+		)
+		assert_eq(
+			_rule_points(restored.schema),
+			[7]
+		)
+		assert_eq(
+			GFVariantData.to_int(script.get(&"calls")),
+			2
+		)
+		script.set(&"calls", 0)
+
+
+func _rule_points(schema: GFConfigTableSchema) -> Array:
+	var declaration: GFConfigRuleDeclaration = schema.record_validation_rules[0]
+	var limits: Resource = declaration.parameters.limits
+	return limits.get_meta(&"points")
+
+
+func test_ir_rule_builtin_value_table_and_registered_internal_program_are_bound_only_for_validation() -> void:
+	var schema: GFConfigTableSchema = _make_item_schema()
+	var limit: GFConfigRangeValidationRule = GFConfigRangeValidationRule.new()
+	limit.has_maximum = true
+	limit.maximum = 10
+	schema.columns[0].validation_rules.append(limit)
+	var rule: _TableRule = _TableRule.new()
+	assert_true(GFConfigRuleDeclaration.register_program(_TableRule, &"items.limit"))
+	assert_false(GFConfigRuleDeclaration.register_program(_TableRule, &"other"))
+	schema.table_validation_rules.append(rule)
+	var table: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+		schema.table_name,
+		"",
+		&"csv",
+		[],
+		schema
+	)
+	var restored: GFConfigTableSchema = table.get_schema().value
+	var field: GFConfigValidationRule = restored.columns[0].validation_rules[0]
+	assert_true(
+		GFVariantData.get_option_bool(
+			field.validate_value(10),
+			"ok"
+		)
+	)
+	assert_false(
+		GFVariantData.get_option_bool(
+			field.validate_value(11),
+			"ok"
+		)
+	)
+	var check: GFConfigRuleDeclaration = restored.table_validation_rules[0]
+	assert_eq(check.program_id, &"items.limit")
+	assert_true(
+		GFVariantData.get_option_bool(
+			check.validate_table([]),
+			"ok"
+		)
+	)
+	var report: Dictionary = check.validate_table(
+		[
+			{ "id": 1 },
+		]
+	)
+	GFConfigRuleDeclaration.unregister_program(_TableRule)
+	assert_eq(
+		str(report.issues[0].kind),
+		"unexpected_row"
+	)
+	assert_false(
+		GFVariantData.get_option_bool(
+			check.validate_table([]),
+			"ok"
+		)
+	)
 
 
 func test_ir_adapter_boundary_checks_native_metadata_schema_and_source_maps() -> void:
@@ -1592,6 +1770,12 @@ func test_compiler_fingerprint_tracks_declared_stage_dependencies() -> void:
 		"res://addons/gf/standard/utilities/config/gf_config_table_column.gd",
 		"Validation fingerprint 必须覆盖 typed column 实现。"
 	)
+	for path: String in [
+		"res://addons/gf/tools/config_pipeline/gf_config_ir_snapshot.gd",
+		"res://addons/gf/standard/utilities/config/validation/gf_config_rule_declaration.gd",
+		"res://addons/gf/standard/utilities/config/validation/gf_config_range_validation_rule.gd",
+	]:
+		assert_has(validation_dependencies, path)
 
 
 func test_reader_stage_enforces_source_budget_before_returning_payload() -> void:
@@ -8252,6 +8436,23 @@ func _track_path(path: String) -> String:
 
 
 # --- 内部类 ---
+
+# 这里验证游戏端注册的内部类，测试夹具不加载到编辑器。
+@warning_ignore("missing_tool")
+class _TableRule extends GFConfigValidationRule:
+	func _validate_table(
+		rows: Array[Dictionary],
+		context: Dictionary,
+		report: Dictionary
+	) -> void:
+		if not rows.is_empty():
+			_add_issue(
+				report,
+				context,
+				"unexpected_row",
+				"Unexpected row"
+			)
+
 
 class CustomReaderStage extends GFConfigPipelineReaderStage:
 	const CUSTOM_STAGE_ID: String = "test.config.reader"

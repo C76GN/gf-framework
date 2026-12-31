@@ -91,7 +91,10 @@ static func admit_rule_copy(rule: GFConfigValidationRule, budget: GFConfigWorkBu
 	):
 		return false
 	var payload: Variant = null
-	if rule is GFConfigSetValidationRule:
+	if rule is GFConfigRuleDeclaration:
+		var declaration: GFConfigRuleDeclaration = rule
+		payload = declaration.parameters
+	elif rule is GFConfigSetValidationRule:
 		var set_rule: GFConfigSetValidationRule = rule
 		payload = set_rule.allowed_values
 	elif rule is GFConfigNotDefaultValidationRule:

@@ -31,7 +31,7 @@ const STAGE_ID: String = "gf.config.validation.builtin"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 9
+const IMPLEMENTATION_VERSION: int = 10
 
 
 # --- 私有变量 ---
@@ -336,17 +336,12 @@ func get_stage_descriptor() -> Dictionary:
 			"res://addons/gf/standard/utilities/config/gf_config_element_validation.gd",
 			"res://addons/gf/standard/utilities/config/gf_config_table_index_definition.gd",
 			"res://addons/gf/standard/utilities/config/gf_config_table_reference.gd",
-			"res://addons/gf/standard/utilities/config/validation/gf_config_validation_rule.gd",
-			"res://addons/gf/standard/utilities/config/validation/gf_config_set_validation_rule.gd",
-			"res://addons/gf/standard/utilities/config/validation/gf_config_not_default_validation_rule.gd",
-			"res://addons/gf/standard/utilities/config/validation/gf_config_localization_key_validation_rule.gd",
-			"res://addons/gf/standard/utilities/config/validation/gf_config_resource_path_validation_rule.gd",
-			"res://addons/gf/standard/utilities/config/validation/gf_config_regex_validation_rule.gd",
+			"res://addons/gf/tools/config_pipeline/gf_config_ir_snapshot.gd",
 			"res://addons/gf/standard/utilities/config/gf_config_validation_report.gd",
 			"res://addons/gf/standard/utilities/config/gf_config_work_budget.gd",
 			"res://addons/gf/standard/common/gf_execution_budget.gd",
 			"res://addons/gf/standard/foundation/variant/gf_variant_data.gd",
-		],
+		] + GFConfigRuleDeclaration.program_dependencies(),
 	}
 
 

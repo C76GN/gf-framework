@@ -64,6 +64,8 @@
     "addons/gf/standard/utilities/config/validation/gf_config_regex_validation_rule.gd.uid",
     "addons/gf/standard/utilities/config/validation/gf_config_resource_path_validation_rule.gd",
     "addons/gf/standard/utilities/config/validation/gf_config_resource_path_validation_rule.gd.uid",
+    "addons/gf/standard/utilities/config/validation/gf_config_rule_declaration.gd",
+    "addons/gf/standard/utilities/config/validation/gf_config_rule_declaration.gd.uid",
     "addons/gf/standard/utilities/config/validation/gf_config_set_validation_rule.gd",
     "addons/gf/standard/utilities/config/validation/gf_config_set_validation_rule.gd.uid",
     "addons/gf/standard/utilities/config/validation/gf_config_size_validation_rule.gd",

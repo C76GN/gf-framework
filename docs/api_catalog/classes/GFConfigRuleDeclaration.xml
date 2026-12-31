@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFConfigRuleDeclaration" path="addons/gf/standard/utilities/config/validation/gf_config_rule_declaration.gd" module="standard" extends="GFConfigValidationRule" classDigest="147c764ae0bf01aa597e78a04119c6359399ea6da5cabbbb5f3876e72574af3e">
+	<description>GFConfigRuleDeclaration: 编译后保存在表结构中的校验声明。
+读取声明只需要程序标识和参数。执行校验时才从受信任的注册表创建独立规则。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">resource_definition</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties>
+		<member kind="property" name="program_id" decorators="@export_storage">
+			<signature>var program_id: StringName</signature>
+			<description>程序的稳定标识，和业务诊断所用的 rule_id 分开。</description>
+			<tags>
+				<tag name="api">public</tag>
+			</tags>
+		</member>
+		<member kind="property" name="parameters" decorators="@export_storage">
+			<signature>var parameters: Dictionary = {}</signature>
+			<description>自定义规则的存储属性。通用字段由规则基类提供。</description>
+			<tags>
+				<tag name="api">public</tag>
+			</tags>
+		</member>
+	</properties>
+	<methods>
+		<member kind="method" name="register_program">
+			<signature>static func register_program(program: GDScript, identifier: StringName = &amp;"") -&gt; bool:</signature>
+			<description>登记可用于执行声明的项目规则。同名不同实现不能覆盖已有登记。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">program: 支持无参数构造的校验脚本。</tag>
+				<tag name="param">identifier: 默认使用脚本路径。内部类需在编译和运行时使用相同的显式标识。</tag>
+				<tag name="return">实现与标识可用时返回 true。</tag>
+			</tags>
+		</member>
+		<member kind="method" name="unregister_program">
+			<signature>static func unregister_program(program: GDScript) -&gt; void:</signature>
+			<description>仅注销项目本次登记的实现。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">program: 已登记的校验脚本。</tag>
+			</tags>
+		</member>
+		<member kind="method" name="describe">
+			<signature>func describe() -&gt; Dictionary:</signature>
+			<description>仅描述声明，不执行校验代码。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="return">声明摘要。</tag>
+				<tag name="schema">return: Dictionary，包含基础规则字段、program_id 和 parameters。</tag>
+			</tags>
+		</member>
+		<member kind="method" name="validate_value">
+			<signature>func validate_value(value: Variant, context: Dictionary = {}) -&gt; Dictionary:</signature>
+			<description>使用单独的规则实例校验字段。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">value: 字段值。</tag>
+				<tag name="param">context: 校验上下文。</tag>
+				<tag name="return">规则报告。程序不可用时返回错误。</tag>
+				<tag name="schema">context: Dictionary，沿用 GFConfigValidationRule 的校验上下文。</tag>
+				<tag name="schema">return: Dictionary，包含 ok、issues 等校验报告字段。</tag>
+			</tags>
+		</member>
+		<member kind="method" name="validate_record">
+			<signature>func validate_record(record: Dictionary, context: Dictionary = {}) -&gt; Dictionary:</signature>
+			<description>使用单独的规则实例校验记录。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">record: 数据记录。</tag>
+				<tag name="param">context: 校验上下文。</tag>
+				<tag name="return">校验报告。</tag>
+				<tag name="schema">record: Dictionary，字段名映射到业务值。</tag>
+				<tag name="schema">context: Dictionary，沿用 GFConfigValidationRule 的校验上下文。</tag>
+				<tag name="schema">return: Dictionary，包含 ok、issues 等校验报告字段。</tag>
+			</tags>
+		</member>
+		<member kind="method" name="validate_table">
+			<signature>func validate_table(rows: Array[Dictionary], context: Dictionary = {}) -&gt; Dictionary:</signature>
+			<description>使用单独的规则实例校验整表。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="param">rows: 表记录列表。</tag>
+				<tag name="param">context: 校验上下文。</tag>
+				<tag name="return">校验报告。</tag>
+				<tag name="schema">rows: Array[Dictionary]，每项为一条记录。</tag>
+				<tag name="schema">context: Dictionary，沿用 GFConfigValidationRule 的校验上下文。</tag>
+				<tag name="schema">return: Dictionary，包含 ok、issues 等校验报告字段。</tag>
+			</tags>
+		</member>
+	</methods>
+	<innerClasses />
+</class>

@@ -21,7 +21,7 @@ enum _Slot {
 ## @api private
 const _FIELDS = preload("gf_config_compiler_fields.gd")
 
-## 框架声明及显式绑定的校验程序必须支持无参还原。
+## 框架声明必须支持无参还原。
 ## [br]
 ## @api private
 const _EVIDENCE = preload("gf_config_declaration_evidence.gd")
@@ -45,10 +45,6 @@ static func compile_fields(fields: Dictionary) -> GFConfigIRReadResult:
 			if key == "schema" and compiler.error == "invalid_ir_metadata":
 				return GFConfigIRReadResult.rejected("schema_copy_failed")
 			return GFConfigIRReadResult.rejected(compiler.error)
-	# 在确认声明类型后才允许调用 Schema 方法，仍遵守嵌套类型原有的深度和预算。
-	var schema: GFConfigTableSchema = fields.get("schema")
-	if schema != null and schema.duplicate_schema() == null:
-		return GFConfigIRReadResult.rejected("schema_copy_failed")
 	# 在首次交付前验证资源适配器。普通记录不用再物化一次。
 	var check: _Reader = _Reader.new()
 	check.inputs = compiler.containers
@@ -58,6 +54,10 @@ static func compile_fields(fields: Dictionary) -> GFConfigIRReadResult:
 			return GFConfigIRReadResult.rejected("invalid_ir_metadata")
 	if not check.verify():
 		return GFConfigIRReadResult.rejected("invalid_ir_metadata")
+	# 在框架自有声明上检查原有类型深度与工作预算，不再复制作者的校验程序。
+	var schema: GFConfigTableSchema = check.materialize(declarations.get("schema"))
+	if schema != null and schema.duplicate_schema() == null:
+		return GFConfigIRReadResult.rejected("schema_copy_failed")
 	declarations.make_read_only()
 	return GFConfigIRReadResult.accepted(declarations)
 
@@ -93,16 +93,12 @@ static func read_fields(fields: Dictionary, names: Array[String]) -> GFConfigIRR
 ## 标量直接按值存储。复合值只持有空的类型模板和有序子声明，字典按键、值交替记录。
 class _Value extends RefCounted:
 	var template: Variant
-	var owned: bool = false
 	var slot: _Slot = _Slot.DATA
 	var members: Array = []
 	var read_only: bool = false
+	var derived: bool = false
 	var shared: bool = false
 	var complete: bool = false
-
-
-	func needs_binding() -> bool:
-		return shared or owned
 
 
 ## Godot 资源适配器。只接受可逐字段恢复的存储声明，独立文件保留来源路径。
@@ -161,10 +157,10 @@ class _Compiler extends RefCounted:
 	# 项目校验程序仅在规则槽绑定，不允许把子类或任意脚本伪装成数据。
 	func _accepts(source: Resource, slot: _Slot) -> bool:
 		var implementation: Script = source.get_script()
-		if implementation == null:
-			return not source is Script and ClassDB.class_get_api_type(source.get_class()) == ClassDB.API_CORE
 		if slot == _Slot.RULES:
 			return source is GFConfigValidationRule
+		if implementation == null:
+			return not source is Script and ClassDB.class_get_api_type(source.get_class()) == ClassDB.API_CORE
 		return slot == _Slot.SCHEMA and implementation in [
 			GFConfigTableSchema,
 			GFConfigTableColumn,
@@ -200,16 +196,41 @@ class _Compiler extends RefCounted:
 		return _Slot.DATA
 
 
-	# 校验器属于执行代码。它的输入容器必须来自当前物化会话，包括其嵌套子值。
-	func _bind_parameter(member: Variant) -> void:
-		if not member is _Value:
-			return
-		var value: _Value = member
-		if value.template is _ResourceType or value.owned:
-			return
-		value.owned = true
-		for child: Variant in value.members:
-			_bind_parameter(child)
+	# 只读取一次作者的声明属性。通用字段与业务参数都进入同一次编译。
+	func _rule(source: GFConfigValidationRule) -> GFConfigRuleDeclaration:
+		var script: GDScript = source.get_script()
+		if script == GFConfigRuleDeclaration:
+			var saved: GFConfigRuleDeclaration = source as GFConfigRuleDeclaration
+			return saved if saved.program_id != &"" else null
+		if script == null or not _EVIDENCE.can_construct(script):
+			return null
+		var rule: GFConfigRuleDeclaration = GFConfigRuleDeclaration.new()
+		rule.program_id = GFConfigRuleDeclaration.identify(script)
+		if rule.program_id == &"":
+			return null
+		rule.rule_id = source.get_rule_id()
+		rule.severity = source.severity
+		rule.enabled = source.enabled
+		rule.allow_null = source.allow_null
+		rule.metadata = source.metadata
+		for key: StringName in _FIELDS.stored_fields(source):
+			if key in [
+				&"script",
+				&"rule_id",
+				&"severity",
+				&"enabled",
+				&"allow_null",
+				&"metadata",
+			]:
+				continue
+			if String(key).begins_with("metadata/") or key in [&"resource_local_to_scene", &"resource_name"]:
+				rule.set(
+					key,
+					source.get(key)
+				)
+			else:
+				rule.parameters[key] = source.get(key)
+		return rule
 
 
 	func declare(
@@ -230,8 +251,15 @@ class _Compiler extends RefCounted:
 				return _link(bindings[resource])
 			var binding: _Value = _Value.new()
 			bindings[resource] = binding
+			if slot == _Slot.RULES:
+				resource = _rule(resource as GFConfigValidationRule)
+				if resource == null:
+					failed = true
+					error = "invalid_rule_declaration"
+					return null
 			var adapter: _ResourceType = _ResourceType.new(resource)
 			binding.template = adapter
+			binding.derived = slot == _Slot.RULES
 			for key: StringName in adapter.fields:
 				var member: Variant = declare(
 					resource.get(key),
@@ -240,9 +268,11 @@ class _Compiler extends RefCounted:
 				)
 				if failed:
 					return null
-				if slot == _Slot.RULES:
-					_bind_parameter(member)
+				if member is _Value and member.derived:
+					binding.derived = true
 				binding.members.append(member)
+			if binding.derived:
+				adapter.path = ""
 			binding.complete = true
 			return binding
 		if not _FIELDS.is_container(source):
@@ -297,15 +327,16 @@ class _Compiler extends RefCounted:
 			value.template = items.slice(0, 0)
 			value.read_only = items.is_read_only()
 			for item: Variant in items:
-				value.members.append(
-					declare(
-						item,
-						depth + 1,
-						slot
-					)
+				var child: Variant = declare(
+					item,
+					depth + 1,
+					slot
 				)
 				if failed:
 					return null
+				if child is _Value and child.derived:
+					value.derived = true
+				value.members.append(child)
 		else:
 			value.template = GFVariantData.duplicate_graph(source)
 		value.complete = true
@@ -382,7 +413,7 @@ class _Reader extends RefCounted:
 			result = items
 		else:
 			result = GFVariantData.duplicate_graph(value.template)
-		if value.needs_binding() or value.template is _ResourceType:
+		if value.shared or value.template is _ResourceType:
 			_values[value] = result
 		return result
 
@@ -416,7 +447,7 @@ class _Reader extends RefCounted:
 			)
 		if typeof(actual) != typeof(value.template):
 			return false
-		if value.needs_binding() and not is_same(
+		if value.shared and not is_same(
 			_values[value],
 			actual
 		):
