@@ -935,6 +935,252 @@ static var pool: Array = [7]
 		)
 
 
+func test_rule_binding_round_trip_preserves_effective_range_and_external_curve() -> void:
+	const SOURCE: String = """extends GFConfigValidationRule
+@export_storage var minimum: int = 100
+@export_storage var maximum: int = 100:
+	set(value):
+		maximum = maxi(minimum, value)
+@export_storage var retired: Curve
+
+func _validate_record(row: Dictionary, ctx: Dictionary, report: Dictionary) -> void:
+	if row.id < minimum or row.id > maximum:
+		_add_issue(report, ctx, "outside", "Outside range")
+	if row.name == retired.resource_path:
+		_add_issue(report, ctx, "retired", "Retired curve")
+"""
+	var root: String = "user://gf-author/" + GFUuid.generate_v4()
+	var script: GDScript = ResourceLoader.load(
+		_write_text(
+			root + ".gd",
+			SOURCE
+		)
+	)
+	var author: GFConfigValidationRule = script.new()
+	author.set(&"minimum", 1)
+	author.set(&"maximum", 7)
+	var path: String = _track_path(root + ".tres")
+	assert_eq(
+		ResourceSaver.save(
+			Curve.new(),
+			path
+		),
+		OK
+	)
+	author.set(
+		&"retired",
+		ResourceLoader.load(path)
+	)
+	var schema: GFConfigTableSchema = _make_item_schema()
+	schema.record_validation_rules.append(author)
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.profile_id = &"levels"
+	profile.input_roots = PackedStringArray(["user://gf-author"])
+	profile.generated_root = "user://generated"
+	var csv: String = _write_text(
+		root + ".csv",
+		"id,name,power\n1,Apple,3\n"
+	)
+	profile.sources.append(_make_source(csv, schema))
+	assert_true(GFConfigRuleDeclaration.register_program(script))
+	for extension: String in ["tres", "res"]:
+		profile.output_path = _track_path("user://generated/" + GFUuid.generate_v4() + "." + extension)
+		var exported: Dictionary = pipeline.export_profile(profile)
+		_assert_outcome(exported, true)
+		if not GFVariantData.get_option_bool(exported, "success"):
+			continue
+		var cold: GFConfigDatabaseResource = ResourceLoader.load(
+			profile.output_path,
+			"",
+			ResourceLoader.CACHE_MODE_IGNORE_DEEP
+		)
+		for db: GFConfigDatabaseResource in [exported.database, cold]:
+			var table: GFConfigTableResource = db.tables[0]
+			var rule: GFConfigValidationRule = table.schema.record_validation_rules[0]
+			assert_true(
+				GFVariantData.get_option_bool(
+					rule.validate_record({ "id": 7, "name": "safe" }),
+					"ok"
+				)
+			)
+			_assert_rule_rejects(
+				rule,
+				{ "id": 8, "name": "safe" },
+				"outside"
+			)
+			_assert_rule_rejects(
+				rule,
+				{ "id": 1, "name": path },
+				"retired"
+			)
+	GFConfigRuleDeclaration.unregister_program(script)
+
+
+func _assert_rule_rejects(
+	rule: GFConfigValidationRule,
+	row: Dictionary,
+	kind: String
+) -> void:
+	var report: Dictionary = rule.validate_record(row)
+	assert_false(
+		GFVariantData.get_option_bool(report, "ok"),
+		kind
+	)
+	var issues: Array = GFVariantData.get_option_array(report, "issues")
+	assert_eq(
+		issues.size(),
+		1
+	)
+	if not issues.is_empty():
+		assert_eq(
+			str(issues[0].kind),
+			kind
+		)
+
+
+func test_rule_binding_refuses_incomplete_or_lossy_parameters_before_validation() -> void:
+	const SOURCE: String = """extends GFConfigValidationRule
+static var calls: int = 0
+@export_storage var cap: int = 999:
+	set(value):
+		cap = maxi(value, 10)
+
+func _bind_parameters(values: Dictionary) -> bool:
+	if values.cap == 13:
+		return false
+	cap = values.cap
+	return true
+
+func _validate_record(_row: Dictionary, _ctx: Dictionary, _report: Dictionary) -> void:
+	calls += 1
+"""
+	var script: GDScript = ResourceLoader.load(
+		_write_text(
+			"user://gf-author/" + GFUuid.generate_v4() + ".gd",
+			SOURCE
+		)
+	)
+	var rule: GFConfigRuleDeclaration = GFConfigRuleDeclaration.new()
+	rule.program_id = &"levels.cap"
+	_assert_rule_rejects(
+		rule,
+		{},
+		"rule_program_unavailable"
+	)
+	assert_true(GFConfigRuleDeclaration.register_program(script, rule.program_id))
+	for values: Dictionary in [
+		{},
+		{ "cap": 7 },
+		{ "cap": 12, "extra": true },
+		{ "cap": 12.0 },
+		{ "cap": 13 },
+	]:
+		rule.parameters = values
+		_assert_rule_rejects(
+			rule,
+			{},
+			"rule_parameter_mismatch"
+		)
+	assert_eq(
+		GFVariantData.to_int(script.get(&"calls")),
+		0
+	)
+	rule.parameters = { "cap": 12 }
+	assert_true(
+		GFVariantData.get_option_bool(
+			rule.validate_record({}),
+			"ok"
+		)
+	)
+	assert_eq(
+		GFVariantData.to_int(script.get(&"calls")),
+		1
+	)
+	GFConfigRuleDeclaration.unregister_program(script)
+
+
+func test_rule_binding_keeps_local_aliases_and_rejects_lossy_publication() -> void:
+	const SOURCE: String = """extends GFConfigValidationRule
+@export_storage var tiers: Array = []
+
+func _validate_record(_row: Dictionary, ctx: Dictionary, report: Dictionary) -> void:
+	if not is_same(tiers, metadata.other) or not tiers.is_read_only():
+		_add_issue(report, ctx, "changed", "Local declaration changed")
+"""
+	var script: GDScript = ResourceLoader.load(
+		_write_text(
+			"user://gf-author/" + GFUuid.generate_v4() + ".gd",
+			SOURCE
+		)
+	)
+	var rule: GFConfigRuleDeclaration = GFConfigRuleDeclaration.new()
+	rule.program_id = &"levels.tiers"
+	var tiers: Array = [
+		7,
+		20,
+		99,
+	]
+	tiers.make_read_only()
+	rule.parameters = { "tiers": tiers }
+	rule.metadata = { "other": tiers }
+	assert_true(GFConfigRuleDeclaration.register_program(script, rule.program_id))
+	assert_true(
+		GFVariantData.get_option_bool(
+			rule.validate_record({}),
+			"ok"
+		)
+	)
+	GFConfigRuleDeclaration.unregister_program(script)
+	var pipeline: GFConfigPipeline = GFConfigPipeline.new()
+	var db: GFConfigDatabaseResource = GFConfigDatabaseResource.new()
+	var table: GFConfigTableResource = GFConfigTableResource.new()
+	table.schema = _make_item_schema()
+	db.tables.append(table)
+	table.schema.record_validation_rules.append(rule)
+	for extension: String in ["tres", "res"]:
+		var path: String = _track_path("user://levels-" + GFUuid.generate_v4() + "." + extension)
+		var first: Array = [
+			7,
+			20,
+			99,
+		]
+		rule.parameters = { "tiers": first }
+		rule.metadata = {}
+		assert_true(
+			GFVariantData.get_option_bool(
+				pipeline.save_database(db, path),
+				"success"
+			)
+		)
+		var digest: String = FileAccess.get_sha256(path)
+		for loss: String in [
+			"sharing",
+			"readonly",
+			"order",
+		]:
+			if loss == "order" and extension != "tres":
+				continue
+			rule.parameters = { "tiers": tiers if loss == "readonly" else first }
+			rule.metadata = {}
+			if loss == "sharing":
+				rule.metadata = { "other": first }
+			elif loss == "order":
+				rule.metadata = {
+					"nested": { "z_low": 7, "a_high": 99 },
+				}
+			var failed: Dictionary = pipeline.save_database(db, path)
+			assert_false(
+				GFVariantData.get_option_bool(failed, "success"),
+				loss + extension
+			)
+			assert_eq(
+				FileAccess.get_sha256(path),
+				digest,
+				loss + extension
+			)
+
+
 func test_ir_rule_data_survives_pooling_external_schema_and_database_reload_without_business_code() -> void:
 	const SOURCE: String = """extends GFConfigValidationRule
 static var pool: Array = [7]

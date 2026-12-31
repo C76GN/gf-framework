@@ -13,6 +13,19 @@ class_name GFConfigRuleDeclaration
 extends GFConfigValidationRule
 
 
+# --- 常量 ---
+
+## 规则执行、编辑摘要与 IR 共用同一声明物化器。
+## [br]
+## @api private
+const _SNAPSHOT = preload("../gf_config_value_snapshot.gd")
+
+## 存储字段和构造条件与编译时一致。
+## [br]
+## @api private
+const _TYPES = preload("../gf_config_value_types.gd")
+
+
 # --- 静态变量 ---
 
 ## 项目在执行已编译的规则之前登记实际脚本，卸载时解除登记。
@@ -44,7 +57,11 @@ static var _programs: Dictionary[StringName, GDScript] = {}
 ## @param identifier: 默认使用脚本路径。内部类需在编译和运行时使用相同的显式标识。
 ## @return 实现与标识可用时返回 true。
 static func register_program(program: GDScript, identifier: StringName = &"") -> bool:
-	if program == null or not program.can_instantiate():
+	if (
+		program == null
+		or not program.can_instantiate()
+		or not _TYPES.can_construct(program)
+	):
 		return false
 	var key: StringName = identifier if identifier != &"" else StringName(program.resource_path)
 	if (
@@ -93,10 +110,38 @@ static func identify(program: GDScript) -> StringName:
 ## [br]
 ## @api framework_internal
 static func program_dependencies() -> Array:
-	var paths: Array = [(GFConfigRuleDeclaration as GDScript).resource_path]
+	var paths: Array = [
+		(GFConfigRuleDeclaration as GDScript).resource_path,
+		(_SNAPSHOT as GDScript).resource_path,
+		(_TYPES as GDScript).resource_path,
+	]
 	for program: GDScript in _builtins():
 		paths.append(program.resource_path)
 	return paths
+
+
+## 编译和执行共用参数定义。字段顺序来自已登记的程序，文件中的参数按名称查找。
+## [br]
+## @api framework_internal
+static func parameter_definitions(rule: GFConfigValidationRule) -> Array[Dictionary]:
+	var fields: Array[Dictionary] = []
+	for info: Dictionary in rule.get_property_list():
+		if not (GFVariantData.get_option_int(info, "usage") & PROPERTY_USAGE_STORAGE):
+			continue
+		var key: StringName = GFVariantData.get_option_string_name(info, "name")
+		if key in [
+			&"script",
+			&"resource_local_to_scene",
+			&"resource_name",
+			&"rule_id",
+			&"severity",
+			&"enabled",
+			&"allow_null",
+			&"metadata",
+		] or str(key).begins_with("metadata/"):
+			continue
+		fields.append(info)
+	return fields
 
 
 ## 获取内置规则的编辑提示。项目实现不会通过此入口实例化。
@@ -116,7 +161,15 @@ func describe() -> Dictionary:
 	var result: Dictionary = super.describe()
 	var _removed: bool = result.erase("script_path")
 	result["program_id"] = program_id
-	result["parameters"] = parameters.duplicate_deep(Resource.DEEP_DUPLICATE_ALL)
+	var binding: _SNAPSHOT.Binding = _SNAPSHOT.Binding.new()
+	var copy: Variant = binding.materialize({ "fields": parameters, "metadata": metadata })
+	var fields: Dictionary = copy if copy is Dictionary else {}
+	if copy is Dictionary and binding.matches(fields):
+		result["parameters"] = fields.fields
+		result["metadata"] = fields.metadata
+	else:
+		result["parameters"] = null
+		result["metadata"] = null
 	return result
 
 
@@ -207,26 +260,40 @@ func _resolve() -> GFConfigValidationRule:
 	return _bind(program if program != null else _builtin(program_id))
 
 
-## 校验程序可以修改本次执行参数，不能取得数据库的可写对象。
+## 在任何项目赋值前确认参数完整性。只有独立物化且与原声明一致的实例可以执行。
 ## [br]
 ## @api private
 func _bind(program: GDScript) -> GFConfigValidationRule:
-	if program == null or not program.can_instantiate():
+	if (
+		program == null
+		or not program.can_instantiate()
+		or not _TYPES.can_construct(program)
+	):
 		return null
 	var rule: GFConfigValidationRule = program.new()
 	if rule == null:
 		return null
-	var attributes: Dictionary = {}
-	for name: StringName in get_meta_list():
-		attributes[name] = get_meta(name)
-	var arguments: Dictionary = {
-		"fields": parameters,
-		"metadata": metadata,
-		"attributes": attributes,
-	}.duplicate_deep(Resource.DEEP_DUPLICATE_ALL)
+	var definitions: Array[Dictionary] = parameter_definitions(rule)
+	if definitions.size() != parameters.size():
+		return null
+	var ordered: Dictionary = {}
+	for info: Dictionary in definitions:
+		var key: StringName = info.name
+		if not parameters.has(key) or not _accepts_parameter(
+			info,
+			parameters[key],
+			rule.get(key)
+		):
+			return null
+		ordered[key] = parameters[key]
+	var binding: _SNAPSHOT.Binding = _SNAPSHOT.Binding.new()
+	var copy: Variant = binding.materialize(_arguments(self, ordered))
+	if not copy is Dictionary:
+		return null
+	var arguments: Dictionary = copy
 	rule.resource_name = resource_name
 	rule.resource_local_to_scene = resource_local_to_scene
-	for name: StringName in attributes:
+	for name: StringName in arguments.attributes:
 		rule.set_meta(
 			name,
 			arguments.attributes[name]
@@ -236,30 +303,85 @@ func _bind(program: GDScript) -> GFConfigValidationRule:
 	rule.severity = severity
 	rule.allow_null = allow_null
 	rule.metadata = arguments.metadata
-	var fields: Dictionary = arguments.fields
-	for key: StringName in fields:
-		if key == &"script" or not key in rule:
-			return null
-		rule.set(
-			key,
-			fields[key]
-		)
+	var inputs: Dictionary = arguments.fields
+	if not rule._bind_parameters(inputs):
+		return null
+	var actual: Dictionary = {}
+	for info: Dictionary in parameter_definitions(rule):
+		var key: StringName = info.name
+		actual[key] = rule.get(key)
+	if not binding.matches(_arguments(rule, actual)):
+		return null
 	return rule
 
 
-## 缺少程序是绑定错误，即使业务规则是警告级也不能当作校验通过。
+## 绑定前后用同一形状核对业务参数、通用字段和资源元数据。
+## [br]
+## @api private
+static func _arguments(rule: GFConfigValidationRule, fields: Dictionary) -> Dictionary:
+	var attributes: Dictionary = {}
+	for name: StringName in rule.get_meta_list():
+		attributes[name] = rule.get_meta(name)
+	return {
+		"fields": fields,
+		"attributes": attributes,
+		"metadata": rule.metadata,
+		"rule_id": rule.rule_id,
+		"enabled": rule.enabled,
+		"severity": rule.severity,
+		"allow_null": rule.allow_null,
+		"resource_name": rule.resource_name,
+		"local": rule.resource_local_to_scene,
+	}
+
+
+## 不允许赋值时隐式转换、错误的资源子类或不匹配的强类型容器。
+## [br]
+## @api private
+static func _accepts_parameter(
+	info: Dictionary,
+	value: Variant,
+	current: Variant
+) -> bool:
+	var kind: int = info.type
+	if kind == TYPE_NIL:
+		return true
+	if kind == TYPE_OBJECT:
+		if value == null:
+			return true
+		if not value is Resource:
+			return false
+		var resource: Resource = value
+		var expected: StringName = info.class_name
+		return expected == &"" or resource.is_class(expected)
+	if typeof(value) != kind:
+		return false
+	if current is Array and value is Array:
+		var items: Array = current
+		var elements: Array = value
+		return not items.is_typed() or items.is_same_typed(elements)
+	if current is Dictionary and value is Dictionary:
+		var mapping: Dictionary = current
+		var fields: Dictionary = value
+		return not mapping.is_typed() or mapping.is_same_typed(fields)
+	return true
+
+
+## 缺少程序和绑定失败各自给出错误。业务规则的警告级别不能放宽该检查。
 ## [br]
 ## @api private
 func _unbound(context: Dictionary) -> Dictionary:
+	var missing: bool = not _programs.has(program_id) and _builtin(program_id) == null
+	var message: String = "Rule program unavailable: %s" if missing else "Rule parameter binding failed: %s"
 	var report: Dictionary = _make_report(context)
 	_CONFIG_VALIDATION_REPORT.new().add_issue(
 		report,
 		"error",
-		"rule_program_unavailable",
+		"rule_program_unavailable" if missing else "rule_parameter_mismatch",
 		GFVariantData.get_option_string_name(context, "table_name"),
 		context.get("row_key"),
 		GFVariantData.get_option_string_name(context, "field"),
-		"Rule program unavailable: %s" % program_id,
+		message % program_id,
 		{ "program_id": program_id, "rule_id": rule_id }
 	)
 	_finalize_report(report, context)

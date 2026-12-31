@@ -116,7 +116,7 @@ godot --headless --path . -s res://addons/gf/tools/config_pipeline/gf_config_pip
 
 ### 迁移到显式来源标识
 
-编译器契约升级到 **20**。请重新导出数据库、清单并取得新的作者输入凭据。使用自定义校验规则的项目请[迁移规则读取和运行时登记](../../standard/utilities/io/config-remote-outbox/config-provider/relations-builds/indexes-references.md#compiled-rules)。项目工厂通过 `confirm_source_keys` 登记使用稳定来源键的 Reader、Layout 和 Validation 具体脚本。删除旧的类常量。登记父类不会自动放行子类，替换实现后应在工厂中明确登记新脚本。未登记时，Profile 构建、导出和独立清单查询都会报告 `source_key_migration_required`。
+编译器契约升级到 **21**。请重新导出数据库、清单并取得新的作者输入凭据。使用自定义校验规则的项目请[迁移规则读取和运行时登记](../../standard/utilities/io/config-remote-outbox/config-provider/relations-builds/indexes-references.md#compiled-rules)。项目工厂通过 `confirm_source_keys` 登记使用稳定来源键的 Reader、Layout 和 Validation 具体脚本。删除旧的类常量。登记父类不会自动放行子类，替换实现后应在工厂中明确登记新脚本。未登记时，Profile 构建、导出和独立清单查询都会报告 `source_key_migration_required`。
 
 登记表示项目已核对选表逻辑，GF 无法据此证明实现遵守约定。工厂应直接列出审核过的具体脚本，避免对未知实例调用 `get_script()` 后自动放行。工具在重新加载阶段时按角色把登记转交给对应的实际实现。
 
@@ -220,7 +220,7 @@ CSV、XLSX 和其他来源共用资源目标校验。导出到 `.tres` 或 `.res
 
 ## 扩展导表
 
-- 自定义业务规则可继承 `GFConfigValidationRule`，将资源放入 Schema 的字段、记录或整表校验规则。记录规则通过 `_add_issue(report, context, kind, message)` 报错，保留表格定位。
+- 自定义业务规则可继承 `GFConfigValidationRule`，将资源放入 Schema 的字段、记录或整表校验规则。记录规则通过 `_add_issue(report, context, kind, message)` 报错，保留表格定位。程序按属性名解析完整参数，字段间有依赖时可覆写 `_bind_parameters(values)`。顺序敏感的业务数据请使用数组。
 - 项目可继承 `GFConfigPipelineProfile` 并重写 `create_pipeline()`。CLI、工作台和后台作业都从保存的 Profile 创建实例。代码调用方使用 `profile.create_pipeline().export_profile(profile, options)` 可得到相同的扩展。
 - 在工厂内用 `configure_stages()` 安装读取器、布局解析器、校验阶段、目标阶段或访问器生成器。新格式在目标阶段重写 `write_custom_format()`，接收已经裁剪的数据库和通过路径检查的输出 URI。写入器需遵守 dry-run、覆盖和大小限制，返回写入结果；项目代码生成器可继承 `GFConfigAccessGenerator`，用 `get_artifact_marker()` 为输出语言提供合法注释。扩展使用的额外输入和实现依赖应纳入阶段描述，供宿主在交付时核对。
 - 仓库的配置流水线测试含一个项目示例。它通过保存的 Profile 加载自定义读取器、退役道具规则和文本写入器，客户端直接读文本和生成的 JavaScript 表名，服务端直接加载资源。两端均无需配置工作台或发布目录。

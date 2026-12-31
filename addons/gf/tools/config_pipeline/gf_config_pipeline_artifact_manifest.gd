@@ -82,7 +82,7 @@ const _DIGEST_CHUNK_BYTES: int = 64 * 1024
 ## [br]
 ## @api private
 ## [br]
-const _COMPILER_CONTRACT_VERSION: int = 20
+const _COMPILER_CONTRACT_VERSION: int = 21
 
 ## source receipt 格式标识。
 ## [br]
@@ -190,6 +190,7 @@ const _COMPILER_STAGE_DEFINITIONS: Array[Dictionary] = [
 			"res://addons/gf/tools/config_pipeline/gf_config_declaration_evidence.gd",
 			"res://addons/gf/tools/config_pipeline/gf_config_compiler_loader.gd",
 			"res://addons/gf/tools/config_pipeline/gf_config_compiler_fields.gd",
+			"res://addons/gf/standard/utilities/config/gf_config_value_types.gd",
 			"res://addons/gf/tools/config_pipeline/gf_config_options_result.gd",
 			"res://addons/gf/tools/config_pipeline/gf_config_pipeline_output_path_policy.gd",
 		],

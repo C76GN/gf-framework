@@ -3,6 +3,12 @@
 extends RefCounted
 
 
+## 规则参数与 IR 使用相同的引用判定和叶值比较。
+## [br]
+## @api private
+const _TYPES = preload("res://addons/gf/standard/utilities/config/gf_config_value_types.gd")
+
+
 # --- 私有变量 ---
 
 ## 与生成此目标的构建共享预算，独立保存时由保存入口创建。
@@ -24,6 +30,11 @@ var _native: bool = false
 ## [br]
 ## @api private
 var _failure: Variant = ""
+
+## 仅在回读单个声明时核验该次绑定能观察到的局部引用关系。
+## [br]
+## @api private
+var _rule: _RuleReferences
 
 
 # --- 框架内部方法 ---
@@ -77,21 +88,33 @@ func _visit(
 	source: Variant,
 	actual: Variant,
 	path: String,
-	depth: int
+	depth: int,
+	named_fields: bool = false
 ) -> bool:
 	if not _budget.check_depth(depth, "resource") or not _budget.consume_work(1, "resource"):
 		return false
 	if typeof(source) != typeof(actual):
 		return _mismatch(path)
+	if (
+		_reading_back
+		and _rule != null
+		and not _rule.matches(source, actual)
+	):
+		return _mismatch(path)
 	if source is Resource and actual is Resource:
 		var input_resource: Resource = source
 		var saved_resource: Resource = actual
-		return _resource(
+		var previous: _RuleReferences = _rule
+		if source is GFConfigRuleDeclaration:
+			_rule = _RuleReferences.new()
+		var matches: bool = _resource(
 			input_resource,
 			saved_resource,
 			path,
 			depth
 		)
+		_rule = previous
+		return matches
 	if source is Dictionary and actual is Dictionary:
 		var input_map: Dictionary = source
 		var saved_map: Dictionary = actual
@@ -99,7 +122,8 @@ func _visit(
 			input_map,
 			saved_map,
 			path,
-			depth
+			depth,
+			named_fields
 		)
 	if source is Array and actual is Array:
 		var source_array: Array = source
@@ -138,7 +162,7 @@ func _visit(
 					% [path, index]
 				):
 					return false
-	if _reading_back and not _same_leaf(source, actual):
+	if _reading_back and not (_TYPES.same_leaf(source, actual) if _rule != null else _same_leaf(source, actual)):
 		return _mismatch(path)
 	return true
 
@@ -178,7 +202,8 @@ func _dictionary(
 	source: Dictionary,
 	actual: Dictionary,
 	path: String,
-	depth: int
+	depth: int,
+	named_fields: bool
 ) -> bool:
 	if source.size() != actual.size() or not source.is_same_typed(actual):
 		return _mismatch(path)
@@ -190,6 +215,13 @@ func _dictionary(
 			"resource"
 		):
 			return false
+		# 参数名由程序解释。业务嵌套映射发生重排时不能保证已有规则等价。
+		if (
+			_rule != null
+			and not named_fields
+			and source.keys() != actual.keys()
+		):
+			return _mismatch(path)
 		for stored_key: Variant in actual:
 			saved_keys[stored_key] = stored_key
 	for key: Variant in source:
@@ -245,6 +277,8 @@ func _resource(
 	if source is GFConfigTableResource:
 		var table: GFConfigTableResource = source
 		path += "(%s)" % table.get_table_key()
+	if _rule != null and source.get_meta_list() != actual.get_meta_list():
+		return _mismatch(path)
 	for info: Dictionary in source.get_property_list():
 		var usage: int = info["usage"]
 		if not (usage & PROPERTY_USAGE_STORAGE):
@@ -253,7 +287,10 @@ func _resource(
 		if (
 			field == &"script"
 			or field == &"resource_scene_unique_id"
-			or str(field).begins_with("metadata/")
+			or (
+				_rule == null
+				and str(field).begins_with("metadata/")
+			)
 		):
 			continue
 		var value: Variant = source.get(field)
@@ -262,7 +299,8 @@ func _resource(
 			value,
 			stored,
 			path + "." + str(field),
-			depth + 1
+			depth + 1,
+			source is GFConfigRuleDeclaration and field == &"parameters"
 		):
 			return false
 	return true
@@ -310,3 +348,62 @@ func _mismatch(path: String) -> bool:
 		[path]
 	)
 	return false
+
+
+## 只在一条声明内建立双向对应。候选桶只用于加速，重复引用以实际身份判断。
+class _RuleReferences extends RefCounted:
+	var _inputs: _TYPES.CandidateIndex = _TYPES.CandidateIndex.new()
+	var _outputs: _TYPES.CandidateIndex = _TYPES.CandidateIndex.new()
+	var _resources: Dictionary[Resource, Resource] = {}
+	var _owners: Dictionary[Resource, Resource] = {}
+
+
+	func matches(source: Variant, actual: Variant) -> bool:
+		if source is Resource and actual is Resource:
+			var left: Resource = source
+			var right: Resource = actual
+			if _resources.has(left) or _owners.has(right):
+				return _resources.get(left) == right and _owners.get(right) == left
+			_resources[left] = right
+			_owners[right] = left
+			return true
+		if not _TYPES.is_container(source):
+			return true
+		if source is Array and actual is Array:
+			var items: Array = source
+			var stored: Array = actual
+			if items.is_read_only() != stored.is_read_only():
+				return false
+		if source is Dictionary and actual is Dictionary:
+			var fields: Dictionary = source
+			var saved: Dictionary = actual
+			if fields.is_read_only() != saved.is_read_only():
+				return false
+		return _pair(
+			_inputs,
+			source,
+			actual
+		) and _pair(
+			_outputs,
+			actual,
+			source
+		)
+
+
+	func _pair(
+		index: _TYPES.CandidateIndex,
+		source: Variant,
+		target: Variant
+	) -> bool:
+		var bucket: Array = index.bucket(source)
+		for pair: Array in bucket:
+			if is_same(
+				pair[0],
+				source
+			):
+				return is_same(
+					pair[1],
+					target
+				)
+		bucket.append([source, target])
+		return true

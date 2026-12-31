@@ -104,18 +104,6 @@ static func matches_disk(script: Script) -> bool:
 	return file.get_buffer(source.size()) == source
 
 
-## Resource.duplicate_deep 只能无参创建内嵌资源。逐层检查脚本构造函数的默认参数。
-## [br]
-## @api framework_internal
-static func can_construct(script: Script) -> bool:
-	while script != null:
-		for method: Dictionary in script.get_script_method_list():
-			if GFVariantData.get_option_string_name(method, "name") == &"_init":
-				return GFVariantData.get_option_array(method, "args").size() <= GFVariantData.get_option_array(method, "default_args").size()
-		script = script.get_base_script()
-	return true
-
-
 ## 复制前检查脚本构造要求，复制后核对全部存储字段、脚本、共享边和外部资源身份。
 ## 引擎复制失败可能仍返回 Resource，因此不能直接把返回值当作预检依据。
 ## [br]
@@ -148,7 +136,7 @@ func _copy_into(
 	var owned: Dictionary[int, bool] = _snapshot_nodes(isolate_files)
 	for index: int in owned:
 		var script: Script = _nodes[index].get_script()
-		if not can_construct(script):
+		if not _FIELDS.can_construct(script):
 			return null
 	var copy: Resource = _copy_parameters(
 		graph,

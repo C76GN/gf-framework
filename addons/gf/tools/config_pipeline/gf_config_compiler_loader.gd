@@ -124,7 +124,7 @@ func instantiate(component: RefCounted, builtin: Script) -> RefCounted:
 	var entry: GDScript = _entries.get(script)
 	if entry == null or not entry.can_instantiate():
 		return null
-	if not _EVIDENCE.can_construct(entry) or not _bind_parents(entry, builtin):
+	if not _FIELDS.can_construct(entry) or not _bind_parents(entry, builtin):
 		return null
 	var instance: RefCounted = entry.new()
 	if instance == null or not _transfer(

@@ -214,6 +214,24 @@ func describe() -> Dictionary:
 
 # --- 可重写钩子 / 虚方法 ---
 
+## 一次接收完整、独立且已核对类型的业务参数。仅在显式执行编译后的声明时调用。
+## 默认按程序的存储属性声明顺序绑定。属性有依赖时可在这里整体解析、校验和赋值。
+## 返回后框架核对全部存储值。请勿修改外部对象或保留本次参数。
+## [br]
+## @api protected
+## [br]
+## @param values: 本次校验的完整参数。
+## @schema values: Dictionary，键为存储属性名，值为已物化的声明数据。
+## @return 完成绑定时返回 true，失败时不执行校验逻辑。
+func _bind_parameters(values: Dictionary) -> bool:
+	for key: StringName in values:
+		set(
+			key,
+			values[key]
+		)
+	return true
+
+
 ## 返回当前规则的默认稳定标识。
 ## [br]
 ## @api protected

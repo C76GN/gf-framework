@@ -51,7 +51,27 @@ func uninstall_rules() -> void:
     GFConfigRuleDeclaration.unregister_program(SceneRole)
 ```
 
-内部类要在编译前和运行时使用同一显式标识登记，例如 `register_program(LevelRules.Entry, &"levels.entry.v1")`。程序必须支持无参构造。不要在同一编译任务期间切换登记。重复登记不同实现会返回 `false`，缺少程序时执行校验返回 `rule_program_unavailable`。每次校验创建独立实例及参数副本，项目逻辑仍需自行管理其全局状态。清单契约 20 要求重新导出，旧数据库没有此隔离保证。
+内部类要在编译前和运行时使用同一显式标识登记，例如 `register_program(LevelRules.Entry, &"levels.entry.v1")`。程序必须支持无参构造。不要在同一编译任务期间切换登记。重复登记不同实现会返回 `false`，缺少程序时执行校验返回 `rule_program_unavailable`。每次校验创建独立实例及参数副本，项目逻辑仍需自行管理其全局状态。清单契约 21 要求重新导出数据库和清单。
+
+### 绑定完整的规则参数
+
+执行声明时，框架先按登记程序的存储属性核对全部参数名和类型，再物化独立的参数、元数据和原生资源。外部资源保留文件路径。同一次绑定中的共享容器和只读状态保留，修改本次可写值不会改动声明。默认按程序属性声明顺序赋值。若属性之间有依赖，可在 `_bind_parameters` 中先校验整组参数，再按业务要求一次完成赋值。例如上下限必须一起生效时可写成以下形式。
+
+```gdscript
+@export_storage var minimum: int = 1
+@export_storage var maximum: int = 7
+
+func _bind_parameters(values: Dictionary) -> bool:
+    if values.minimum > values.maximum:
+        return false
+    minimum = values.minimum
+    maximum = values.maximum
+    return true
+```
+
+框架会重新核对实际存储字段。参数缺少、多余、类型不符、钩子拒绝或 setter 改写参数时，校验返回 `rule_parameter_mismatch`，不会以默认值继续。钩子只处理本实例，项目应避免产生外部副作用。
+
+参数名与值按名称对应，文件中的参数名排列不决定赋值顺序。需要依次试用的档位应写成 `[7, 20, 99]`。业务字典表示映射，勿借助首个键表达优先级。GF 发布原生资源时在替换前核验暂存文件。若嵌套映射被重排、局部共享被拆开、只读状态丢失或外部引用改变，则拒绝发布并保留旧文件。直接调用 Godot 的 `ResourceSaver.save()` 不经过这项交付检查。
 
 ## 运行时查询
 

@@ -2,7 +2,7 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "2bedfaa73f378adf287cd487010476bde9fc1d024e0cda6e74d08417e3c9f631",
+  "source_digest": "60fef79996a6ef8a97371e99203cd4700cef29ba358ba49b8cd29a0a5af510bd",
   "class_count": 973,
   "autoload_count": 1,
   "package_count": 64,
@@ -21261,7 +21261,7 @@
         {
           "kind": "const",
           "name": "IMPLEMENTATION_VERSION",
-          "signature": "const IMPLEMENTATION_VERSION: int = 10",
+          "signature": "const IMPLEMENTATION_VERSION: int = 11",
           "summary": "Validation 阶段的实现版本；改变语义校验或 IR 生成语义时递增。",
           "visibility": "public"
         },
@@ -23579,6 +23579,13 @@
           "signature": "func describe() -> Dictionary",
           "summary": "导出规则摘要。",
           "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "_bind_parameters",
+          "signature": "func _bind_parameters(values: Dictionary) -> bool",
+          "summary": "一次接收完整、独立且已核对类型的业务参数。仅在显式执行编译后的声明时调用。",
+          "visibility": "protected"
         },
         {
           "kind": "func",

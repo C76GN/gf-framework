@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigValidationRule" path="addons/gf/standard/utilities/config/validation/gf_config_validation_rule.gd" module="standard" extends="Resource" classDigest="d27ceae1465ffbc88c75bf26af30545ba5a038ea373f87c6f39448b5a1412a19">
+<class name="GFConfigValidationRule" path="addons/gf/standard/utilities/config/validation/gf_config_validation_rule.gd" module="standard" extends="Resource" classDigest="06fc77f05778e0f40079bc98c4093a186ee5bc924b4e2510b465f9ebe738da5e">
 	<description>GFConfigValidationRule: 导表校验规则基类。
 用于把字段、记录或整表校验拆成可组合 Resource，便于项目按需声明范围、
 正则、资源路径或本地化 key 等规则，而不把业务表结构写进框架。</description>
@@ -128,6 +128,18 @@
 				<tag name="api">public</tag>
 				<tag name="return">规则摘要字典。</tag>
 				<tag name="schema">return: Dictionary，包含 rule_id、enabled、severity、allow_null、metadata 和 script_path。</tag>
+			</tags>
+		</member>
+		<member kind="method" name="_bind_parameters">
+			<signature>func _bind_parameters(values: Dictionary) -&gt; bool:</signature>
+			<description>一次接收完整、独立且已核对类型的业务参数。仅在显式执行编译后的声明时调用。
+默认按程序的存储属性声明顺序绑定。属性有依赖时可在这里整体解析、校验和赋值。
+返回后框架核对全部存储值。请勿修改外部对象或保留本次参数。</description>
+			<tags>
+				<tag name="api">protected</tag>
+				<tag name="param">values: 本次校验的完整参数。</tag>
+				<tag name="return">完成绑定时返回 true，失败时不执行校验逻辑。</tag>
+				<tag name="schema">values: Dictionary，键为存储属性名，值为已物化的声明数据。</tag>
 			</tags>
 		</member>
 		<member kind="method" name="_get_default_rule_id">
