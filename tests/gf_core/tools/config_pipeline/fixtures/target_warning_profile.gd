@@ -33,7 +33,10 @@ class NameBudget extends GFConfigPipelineTargetStage:
 			and reject_server
 		)
 		var rows: Array[Dictionary] = database.get_table_resource(&"items").records
-		var source_map: Dictionary = compilation_ir.get_table(&"items").get_source_map()
+		var read: GFConfigIRReadResult = compilation_ir.get_table(&"items").get_source_map()
+		if not read.success:
+			return { "success": false, "error": read.error }
+		var source_map: Dictionary = read.value
 		for index: int in rows.size():
 			var row: Dictionary = rows[index]
 			if GFVariantData.get_option_string(row, "name").length() > 6:

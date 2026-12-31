@@ -15,6 +15,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 项目以命令 API 传入的参数使用与直接导出相同的快照语义。
+## [br]
+## @api private
+const _FIELDS = preload("gf_config_compiler_fields.gd")
+
 ## 制作作业的独立文件交接协议。
 ## [br]
 ## @api private
@@ -91,7 +96,7 @@ func run(arguments: PackedStringArray = PackedStringArray(), base_options: Dicti
 				_DEFAULT_OPERATION
 			),
 			GFVariantData.get_option_string(parse_result, "profile_path"),
-			GFVariantData.get_option_dictionary(parse_result, "options"),
+			_FIELDS.declared_options(parse_result, "options"),
 			{},
 			GFVariantData.get_option_bool(parse_result, "json_report"),
 			GFVariantData.get_option_bool(
@@ -114,7 +119,7 @@ func run(arguments: PackedStringArray = PackedStringArray(), base_options: Dicti
 				_DEFAULT_OPERATION
 			),
 			GFVariantData.get_option_string(parse_result, "profile_path"),
-			GFVariantData.get_option_dictionary(parse_result, "options"),
+			_FIELDS.declared_options(parse_result, "options"),
 			{},
 			GFVariantData.get_option_bool(parse_result, "json_report"),
 			GFVariantData.get_option_bool(
@@ -133,14 +138,11 @@ func run(arguments: PackedStringArray = PackedStringArray(), base_options: Dicti
 		_DEFAULT_OPERATION
 	)
 	var profile_path: String = GFVariantData.get_option_string(parse_result, "profile_path")
-	var options: Dictionary = GFVariantData.get_option_dictionary(parse_result, "options").duplicate(true)
+	var options: Dictionary = _FIELDS.declared_options(parse_result, "options").duplicate(false)
 	var include_source: bool = GFVariantData.get_option_bool(options, "report_rule_source")
 	var _removed: bool = options.erase("report_rule_source")
-	if include_source:
-		var build: Dictionary = GFVariantData.get_option_dictionary(options, "build_options").duplicate()
-		build["include_rule_source"] = true
-		options["build_options"] = build
 	var runner: GFConfigPipelineRunner = GFConfigPipelineRunner.new()
+	runner._report_rule_source = include_source
 	runner._staging = _staging
 	var runner_result: Dictionary = _run_operation(
 		runner,
@@ -251,7 +253,7 @@ func get_usage() -> String:
 func _parse_arguments(arguments: PackedStringArray, base_options: Dictionary) -> Dictionary:
 	var profile_path: String = ""
 	var operation: StringName = _DEFAULT_OPERATION
-	var options: Dictionary = base_options.duplicate(true)
+	var options: Dictionary = _FIELDS.envelope(base_options)
 	var json_report: bool = false
 	var pretty_output: bool = true
 	var strict: bool = GFVariantData.get_option_bool(options, "strict")
@@ -751,7 +753,7 @@ func _make_command_result(
 		"exit_code": exit_code,
 		"operation": operation,
 		"profile_path": profile_path,
-		"options": options.duplicate(true),
+		"options": _FIELDS.options(options),
 		"runner_result": runner_result.duplicate(true),
 		"json_report": json_report,
 		"pretty_output": pretty_output,

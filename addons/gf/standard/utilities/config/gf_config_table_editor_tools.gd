@@ -479,6 +479,9 @@ static func _resolve_field_choices(column: GFConfigTableColumn, descriptor: Dict
 		return metadata_choices.duplicate(true)
 
 	for rule: GFConfigValidationRule in column.validation_rules:
+		if rule is GFConfigRuleDeclaration:
+			var declaration: GFConfigRuleDeclaration = rule
+			rule = declaration.builtin_constraints()
 		if rule == null or not rule.enabled:
 			continue
 		if rule is GFConfigSetValidationRule:
@@ -495,6 +498,9 @@ static func _resolve_field_choices(column: GFConfigTableColumn, descriptor: Dict
 static func _build_field_constraints(column: GFConfigTableColumn, metadata: Dictionary) -> Dictionary:
 	var constraints: Dictionary = {}
 	for rule: GFConfigValidationRule in column.validation_rules:
+		if rule is GFConfigRuleDeclaration:
+			var declaration: GFConfigRuleDeclaration = rule
+			rule = declaration.builtin_constraints()
 		if rule == null or not rule.enabled:
 			continue
 		_apply_rule_constraints(constraints, rule)

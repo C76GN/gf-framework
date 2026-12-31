@@ -8,7 +8,7 @@
 |---|---:|---:|---:|
 | [值对象](#category-value_object) | 1 | 4 | 4 |
 | [编辑器 API](#category-editor_api) | 2 | 14 | 7 |
-| [工具 API](#category-tool_api) | 27 | 233 | 165 |
+| [工具 API](#category-tool_api) | 29 | 247 | 170 |
 
 ## 类
 
@@ -39,6 +39,8 @@
 | [`GFAssetImportPreview`](classes/GFAssetImportPreview.md#gfassetimportpreview) | `RefCounted` | `addons/gf/tools/asset_browser/gf_asset_import_preview.gd` |
 | [`GFCodeQualityAnalyzer`](classes/GFCodeQualityAnalyzer.md#gfcodequalityanalyzer) | `RefCounted` | `addons/gf/tools/code_quality/gf_code_quality_analyzer.gd` |
 | [`GFConfigAccessGenerator`](classes/GFConfigAccessGenerator.md#gfconfigaccessgenerator) | `RefCounted` | `addons/gf/tools/config_pipeline/gf_config_access_generator.gd` |
+| [`GFConfigIRReadResult`](classes/GFConfigIRReadResult.md#gfconfigirreadresult) | `RefCounted` | `addons/gf/tools/config_pipeline/gf_config_ir_read_result.gd` |
+| [`GFConfigOptionsResult`](classes/GFConfigOptionsResult.md#gfconfigoptionsresult) | `RefCounted` | `addons/gf/tools/config_pipeline/gf_config_options_result.gd` |
 | [`GFConfigPipeline`](classes/GFConfigPipeline.md#gfconfigpipeline) | `RefCounted` | `addons/gf/tools/config_pipeline/gf_config_pipeline.gd` |
 | [`GFConfigPipelineArtifactManifest`](classes/GFConfigPipelineArtifactManifest.md#gfconfigpipelineartifactmanifest) | `RefCounted` | `addons/gf/tools/config_pipeline/gf_config_pipeline_artifact_manifest.gd` |
 | [`GFConfigPipelineCommand`](classes/GFConfigPipelineCommand.md#gfconfigpipelinecommand) | `RefCounted` | `addons/gf/tools/config_pipeline/gf_config_pipeline_command.gd` |

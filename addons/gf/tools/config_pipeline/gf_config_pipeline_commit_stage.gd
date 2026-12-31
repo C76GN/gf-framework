@@ -60,6 +60,27 @@ const _OUTPUT_PATH_POLICY_SCRIPT = preload("res://addons/gf/tools/config_pipelin
 
 # --- 公共方法 ---
 
+## 检查最终产物路径，全程不创建文件。使用不同路径规则的提交阶段需同步覆盖此方法。
+## [br]
+## @api public
+## [br]
+## @since unreleased
+## [br]
+## @param paths: 本次事务的规范化路径集合。
+## [br]
+## @param options: 即将传给 begin 的事务选项。
+## [br]
+## @schema options: Dictionary，包含 allowed_roots 和可选 metadata。
+## [br]
+## @return: 首个不符合事务路径规则的原因，通过时为空。
+func get_path_error(paths: PackedStringArray, options: Dictionary) -> String:
+	for path: String in paths:
+		var issue: String = _GF_ARTIFACT_WRITE_TRANSACTION_SCRIPT._get_target_path_error(path, options)
+		if not issue.is_empty():
+			return issue
+	return ""
+
+
 ## 捕获待写入路径的事务前状态。
 ## [br]
 ## @api public

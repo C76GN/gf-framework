@@ -33,6 +33,11 @@ var _depth_spans: Dictionary = {}
 ## @api private
 var _depth_stack: Array[int] = []
 
+## 仅导表校验副本固定程序入口。未启用时保留独立编辑副本。
+## [br]
+## @api private
+var _freeze_rules: bool = false
+
 ## 当前路径上的资源身份用于拒绝循环。
 ## [br]
 ## @api private
@@ -91,7 +96,10 @@ static func admit_rule_copy(rule: GFConfigValidationRule, budget: GFConfigWorkBu
 	):
 		return false
 	var payload: Variant = null
-	if rule is GFConfigSetValidationRule:
+	if rule is GFConfigRuleDeclaration:
+		var declaration: GFConfigRuleDeclaration = rule
+		payload = declaration.parameters
+	elif rule is GFConfigSetValidationRule:
 		var set_rule: GFConfigSetValidationRule = rule
 		payload = set_rule.allowed_values
 	elif rule is GFConfigNotDefaultValidationRule:
@@ -305,7 +313,11 @@ func _copy_rules(rules: Array[GFConfigValidationRule]) -> Array[GFConfigValidati
 		if not admit_rule_copy(rule, _budget):
 			_fail_budget()
 			break
-		result.append(rule.duplicate_rule() if rule != null else null)
+		var rule_copy: GFConfigValidationRule = _copy_rule(rule)
+		if rule != null and rule_copy == null:
+			_add_issue("schema_copy_failed", "无法复制校验规则。")
+			break
+		result.append(rule_copy)
 	return result
 
 
@@ -333,3 +345,14 @@ func _add_issue(kind: String, message: Variant) -> void:
 		message
 	)
 	_issues.append(issue)
+
+
+## 管线编译时对四类规则采用相同的执行作用域。独立 Schema 副本仍供作者编辑。
+## [br]
+## @api private
+func _copy_rule(rule: GFConfigValidationRule) -> GFConfigValidationRule:
+	if rule == null:
+		return null
+	if _freeze_rules:
+		return GFConfigRuleDeclaration._freeze_rule(rule)
+	return rule.duplicate_rule()

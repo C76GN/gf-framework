@@ -15,6 +15,10 @@ var _paths: Array[String] = []
 
 # --- Godot 生命周期方法 ---
 
+func before_each() -> void:
+	var _author_dir: Error = DirAccess.make_dir_recursive_absolute("user://gf-author")
+
+
 func after_each() -> void:
 	for path: String in _paths:
 		if FileAccess.file_exists(path):
@@ -49,11 +53,14 @@ func test_multiline_csv_build_normalizes_nested_polymorphic_values_and_keeps_ori
 	assert_not_null(ir)
 	if ir == null:
 		return
+	var read_rows: GFConfigIRReadResult = ir.get_records()
+	assert_true(read_rows.success, read_rows.error)
+	var checked_rows: Array[Dictionary] = read_rows.value
 	assert_eq(
-		ir.get_records(),
+		checked_rows,
 		_expected_records()
 	)
-	var source_map: Dictionary = ir.get_source_map()
+	var source_map: Dictionary = ir.get_source_map().value
 	var locations: Array = GFVariantData.get_option_array(source_map, "row_locations")
 	assert_eq(
 		locations.size(),
@@ -107,8 +114,11 @@ func test_multiline_csv_build_normalizes_nested_polymorphic_values_and_keeps_ori
 		_expected_records(),
 		"Caller-owned record copies cannot mutate the built resource."
 	)
+	read_rows = ir.get_records()
+	assert_true(read_rows.success, read_rows.error)
+	checked_rows = read_rows.value
 	assert_eq(
-		ir.get_records(),
+		checked_rows,
 		_expected_records(),
 		"The build IR remains independent from consumer copies."
 	)
@@ -245,9 +255,11 @@ func test_explicit_recursive_schema_copy_failure_cannot_fall_back_to_inferred_sc
 func test_export_reload_freshness_and_failed_rebuild_preserve_last_valid_artifacts() -> void:
 	var source: GFConfigPipelineTableSource = _source(_CSV_VALID_ROWS)
 	var profile_path: String = _path("profile.tres")
-	var output_path: String = _path("database.tres")
-	var manifest_path: String = _path("manifest.json")
+	var output_path: String = _path("database.tres", "user://gf-output/")
+	var manifest_path: String = _path("manifest.json", "user://gf-output/")
 	var profile: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	profile.input_roots = ["user://gf-author"]
+	profile.generated_root = "user://gf-output"
 	profile.profile_id = &"structured"
 	profile.database_id = &"structured"
 	profile.sources = [source]
@@ -463,10 +475,11 @@ func _issue_for_path(report: Dictionary, path: String) -> Dictionary:
 	return {}
 
 
-func _path(suffix: String) -> String:
+func _path(suffix: String, root: String = "user://gf-author/") -> String:
 	var path: String = (
-		"user://gf_structured_pipeline_%d_%d_%s"
+		"%sgf_structured_pipeline_%d_%d_%s"
 		% [
+			root,
 			Time.get_ticks_usec(),
 			_paths.size(),
 			suffix,

@@ -5,10 +5,10 @@
 ## 范围
 
 - 源码根目录：`addons/gf`
-- 公开类：`997`
+- 公开类：`1000`
 - 公开 AutoLoad：`1`
-- 公开成员：`13641`
-- 公开方法：`8667`
+- 公开成员：`13664`
+- 公开方法：`8679`
 - AutoLoad 公开方法：`65`
 
 ## 模块
@@ -16,7 +16,7 @@
 | 模块 | 类 | AutoLoad | 成员 | 方法 | 页面 |
 |---|---:|---:|---:|---:|---|
 | Kernel | 86 | 1 | 1258 | 944 | [kernel.md](kernel.md) |
-| Standard | 533 | 0 | 8040 | 5213 | [standard.md](standard.md) |
+| Standard | 534 | 0 | 8049 | 5220 | [standard.md](standard.md) |
 | Action Queue | 33 | 0 | 338 | 208 | [extensions-action-queue.md](extensions-action-queue.md) |
 | Extensions / Archive | 1 | 0 | 5 | 5 | [extensions-archive.md](extensions-archive.md) |
 | Asset Metadata | 4 | 0 | 33 | 24 | [extensions-asset-metadata.md](extensions-asset-metadata.md) |
@@ -37,7 +37,7 @@
 | Physics | 4 | 0 | 50 | 23 | [extensions-physics.md](extensions-physics.md) |
 | Save | 61 | 0 | 751 | 503 | [extensions-save.md](extensions-save.md) |
 | Turn Based | 5 | 0 | 50 | 25 | [extensions-turn-based.md](extensions-turn-based.md) |
-| Tools | 30 | 0 | 251 | 176 | [tools.md](tools.md) |
+| Tools | 32 | 0 | 265 | 181 | [tools.md](tools.md) |
 
 ## Owner 索引
 

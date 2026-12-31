@@ -10,6 +10,11 @@ extends RefCounted
 ## @api private
 const _DATABASE_UID = preload("../gf_config_resource_uid.gd")
 
+## 宿主在首次安装前独立核对所有作者输入与实际编译依赖。
+## [br]
+## @api private
+const _ADMISSION = preload("../gf_config_export_admission.gd")
+
 ## 导出与后台交付共享的目标路径计划。
 ## [br]
 ## @api private
@@ -43,6 +48,11 @@ var input_receipt: Dictionary = {}
 
 # --- 私有变量 ---
 
+## 与工作进程交接时核验实际入口和宿主编译版本。
+## [br]
+## @api private
+var _commit_binding: Dictionary = {}
+
 ## 各产物在最终路径上声明的写入约束。
 ## [br]
 ## @api private
@@ -61,7 +71,7 @@ var _targets: Dictionary = {}
 ## 本次各目标的产物类型及其最终路径。
 ## [br]
 ## @api private
-var _artifact_paths: Dictionary = {}
+var _artifact_paths: Dictionary[String, Dictionary] = {}
 
 ## 单目标命令将产物放在 runner_result，批量命令放在各目标结果中。
 ## [br]
@@ -72,6 +82,11 @@ var _single: bool = false
 ## [br]
 ## @api private
 var _profile: GFConfigPipelineProfile
+
+## 预览时固定的生成目录，用于提交前复核。
+## [br]
+## @api private
+var _generated_root: String
 
 ## 用于核对作者文件的共同输入凭据。
 ## [br]
@@ -122,9 +137,18 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 		return
 	var profile_script: Script = _profile.get_script()
 	if not Engine.is_editor_hint() or profile_script.is_tool():
-		owner = _profile.create_pipeline()._commit_stage
+		var pipeline: GFConfigPipeline = _profile.create_pipeline()
+		if pipeline == null:
+			return
+		_commit_binding = pipeline._delivery_commit(_profile)
+		owner = _commit_binding.get("owner")
+		if owner == null:
+			return
 	var helper: GFConfigPipelineArtifactManifest = GFConfigPipelineArtifactManifest.new()
 	var captured: Dictionary = helper.capture_inputs(_profile, _options)
+	var admission: _ADMISSION = _ADMISSION.new()
+	if not admission.admit(_profile, captured).is_empty():
+		return
 	_digest = GFVariantData.get_option_string(captured, "digest")
 	var limits: Dictionary = {}
 	for key: String in [
@@ -135,39 +159,51 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 		if _options.has(key):
 			limits[key] = _options[key]
 	input_receipt = { "files": GFVariantData.get_option_dictionary(captured, "files"), "limits": limits }
-	_single = (
-		_options.has("target")
-		or (
-			not _options.has("targets")
-			and _profile.consumer_targets.is_empty()
-		)
-	)
-	var ids: PackedStringArray = []
-	if _options.has("targets"):
-		ids = GFVariantData.get_option_string(_options, "targets").split(",")
-	elif _options.has("target") or _profile.consumer_targets.is_empty():
-		var _added: bool = ids.append(GFVariantData.get_option_string(_options, "target"))
-	else:
-		for declaration: GFConfigPipelineConsumerTarget in _profile.consumer_targets:
-			if declaration == null:
-				return
-			var _added: bool = ids.append(String(declaration.target_id))
-	for raw: String in ids:
-		var id: String = raw.strip_edges()
-		var selection: Dictionary = _profile.resolve_consumer(
-			_options.merged(
-				{ "target": id },
-				true
-			)
-		)
-		if not GFVariantData.get_option_bool(selection, "success"):
+	var selection: _EXPORT_PATHS.Selection = _EXPORT_PATHS.Selection.new(_profile, _options)
+	if not selection.error.is_empty():
+		return
+	_single = not selection.grouped
+	# 宿主只固定命令和已保存声明授权的目标与路径。使用基础路径规则，不实例化业务投影。
+	var scope: GFConfigPipelineProfile = GFConfigPipelineProfile.new()
+	scope.generated_root = _profile.generated_root
+	scope.output_path = _profile.output_path
+	scope.access_output_path = _profile.access_output_path
+	scope.save_options = _profile.save_options
+	scope.access_options = _profile.access_options
+	var declared: Dictionary[String, GFConfigPipelineConsumerTarget] = {}
+	for target: GFConfigPipelineConsumerTarget in _profile.consumer_targets:
+		if (
+			target == null
+			or target.target_id == &""
+			or declared.has(String(target.target_id))
+		):
 			return
+		declared[String(target.target_id)] = target
+	for id: String in selection.ids:
+		var known: bool = declared.is_empty() if id.is_empty() else declared.has(id)
+		if _targets.has(id) or not known:
+			_digest = ""
+			return
+		var selected: Dictionary = selection.options_for(id)
+		var authorization: Dictionary = selected if id.is_empty() else GFConfigPipelineProfile._target_options(
+			declared[id],
+			selected
+		)
 		var plan: Dictionary = _EXPORT_PATHS.resolve(
-			_profile,
-			GFVariantData.get_option_dictionary(selection, "options"),
+			scope,
+			authorization,
 			helper
 		)
 		if not GFVariantData.get_option_bool(plan, "success"):
+			return
+		_generated_root = plan.generated_root
+		var artifacts: Dictionary = plan.artifacts
+		if not admission.admit_destinations(
+			_generated_root,
+			StringName(id),
+			artifacts
+		).is_empty():
+			_digest = ""
 			return
 		var database_path: String = plan.output_path
 		var database_options: Dictionary = plan.save_options
@@ -175,16 +211,16 @@ func prepare(arguments: PackedStringArray, directory: String) -> void:
 		var access_options: Dictionary = plan.access_options
 		var effective: Dictionary = plan.options
 		var manifest_path: String = GFVariantData.get_option_string(effective, "manifest_path")
-		var artifacts: Dictionary = { "save_result": database_path }
 		var format: StringName = _EXPORT_PATHS.database_format(database_path, database_options)
-		if format == &"json":
-			_pin_text_guard(database_path, database_options)
+		_pin_destination_guard(
+			database_path,
+			database_options,
+			format == &"json"
+		)
 		if not access_path.is_empty():
-			artifacts["access_result"] = access_path
-			_pin_text_guard(access_path, access_options)
+			_pin_destination_guard(access_path, access_options)
 		if not manifest_path.is_empty():
-			artifacts["manifest_result"] = manifest_path
-			_pin_text_guard(
+			_pin_destination_guard(
 				manifest_path,
 				GFVariantData.get_option_dictionary(effective, "manifest_options")
 			)
@@ -302,7 +338,8 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 		)
 		return _fail(terminal, "export_recovery_required")
 	var seen: Dictionary = {}
-	if not _inputs_match() or _targets.is_empty():
+	var admission: _ADMISSION = _ADMISSION.new()
+	if not _inputs_match(admission) or _targets.is_empty():
 		return _fail(terminal, "stale_authoring_inputs")
 	for value: Variant in groups:
 		var group: Dictionary = GFVariantData.as_dictionary(value)
@@ -317,16 +354,34 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 			or group.get("inputs") != _digest
 		):
 			return _fail(terminal, "invalid_staged_target")
-		if not GFConfigPipelineArtifactManifest.new()._files_match(
-			GFVariantData.get_option_dictionary(group, "compiler_files"),
-			_options
-		):
+		var compiler_files: Dictionary = GFVariantData.get_option_dictionary(group, "compiler_files")
+		if not GFConfigPipelineArtifactManifest.new()._files_match(compiler_files, _options):
 			return _fail(terminal, "compiler_changed_during_export")
+		if not _resolve_owner(
+			GFVariantData.get_option_string(group, "commit_script"),
+			compiler_files
+		):
+			return _fail(terminal, "editor_commit_stage_unavailable")
+		var conflict_reason: String = admission.admit_compiler(compiler_files)
+		if not conflict_reason.is_empty():
+			return _fail(terminal, conflict_reason)
 		seen[id] = true
 		var prior: Dictionary = _targets[id]
 		var files: Dictionary = GFVariantData.get_option_dictionary(group, "files")
+		var destination_issue: String = admission.admit_destinations(
+			_generated_root,
+			StringName(id),
+			_artifact_paths[id]
+		)
+		if not destination_issue.is_empty():
+			return _fail(terminal, destination_issue)
 		if files.size() != prior.size():
 			return _fail(terminal, "invalid_staged_outputs")
+		if not _staging.matches_plan(
+			group,
+			_artifact_paths[id]
+		):
+			return _fail(terminal, "invalid_staged_plan")
 		for path: String in prior:
 			if (
 				not files.has(path)
@@ -353,14 +408,13 @@ func _deliver(terminal: Dictionary) -> Dictionary:
 	for value: Variant in groups:
 		var group: Dictionary = GFVariantData.as_dictionary(value)
 		var id: String = GFVariantData.get_option_string(group, "id")
-		if not _resolve_owner(GFVariantData.get_option_string(group, "commit_script")):
-			return _fail(terminal, "editor_commit_stage_unavailable")
 		var report: Dictionary = runner if _single else deliveries.get(id, {})
 		var receipt: Dictionary = _install(
 			report,
 			id,
 			GFVariantData.get_option_dictionary(group, "files"),
-			GFVariantData.get_option_dictionary(group, "compiler_files")
+			GFVariantData.get_option_dictionary(group, "compiler_files"),
+			admission
 		)
 		if not GFVariantData.get_option_bool(receipt, "ok"):
 			var destinations: Dictionary = _targets[id]
@@ -396,13 +450,18 @@ func _describe_artifacts(
 ) -> void:
 	var paths: Dictionary = _artifact_paths.get(id, {})
 	report["written"] = not written.is_empty()
-	for key: String in paths:
-		var path: String = paths[key]
+	const RESULT_KEYS: Dictionary = {
+		"output_path": "save_result",
+		"access_output_path": "access_result",
+		"manifest_path": "manifest_result",
+	}
+	for role: String in paths:
+		var path: String = paths[role]
 		var copied: bool = written.has(path)
 		var status: String = "not_delivered"
 		if delivered:
 			status = "written" if copied else "unchanged"
-		report[key] = {
+		report[RESULT_KEYS[role]] = {
 			"path": path,
 			"output_path": path,
 			"success": delivered,
@@ -410,9 +469,9 @@ func _describe_artifacts(
 			"status": status,
 		}
 	if not _single:
-		report["output_path"] = GFVariantData.get_option_string(paths, "save_result")
-		report["access_output_path"] = GFVariantData.get_option_string(paths, "access_result")
-		report["manifest_path"] = GFVariantData.get_option_string(paths, "manifest_result")
+		report["output_path"] = GFVariantData.get_option_string(paths, "output_path")
+		report["access_output_path"] = GFVariantData.get_option_string(paths, "access_output_path")
+		report["manifest_path"] = GFVariantData.get_option_string(paths, "manifest_path")
 
 
 ## 宿主终态至多请求一次资源发现。
@@ -425,21 +484,25 @@ func _request_resource_scan() -> void:
 ## 仅允许实际声明的提交阶段接管宿主事务。
 ## [br]
 ## @api private
-func _resolve_owner(expected: String) -> bool:
+func _resolve_owner(expected: String, compiler_files: Dictionary) -> bool:
+	var builtin: Script = GFConfigPipelineCommitStage
 	if owner == null:
-		if expected == "res://addons/gf/tools/config_pipeline/gf_config_pipeline_commit_stage.gd":
-			owner = GFConfigPipelineCommitStage.new()
-		else:
+		if expected != builtin.resource_path:
 			return false
+		owner = GFConfigPipelineCommitStage.new()
 	var implementation: Script = owner.get_script()
-	return (
-		implementation.resource_path == expected
-		and (
-			not Engine.is_editor_hint()
-			or expected == "res://addons/gf/tools/config_pipeline/gf_config_pipeline_commit_stage.gd"
-			or implementation.is_tool()
-		)
-	)
+	if implementation == GFConfigPipelineCommitStage:
+		return expected == builtin.resource_path
+	if expected.is_empty() or expected != _commit_binding.get("entry"):
+		return false
+	if Engine.is_editor_hint() and not implementation.is_tool():
+		return false
+	var hosts: Dictionary = GFVariantData.get_option_dictionary(_commit_binding, "hosts")
+	for path: String in hosts:
+		var digests: Array = hosts[path]
+		if not digests.has(compiler_files.get(path)):
+			return false
+	return not hosts.is_empty()
 
 
 ## 在快照与终结之间复制并核实暂存产物，失败时恢复同一目标。
@@ -449,26 +512,38 @@ func _install(
 	report: Dictionary,
 	id: String,
 	files: Dictionary,
-	compiler_files: Dictionary
+	compiler_files: Dictionary,
+	admission: _ADMISSION
 ) -> Dictionary:
 	_scan_after_recovery = false
 	var written: PackedStringArray = []
 	var changed_resource: bool = false
 	var prior: Dictionary = _targets[id]
 	var paths: PackedStringArray = PackedStringArray(prior.keys())
-	var roots: PackedStringArray = []
 	for path: String in paths:
 		if not _accepts_destination(path) or _identity(path) != prior[path]:
 			return { "ok": false, "status": "export_destination_changed" }
-		var _added: bool = roots.append(path.get_base_dir())
+	var path_issue: String = admission.recheck(paths)
+	if not path_issue.is_empty():
+		return { "ok": false, "status": path_issue }
+	if not GFConfigPipelineArtifactManifest.new()._files_match(compiler_files, _options):
+		return { "ok": false, "status": "compiler_changed_during_export" }
 	var transaction: Dictionary = owner.begin(
 		paths,
-		{ "allowed_roots": roots }
+		{
+			"allowed_roots": PackedStringArray([_generated_root]),
+		}
 	)
 	if not GFVariantData.get_option_bool(transaction, "ok"):
 		return transaction
 	var error: String = ""
+	if owner.get_script() != GFConfigPipelineCommitStage:
+		error = admission.recheck(paths)
+		if error.is_empty() and not GFConfigPipelineArtifactManifest.new()._files_match(compiler_files, _options):
+			error = "compiler_changed_during_export"
 	for path: String in paths:
+		if not error.is_empty():
+			break
 		if not _accepts_destination(path) or _identity(path) != prior[path]:
 			error = "export_destination_changed"
 			break
@@ -490,6 +565,8 @@ func _install(
 			changed_resource = true
 	if error.is_empty() and not GFConfigPipelineArtifactManifest.new()._files_match(compiler_files, _options):
 		error = "compiler_changed_during_export"
+	if error.is_empty():
+		error = admission.recheck(paths)
 	if error.is_empty() and _inputs_match():
 		var completed: Dictionary = owner.complete(transaction)
 		if changed_resource and GFVariantData.get_option_bool(
@@ -518,11 +595,15 @@ func _install(
 ## 从固定计划中只保留针对最终文件的约束；文本摘要仅用于采用文本写入器的产物。
 ## [br]
 ## @api private
-func _pin_text_guard(path: String, options: Dictionary) -> void:
+func _pin_destination_guard(
+	path: String,
+	options: Dictionary,
+	text: bool = true
+) -> void:
 	var guard: Dictionary = {}
 	if options.has("allowed_roots"):
 		guard["allowed_roots"] = options["allowed_roots"]
-	if options.has("expected_previous_sha256"):
+	if text and options.has("expected_previous_sha256"):
 		guard["expected_previous_sha256"] = options["expected_previous_sha256"]
 	if not guard.is_empty():
 		_destination_guards[path] = guard.duplicate(true)
@@ -532,6 +613,8 @@ func _pin_text_guard(path: String, options: Dictionary) -> void:
 ## [br]
 ## @api private
 func _accepts_destination(path: String) -> bool:
+	if not _EXPORT_PATHS.accepts_destination(_generated_root, path):
+		return false
 	if not _destination_guards.has(path):
 		return true
 	var guard: Dictionary = _destination_guards[path]
@@ -550,11 +633,16 @@ func _identity(path: String) -> String:
 ## 每次最终交付均复核作者输入。
 ## [br]
 ## @api private
-func _inputs_match() -> bool:
+func _inputs_match(admission: _ADMISSION = _ADMISSION.new()) -> bool:
 	if _profile == null or _digest.is_empty():
 		return false
 	var capture: Dictionary = GFConfigPipelineArtifactManifest.new().capture_inputs(_profile, _options)
-	return GFVariantData.get_option_bool(capture, "success") and capture.get("digest") == _digest
+	return (
+		GFVariantData.get_option_bool(capture, "success")
+		and capture.get("digest") == _digest
+		and admission.admit(_profile, capture).is_empty()
+		and admission.accepts_root(_generated_root)
+	)
 
 
 ## 将宿主错误保留在工作台实际读取的控制字段中。

@@ -14,6 +14,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 运行标志所在的选项外层。
+## [br]
+## @api private
+const _FIELDS = preload("gf_config_compiler_fields.gd")
+
 ## 制作作业的独立文件交接协议。
 ## [br]
 ## @api private
@@ -54,6 +59,11 @@ const _DIFF_SCRIPT = preload("res://addons/gf/tools/config_pipeline/gf_config_pi
 ## [br]
 ## @api private
 var _staging: _STAGING
+
+## 命令报告需要规则位置时，只在校验阶段打开诊断，不将其写入项目选项。
+## [br]
+## @api private
+var _report_rule_source: bool = false
 
 
 # --- Godot 生命周期方法 ---
@@ -182,7 +192,7 @@ func build_profile_path(profile_path: String, options: Dictionary = {}) -> Dicti
 		)
 
 	var profile: GFConfigPipelineProfile = _get_profile_from_load_result(load_result)
-	var pipeline: GFConfigPipeline = profile.create_pipeline()
+	var pipeline: GFConfigPipeline = _command_pipeline(profile)
 	var build_result: Dictionary = pipeline.build_profile(profile, options)
 	return _make_build_run_result(
 		profile_path,
@@ -211,11 +221,14 @@ func build_profile_path(profile_path: String, options: Dictionary = {}) -> Dicti
 ## @schema return: Dictionary，包含 success、operation、profile_path、profile_id、report、schema_report、error_code 和 error；schema_report 成功时包含 format、format_version、database_id、version、table_count、tables 和 target_capabilities，每表含 table_name、source_path、source_format、record_count、schema、schema_origin、source_receipt 和 header_location；schema_origin 为 explicit、typed_headers、inferred 或 none；失败时 schema_report 为空。
 func inspect_profile_path(profile_path: String, options: Dictionary = {}) -> Dictionary:
 	# 只复制需要覆盖的外层；嵌套输入由既有构建链先做循环与预算准入。
-	var inspection_options: Dictionary = options.duplicate()
-	var build_options: Dictionary = GFVariantData.as_dictionary(inspection_options.get("build_options")).duplicate()
-	build_options["validate_database"] = true
-	build_options["validate_schema"] = true
-	inspection_options["build_options"] = build_options
+	var inspection_options: Dictionary = _FIELDS.envelope(options)
+	var layer: GFConfigOptionsResult = _FIELDS.option_layer(inspection_options, "build_options")
+	if layer.success:
+		var values: Dictionary = layer.options
+		var build_options: Dictionary = _FIELDS.envelope(values)
+		build_options["validate_database"] = true
+		build_options["validate_schema"] = true
+		inspection_options["build_options"] = build_options
 	inspection_options["validate_database"] = true
 	inspection_options["validate_schema"] = true
 	var run_result: Dictionary = build_profile_path(profile_path, inspection_options)
@@ -272,8 +285,7 @@ func export_profile_path(profile_path: String, options: Dictionary = {}) -> Dict
 		)
 
 	var profile: GFConfigPipelineProfile = _get_profile_from_load_result(load_result)
-	var pipeline: GFConfigPipeline = profile.create_pipeline()
-	pipeline._staging = _staging
+	var pipeline: GFConfigPipeline = _command_pipeline(profile)
 	var exported: Dictionary = pipeline.export_profile(profile, options)
 	var result: Dictionary = _make_export_run_result(
 		profile_path,
@@ -346,8 +358,8 @@ func diff_profile_path(profile_path: String, options: Dictionary = {}) -> Dictio
 			GFDiagnosticMessage.get_field(captured, "error")
 		)
 		return result
-	var current: Dictionary = profile.create_pipeline().build_profile(profile, options)
-	var baseline: Dictionary = baseline_profile.create_pipeline().build_profile(baseline_profile, options)
+	var current: Dictionary = _command_pipeline(profile).build_profile(profile, options)
+	var baseline: Dictionary = _command_pipeline(baseline_profile).build_profile(baseline_profile, options)
 	if not GFVariantData.get_option_bool(current, "success") or not GFVariantData.get_option_bool(baseline, "success"):
 		GFDiagnosticMessage.set_field(
 			result,
@@ -395,6 +407,16 @@ func diff_profile_path(profile_path: String, options: Dictionary = {}) -> Dictio
 
 # --- 私有/辅助方法 ---
 
+## 传输、进度和诊断是命令的执行上下文。Profile 只接收实际业务参数。
+## [br]
+## @api private
+func _command_pipeline(profile: GFConfigPipelineProfile) -> GFConfigPipeline:
+	var pipeline: GFConfigPipeline = profile.create_pipeline()
+	pipeline._staging = _staging
+	pipeline._report_rule_source = _report_rule_source
+	return pipeline
+
+
 ## 仅接受本次成功构建的 sealed IR；从各表实际读取收据补齐来源，不泄漏记录与工作 Resource。
 ## [br]
 ## @api private
@@ -404,11 +426,12 @@ func _describe_validated_build(run_result: Dictionary) -> Dictionary:
 	if not (raw_ir is GFConfigPipelineIR):
 		return {}
 	var pipeline_ir: GFConfigPipelineIR = raw_ir
-	var description: Dictionary = pipeline_ir.describe()
-	if not GFVariantData.get_option_bool(description, "sealed"):
+	if not GFVariantData.get_option_bool(
+		pipeline_ir.validate_contract(),
+		"success"
+	):
 		return {}
 	var table_results: Array = GFVariantData.get_option_array(run_result, "table_results")
-	var descriptions: Array = GFVariantData.get_option_array(description, "tables")
 	var results_by_table: Dictionary = {}
 	var author_value: Variant = build_result.get("author_ir")
 	if not author_value is GFConfigPipelineIR:
@@ -420,14 +443,16 @@ func _describe_validated_build(run_result: Dictionary) -> Dictionary:
 	for source_index: int in range(author_tables.size()):
 		results_by_table[author_tables[source_index].get_table_name()] = table_results[source_index]
 	var tables: Array[Dictionary] = []
-	for index: int in range(descriptions.size()):
-		var table_description: Dictionary = GFVariantData.as_dictionary(descriptions[index])
+	for table: GFConfigPipelineTableIR in pipeline_ir.get_tables():
+		var read: GFConfigIRReadResult = table._describe_structure()
+		if not read.success:
+			return {}
+		var table_description: Dictionary = read.value
 		var table_key: StringName = GFVariantData.get_option_string_name(table_description, "table_name")
 		if not results_by_table.has(table_key):
 			return {}
 		var table_result: Dictionary = results_by_table[table_key]
 		var source_map: Dictionary = GFVariantData.get_option_dictionary(table_description, "source_map")
-		var table_metadata: Dictionary = GFVariantData.get_option_dictionary(table_description, "metadata")
 		var schema_description: Dictionary = GFVariantData.get_option_dictionary(table_description, "schema")
 		if not _is_schema_description_complete(schema_description):
 			return {}
@@ -438,7 +463,7 @@ func _describe_validated_build(run_result: Dictionary) -> Dictionary:
 				"source_format": GFVariantData.get_option_string_name(table_description, "source_format"),
 				"record_count": GFVariantData.get_option_int(table_description, "record_count"),
 				"schema": schema_description.duplicate(true),
-				"schema_origin": GFVariantData.get_option_string(table_metadata, "schema_origin"),
+				"schema_origin": table._get_schema_origin(),
 				"source_receipt": GFVariantData.get_option_dictionary(table_result, "source_receipt").duplicate(true),
 				"header_location": GFVariantData.get_option_dictionary(source_map, "header_location").duplicate(true),
 			}
@@ -446,8 +471,8 @@ func _describe_validated_build(run_result: Dictionary) -> Dictionary:
 	return {
 		"format": "gf.config_pipeline.schema_report",
 		"format_version": 1,
-		"database_id": GFVariantData.get_option_string_name(description, "database_id"),
-		"version": GFVariantData.get_option_string(description, "version"),
+		"database_id": pipeline_ir.get_database_id(),
+		"version": pipeline_ir.get_version(),
 		"table_count": tables.size(),
 		"tables": tables,
 		"target_capabilities": GFConfigAccessGenerator.get_capabilities(),

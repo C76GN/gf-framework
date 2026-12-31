@@ -98,10 +98,10 @@ var _report: Dictionary = {
 ## @api private
 var _mode: StringName
 
-## 声明摘要模式把容器的内建类型写入同一有界字节流。
+## 声明摘要模式保留容器类型与有限浮点的零符号。公共编码保持原有的归零规则。
 ## [br]
 ## @api private
-var _include_container_types: bool = false
+var _declaration_mode: bool = false
 
 ## 是否接受有限浮点。
 ## [br]
@@ -166,14 +166,14 @@ var _native_little_endian: bool = PackedInt32Array([0x01020304]).to_byte_array()
 ## [br]
 ## @param mode: hash、bytes 或 measure。
 ## [br]
-## @param include_container_types: 为内部声明签发类型敏感的身份，使用独立格式头。公共值编码使用默认值。
+## @param declaration_mode: 为内部声明签发类型与浮点符号敏感的身份，使用独立格式头。公共值编码使用默认值。
 func _init(
 	options: Dictionary,
 	mode: StringName,
-	include_container_types: bool = false
+	declaration_mode: bool = false
 ) -> void:
 	_mode = mode
-	_include_container_types = include_container_types
+	_declaration_mode = declaration_mode
 	for key: Variant in options:
 		if not (key is String or key is StringName):
 			_fail("invalid_options", "$")
@@ -223,7 +223,7 @@ func encode(value: Variant) -> Dictionary:
 			_fail("hash_failed", "$")
 			return _report
 	_emit(
-		"GFD1".to_ascii_buffer() if _include_container_types else PackedByteArray(
+		"GFD2".to_ascii_buffer() if _declaration_mode else PackedByteArray(
 			[
 				71,
 				70,
@@ -347,7 +347,7 @@ func _value(
 			var _resized: int = payload.resize(9)
 			payload.encode_double(
 				1,
-				0.0 if float_value == 0.0 else float_value
+				_encoded_float(float_value)
 			)
 		_:
 			var integers: bool = type in [
@@ -371,7 +371,7 @@ func _value(
 						return
 					payload.encode_double(
 						1 + index * 8,
-						0.0 if component == 0.0 else component
+						_encoded_float(component)
 					)
 	_emit(payload, path)
 
@@ -399,7 +399,7 @@ func _array(
 		),
 		path
 	)
-	if _include_container_types:
+	if _declaration_mode:
 		_emit(
 			PackedByteArray([value.get_typed_builtin()]),
 			path
@@ -438,7 +438,7 @@ func _dictionary(
 		),
 		path
 	)
-	if _include_container_types:
+	if _declaration_mode:
 		_emit(
 			PackedByteArray([value.get_typed_key_builtin(), value.get_typed_value_builtin()]),
 			path
@@ -646,6 +646,13 @@ func _packed(
 					chunk[index + byte_index] = chunk[opposite]
 					chunk[opposite] = temporary
 		_emit(chunk, path)
+
+
+## 声明参与编译，扩展可通过方向角等运算区分正负零。所有数值路径统一选择规则。
+## [br]
+## @api private
+func _encoded_float(value: float) -> float:
+	return value if _declaration_mode or value != 0.0 else 0.0
 
 
 ## 校验浮点政策、有限性；-0 在写入时统一为 +0。
@@ -950,8 +957,7 @@ func _packed_chunk(
 					path
 				):
 					return PackedByteArray()
-				if chunk[index] == 0.0:
-					chunk[index] = 0.0
+				chunk[index] = _encoded_float(chunk[index])
 			return chunk.to_byte_array()
 		TYPE_PACKED_FLOAT64_ARRAY:
 			var values: PackedFloat64Array = value
@@ -962,15 +968,14 @@ func _packed_chunk(
 					path
 				):
 					return PackedByteArray()
-				if chunk[index] == 0.0:
-					chunk[index] = 0.0
+				chunk[index] = _encoded_float(chunk[index])
 			return chunk.to_byte_array()
 	var components: PackedFloat64Array = PackedFloat64Array()
 	for index: int in range(start, end):
 		for component: float in _math_components(_packed_math_item(value, index)):
 			if not _float_ok(component, path):
 				return PackedByteArray()
-			var _appended: bool = components.append(0.0 if component == 0.0 else component)
+			var _appended: bool = components.append(_encoded_float(component))
 	return components.to_byte_array()
 
 

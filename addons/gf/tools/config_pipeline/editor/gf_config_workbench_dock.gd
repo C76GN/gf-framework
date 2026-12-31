@@ -6,6 +6,11 @@ extends VBoxContainer
 
 # --- 常量 ---
 
+## 与导出计划共用参数合成规则。
+## [br]
+## @api private
+const _FIELDS = preload("res://addons/gf/tools/config_pipeline/gf_config_compiler_fields.gd")
+
 ## 页面草稿、文件保存和恢复报告的持有者；重建 UI 时保留同一会话。
 ## [br]
 ## @api private
@@ -880,7 +885,7 @@ func _show_new_dialog() -> void:
 	var output: LineEdit = _line(
 		form,
 		GFEditorText.text("config_pipeline.output_directory"),
-		"res://generated"
+		preload("res://addons/gf/kernel/core/gf_project_artifact_paths.gd").CONFIG_GENERATED_ROOT
 	)
 	add_child(dialog)
 	var _confirm_connection: int = dialog.confirmed.connect(
@@ -1041,8 +1046,11 @@ func _refresh_profile() -> void:
 		)
 	for property_name: String in [
 		"profile_id",
+		"template_only",
 		"database_id",
 		"version",
+		"input_roots",
+		"generated_root",
 		"output_path",
 		"access_output_path",
 		"access_class_name",
@@ -1182,16 +1190,31 @@ func _bind_property(
 			var field: GFEditorValueField = GFEditorValueField.new()
 			field.name = property_name.to_pascal_case()
 			parent.add_child(field)
-			field.configure(
-				property_info,
-				resource.get(property_name)
-			)
+			var directories: bool = property_name == "input_roots"
+			var initial: Variant = resource.get(property_name)
+			if directories:
+				property_info = property_info.merged(
+					{ "type": TYPE_ARRAY },
+					true
+				)
+				var values: PackedStringArray = resource.get(property_name)
+				initial = Array(values)
+			field.configure(property_info, initial)
 			field.set_label(GFEditorText.text("config_pipeline.profile." + property_name))
 			var _connection: int = field.value_changed.connect(
 				func(value: Variant) -> void:
 					if not _accept_callback(field, generation):
 						return
-					resource.set(property_name, value)
+					if directories:
+						var roots: PackedStringArray = []
+						for item: Variant in GFVariantData.as_array(value):
+							if item is not String:
+								roots.clear()
+								break
+							var _added: bool = roots.append(GFVariantData.to_text(item))
+						resource.set(property_name, roots)
+					else:
+						resource.set(property_name, value)
 					_changed()
 			)
 			return
@@ -1279,16 +1302,14 @@ func _start_preview() -> void:
 			"error"
 		)
 		return
-	var effective_parse: Dictionary = source.parse_options.duplicate(true)
-	var _merged: Dictionary = GFVariantData.merge_dictionary(
-		effective_parse,
-		GFVariantData.get_option_dictionary(
-			_session.get_profile().make_build_options(),
-			"parse_options"
-		)
+	var settings: GFConfigOptionsResult = _session.get_profile()._resolve_options(
+		null,
+		"build_options",
+		{}
 	)
+	var parsed: GFConfigOptionsResult = _preview_options(source, settings)
 	# 只传 JSON 纯值。禁止共享 Resource/Callable 进入解析 worker。
-	if not _is_pure_value(effective_parse, 0):
+	if not parsed.success:
 		_preview_status.text = GFEditorText.text("config_pipeline.the_preview_accepts_plain_data_parser_options_only")
 		return
 	_generation += 1
@@ -1300,7 +1321,7 @@ func _start_preview() -> void:
 			"source_path": source.source_path,
 			"table_name": source.table_name,
 			"source_format": source.source_format,
-			"parse_options": effective_parse,
+			"parse_options": parsed.options,
 		}
 	)
 	var start_error: Error = _task.start()
@@ -1440,6 +1461,19 @@ func _receipt_matches_disk(receipt: Dictionary) -> bool:
 	return hashing.finish().hex_encode() == GFVariantData.get_option_string(receipt, "sha256")
 
 
+## 单表预览和工作台预检只发送成功合成的纯数据。
+## [br]
+## @api private
+func _preview_options(source: GFConfigPipelineTableSource, settings: GFConfigOptionsResult) -> GFConfigOptionsResult:
+	if settings == null or not settings.success:
+		return GFConfigOptionsResult.rejected()
+	var options: Dictionary = settings.options
+	var parsed: GFConfigOptionsResult = _FIELDS.parse_settings(source.parse_options, options)
+	if not parsed.success or not _is_pure_value(parsed.options, 0):
+		return GFConfigOptionsResult.rejected()
+	return parsed
+
+
 ## 递归限制解析选项的类型、容器长度和嵌套深度，拒绝 Resource、Callable 等对象进入后台请求。
 ## [br]
 ## @api private
@@ -1540,14 +1574,14 @@ func _run_saved() -> void:
 		_execute_saved()
 		return
 	var sources: Array[Dictionary] = []
-	var common_parse: Dictionary = GFVariantData.get_option_dictionary(
-		profile.make_build_options(),
-		"parse_options"
+	var settings: GFConfigOptionsResult = profile._resolve_options(
+		null,
+		"build_options",
+		{}
 	)
 	for source: GFConfigPipelineTableSource in profile.sources:
-		var effective_parse: Dictionary = source.parse_options.duplicate(true)
-		var _merged: Dictionary = GFVariantData.merge_dictionary(effective_parse, common_parse)
-		if not _is_pure_value(effective_parse, 0):
+		var parsed: GFConfigOptionsResult = _preview_options(source, settings)
+		if not parsed.success:
 			_report.text = GFEditorText.text("config_pipeline.the_workbench_preflight_supports_plain_data_parser_options")
 			return
 		sources.append(
@@ -1555,7 +1589,7 @@ func _run_saved() -> void:
 				"source_path": source.source_path,
 				"table_name": source.table_name,
 				"source_format": source.source_format,
-				"parse_options": effective_parse,
+				"parse_options": parsed.options,
 			}
 		)
 	_generation += 1

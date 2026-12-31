@@ -52,10 +52,15 @@ static func compare(
 	for table_name: String in names:
 		var old_table: GFConfigPipelineTableIR = old_tables.get(table_name)
 		var new_table: GFConfigPipelineTableIR = new_tables.get(table_name)
+		var views: Dictionary[GFConfigPipelineTableIR, Dictionary] = {}
 		for table: GFConfigPipelineTableIR in [old_table, new_table]:
 			if table == null:
 				continue
-			var schema: GFConfigTableSchema = table.get_schema()
+			var read: GFConfigIRReadResult = table._read_table(false)
+			if not read.success:
+				return _failure(read.error)
+			views[table] = read.value
+			var schema: GFConfigTableSchema = read.value.schema
 			if schema == null:
 				continue
 			for reference_definition: GFConfigTableReference in schema.references:
@@ -68,14 +73,20 @@ static func compare(
 					)
 					users[table_name] = true
 					reverse[String(reference_definition.target_table_name)] = users
-		var old_schema: GFConfigTableSchema = old_table.get_schema() if old_table != null else null
-		var new_schema: GFConfigTableSchema = new_table.get_schema() if new_table != null else null
+		var old_schema: GFConfigTableSchema = views[old_table].schema if old_table != null else null
+		var new_schema: GFConfigTableSchema = views[new_table].schema if new_table != null else null
 		var old_schema_hash: String = _fingerprint(old_schema.describe() if old_schema != null else {})
 		var new_schema_hash: String = _fingerprint(new_schema.describe() if new_schema != null else {})
 		var schema_known: bool = not old_schema_hash.is_empty() and not new_schema_hash.is_empty()
 		var schema_changed: bool = not schema_known or old_schema_hash != new_schema_hash
-		var old_rows: Dictionary = _record_lookup(old_table, budget)
-		var new_rows: Dictionary = _record_lookup(new_table, budget)
+		var old_rows: Dictionary = _record_lookup(
+			views[old_table] if old_table != null else {},
+			budget
+		)
+		var new_rows: Dictionary = _record_lookup(
+			views[new_table] if new_table != null else {},
+			budget
+		)
 		var known: bool = (
 			old_rows["success"]
 			and new_rows["success"]
@@ -198,14 +209,14 @@ static func _table_lookup(ir: GFConfigPipelineIR) -> Dictionary:
 ## 没有稳定唯一 ID 的表不按数组下标伪造记录身份。
 ## [br]
 ## @api private
-static func _record_lookup(table: GFConfigPipelineTableIR, budget: GFConfigWorkBudget) -> Dictionary:
+static func _record_lookup(table: Dictionary, budget: GFConfigWorkBudget) -> Dictionary:
 	var records: Dictionary = {}
-	if table == null:
+	if table.is_empty():
 		return { "success": true, "records": records }
-	var schema: GFConfigTableSchema = table.get_schema()
+	var schema: GFConfigTableSchema = table.schema
 	if schema == null or schema.id_field == &"":
 		return { "success": false, "records": {} }
-	for row: Dictionary in table.get_records():
+	for row: Dictionary in table.records:
 		if not budget.admit_value(row, "diff.capture") or not row.has(schema.id_field):
 			return { "success": false, "records": {} }
 		var id: Variant = row[schema.id_field]

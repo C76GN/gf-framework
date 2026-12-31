@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFConfigPipelineProfile" path="addons/gf/tools/config_pipeline/gf_config_pipeline_profile.gd" module="tools" extends="Resource" classDigest="8c0d768b8ff3056463ec42e6f4b62c98cc6bd223d0fd932afeb462e0c58bfb86">
+<class name="GFConfigPipelineProfile" path="addons/gf/tools/config_pipeline/gf_config_pipeline_profile.gd" module="tools" extends="Resource" classDigest="63376969093d627fb3a22c88571b8377420d73c096fb2de0f68465017dcaec1b">
 	<description>GFConfigPipelineProfile: 配置导表工具的批量构建声明。
 描述一组表来源、数据库标识、输出路径和构建选项，供编辑器工具、CI 或项目脚本复用。
 该资源属于可选 tool package，只表达制作期或 CI 期通用导表任务，不规定项目目录结构、业务字段语义或发布流程。</description>
@@ -34,6 +34,30 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="since">5.2.0</tag>
+			</tags>
+		</member>
+		<member kind="property" name="template_only" decorators="@export">
+			<signature>var template_only: bool = false</signature>
+			<description>仅供其他任务复用配置的模板。模板可纯构建，不能直接发布或出具产物清单，也不保留输出路径。声明的作者输入仍受保护。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="property" name="input_roots" decorators="@export">
+			<signature>var input_roots: PackedStringArray = []</signature>
+			<description>自动导表可读取的作者数据目录。声明所有原表、外置 Schema 和其他数据资源所在的 res:// 或 user:// 子目录。各项均须与生成目录互斥。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="property" name="generated_root" decorators="@export_dir">
+			<signature>var generated_root: String = ""</signature>
+			<description>自动导表独占的输出目录。必须显式指定 res:// 或 user:// 子目录，作者输入和手写文件应放在目录外。纯构建无需指定。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
 			</tags>
 		</member>
 		<member kind="property" name="output_path" decorators="@export">
@@ -91,7 +115,7 @@
 			<description>传给 GFConfigPipeline.save_database() 的保存选项。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="schema">save_options: Dictionary，可包含 output_format、include_schema、include_indexes、indent、sort_keys、overwrite_existing、allow_parent_output_path、allow_gf_source_output、allow_unowned_overwrite 和 dry_run；parent opt-in 不能越过 resource URI 根。</tag>
+				<tag name="schema">save_options: Dictionary，可包含 output_format、include_schema、include_indexes、indent、sort_keys、overwrite_existing、allow_parent_output_path、allowed_roots 和 dry_run；目标须在 generated_root 内，allowed_roots 只能缩小范围。</tag>
 				<tag name="since">5.2.0</tag>
 			</tags>
 		</member>
@@ -100,7 +124,7 @@
 			<description>传给 GFConfigAccessGenerator 的访问器生成选项。</description>
 			<tags>
 				<tag name="api">public</tag>
-				<tag name="schema">access_options: Dictionary，可包含 method_name_style、constant_prefix、record_method_pattern、table_method_pattern、include_schema_comments、include_typed_records、typed_record_method_pattern、typed_record_class_suffix、overwrite_existing、allow_parent_output_path、allow_gf_source_output、allow_unowned_overwrite 和 dry_run；parent opt-in 不能越过 resource URI 根。</tag>
+				<tag name="schema">access_options: Dictionary，可包含 method_name_style、constant_prefix、record_method_pattern、table_method_pattern、include_schema_comments、include_typed_records、typed_record_method_pattern、typed_record_class_suffix、overwrite_existing、allow_parent_output_path、allowed_roots 和 dry_run；目标须在 generated_root 内，allowed_roots 只能缩小范围。</tag>
 				<tag name="since">5.2.0</tag>
 			</tags>
 		</member>
@@ -154,38 +178,35 @@
 			</tags>
 		</member>
 		<member kind="method" name="make_build_options">
-			<signature>func make_build_options(overrides: Dictionary = {}) -&gt; Dictionary:</signature>
+			<signature>func make_build_options(overrides: Dictionary = {}) -&gt; GFConfigOptionsResult:</signature>
 			<description>合成构建选项。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">overrides: 本次构建的覆盖选项；build_options 子字典和直接字段都会覆盖 Profile 默认值。</tag>
-				<tag name="return">传给 GFConfigPipeline.build_database() 的选项。</tag>
+				<tag name="return">合成结果。先检查 success，只有成功时 options 才是可用字典。项目扩展须原样返回父类失败。</tag>
 				<tag name="schema">overrides: Dictionary，可包含 build_options、database_id、version、metadata、validate_database、validate_schema、parse_options、rebuild_indexes、max_validation_cells、max_source_file_bytes、max_xlsx_file_bytes 和 work_limits；直接字段覆盖 Profile 同名选项。work_limits 由 Pipeline 在复制前解析为本次新会话，parse_options 不得设置预算。</tag>
-				<tag name="schema">return: Dictionary，包含合成后的构建选项。</tag>
 				<tag name="since">5.2.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="make_save_options">
-			<signature>func make_save_options(overrides: Dictionary = {}) -&gt; Dictionary:</signature>
+			<signature>func make_save_options(overrides: Dictionary = {}) -&gt; GFConfigOptionsResult:</signature>
 			<description>合成保存选项。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">overrides: 本次导出的覆盖选项。</tag>
-				<tag name="return">传给 GFConfigPipeline.save_database() 的选项。</tag>
-				<tag name="schema">overrides: Dictionary，可包含 save_options；save_options 可包含 output_format、include_schema、include_indexes、indent、sort_keys、overwrite_existing、allow_parent_output_path、allow_gf_source_output、allow_unowned_overwrite 和 dry_run。</tag>
-				<tag name="schema">return: Dictionary，包含合成后的保存选项。</tag>
+				<tag name="return">合成结果。先检查 success，只有成功时 options 才是可用字典。项目扩展须原样返回父类失败。</tag>
+				<tag name="schema">overrides: Dictionary，可包含 save_options；save_options 可包含 output_format、include_schema、include_indexes、indent、sort_keys、overwrite_existing、allow_parent_output_path、allowed_roots 和 dry_run。</tag>
 				<tag name="since">5.2.0</tag>
 			</tags>
 		</member>
 		<member kind="method" name="make_access_options">
-			<signature>func make_access_options(overrides: Dictionary = {}) -&gt; Dictionary:</signature>
+			<signature>func make_access_options(overrides: Dictionary = {}) -&gt; GFConfigOptionsResult:</signature>
 			<description>合成访问器生成选项。</description>
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="param">overrides: 本次访问器生成的覆盖选项。</tag>
-				<tag name="return">传给 GFConfigAccessGenerator 的生成选项。</tag>
-				<tag name="schema">overrides: Dictionary，可包含 access_options；access_options 可包含生成器选项、overwrite_existing、allow_parent_output_path、allow_gf_source_output、allow_unowned_overwrite 和 dry_run。</tag>
-				<tag name="schema">return: Dictionary，包含合成后的访问器生成选项。</tag>
+				<tag name="return">合成结果。先检查 success，只有成功时 options 才是可用字典。项目扩展须原样返回父类失败。</tag>
+				<tag name="schema">overrides: Dictionary，可包含 access_options；access_options 可包含生成器选项、overwrite_existing、allow_parent_output_path、allowed_roots 和 dry_run。</tag>
 				<tag name="since">5.2.0</tag>
 			</tags>
 		</member>
@@ -249,7 +270,7 @@
 			<tags>
 				<tag name="api">public</tag>
 				<tag name="return">Profile 摘要字典。</tag>
-				<tag name="schema">return: Dictionary，包含 profile_id、database_id、version、output_path、access_output_path、access_class_name、access_provider_accessor、source_count、sources、build_options、save_options、access_options 和 metadata。另含consumer_targets:Array[Dictionary]（各目标capture结果）、default_consumer_target:String。</tag>
+				<tag name="schema">return: Dictionary，包含 profile_id、template_only、database_id、version、input_roots、generated_root、output_path、access_output_path、access_class_name、access_provider_accessor、source_count、sources、build_options、save_options、access_options 和 metadata。另含consumer_targets:Array[Dictionary]（各目标capture结果）、default_consumer_target:String。</tag>
 				<tag name="since">12.0.0</tag>
 			</tags>
 		</member>

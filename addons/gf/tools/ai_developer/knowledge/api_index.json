@@ -2,8 +2,8 @@
   "schema_version": 2,
   "catalog_version": "2.0.0",
   "framework_version": "13.0.0-dev.0",
-  "source_digest": "9c2c8569fa942944aeb7e810466912bd0ea5cda84990c4553ecde4236f2e3583",
-  "class_count": 970,
+  "source_digest": "21efe59bee944d9cd15ea776fdb9795050dd2a8b5c85a62e15e6a58c6fa8a289",
+  "class_count": 973,
   "autoload_count": 1,
   "package_count": 64,
   "packages": [
@@ -19899,6 +19899,40 @@
         }
       ]
     },
+    "GFConfigIRReadResult": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "tools",
+      "package_id": "gf.tool.config_pipeline",
+      "path": "addons/gf/tools/config_pipeline/gf_config_ir_read_result.gd",
+      "summary": "GFConfigIRReadResult: 仅在成功时提供独立的 IR 读取值。 未声明的可选 Schema 是合法的空值。错误和任意业务键都不参与成功判定。",
+      "visibility": "public",
+      "category": "tool_api",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "var",
+          "name": "success",
+          "signature": "var success: bool",
+          "summary": "读取本身是否成功。请在访问 value 前先检查。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "value",
+          "signature": "var value: Variant",
+          "summary": "本次读取的独立值。失败时为 null。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "error",
+          "signature": "var error: String",
+          "summary": "失败原因，成功时为空字符串。",
+          "visibility": "public"
+        }
+      ]
+    },
     "GFConfigLocalizationKeyValidationRule": {
       "owner_kind": "class",
       "extends": "GFConfigValidationRule",
@@ -20016,6 +20050,54 @@
         }
       ]
     },
+    "GFConfigOptionsResult": {
+      "owner_kind": "class",
+      "extends": "RefCounted",
+      "module": "tools",
+      "package_id": "gf.tool.config_pipeline",
+      "path": "addons/gf/tools/config_pipeline/gf_config_options_result.gd",
+      "summary": "GFConfigOptionsResult: 一次配置选项合成的结果。 先检查 success。失败时 options 为 null，不能传给构建、生成或写入入口。 成功的选项字典可自由使用 success、error、error_code 等业务字段。",
+      "visibility": "public",
+      "category": "tool_api",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "var",
+          "name": "success",
+          "signature": "var success: bool",
+          "summary": "本次合成是否成功。只读。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "options",
+          "signature": "var options: Variant",
+          "summary": "成功时为本次合成的 Dictionary，失败时为 null。仅在确认 success 后读取。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "error",
+          "signature": "var error: String",
+          "summary": "失败的原因。成功时为空字符串。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "accepted",
+          "signature": "static func accepted(values: Dictionary) -> GFConfigOptionsResult",
+          "summary": "封装已成功合成的选项。允许空字典、只读字典和强类型字典。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "rejected",
+          "signature": "static func rejected(reason: String = \"\") -> GFConfigOptionsResult",
+          "summary": "拒绝本次合成。自定义扩展可提供项目诊断。",
+          "visibility": "public"
+        }
+      ]
+    },
     "GFConfigPipeline": {
       "owner_kind": "class",
       "extends": "RefCounted",
@@ -20027,6 +20109,13 @@
       "category": "tool_api",
       "since": "5.2.0",
       "members": [
+        {
+          "kind": "func",
+          "name": "confirm_source_keys",
+          "signature": "func confirm_source_keys(implementations: Array[Script]) -> GFConfigPipeline",
+          "summary": "登记已改用稳定来源键的具体阶段。逐个核对项目 Reader、Layout、Validation 的选表逻辑后，在创建管线时调用。",
+          "visibility": "public"
+        },
         {
           "kind": "func",
           "name": "configure_stages",
@@ -20078,9 +20167,16 @@
         },
         {
           "kind": "func",
+          "name": "export_profiles",
+          "signature": "func export_profiles(profiles: Array[GFConfigPipelineProfile], options: Dictionary = {}) -> Dictionary",
+          "summary": "每个任务只调用一次 create_pipeline()，每个选定目标只解析一次。预检与交付使用同一份字段、路径和生成设置，各自计量工作预算。调用方实例的配置不传给任务。首次写入前跨任务核验当前与已保存目录、作者输入、编译依赖、产物路径及生成器声明的全局类名。各任务仍按原有文件事务依次交付。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
           "name": "export_profile",
           "signature": "func export_profile(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary",
-          "summary": "将所选消费目标直接导出到声明路径。dry_run 只预检本次文件写入；多目标导出使用同一份作者输入。",
+          "summary": "一次解析每个所选目标的字段和交付设置，只在 Profile 的专属生成目录中写入所选产物。dry_run 只预检本次文件写入，每个目标独立读取和校验。",
           "visibility": "public"
         },
         {
@@ -20156,14 +20252,14 @@
           "kind": "func",
           "name": "make_manifest",
           "signature": "func make_manifest( profile_path: String, profile: GFConfigPipelineProfile, options: Dictionary = {}, run_result: Dictionary = {} ) -> Dictionary",
-          "summary": "根据 Profile 和本次选项生成 manifest 字典。",
+          "summary": "根据 Profile 和本次选项生成 manifest 字典。独立查询要求唯一目标且通过导出路径准入。路径无效时 scan_report.success 为 false，不返回产物条目或可复用摘要。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "capture_inputs",
           "signature": "func capture_inputs(profile: GFConfigPipelineProfile, options: Dictionary = {}) -> Dictionary",
-          "summary": "捕获作者文件、Profile 依赖的有界摘要，不读取或写入产物。",
+          "summary": "捕获作者文件、当前声明图中资源的宿主文件和已保存依赖的有界摘要，不读取或写入产物。",
           "visibility": "public"
         },
         {
@@ -20253,6 +20349,13 @@
           "name": "IMPLEMENTATION_VERSION",
           "signature": "const IMPLEMENTATION_VERSION: int = 4",
           "summary": "Commit 阶段的实现版本；改变事务或回滚语义时递增。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "get_path_error",
+          "signature": "func get_path_error(paths: PackedStringArray, options: Dictionary) -> String",
+          "summary": "检查最终产物路径，全程不创建文件。使用不同路径规则的提交阶段需同步覆盖此方法。",
           "visibility": "public"
         },
         {
@@ -20367,7 +20470,7 @@
       "module": "tools",
       "package_id": "gf.tool.config_pipeline",
       "path": "addons/gf/tools/config_pipeline/gf_config_pipeline_ir.gd",
-      "summary": "GFConfigPipelineIR: Config Pipeline 的版本化数据库中间表示。 聚合已经通过单表语义校验的 GFConfigPipelineTableIR，并作为 Target 阶段的唯一输入。 IR 不持有导出路径或文件事务策略，确保同一编译结果可以交给多个目标实现。",
+      "summary": "GFConfigPipelineIR: Config Pipeline 的版本化数据库中间表示。 聚合已经通过单表语义校验的 GFConfigPipelineTableIR，并作为 Target 阶段的唯一输入。 IR 不持有导出路径或文件事务策略，只服务当前目标的投影和生成。",
       "visibility": "public",
       "category": "tool_api",
       "since": "9.0.0",
@@ -20438,7 +20541,7 @@
         {
           "kind": "func",
           "name": "get_metadata",
-          "signature": "func get_metadata() -> Dictionary",
+          "signature": "func get_metadata() -> GFConfigIRReadResult",
           "summary": "获取数据库元数据。",
           "visibility": "public"
         },
@@ -20466,7 +20569,7 @@
         {
           "kind": "func",
           "name": "describe",
-          "signature": "func describe() -> Dictionary",
+          "signature": "func describe() -> GFConfigIRReadResult",
           "summary": "导出不包含完整记录载荷的稳定摘要。",
           "visibility": "public"
         }
@@ -20543,6 +20646,27 @@
           "name": "version",
           "signature": "var version: String = \"\"",
           "summary": "写入数据库资源的版本字符串。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "template_only",
+          "signature": "var template_only: bool = false",
+          "summary": "仅供其他任务复用配置的模板。模板可纯构建，不能直接发布或出具产物清单，也不保留输出路径。声明的作者输入仍受保护。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "input_roots",
+          "signature": "var input_roots: PackedStringArray = []",
+          "summary": "自动导表可读取的作者数据目录。声明所有原表、外置 Schema 和其他数据资源所在的 res:// 或 user:// 子目录。各项均须与生成目录互斥。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
+          "name": "generated_root",
+          "signature": "var generated_root: String = \"\"",
+          "summary": "自动导表独占的输出目录。必须显式指定 res:// 或 user:// 子目录，作者输入和手写文件应放在目录外。纯构建无需指定。",
           "visibility": "public"
         },
         {
@@ -20639,21 +20763,21 @@
         {
           "kind": "func",
           "name": "make_build_options",
-          "signature": "func make_build_options(overrides: Dictionary = {}) -> Dictionary",
+          "signature": "func make_build_options(overrides: Dictionary = {}) -> GFConfigOptionsResult",
           "summary": "合成构建选项。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "make_save_options",
-          "signature": "func make_save_options(overrides: Dictionary = {}) -> Dictionary",
+          "signature": "func make_save_options(overrides: Dictionary = {}) -> GFConfigOptionsResult",
           "summary": "合成保存选项。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "make_access_options",
-          "signature": "func make_access_options(overrides: Dictionary = {}) -> Dictionary",
+          "signature": "func make_access_options(overrides: Dictionary = {}) -> GFConfigOptionsResult",
           "summary": "合成访问器生成选项。",
           "visibility": "public"
         },
@@ -20853,35 +20977,35 @@
         {
           "kind": "func",
           "name": "get_records",
-          "signature": "func get_records() -> Array[Dictionary]",
+          "signature": "func get_records() -> GFConfigIRReadResult",
           "summary": "获取规范记录。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "get_schema",
-          "signature": "func get_schema() -> GFConfigTableSchema",
+          "signature": "func get_schema() -> GFConfigIRReadResult",
           "summary": "获取表结构。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "get_source_map",
-          "signature": "func get_source_map() -> Dictionary",
+          "signature": "func get_source_map() -> GFConfigIRReadResult",
           "summary": "获取来源定位映射。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "get_declaration_location",
-          "signature": "func get_declaration_location(field: StringName = &\"\") -> Dictionary",
+          "signature": "func get_declaration_location(field: StringName = &\"\") -> GFConfigIRReadResult",
           "summary": "只读取声明位置，不复制逐行来源或记录。类型化表头按原始列名反查。",
           "visibility": "public"
         },
         {
           "kind": "func",
           "name": "get_metadata",
-          "signature": "func get_metadata() -> Dictionary",
+          "signature": "func get_metadata() -> GFConfigIRReadResult",
           "summary": "获取表元数据。",
           "visibility": "public"
         },
@@ -20895,7 +21019,7 @@
         {
           "kind": "func",
           "name": "describe",
-          "signature": "func describe() -> Dictionary",
+          "signature": "func describe() -> GFConfigIRReadResult",
           "summary": "导出不包含完整记录载荷的稳定摘要。",
           "visibility": "public"
         }
@@ -21061,7 +21185,7 @@
         {
           "kind": "const",
           "name": "IMPLEMENTATION_VERSION",
-          "signature": "const IMPLEMENTATION_VERSION: int = 5",
+          "signature": "const IMPLEMENTATION_VERSION: int = 6",
           "summary": "Target 阶段的实现版本；改变 Resource 或 JSON 物化语义时递增。",
           "visibility": "public"
         },
@@ -21137,7 +21261,7 @@
         {
           "kind": "const",
           "name": "IMPLEMENTATION_VERSION",
-          "signature": "const IMPLEMENTATION_VERSION: int = 8",
+          "signature": "const IMPLEMENTATION_VERSION: int = 13",
           "summary": "Validation 阶段的实现版本；改变语义校验或 IR 生成语义时递增。",
           "visibility": "public"
         },
@@ -21575,6 +21699,68 @@
           "signature": "func _validate_value( value: Variant, context: Dictionary, report: Dictionary ) -> void",
           "summary": "校验单个字段值是否是存在且扩展名允许的资源路径。",
           "visibility": "protected"
+        }
+      ]
+    },
+    "GFConfigRuleDeclaration": {
+      "owner_kind": "class",
+      "extends": "GFConfigValidationRule",
+      "module": "standard",
+      "package_id": "gf.standard.config",
+      "path": "addons/gf/standard/utilities/config/validation/gf_config_rule_declaration.gd",
+      "summary": "GFConfigRuleDeclaration: 编译后保存在表结构中的校验声明。 读取声明只需要程序标识和参数。执行校验时才从受信任的注册表创建独立规则。",
+      "visibility": "public",
+      "category": "resource_definition",
+      "since": "unreleased",
+      "members": [
+        {
+          "kind": "var",
+          "name": "parameters",
+          "signature": "var parameters: Dictionary = {}",
+          "summary": "自定义规则的存储属性。通用字段由规则基类提供。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "register_program",
+          "signature": "static func register_program(program: GDScript, identifier: StringName = &\"\") -> bool",
+          "summary": "登记可用于执行声明的项目规则。同名不同实现不能覆盖已有登记。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "unregister_program",
+          "signature": "static func unregister_program(program: GDScript) -> void",
+          "summary": "仅注销项目本次登记的实现。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "describe",
+          "signature": "func describe() -> Dictionary",
+          "summary": "仅描述声明，不执行校验代码。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "validate_value",
+          "signature": "func validate_value(value: Variant, context: Dictionary = {}) -> Dictionary",
+          "summary": "使用单独的规则实例校验字段。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "validate_record",
+          "signature": "func validate_record(record: Dictionary, context: Dictionary = {}) -> Dictionary",
+          "summary": "使用单独的规则实例校验记录。",
+          "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "validate_table",
+          "signature": "func validate_table(rows: Array[Dictionary], context: Dictionary = {}) -> Dictionary",
+          "summary": "使用单独的规则实例校验整表。",
+          "visibility": "public"
         }
       ]
     },
@@ -23312,6 +23498,13 @@
         },
         {
           "kind": "var",
+          "name": "program_id",
+          "signature": "var program_id: StringName = &\"\"",
+          "summary": "编译时绑定的程序标识。独立脚本默认使用其资源路径，内部类须显式指定。",
+          "visibility": "public"
+        },
+        {
+          "kind": "var",
           "name": "rule_id",
           "signature": "var rule_id: StringName = &\"\"",
           "summary": "规则稳定标识。为空时使用规则类型默认标识。",
@@ -23386,6 +23579,13 @@
           "signature": "func describe() -> Dictionary",
           "summary": "导出规则摘要。",
           "visibility": "public"
+        },
+        {
+          "kind": "func",
+          "name": "_bind_parameters",
+          "signature": "func _bind_parameters(values: Dictionary) -> bool",
+          "summary": "一次接收完整、独立且已核对类型的业务参数。仅在显式执行编译后的声明时调用。",
+          "visibility": "protected"
         },
         {
           "kind": "func",

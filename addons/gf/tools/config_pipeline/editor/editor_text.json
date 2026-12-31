@@ -224,6 +224,16 @@
     "zh_CN": "编译器实现依赖必须使用 res:// 或 user://：%s。",
     "source": "编译器实现依赖必须使用 res:// 或 user://：%s。"
   },
+  "config_pipeline.compiler_script_host_changed": {
+    "en": "The loaded inner class host differs from the file on disk. Reload the script and try again: %s.",
+    "zh_CN": "已加载的内部类宿主与磁盘文件不一致，请重新加载脚本后重试：%s。",
+    "source": "已加载的内部类宿主与磁盘文件不一致，请重新加载脚本后重试：%s。"
+  },
+  "config_pipeline.compiler_script_host_unresolved": {
+    "en": "Cannot verify the source of an inner class for compiler stage %s. Set implementation_path to the host script and list the host scripts of inner base classes in required_implementation_dependencies.",
+    "zh_CN": "无法核实编译阶段 %s 的内部类来源。请在 implementation_path 中声明实现宿主，并在 required_implementation_dependencies 中列出内部父类的宿主脚本。",
+    "source": "无法核实编译阶段 %s 的内部类来源。请在 implementation_path 中声明实现宿主，并在 required_implementation_dependencies 中列出内部父类的宿主脚本。"
+  },
   "config_pipeline.configuration_accessor": {
     "en": "Configuration accessor",
     "zh_CN": "配置访问器",
@@ -400,6 +410,25 @@
     "en": "Could not roll back %s: %s",
     "zh_CN": "%s 回滚失败：%s",
     "source": "%s 回滚失败：%s"
+  },
+  "config_pipeline.invalid_generated_root": {
+    "en": "Set generated_root to a dedicated subdirectory under res:// or user://. Current value: %s.",
+    "zh_CN": "请将 generated_root 设为 res:// 或 user:// 下的专属生成目录，当前值为 %s。",
+    "source": "请将 generated_root 设为 res:// 或 user:// 下的专属生成目录，当前值为 %s。"
+  },
+  "config_pipeline.outside_allowed_roots": {
+    "en": "The %s output path is outside the permitted directories. Check allowed_roots and links: %s.",
+    "zh_CN": "%s输出路径不在允许的目录内，请检查 allowed_roots 和路径链接：%s。"
+  },
+  "config_pipeline.outside_generated_root": {
+    "en": "Output %s must stay within the dedicated directory %s. Check path aliases and links.",
+    "zh_CN": "产物 %s 必须位于专属生成目录 %s 内，请检查路径别名和链接。",
+    "source": "产物 %s 必须位于专属生成目录 %s 内，请检查路径别名和链接。"
+  },
+  "config_pipeline.invalid_directory_declaration": {
+    "en": "Check the declared authoring directories and their separation from generated directories. Conflicting or undeclared path: %s.",
+    "zh_CN": "请检查输入目录声明和生成目录的隔离，冲突或未声明的路径为 %s。",
+    "source": "请检查输入目录声明和生成目录的隔离，冲突或未声明的路径为 %s。"
   },
   "config_pipeline.resource_uid_unknown": {
     "en": "Cannot verify the UID of the existing configuration resource %s. Check its identity in the editor before publishing.",
@@ -1103,6 +1132,18 @@
   "config_pipeline.profile.default_consumer_target": {
     "en": "Default consumer target",
     "zh_CN": "默认使用方"
+  },
+  "config_pipeline.profile.template_only": {
+    "en": "Settings template only (cannot publish)",
+    "zh_CN": "纯配置模板（不可发布）"
+  },
+  "config_pipeline.profile.input_roots": {
+    "en": "Authoring directories (JSON array)",
+    "zh_CN": "作者输入目录（JSON 数组）"
+  },
+  "config_pipeline.profile.generated_root": {
+    "en": "Dedicated output directory",
+    "zh_CN": "专属生成目录"
   },
   "config_pipeline.profile.infer_schema": {
     "en": "Infer schema",

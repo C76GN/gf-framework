@@ -18,6 +18,9 @@
 | 属性 | [`profile_id`](#member-gfconfigpipelineprofile-properties-profile_id) | `var profile_id: StringName = &""` |
 | 属性 | [`database_id`](#member-gfconfigpipelineprofile-properties-database_id) | `var database_id: StringName = &""` |
 | 属性 | [`version`](#member-gfconfigpipelineprofile-properties-version) | `var version: String = ""` |
+| 属性 | [`template_only`](#member-gfconfigpipelineprofile-properties-template_only) | `var template_only: bool = false` |
+| 属性 | [`input_roots`](#member-gfconfigpipelineprofile-properties-input_roots) | `var input_roots: PackedStringArray = []` |
+| 属性 | [`generated_root`](#member-gfconfigpipelineprofile-properties-generated_root) | `var generated_root: String = ""` |
 | 属性 | [`output_path`](#member-gfconfigpipelineprofile-properties-output_path) | `var output_path: String = ""` |
 | 属性 | [`access_output_path`](#member-gfconfigpipelineprofile-properties-access_output_path) | `var access_output_path: String = ""` |
 | 属性 | [`access_class_name`](#member-gfconfigpipelineprofile-properties-access_class_name) | `var access_class_name: String = "GFConfigAccess"` |
@@ -31,9 +34,9 @@
 | 属性 | [`default_consumer_target`](#member-gfconfigpipelineprofile-properties-default_consumer_target) | `var default_consumer_target: StringName = &""` |
 | 方法 | [`create_pipeline`](#member-gfconfigpipelineprofile-methods-create_pipeline) | `func create_pipeline() -> GFConfigPipeline:` |
 | 方法 | [`resolve_consumer`](#member-gfconfigpipelineprofile-methods-resolve_consumer) | `func resolve_consumer(options: Dictionary = {}) -> Dictionary:` |
-| 方法 | [`make_build_options`](#member-gfconfigpipelineprofile-methods-make_build_options) | `func make_build_options(overrides: Dictionary = {}) -> Dictionary:` |
-| 方法 | [`make_save_options`](#member-gfconfigpipelineprofile-methods-make_save_options) | `func make_save_options(overrides: Dictionary = {}) -> Dictionary:` |
-| 方法 | [`make_access_options`](#member-gfconfigpipelineprofile-methods-make_access_options) | `func make_access_options(overrides: Dictionary = {}) -> Dictionary:` |
+| 方法 | [`make_build_options`](#member-gfconfigpipelineprofile-methods-make_build_options) | `func make_build_options(overrides: Dictionary = {}) -> GFConfigOptionsResult:` |
+| 方法 | [`make_save_options`](#member-gfconfigpipelineprofile-methods-make_save_options) | `func make_save_options(overrides: Dictionary = {}) -> GFConfigOptionsResult:` |
+| 方法 | [`make_access_options`](#member-gfconfigpipelineprofile-methods-make_access_options) | `func make_access_options(overrides: Dictionary = {}) -> GFConfigOptionsResult:` |
 | 方法 | [`resolve_output_path`](#member-gfconfigpipelineprofile-methods-resolve_output_path) | `func resolve_output_path(overrides: Dictionary = {}) -> String:` |
 | 方法 | [`resolve_access_output_path`](#member-gfconfigpipelineprofile-methods-resolve_access_output_path) | `func resolve_access_output_path(overrides: Dictionary = {}) -> String:` |
 | 方法 | [`resolve_access_class_name`](#member-gfconfigpipelineprofile-methods-resolve_access_class_name) | `func resolve_access_class_name(overrides: Dictionary = {}) -> String:` |
@@ -84,6 +87,48 @@ var version: String = ""
 ```
 
 写入数据库资源的版本字符串。
+
+<a id="member-gfconfigpipelineprofile-properties-template_only"></a>
+
+### `template_only`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+@export
+var template_only: bool = false
+```
+
+仅供其他任务复用配置的模板。模板可纯构建，不能直接发布或出具产物清单，也不保留输出路径。声明的作者输入仍受保护。
+
+<a id="member-gfconfigpipelineprofile-properties-input_roots"></a>
+
+### `input_roots`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+@export
+var input_roots: PackedStringArray = []
+```
+
+自动导表可读取的作者数据目录。声明所有原表、外置 Schema 和其他数据资源所在的 res:// 或 user:// 子目录。各项均须与生成目录互斥。
+
+<a id="member-gfconfigpipelineprofile-properties-generated_root"></a>
+
+### `generated_root`
+
+- API：`public`
+- 首次版本：`unreleased`
+
+```gdscript
+@export_dir
+var generated_root: String = ""
+```
+
+自动导表独占的输出目录。必须显式指定 res:// 或 user:// 子目录，作者输入和手写文件应放在目录外。纯构建无需指定。
 
 <a id="member-gfconfigpipelineprofile-properties-output_path"></a>
 
@@ -193,7 +238,7 @@ var save_options: Dictionary = {}
 
 结构：
 
-- `save_options`: Dictionary，可包含 output_format、include_schema、include_indexes、indent、sort_keys、overwrite_existing、allow_parent_output_path、allow_gf_source_output、allow_unowned_overwrite 和 dry_run；parent opt-in 不能越过 resource URI 根。
+- `save_options`: Dictionary，可包含 output_format、include_schema、include_indexes、indent、sort_keys、overwrite_existing、allow_parent_output_path、allowed_roots 和 dry_run；目标须在 generated_root 内，allowed_roots 只能缩小范围。
 
 <a id="member-gfconfigpipelineprofile-properties-access_options"></a>
 
@@ -211,7 +256,7 @@ var access_options: Dictionary = {}
 
 结构：
 
-- `access_options`: Dictionary，可包含 method_name_style、constant_prefix、record_method_pattern、table_method_pattern、include_schema_comments、include_typed_records、typed_record_method_pattern、typed_record_class_suffix、overwrite_existing、allow_parent_output_path、allow_gf_source_output、allow_unowned_overwrite 和 dry_run；parent opt-in 不能越过 resource URI 根。
+- `access_options`: Dictionary，可包含 method_name_style、constant_prefix、record_method_pattern、table_method_pattern、include_schema_comments、include_typed_records、typed_record_method_pattern、typed_record_class_suffix、overwrite_existing、allow_parent_output_path、allowed_roots 和 dry_run；目标须在 generated_root 内，allowed_roots 只能缩小范围。
 
 <a id="member-gfconfigpipelineprofile-properties-metadata"></a>
 
@@ -314,7 +359,7 @@ func resolve_consumer(options: Dictionary = {}) -> Dictionary:
 - 首次版本：`5.2.0`
 
 ```gdscript
-func make_build_options(overrides: Dictionary = {}) -> Dictionary:
+func make_build_options(overrides: Dictionary = {}) -> GFConfigOptionsResult:
 ```
 
 合成构建选项。
@@ -325,12 +370,11 @@ func make_build_options(overrides: Dictionary = {}) -> Dictionary:
 |---|---|
 | `overrides` | 本次构建的覆盖选项；build_options 子字典和直接字段都会覆盖 Profile 默认值。 |
 
-返回：传给 GFConfigPipeline.build_database() 的选项。
+返回：合成结果。先检查 success，只有成功时 options 才是可用字典。项目扩展须原样返回父类失败。
 
 结构：
 
 - `overrides`: Dictionary，可包含 build_options、database_id、version、metadata、validate_database、validate_schema、parse_options、rebuild_indexes、max_validation_cells、max_source_file_bytes、max_xlsx_file_bytes 和 work_limits；直接字段覆盖 Profile 同名选项。work_limits 由 Pipeline 在复制前解析为本次新会话，parse_options 不得设置预算。
-- `return`: Dictionary，包含合成后的构建选项。
 
 <a id="member-gfconfigpipelineprofile-methods-make_save_options"></a>
 
@@ -340,7 +384,7 @@ func make_build_options(overrides: Dictionary = {}) -> Dictionary:
 - 首次版本：`5.2.0`
 
 ```gdscript
-func make_save_options(overrides: Dictionary = {}) -> Dictionary:
+func make_save_options(overrides: Dictionary = {}) -> GFConfigOptionsResult:
 ```
 
 合成保存选项。
@@ -351,12 +395,11 @@ func make_save_options(overrides: Dictionary = {}) -> Dictionary:
 |---|---|
 | `overrides` | 本次导出的覆盖选项。 |
 
-返回：传给 GFConfigPipeline.save_database() 的选项。
+返回：合成结果。先检查 success，只有成功时 options 才是可用字典。项目扩展须原样返回父类失败。
 
 结构：
 
-- `overrides`: Dictionary，可包含 save_options；save_options 可包含 output_format、include_schema、include_indexes、indent、sort_keys、overwrite_existing、allow_parent_output_path、allow_gf_source_output、allow_unowned_overwrite 和 dry_run。
-- `return`: Dictionary，包含合成后的保存选项。
+- `overrides`: Dictionary，可包含 save_options；save_options 可包含 output_format、include_schema、include_indexes、indent、sort_keys、overwrite_existing、allow_parent_output_path、allowed_roots 和 dry_run。
 
 <a id="member-gfconfigpipelineprofile-methods-make_access_options"></a>
 
@@ -366,7 +409,7 @@ func make_save_options(overrides: Dictionary = {}) -> Dictionary:
 - 首次版本：`5.2.0`
 
 ```gdscript
-func make_access_options(overrides: Dictionary = {}) -> Dictionary:
+func make_access_options(overrides: Dictionary = {}) -> GFConfigOptionsResult:
 ```
 
 合成访问器生成选项。
@@ -377,12 +420,11 @@ func make_access_options(overrides: Dictionary = {}) -> Dictionary:
 |---|---|
 | `overrides` | 本次访问器生成的覆盖选项。 |
 
-返回：传给 GFConfigAccessGenerator 的生成选项。
+返回：合成结果。先检查 success，只有成功时 options 才是可用字典。项目扩展须原样返回父类失败。
 
 结构：
 
-- `overrides`: Dictionary，可包含 access_options；access_options 可包含生成器选项、overwrite_existing、allow_parent_output_path、allow_gf_source_output、allow_unowned_overwrite 和 dry_run。
-- `return`: Dictionary，包含合成后的访问器生成选项。
+- `overrides`: Dictionary，可包含 access_options；access_options 可包含生成器选项、overwrite_existing、allow_parent_output_path、allowed_roots 和 dry_run。
 
 <a id="member-gfconfigpipelineprofile-methods-resolve_output_path"></a>
 
@@ -516,4 +558,4 @@ func describe() -> Dictionary:
 
 结构：
 
-- `return`: Dictionary，包含 profile_id、database_id、version、output_path、access_output_path、access_class_name、access_provider_accessor、source_count、sources、build_options、save_options、access_options 和 metadata。另含consumer_targets:Array[Dictionary]（各目标capture结果）、default_consumer_target:String。
+- `return`: Dictionary，包含 profile_id、template_only、database_id、version、input_roots、generated_root、output_path、access_output_path、access_class_name、access_provider_accessor、source_count、sources、build_options、save_options、access_options 和 metadata。另含consumer_targets:Array[Dictionary]（各目标capture结果）、default_consumer_target:String。

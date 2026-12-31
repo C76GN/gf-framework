@@ -19,6 +19,11 @@ extends RefCounted
 
 # --- 常量 ---
 
+## 运行期标志使用可容纳异构字段的外层选项。
+## [br]
+## @api private
+const _FIELDS = preload("gf_config_compiler_fields.gd")
+
 ## 生成产物目标路径解析器。
 ## [br]
 ## @api private
@@ -177,7 +182,7 @@ static func is_valid_global_class_name(value: String) -> bool:
 ## [br]
 ## @return 完整描述允许比较两次生成；返回空字典会重新生成。
 ## [br]
-## @schema return: Dictionary。implementation_path:String 为独立源码或内部类的外层源码 URI；implementation_variant:String 区分同文件实现；implementation_version:int 为正整数；configuration_key:String 稳定表示影响输出的全部实例设置，无配置时为空；implementation_dependencies:Array[String] 或 PackedStringArray 列出额外输入文件。
+## @schema return: Dictionary。implementation_path:String 为独立源码或内部类的外层源码 URI；implementation_variant:String 区分同文件实现；implementation_version:int 为正整数；configuration_key:String 稳定表示影响输出的全部实例设置，无配置时为空；implementation_dependencies:Array[String] 或 PackedStringArray 列出额外输入文件，required_implementation_dependencies 同类型，列出缺失时禁止生成的文件。
 func get_stage_descriptor() -> Dictionary:
 	if get_script() != GFConfigAccessGenerator:
 		return {}
@@ -537,7 +542,7 @@ func save_source_with_report(
 	source: String,
 	options: Dictionary = {}
 ) -> Dictionary:
-	var save_options: Dictionary = options.duplicate(true)
+	var save_options: Dictionary = _FIELDS.envelope(options)
 	save_options["label"] = "GFConfigAccessGenerator"
 	if not GFVariantData.get_option_bool(options, "dry_run") and not preload("gf_config_export_recovery.gd").find([output_path]).is_empty():
 		return _GENERATED_ARTIFACT_REPORT_SCRIPT.make_report(
@@ -857,7 +862,7 @@ func _get_legacy_error_code(report: Dictionary) -> Error:
 ## @api private
 ## [br]
 func _merge_generation_save_options(options: Dictionary, overwrite_existing: bool) -> Dictionary:
-	var save_options: Dictionary = options.duplicate(true)
+	var save_options: Dictionary = _FIELDS.envelope(options)
 	save_options["overwrite_existing"] = overwrite_existing
 	return save_options
 

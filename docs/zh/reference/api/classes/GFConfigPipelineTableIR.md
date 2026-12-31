@@ -22,13 +22,13 @@ Config Pipeline 的版本化单表中间表示。 保存布局解析与语义校
 | 方法 | [`get_table_name`](#member-gfconfigpipelinetableir-methods-get_table_name) | `func get_table_name() -> StringName:` |
 | 方法 | [`get_source_path`](#member-gfconfigpipelinetableir-methods-get_source_path) | `func get_source_path() -> String:` |
 | 方法 | [`get_source_format`](#member-gfconfigpipelinetableir-methods-get_source_format) | `func get_source_format() -> StringName:` |
-| 方法 | [`get_records`](#member-gfconfigpipelinetableir-methods-get_records) | `func get_records() -> Array[Dictionary]:` |
-| 方法 | [`get_schema`](#member-gfconfigpipelinetableir-methods-get_schema) | `func get_schema() -> GFConfigTableSchema:` |
-| 方法 | [`get_source_map`](#member-gfconfigpipelinetableir-methods-get_source_map) | `func get_source_map() -> Dictionary:` |
-| 方法 | [`get_declaration_location`](#member-gfconfigpipelinetableir-methods-get_declaration_location) | `func get_declaration_location(field: StringName = &"") -> Dictionary:` |
-| 方法 | [`get_metadata`](#member-gfconfigpipelinetableir-methods-get_metadata) | `func get_metadata() -> Dictionary:` |
+| 方法 | [`get_records`](#member-gfconfigpipelinetableir-methods-get_records) | `func get_records() -> GFConfigIRReadResult:` |
+| 方法 | [`get_schema`](#member-gfconfigpipelinetableir-methods-get_schema) | `func get_schema() -> GFConfigIRReadResult:` |
+| 方法 | [`get_source_map`](#member-gfconfigpipelinetableir-methods-get_source_map) | `func get_source_map() -> GFConfigIRReadResult:` |
+| 方法 | [`get_declaration_location`](#member-gfconfigpipelinetableir-methods-get_declaration_location) | `func get_declaration_location(field: StringName = &"") -> GFConfigIRReadResult:` |
+| 方法 | [`get_metadata`](#member-gfconfigpipelinetableir-methods-get_metadata) | `func get_metadata() -> GFConfigIRReadResult:` |
 | 方法 | [`duplicate_ir`](#member-gfconfigpipelinetableir-methods-duplicate_ir) | `func duplicate_ir() -> GFConfigPipelineTableIR:` |
-| 方法 | [`describe`](#member-gfconfigpipelinetableir-methods-describe) | `func describe() -> Dictionary:` |
+| 方法 | [`describe`](#member-gfconfigpipelinetableir-methods-describe) | `func describe() -> GFConfigIRReadResult:` |
 
 ## 常量
 
@@ -162,53 +162,45 @@ func get_source_format() -> StringName:
 ### `get_records`
 
 - API：`public`
-- 首次版本：`9.0.0`
+- 首次版本：`unreleased`
 
 ```gdscript
-func get_records() -> Array[Dictionary]:
+func get_records() -> GFConfigIRReadResult:
 ```
 
 获取规范记录。
 
-返回：规范记录列表。
-
-结构：
-
-- `return`: Array[Dictionary]，每个 Dictionary 是一条规范配置记录。
+返回：读取结果。成功时 value 为独立的规范记录数组。失败时只提供 error。
 
 <a id="member-gfconfigpipelinetableir-methods-get_schema"></a>
 
 ### `get_schema`
 
 - API：`public`
-- 首次版本：`9.0.0`
+- 首次版本：`unreleased`
 
 ```gdscript
-func get_schema() -> GFConfigTableSchema:
+func get_schema() -> GFConfigIRReadResult:
 ```
 
 获取表结构。
 
-返回：表结构；未声明时返回 null。
+返回：读取结果。成功时 value 为独立的 Schema 或未声明时的 null。失败时只提供 error。
 
 <a id="member-gfconfigpipelinetableir-methods-get_source_map"></a>
 
 ### `get_source_map`
 
 - API：`public`
-- 首次版本：`9.0.0`
+- 首次版本：`unreleased`
 
 ```gdscript
-func get_source_map() -> Dictionary:
+func get_source_map() -> GFConfigIRReadResult:
 ```
 
 获取来源定位映射。
 
-返回：来源定位映射的深拷贝。
-
-结构：
-
-- `return`: Dictionary，可包含 header、row_locations、source 和格式专属定位数据。
+返回：读取结果。成功时 value 为独立的来源映射字典。失败时只提供 error。
 
 <a id="member-gfconfigpipelinetableir-methods-get_declaration_location"></a>
 
@@ -218,7 +210,7 @@ func get_source_map() -> Dictionary:
 - 首次版本：`unreleased`
 
 ```gdscript
-func get_declaration_location(field: StringName = &"") -> Dictionary:
+func get_declaration_location(field: StringName = &"") -> GFConfigIRReadResult:
 ```
 
 只读取声明位置，不复制逐行来源或记录。类型化表头按原始列名反查。
@@ -229,30 +221,22 @@ func get_declaration_location(field: StringName = &"") -> Dictionary:
 |---|---|
 | `field` | 逻辑字段名。留空时只返回表头位置。 |
 
-返回：有唯一声明时附上字段位置。结构化布局按完整的单个顶层字段匹配，保留字面点号。合并多张工作表时不猜测单元格。
-
-结构：
-
-- `return`: Dictionary，含 sheet_name、sheet_names、sheet_index、header_row 和可用时的 declaration。合并时 sheet_index 为 null，无法确认工作表时返回空字典。
+返回：读取结果。成功时 value 为定位字典，未找到时为空字典。失败时只提供 error。
 
 <a id="member-gfconfigpipelinetableir-methods-get_metadata"></a>
 
 ### `get_metadata`
 
 - API：`public`
-- 首次版本：`9.0.0`
+- 首次版本：`unreleased`
 
 ```gdscript
-func get_metadata() -> Dictionary:
+func get_metadata() -> GFConfigIRReadResult:
 ```
 
 获取表元数据。
 
-返回：表元数据的深拷贝。
-
-结构：
-
-- `return`: Dictionary，保存来源摘要和调用方附加元数据。
+返回：读取结果。成功时 value 为独立的表元数据字典。失败时只提供 error。
 
 <a id="member-gfconfigpipelinetableir-methods-duplicate_ir"></a>
 
@@ -274,16 +258,12 @@ func duplicate_ir() -> GFConfigPipelineTableIR:
 ### `describe`
 
 - API：`public`
-- 首次版本：`9.0.0`
+- 首次版本：`unreleased`
 
 ```gdscript
-func describe() -> Dictionary:
+func describe() -> GFConfigIRReadResult:
 ```
 
 导出不包含完整记录载荷的稳定摘要。
 
-返回：IR 摘要。
-
-结构：
-
-- `return`: Dictionary，包含 format、format_version、table_name、source_path、source_format、record_count、schema、source_map 和 metadata。
+返回：读取结果。成功时 value 为含 schema、source_map 和 metadata 的表描述字典。失败时只提供 error。

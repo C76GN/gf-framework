@@ -90,7 +90,7 @@ func get_stage_descriptor() -> Dictionary:
 
 结构：
 
-- `return`: Dictionary。implementation_path:String 为独立源码或内部类的外层源码 URI；implementation_variant:String 区分同文件实现；implementation_version:int 为正整数；configuration_key:String 稳定表示影响输出的全部实例设置，无配置时为空；implementation_dependencies:Array[String] 或 PackedStringArray 列出额外输入文件。
+- `return`: Dictionary。implementation_path:String 为独立源码或内部类的外层源码 URI；implementation_variant:String 区分同文件实现；implementation_version:int 为正整数；configuration_key:String 稳定表示影响输出的全部实例设置，无配置时为空；implementation_dependencies:Array[String] 或 PackedStringArray 列出额外输入文件，required_implementation_dependencies 同类型，列出缺失时禁止生成的文件。
 
 <a id="member-gfconfigaccessgenerator-methods-get_global_class_names"></a>
 

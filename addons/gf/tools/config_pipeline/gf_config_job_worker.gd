@@ -24,7 +24,7 @@ func _initialize() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	if (
 		args.is_empty()
-		or not args[0].begins_with("user://gf-config/jobs/")
+		or not args[0].begins_with(_PROTOCOL.JOBS_ROOT + "/")
 		or args[0].contains("..")
 	):
 		quit(2)
@@ -50,7 +50,7 @@ func _initialize() -> void:
 	else:
 		result = command.run(
 			args,
-			{ "job_directory": directory, "report_rule_source": true, }
+			{ "report_rule_source": true }
 		)
 	var file: FileAccess = FileAccess.open(
 		directory.path_join("result.tmp"),
@@ -63,6 +63,12 @@ func _initialize() -> void:
 		directory.get_file(),
 		result
 	)
+	# 路径准入等失败发生在写入器之前。终态只含有界消息，日志额外保留结构化诊断标识。
+	if not GFVariantData.get_option_bool(terminal, "success"):
+		var diagnostic: Variant = GFDiagnosticMessage.get_field(result, "error")
+		if GFDiagnosticMessage.is_record(diagnostic):
+			var record: Dictionary = diagnostic
+			print(JSON.stringify({ "diagnostic": GFVariantData.get_option_string(record, "id"), "message": terminal["error"], }))
 	terminal["prepared_targets"] = staging.groups
 	var serial: String = JSON.stringify(terminal)
 	var ok: bool = file.store_string(serial)

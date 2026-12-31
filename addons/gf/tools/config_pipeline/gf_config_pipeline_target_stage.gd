@@ -26,7 +26,7 @@ const STAGE_ID: String = "gf.config.target.godot_resource"
 ## @api public
 ## [br]
 ## @since 9.0.0
-const IMPLEMENTATION_VERSION: int = 5
+const IMPLEMENTATION_VERSION: int = 6
 
 ## JSON 数据库导出的格式标识。
 ## [br]
@@ -101,6 +101,14 @@ const _DEFAULT_MAX_JSON_OUTPUT_BYTES: int = 64 * 1024 * 1024
 const _ABSOLUTE_MAX_JSON_OUTPUT_BYTES: int = 256 * 1024 * 1024
 
 
+# --- 私有变量 ---
+
+## 当前调用是否要求内置校验器记录规则位置。该标记不参与项目编译选项。
+## [br]
+## @api private
+var _report_rule_source: bool = false
+
+
 # --- 公共方法 ---
 
 ## 项目输出格式的写入入口。内置资源和 JSON 在标准写入器处理。
@@ -169,11 +177,15 @@ func materialize_table(table_ir: GFConfigPipelineTableIR, options: Dictionary = 
 			GFDiagnosticMessage.get_field(contract, "error")
 		)
 
+	var read: GFConfigIRReadResult = table_ir._read_table()
+	if not read.success:
+		return _make_table_failure(read.error, read.error)
+	var data: Dictionary = read.value
 	var table: GFConfigTableResource = GFConfigTableResource.new()
 	table.table_name = table_ir.get_table_name()
-	table.schema = table_ir.get_schema()
-	table.records = table_ir.get_records()
-	table.metadata = table_ir.get_metadata()
+	table.schema = data.schema
+	table.records = data.records
+	table.metadata = data.metadata
 	if GFVariantData.get_option_bool(
 		options,
 		"rebuild_indexes",
@@ -249,7 +261,14 @@ func materialize_database(compilation_ir: GFConfigPipelineIR, options: Dictionar
 	var database: GFConfigDatabaseResource = GFConfigDatabaseResource.new()
 	database.database_id = compilation_ir.get_database_id()
 	database.version = compilation_ir.get_version()
-	database.metadata = compilation_ir.get_metadata()
+	var metadata: GFConfigIRReadResult = compilation_ir.get_metadata()
+	if not metadata.success:
+		return _make_database_failure(
+			metadata.error,
+			metadata.error,
+			compilation_ir
+		)
+	database.metadata = metadata.value
 	for table_ir: GFConfigPipelineTableIR in compilation_ir.get_tables():
 		var table_result: Dictionary = materialize_table(table_ir, options)
 		if not GFVariantData.get_option_bool(table_result, "success"):
@@ -291,11 +310,16 @@ func materialize_database(compilation_ir: GFConfigPipelineIR, options: Dictionar
 		true
 	):
 		var validation_options: Dictionary = { "validate_schema": GFVariantData.get_option_bool(options, "validate_schema") }
-		if GFVariantData.get_option_bool(options, "include_rule_source"):
+		if _report_rule_source or GFVariantData.get_option_bool(options, "include_rule_source"):
 			validation_options["include_rule_source"] = true
 		validation_options["__gf_require_resource_source_file"] = true
 		report = database.validate_database(validation_options)
-		_enrich_issue_source_locations(report, compilation_ir)
+		if not _enrich_issue_source_locations(report, compilation_ir):
+			return _make_database_failure(
+				"invalid_ir_source_map",
+				"invalid_ir_source_map",
+				compilation_ir
+			)
 	else:
 		GFConfigValidationReport.new().finalize_report(report)
 	var success: bool = GFVariantData.get_option_bool(
@@ -355,7 +379,8 @@ func project_database(
 	var declaration: Dictionary = GFVariantData.get_option_dictionary(captured, "target")
 	var fields_by_table: Dictionary = GFVariantData.get_option_dictionary(declaration, "visible_fields")
 	var budget: GFConfigWorkBudget = GFConfigWorkBudget.from_options(options)
-	var schemas: Dictionary = {}
+	var views: Dictionary[String, Dictionary] = {}
+	var origins: Dictionary[String, String] = {}
 	for table_name: String in fields_by_table:
 		var table_ir: GFConfigPipelineTableIR = compilation_ir.get_table(StringName(table_name))
 		if table_ir == null:
@@ -366,11 +391,12 @@ func project_database(
 					[table_name]
 				)
 			)
-		var schema: GFConfigTableSchema = table_ir.get_schema()
-		if schema == null or GFVariantData.get_option_string(
-			table_ir.get_metadata(),
-			"schema_origin"
-		) == "inferred":
+		var read: GFConfigIRReadResult = table_ir._read_table(false)
+		if not read.success:
+			return _projection_failure(read.error)
+		var schema: GFConfigTableSchema = read.value.schema
+		var origin: String = table_ir._get_schema_origin()
+		if schema == null or origin not in ["explicit", "typed_headers"]:
 			return _projection_failure(
 				GFDiagnosticMessage.create(
 					"config_pipeline.the_consumer_target_requires_a_declared_schema",
@@ -396,7 +422,8 @@ func project_database(
 					[table_name]
 				)
 			)
-		schemas[table_name] = schema
+		views[table_name] = read.value
+		origins[table_name] = origin
 	var pending: PackedStringArray = declaration["root_tables"]
 	var visited: Dictionary = {}
 	var cursor: int = 0
@@ -405,7 +432,7 @@ func project_database(
 		cursor += 1
 		if visited.has(table_name):
 			continue
-		if not schemas.has(table_name) or not budget.consume_work(1, "target.reference_closure"):
+		if not views.has(table_name) or not budget.consume_work(1, "target.reference_closure"):
 			return _projection_failure(
 				GFDiagnosticMessage.create(
 					"config_pipeline.access_to_the_referenced_table_was_not_granted",
@@ -414,7 +441,7 @@ func project_database(
 				)
 			)
 		visited[table_name] = true
-		var schema: GFConfigTableSchema = schemas[table_name]
+		var schema: GFConfigTableSchema = views[table_name].schema
 		var visible: PackedStringArray = fields_by_table[table_name]
 		for reference_definition: GFConfigTableReference in schema.references:
 			if reference_definition == null or not reference_definition.is_valid_definition():
@@ -437,7 +464,7 @@ func project_database(
 					)
 				)
 			var target_name: String = String(reference_definition.target_table_name)
-			if not schemas.has(target_name):
+			if not views.has(target_name):
 				return _projection_failure(
 					GFDiagnosticMessage.create(
 						"config_pipeline.access_to_the_reference_target_table_was_not",
@@ -445,7 +472,7 @@ func project_database(
 						[target_name]
 					)
 				)
-			var target_schema: GFConfigTableSchema = schemas[target_name]
+			var target_schema: GFConfigTableSchema = views[target_name].schema
 			var target_fields: PackedStringArray = reference_definition.get_target_fields(target_schema)
 			var target_visible: PackedStringArray = fields_by_table[target_name]
 			if target_fields.is_empty() or _count_visible(target_fields, target_visible) != target_fields.size():
@@ -470,11 +497,13 @@ func project_database(
 	for table_name: String in tables:
 		var original: GFConfigPipelineTableIR = compilation_ir.get_table(StringName(table_name))
 		var visible: PackedStringArray = fields_by_table[table_name]
-		var schema: GFConfigTableSchema = schemas[table_name]
+		var schema: GFConfigTableSchema = views[table_name].schema
 		var columns: Array[GFConfigTableColumn] = []
 		for column: GFConfigTableColumn in schema.columns:
 			if column != null and String(column.field_name) in visible:
 				columns.append(column)
+		# _read_table 已交出本目标独占的视图。裁剪后是内嵌的新声明，不能再指回作者文件。
+		schema.set_path_cache("")
 		schema.columns = columns
 		schema.allow_extra_fields = false
 		schema.coerce_values = false
@@ -492,7 +521,7 @@ func project_database(
 				references.append(reference_definition)
 		schema.references = references
 		var rows: Array[Dictionary] = []
-		for row: Dictionary in original.get_records():
+		for row: Dictionary in views[table_name].records:
 			var projected_row: Dictionary = {}
 			for field: String in visible:
 				if not budget.consume_work(1, "target.project_cell"):
@@ -500,21 +529,20 @@ func project_database(
 				if row.has(field):
 					projected_row[field] = row[field]
 			rows.append(projected_row)
-		var table: GFConfigPipelineTableIR = GFConfigPipelineTableIR.create(
+		var projected_map: Dictionary = views[table_name].source_map
+		var table: GFConfigPipelineTableIR = GFConfigPipelineTableIR._create_with_origin(
 			original.get_table_name(),
 			original.get_source_path(),
 			original.get_source_format(),
 			rows,
 			schema,
-			original.get_source_map(),
+			projected_map,
 			{
 				"consumer_target": declaration["target_id"],
 				"visible_fields": visible,
-				"schema_origin": GFVariantData.get_option_string(
-					original.get_metadata(),
-					"schema_origin"
-				),
-			}
+				"schema_origin": origins[table_name],
+			},
+			origins[table_name]
 		)
 		if not GFVariantData.get_option_bool(
 			result.add_table(table),
@@ -748,10 +776,15 @@ static func _projection_failure(message: Variant) -> Dictionary:
 ## 按表名关联编译来源映射，在原问题字典上补齐缺失的位置字段；保留问题已有的 source、line、column 和 column_index。
 ## [br]
 ## @api private
-func _enrich_issue_source_locations(report: Dictionary, compilation_ir: GFConfigPipelineIR) -> void:
+func _enrich_issue_source_locations(report: Dictionary, compilation_ir: GFConfigPipelineIR) -> bool:
+	if GFVariantData.get_option_array(report, "issues").is_empty():
+		return true
 	var source_maps: Dictionary = {}
 	for table_ir: GFConfigPipelineTableIR in compilation_ir.get_tables():
-		var source_map: Dictionary = table_ir.get_source_map()
+		var read: GFConfigIRReadResult = table_ir.get_source_map()
+		if not read.success:
+			return false
+		var source_map: Dictionary = read.value
 		if GFVariantData.get_option_string(source_map, "source").is_empty():
 			source_map["source"] = table_ir.get_source_path()
 		source_maps[table_ir.get_table_name()] = source_map
@@ -776,6 +809,7 @@ func _enrich_issue_source_locations(report: Dictionary, compilation_ir: GFConfig
 			if not issue.has(key) and location.has(key):
 				issue[key] = location[key]
 	report["issues"] = issues
+	return true
 
 
 ## 先取表级位置，再按整数 row_index 的零基索引覆盖行位置，最后以字段位置覆盖；索引无效时保留表级回退。

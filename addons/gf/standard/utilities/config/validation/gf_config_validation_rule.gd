@@ -38,6 +38,11 @@ const _CONFIG_VALIDATION_REPORT = preload("res://addons/gf/standard/utilities/co
 
 # --- 导出变量 ---
 
+## 编译时绑定的程序标识。独立脚本默认使用其资源路径，内部类须显式指定。
+## [br]
+## @api public
+@export var program_id: StringName = &""
+
 ## 规则稳定标识。为空时使用规则类型默认标识。
 ## [br]
 ## @api public
@@ -191,7 +196,7 @@ func validate_table(rows: Array[Dictionary], context: Dictionary = {}) -> Dictio
 ## [br]
 ## @return 新规则。
 func duplicate_rule() -> GFConfigValidationRule:
-	return _variant_to_validation_rule(duplicate(true))
+	return GFConfigRuleDeclaration.copy_rule(self)
 
 
 ## 导出规则摘要。
@@ -213,6 +218,24 @@ func describe() -> Dictionary:
 
 
 # --- 可重写钩子 / 虚方法 ---
+
+## 一次接收完整、独立且已核对类型的业务参数。仅在显式执行编译后的声明时调用。
+## 默认按程序的存储属性声明顺序绑定。属性有依赖时可在这里整体解析、校验和赋值。
+## 返回后框架核对全部存储值。请勿修改外部对象或保留本次参数。
+## [br]
+## @api protected
+## [br]
+## @param values: 本次校验的完整参数。
+## @schema values: Dictionary，键为存储属性名，值为已物化的声明数据。
+## @return 完成绑定时返回 true，失败时不执行校验逻辑。
+func _bind_parameters(values: Dictionary) -> bool:
+	for key: StringName in values:
+		set(
+			key,
+			values[key]
+		)
+	return true
+
 
 ## 返回当前规则的默认稳定标识。
 ## [br]
@@ -404,14 +427,3 @@ func _finalize_report(report: Dictionary, context: Dictionary) -> void:
 ## [br]
 func _severity_to_string() -> String:
 	return "warning" if severity == IssueSeverity.WARNING else "error"
-
-
-## 仅当 Variant 值为 GFConfigValidationRule 时返回该规则。
-## [br]
-## @api private
-## [br]
-func _variant_to_validation_rule(value: Variant) -> GFConfigValidationRule:
-	if value is GFConfigValidationRule:
-		var rule: GFConfigValidationRule = value
-		return rule
-	return null

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="f6a4455c3eb096088c467ffe400262e61294a96eb93f830b13c7463aced9859f" classCount="997" methodCount="8667" autoloadCount="1" autoloadMethodCount="65">
+<apiCatalog schemaVersion="3" name="GF Framework" sourceRoot="addons/gf" sourceDigest="a32446c50e17908e33aa1afab2f02a2034d8a9e9098b2eaad80caabbf23a4962" classCount="1000" methodCount="8679" autoloadCount="1" autoloadMethodCount="65">
 	<module id="kernel" label="Kernel" classCount="86" methodCount="879" autoloadCount="1" autoloadMethodCount="65">
 		<class name="GFAccessGenerator" path="classes/GFAccessGenerator.xml" sourcePath="addons/gf/kernel/editor/gf_access_generator.gd" extends="RefCounted" />
 		<class name="GFArchitecture" path="classes/GFArchitecture.xml" sourcePath="addons/gf/kernel/core/gf_architecture.gd" extends="Object" />
@@ -89,7 +89,7 @@
 		<class name="GFWeakMethodInvocation" path="classes/GFWeakMethodInvocation.xml" sourcePath="addons/gf/kernel/core/gf_weak_method_invocation.gd" extends="RefCounted" />
 		<autoload name="Gf" path="autoloads/Gf.xml" sourcePath="addons/gf/kernel/core/gf.gd" extends="Node" packageId="gf.kernel" />
 	</module>
-	<module id="standard" label="Standard" classCount="533" methodCount="5213" autoloadCount="0" autoloadMethodCount="0">
+	<module id="standard" label="Standard" classCount="534" methodCount="5220" autoloadCount="0" autoloadMethodCount="0">
 		<class name="GFActivationTransaction" path="classes/GFActivationTransaction.xml" sourcePath="addons/gf/standard/foundation/policy/gf_activation_transaction.gd" extends="RefCounted" />
 		<class name="GFAnalyticsConfig" path="classes/GFAnalyticsConfig.xml" sourcePath="addons/gf/standard/utilities/analytics/gf_analytics_config.gd" extends="Resource" />
 		<class name="GFAnalyticsEventSchema" path="classes/GFAnalyticsEventSchema.xml" sourcePath="addons/gf/standard/utilities/analytics/gf_analytics_event_schema.gd" extends="Resource" />
@@ -183,6 +183,7 @@
 		<class name="GFConfigReferenceResolver" path="classes/GFConfigReferenceResolver.xml" sourcePath="addons/gf/standard/utilities/config/gf_config_reference_resolver.gd" extends="RefCounted" />
 		<class name="GFConfigRegexValidationRule" path="classes/GFConfigRegexValidationRule.xml" sourcePath="addons/gf/standard/utilities/config/validation/gf_config_regex_validation_rule.gd" extends="GFConfigValidationRule" />
 		<class name="GFConfigResourcePathValidationRule" path="classes/GFConfigResourcePathValidationRule.xml" sourcePath="addons/gf/standard/utilities/config/validation/gf_config_resource_path_validation_rule.gd" extends="GFConfigValidationRule" />
+		<class name="GFConfigRuleDeclaration" path="classes/GFConfigRuleDeclaration.xml" sourcePath="addons/gf/standard/utilities/config/validation/gf_config_rule_declaration.gd" extends="GFConfigValidationRule" />
 		<class name="GFConfigSetValidationRule" path="classes/GFConfigSetValidationRule.xml" sourcePath="addons/gf/standard/utilities/config/validation/gf_config_set_validation_rule.gd" extends="GFConfigValidationRule" />
 		<class name="GFConfigSizeValidationRule" path="classes/GFConfigSizeValidationRule.xml" sourcePath="addons/gf/standard/utilities/config/validation/gf_config_size_validation_rule.gd" extends="GFConfigValidationRule" />
 		<class name="GFConfigSnapshot" path="classes/GFConfigSnapshot.xml" sourcePath="addons/gf/standard/utilities/config/gf_config_snapshot.gd" extends="RefCounted" />
@@ -1012,11 +1013,13 @@
 		<class name="GFTurnPhase" path="classes/GFTurnPhase.xml" sourcePath="addons/gf/extensions/turn_based/resources/gf_turn_phase.gd" extends="Resource" />
 		<class name="GFTurnPhaseCompletionHandle" path="classes/GFTurnPhaseCompletionHandle.xml" sourcePath="addons/gf/extensions/turn_based/runtime/gf_turn_phase_completion_handle.gd" extends="RefCounted" />
 	</module>
-	<module id="tools" label="Tools" classCount="30" methodCount="176" autoloadCount="0" autoloadMethodCount="0">
+	<module id="tools" label="Tools" classCount="32" methodCount="181" autoloadCount="0" autoloadMethodCount="0">
 		<class name="GFAssetBrowserModel" path="classes/GFAssetBrowserModel.xml" sourcePath="addons/gf/tools/asset_browser/gf_asset_browser_model.gd" extends="RefCounted" />
 		<class name="GFAssetImportPreview" path="classes/GFAssetImportPreview.xml" sourcePath="addons/gf/tools/asset_browser/gf_asset_import_preview.gd" extends="RefCounted" />
 		<class name="GFCodeQualityAnalyzer" path="classes/GFCodeQualityAnalyzer.xml" sourcePath="addons/gf/tools/code_quality/gf_code_quality_analyzer.gd" extends="RefCounted" />
 		<class name="GFConfigAccessGenerator" path="classes/GFConfigAccessGenerator.xml" sourcePath="addons/gf/tools/config_pipeline/gf_config_access_generator.gd" extends="RefCounted" />
+		<class name="GFConfigIRReadResult" path="classes/GFConfigIRReadResult.xml" sourcePath="addons/gf/tools/config_pipeline/gf_config_ir_read_result.gd" extends="RefCounted" />
+		<class name="GFConfigOptionsResult" path="classes/GFConfigOptionsResult.xml" sourcePath="addons/gf/tools/config_pipeline/gf_config_options_result.gd" extends="RefCounted" />
 		<class name="GFConfigPipeline" path="classes/GFConfigPipeline.xml" sourcePath="addons/gf/tools/config_pipeline/gf_config_pipeline.gd" extends="RefCounted" />
 		<class name="GFConfigPipelineArtifactManifest" path="classes/GFConfigPipelineArtifactManifest.xml" sourcePath="addons/gf/tools/config_pipeline/gf_config_pipeline_artifact_manifest.gd" extends="RefCounted" />
 		<class name="GFConfigPipelineCommand" path="classes/GFConfigPipelineCommand.xml" sourcePath="addons/gf/tools/config_pipeline/gf_config_pipeline_command.gd" extends="RefCounted" />

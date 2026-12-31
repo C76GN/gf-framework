@@ -92,7 +92,7 @@ func _notification(what: int) -> void:
 func start(arguments: PackedStringArray) -> bool:
 	if not directory.is_empty():
 		return false
-	directory = "user://gf-config/jobs/" + Crypto.new().generate_random_bytes(16).hex_encode()
+	directory = _PROTOCOL.JOBS_ROOT + "/" + Crypto.new().generate_random_bytes(16).hex_encode()
 	if DirAccess.make_dir_recursive_absolute(directory) != OK:
 		return false
 	_delivery.prepare(arguments, directory)
@@ -146,9 +146,10 @@ func poll() -> Dictionary:
 			"exit_code": 2,
 			"error": "worker_not_started",
 		}
+	# Windows 上发布时路径可能先于文件可读。进程退出后，宿主才独占交付和清理。
+	if OS.is_process_running(pid):
+		return {}
 	if _cancel_requested:
-		if OS.is_process_running(pid):
-			return {}
 		_result = {
 			"success": false,
 			"error": "cancelled",
@@ -156,8 +157,6 @@ func poll() -> Dictionary:
 		}
 		return _result
 	var result: String = directory.path_join("result.json")
-	if not FileAccess.file_exists(result) and OS.is_process_running(pid):
-		return {}
 	if FileAccess.file_exists(result):
 		var parsed: Dictionary = GFJsonDocumentReader.read_file(
 			result,

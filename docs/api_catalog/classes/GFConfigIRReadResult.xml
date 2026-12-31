@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<class name="GFConfigIRReadResult" path="addons/gf/tools/config_pipeline/gf_config_ir_read_result.gd" module="tools" extends="RefCounted" classDigest="151a638c7ea30175e846d6961a55a084b1fd7c5ff5e890ccbb2eac4c0d5c9d63">
+	<description>GFConfigIRReadResult: 仅在成功时提供独立的 IR 读取值。
+未声明的可选 Schema 是合法的空值。错误和任意业务键都不参与成功判定。</description>
+	<tags>
+		<tag name="api">public</tag>
+		<tag name="category">tool_api</tag>
+		<tag name="since">unreleased</tag>
+	</tags>
+	<signals />
+	<enums />
+	<constants />
+	<properties>
+		<member kind="property" name="success">
+			<signature>var success: bool:</signature>
+			<description>读取本身是否成功。请在访问 value 前先检查。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="property" name="value">
+			<signature>var value: Variant:</signature>
+			<description>本次读取的独立值。失败时为 null。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="schema">value: Array of records, Schema, Dictionary or null according to the read method.</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+		<member kind="property" name="error">
+			<signature>var error: String:</signature>
+			<description>失败原因，成功时为空字符串。</description>
+			<tags>
+				<tag name="api">public</tag>
+				<tag name="since">unreleased</tag>
+			</tags>
+		</member>
+	</properties>
+	<methods />
+	<innerClasses />
+</class>
