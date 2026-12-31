@@ -95,6 +95,42 @@ def _fixture_process_lease_facade(
 
 
 class TestEnvironmentIsolationTests(unittest.TestCase):
+	def test_empty_name_created_in_scope_does_not_escape_nested_restoration(self) -> None:
+		# Inner restoration can materialize an empty variable missing on initial entry.
+		program = """
+import os, subprocess, sys
+from gf_test_environment import patched_environment
+
+def observe():
+    child = subprocess.check_output([sys.executable, "-B", "-c",
+        "import os; print(repr(os.environ.get('GIT_DIR')))"], text=True)
+    git = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"],
+                         text=True, capture_output=True)
+    print(repr(os.environ.get("GIT_DIR")), child.strip(), git.returncode, git.stdout.strip())
+
+for delete in (False, True):
+    try:
+        with patched_environment({}):
+            os.environ["GIT_DIR"] = ""
+            with patched_environment({}):
+                pass
+            if delete:
+                del os.environ["GIT_DIR"]
+                raise RuntimeError("leave outer")
+    except RuntimeError as exc:
+        if str(exc) != "leave outer":
+            raise
+    observe()
+"""
+		env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+		with tempfile.TemporaryDirectory() as directory:
+			subprocess.run(["git", "init", "-q", directory], env=env, check=True)
+			output = subprocess.check_output(
+				[sys.executable, "-B", "-c", program], cwd=directory,
+				env=dict(env, PYTHONPATH=str(TOOLS_ROOT)), text=True,
+			)
+		self.assertEqual(output.splitlines(), ["None None 0 true"] * 2)
+
 	def test_nested_exception_restores_what_a_real_child_inherits(self) -> None:
 		# The parent provides a genuinely empty variable in the process block.
 		# Reading os.environ in the patched interpreter alone misses this regression.
