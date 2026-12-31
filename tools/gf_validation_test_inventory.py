@@ -26,13 +26,13 @@ from gf_package_paths import portable_path_component_is_valid
 
 
 INVENTORY_SCHEMA_VERSION = 1
-DISCOVERY_CONTRACT_VERSION = 3
+DISCOVERY_CONTRACT_VERSION = 5
 TEST_ROOT_PARTS = ("tests", "gf_core")
 TEST_ROOT_LABEL = "tests/gf_core"
 FILE_ATTRIBUTE_REPARSE_POINT = 0x0400
 READ_CHUNK_BYTES = 1024 * 1024
-_GDSCRIPT_TEST_PATTERN = re.compile(
-	r"^(?P<indent>[\t ]*)func[\t ]+(?P<name>test_\w*)[\t ]*\(",
+_GDSCRIPT_METHOD_PATTERN = re.compile(
+	r"^(?P<indent>[\t ]*)(?P<static>static[\t ]+)?func[\t ]+(?P<name>\w+)[\t ]*\(",
 	re.UNICODE,
 )
 _GDSCRIPT_CLASS_PATTERN = re.compile(
@@ -49,6 +49,11 @@ _GDSCRIPT_PATH_EXTENDS_PATTERN = re.compile(
 	re.UNICODE,
 )
 _GUT_TEST_SCRIPT_PATH = "res://addons/gut/test.gd"
+# Fast-path only. GUT resolves actual scripts, aliases and method inheritance at runtime.
+_GUT_PRELOAD = re.compile(
+	r"""^const\s+(\w+)\s*:?=\s*preload\s*\(\s*["']res://addons/gut/test\.gd["']\s*\)\s*(?:#.*)?$"""
+)
+_INLINE_PATH_BASE = re.compile(r"""^class\s+(\w+)\s+extends\s+["'](res://[^"']+)["']\s*:""")
 _GDSCRIPT_SIMPLE_ESCAPES = frozenset({
 	"a",
 	"b",
@@ -663,19 +668,41 @@ def _strip_inline_annotations(masked: str, logical_path: str) -> str:
 	return "\n".join(out)
 
 
-def discover_gdscript_tests(text: str, logical_path: str) -> list[str]:
-	masked = _strip_inline_annotations(_mask_gdscript_non_code(text, logical_path), logical_path)
+@dataclass(frozen=True)
+class GDScriptDeclarations:
+	"""同一次词法扫描得到的代码、可收集测试及所有具名方法的限定名。"""
+
+	code: str
+	tests: list[str]
+	methods: dict[int, str]
+	# Qualified implementation -> suites that actually inherit or define it.
+	owners: dict[str, list[str]]
+
+
+def scan_gdscript_declarations(text: str, logical_path: str) -> GDScriptDeclarations:
+	text = text.replace("\r\n", "\n").replace("\r", "\n")
+	masked = _strip_inline_annotations(mask_gdscript_non_code(text, logical_path), logical_path)
+	methods: dict[int, str] = {}
 	top_level_tests: list[str] = []
 	class_bases: dict[str, str] = {}
 	class_tests: dict[str, list[str]] = {}
 	class_stack: list[tuple[int, str]] = []
-	for source_line, masked_line in zip(text.splitlines(), masked.splitlines(), strict=True):
+	lines = zip(text.split("\n"), masked.split("\n"), strict=True)
+	for number, (source_line, masked_line) in enumerate(lines, 1):
 		if not masked_line.strip():
 			continue
 		indent_text = masked_line[:len(masked_line) - len(masked_line.lstrip("\t "))]
 		indent = len(indent_text.expandtabs(8))
 		while class_stack and indent <= class_stack[-1][0]:
 			class_stack.pop()
+		if masked_line.startswith("const ") and (alias := _GUT_PRELOAD.match(source_line)):
+			class_bases[alias[1]] = _GUT_TEST_SCRIPT_PATH
+			continue
+		if masked_line.startswith("class ") and (path_base := _INLINE_PATH_BASE.match(source_line)):
+			class_stack.append((indent, path_base[1]))
+			class_bases[path_base[1]] = path_base[2]
+			class_tests.setdefault(path_base[1], [])
+			continue
 		class_match = _GDSCRIPT_CLASS_PATTERN.match(masked_line)
 		if class_match is not None:
 			class_name = class_match.group("name")
@@ -699,39 +726,49 @@ def discover_gdscript_tests(text: str, logical_path: str) -> list[str]:
 			)
 			class_bases[class_stack[0][1]] = base_name
 			continue
-		test_match = _GDSCRIPT_TEST_PATTERN.match(masked_line)
-		if test_match is None:
+		method = _GDSCRIPT_METHOD_PATTERN.match(masked_line)
+		if method is None:
 			continue
-		test_name = test_match.group("name")
+		test_name = method.group("name")
+		methods[number] = ".".join([name for _, name in class_stack] + [test_name])
+		if not test_name.startswith("test_"):
+			continue
 		if indent == 0:
 			top_level_tests.append(test_name)
 		elif len(class_stack) == 1 and class_stack[0][0] == 0:
 			class_tests.setdefault(class_stack[0][1], []).append(test_name)
 
-	def inherits_gut_test(class_name: str, visiting: frozenset[str]) -> bool:
-		if class_name in visiting:
-			return False
-		base_name = class_bases.get(class_name, "")
-		if base_name in {"GutTest", _GUT_TEST_SCRIPT_PATH}:
-			return True
-		if base_name not in class_bases:
-			return False
-		return inherits_gut_test(base_name, visiting | {class_name})
-
 	tests = list(top_level_tests)
-	for class_name, method_names in class_tests.items():
-		if not class_name.startswith("Test") or not inherits_gut_test(class_name, frozenset()):
+	owners = {name: [name] for name in top_level_tests}
+	for suite in class_tests:
+		if not suite.startswith("Test"):
 			continue
-		tests.extend(f"{class_name}.{method_name}" for method_name in method_names)
+		lineage: list[str] = []
+		base = suite
+		while base in class_bases and base not in lineage:
+			lineage.append(base)
+			base = class_bases[base]
+		if base not in {"GutTest", _GUT_TEST_SCRIPT_PATH}:
+			continue
+		# Preserve the collector multiplicity. A shadowing test is not a replacement for the base case.
+		for owner in lineage:
+			for method in class_tests.get(owner, []):
+				name = f"{suite}.{method}"
+				tests.append(name)
+				owners.setdefault(f"{owner}.{method}", []).append(name)
 	for test_name in tests:
 		if not all(part.isidentifier() for part in test_name.split(".")):
 			raise TestInventoryInputError(
 				f"test_inventory.invalid_gdscript_test_name:{logical_path}"
 			)
-	return tests
+	return GDScriptDeclarations(masked, tests, methods, owners)
 
 
-def _mask_gdscript_non_code(text: str, logical_path: str) -> str:
+def discover_gdscript_tests(text: str, logical_path: str) -> list[str]:
+	return scan_gdscript_declarations(text, logical_path).tests
+
+
+def mask_gdscript_non_code(text: str, logical_path: str) -> str:
 	"""以保守的词法规则屏蔽字面量与注释，输入不完整时拒绝继续。
 
 	这里只验证字符串 token 的边界和受支持的转义形态。脚本能否编译由 Godot 解析器判断。
@@ -878,7 +915,12 @@ def _discover_python_tests(text: str, logical_path: str) -> list[str]:
 		raise TestInventoryInputError(
 			f"test_inventory.python_parse_failed:{logical_path}"
 		) from exc
-	tests: list[str] = []
+	return list(python_test_declarations(tree).values())
+
+
+def python_test_declarations(tree: ast.AST) -> dict[ast.AST, str]:
+	"""Share test identities without importing project classes or running the loader."""
+	tests: dict[ast.AST, str] = {}
 
 	def visit_node(node: ast.AST, owners: tuple[str, ...]) -> None:
 		if isinstance(node, ast.ClassDef):
@@ -886,8 +928,10 @@ def _discover_python_tests(text: str, logical_path: str) -> list[str]:
 				visit_node(statement, (*owners, node.name))
 			return
 		if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-			if node.name.startswith("test_"):
-				tests.append(".".join((*owners, node.name)))
+			# unittest discovers method names beginning with test. Module functions
+			# retain the repository's test_ convention. Ignore local helpers.
+			if node.name.startswith("test" if owners else "test_"):
+				tests[node] = ".".join((*owners, node.name))
 			return
 		if isinstance(node, ast.Lambda):
 			return
