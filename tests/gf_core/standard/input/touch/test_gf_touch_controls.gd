@@ -36,6 +36,24 @@ class ProjectButton extends GFTouchButton:
 		super()
 
 
+class MouseStick extends GFTouchJoystick:
+	var owners: Array[int] = []
+
+	func _accepts_mouse_input() -> bool:
+		return true
+
+
+	func _handle_pointer_input(event: InputEvent) -> void:
+		if event is InputEventMouseButton:
+			var button: InputEventMouseButton = event
+			if not button.pressed:
+				release()
+			elif _try_capture_mouse(button):
+				owners.append(button.device)
+			return
+		super(event)
+
+
 class PointerProbe extends GFTouchControl2D:
 	var arrivals: Array[StringName] = []
 	var accept_mouse: bool = false
@@ -107,6 +125,53 @@ func before_each() -> void:
 
 func after_each() -> void:
 	_cleanup_actions()
+
+
+func test_joystick_subclass_releases_mouse_before_touch_recapture() -> void:
+	for finish: String in [
+		"up",
+		"manual",
+		"hide",
+		"remount",
+	]:
+		var stick: MouseStick = MouseStick.new()
+		add_child(stick)
+		var first: InputEventMouseButton = _make_mouse_button_event(true, Vector2.ZERO)
+		first.device = 2
+		stick.handle_pointer_input(first)
+		match finish:
+			"up":
+				first.pressed = false
+				stick.handle_pointer_input(first)
+			"manual":
+				stick.release()
+			"hide":
+				stick.hide()
+				stick.show()
+			"remount":
+				remove_child(stick)
+				add_child(stick)
+		var next: InputEventMouseButton = _make_mouse_button_event(true, Vector2.ZERO)
+		next.device = 3
+		stick.handle_pointer_input(next)
+		stick.release()
+		stick.handle_pointer_input(
+			_make_touch_event(
+				0,
+				true,
+				Vector2(20, 0)
+			)
+		)
+		assert_eq(
+			stick.owners,
+			[2, 3],
+			finish
+		)
+		assert_true(
+			stick.is_touch_active(),
+			finish
+		)
+		stick.free()
 
 
 func test_touch_button_mouse_and_action_bridges_are_opt_in_by_default() -> void:

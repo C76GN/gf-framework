@@ -2,6 +2,225 @@
 extends GutTest
 
 
+func test_ordered_reentry_preserves_drag_samples_and_lifetime_boundaries() -> void:
+	for mouse: bool in [false, true]:
+		for finish: String in [
+			"release",
+			"cancel",
+			"reset",
+		]:
+			_verify_ordered_reentry(mouse, finish)
+
+
+func _verify_ordered_reentry(mouse: bool, finish: String) -> void:
+	var activity: GFPointerActivityUtility = GFPointerActivityUtility.new()
+	var trace: Array = []
+	var ending: InputEvent = _edge(
+		mouse,
+		false,
+		95.0
+	)
+	if ending is InputEventMouseButton:
+		(ending as InputEventMouseButton).canceled = finish == "cancel"
+	else:
+		(ending as InputEventScreenTouch).canceled = finish == "cancel"
+	var moved: Callable = func(
+		_id: int,
+		pos: Vector2,
+		_prev: Vector2,
+		_event: InputEvent
+	) -> void:
+		if pos.x == 50.0:
+			var other: InputEvent = _edge(
+				mouse,
+				false,
+				88.0
+			)
+			other.device = 6
+			assert_false(activity.handle_input_event(other))
+			assert_true(activity.handle_input_event(_motion(mouse, 90.0)))
+			assert_true(activity.handle_input_event(ending))
+			if finish == "reset":
+				activity.reset_activity()
+			assert_true(
+				activity.handle_input_event(
+					_edge(
+						mouse,
+						true,
+						110.0
+					)
+				)
+			)
+	var dragged: Callable = func(
+		_id: int,
+		pos: Vector2,
+		delta: Vector2,
+		_event: InputEvent
+	) -> void:
+		trace.append(
+			[
+				pos.x,
+				delta.x,
+				activity.last_position.x,
+			]
+		)
+	var released: Callable = func(
+		_id: int,
+		pos: Vector2,
+		event: InputEvent
+	) -> void:
+		trace.append([pos.x, event.is_canceled()])
+	var _a: int = activity.pointer_moved.connect(moved)
+	var _b: int = activity.pointer_dragged.connect(dragged)
+	var _c: int = activity.pointer_released.connect(released)
+	assert_true(
+		activity.handle_input_event(
+			_edge(
+				mouse,
+				true,
+				30.0
+			)
+		)
+	)
+	assert_true(activity.handle_input_event(_motion(mouse, 50.0)))
+	var expected: Array = [] if finish == "reset" else [
+		[
+			50.0,
+			20.0,
+			50.0,
+		],
+		[
+			90.0,
+			40.0,
+			90.0,
+		],
+		[95.0, finish == "cancel"],
+	]
+	assert_eq(
+		trace,
+		expected,
+		"%s %s"
+		% [mouse, finish]
+	)
+	assert_true(activity.is_pointer_pressed)
+	assert_eq(activity.last_position.x, 110.0)
+	activity.pointer_moved.disconnect(moved)
+	activity.pointer_dragged.disconnect(dragged)
+	activity.reset_activity()
+
+
+func _edge(
+	mouse: bool,
+	pressed: bool,
+	x: float
+) -> InputEvent:
+	if mouse:
+		var button: InputEventMouseButton = InputEventMouseButton.new()
+		button.button_index = MOUSE_BUTTON_LEFT
+		button.pressed = pressed
+		button.position = Vector2(x, 0)
+		return button
+	var touch: InputEventScreenTouch = InputEventScreenTouch.new()
+	touch.pressed = pressed
+	touch.position = Vector2(x, 0)
+	return touch
+
+
+func _motion(mouse: bool, x: float) -> InputEvent:
+	if mouse:
+		var motion: InputEventMouseMotion = InputEventMouseMotion.new()
+		motion.position = Vector2(x, 0)
+		return motion
+	var drag: InputEventScreenDrag = InputEventScreenDrag.new()
+	drag.position = Vector2(x, 0)
+	return drag
+
+
+func test_queued_long_press_uses_latest_accepted_drag_position() -> void:
+	var activity: GFPointerActivityUtility = GFPointerActivityUtility.new()
+	var nested: Callable = func(
+		_id: int,
+		_pos: Vector2,
+		_prev: Vector2,
+		_event: InputEvent
+	) -> void:
+		assert_true(activity.handle_input_event(_motion(false, 90.0)))
+		for pressed: bool in [true, false]:
+			var replay: InputEventScreenTouch = _edge(
+				false,
+				pressed,
+				30.0
+			) as InputEventScreenTouch
+			replay.long_press = true
+			assert_true(activity.handle_input_event(replay))
+	var _connected: int = activity.pointer_moved.connect(nested, CONNECT_ONE_SHOT)
+	assert_true(
+		activity.handle_input_event(
+			_edge(
+				false,
+				true,
+				30.0
+			)
+		)
+	)
+	assert_true(activity.handle_input_event(_motion(false, 50.0)))
+	assert_false(activity.is_pointer_pressed)
+	assert_eq(activity.last_position.x, 90.0)
+
+
+func test_reentry_feedback_loop_is_bounded_and_capture_can_restart() -> void:
+	var activity: GFPointerActivityUtility = GFPointerActivityUtility.new()
+	var rejected: Array[float] = []
+	var feedback: Callable = func(
+		_id: int,
+		pos: Vector2,
+		_prev: Vector2,
+		_event: InputEvent
+	) -> void:
+		if pos.x < 1100.0 and not activity.handle_input_event(
+			_motion(
+				false,
+				pos.x + 1.0
+			)
+		):
+			rejected.append(pos.x)
+	var _connected: int = activity.pointer_moved.connect(feedback)
+	assert_true(
+		activity.handle_input_event(
+			_edge(
+				false,
+				true,
+				0.0
+			)
+		)
+	)
+	assert_true(activity.handle_input_event(_motion(false, 1.0)))
+	activity.pointer_moved.disconnect(feedback)
+	assert_eq(
+		rejected.size(),
+		1
+	)
+	assert_false(activity.is_pointer_pressed)
+	assert_true(
+		activity.handle_input_event(
+			_edge(
+				true,
+				true,
+				20.0
+			)
+		)
+	)
+	assert_true(
+		activity.handle_input_event(
+			_edge(
+				true,
+				false,
+				21.0
+			)
+		)
+	)
+
+
 func test_drag_end_callback_new_press_survives_old_release() -> void:
 	var utility: GFPointerActivityUtility = GFPointerActivityUtility.new()
 	utility.drag_threshold_pixels = 4.0

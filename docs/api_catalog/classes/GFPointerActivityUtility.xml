@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<class name="GFPointerActivityUtility" path="addons/gf/standard/input/runtime/gf_pointer_activity_utility.gd" module="standard" extends="GFUtility" classDigest="eac98c39e4b9ef00e00abc6facda0e28c9a155cf6b36a575ac68d698107aee57">
+<class name="GFPointerActivityUtility" path="addons/gf/standard/input/runtime/gf_pointer_activity_utility.gd" module="standard" extends="GFUtility" classDigest="4445ac7b16cb5c6fa645da7d72161ae96866397bf5625a54e75d1bdeb6c0bb93">
 	<description>GFPointerActivityUtility: 通用指针活动状态工具。
 由项目在 _input(event) 中显式转发事件，工具只维护按下、移动、拖拽和空闲状态，
 不消费输入，也不绑定任何具体交互或业务对象。</description>
@@ -200,7 +200,7 @@
 				<tag name="api">public</tag>
 				<tag name="param">event: 输入事件。</tag>
 				<tag name="param">emulated_only: 仅转发模拟指针时整段传 true，按收到的模拟事件立即处理。</tag>
-				<tag name="return">识别为受追踪指针事件时返回 true。</tag>
+				<tag name="return">接纳时返回 true。同步重入的样本在当前样本通知完成后依次派发。</tag>
 			</tags>
 		</member>
 		<member kind="method" name="tick">

@@ -399,7 +399,7 @@ func release() -> void:
 		or _direction != Vector2.ZERO
 		or _knob_position != Vector2.ZERO
 	)
-	var _released_touch: bool = _release_touch_capture()
+	super.release()
 	if not was_active:
 		return
 	_release_in_progress = true

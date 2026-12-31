@@ -389,7 +389,7 @@ func handle_input_event(event: InputEvent, emulated_only: bool = false) -> bool:
 | `event` | 输入事件。 |
 | `emulated_only` | 仅转发模拟指针时整段传 true，按收到的模拟事件立即处理。 |
 
-返回：识别为受追踪指针事件时返回 true。
+返回：接纳时返回 true。同步重入的样本在当前样本通知完成后依次派发。
 
 <a id="member-gfpointeractivityutility-methods-tick"></a>
 

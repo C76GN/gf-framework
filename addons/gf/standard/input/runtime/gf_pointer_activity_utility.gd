@@ -254,6 +254,31 @@ var _mouse: _INPUT_EVENT_TOOLS.MouseCapture
 ## @api private
 var _stream: _INPUT_EVENT_TOOLS.PointerStream = _INPUT_EVENT_TOOLS.PointerStream.new()
 
+## 一次同步输入链中最多接纳的样本数。计入已派发的样本以限制单步反馈环。
+## [br]
+## @api private
+const _MAX_CHAIN: int = 1024
+
+## 先按设备和触点接纳，再按接纳顺序派发完整样本。
+## [br]
+## @api private
+var _pending: Array[Callable] = []
+
+## 零表示当前没有同步分派。
+## [br]
+## @api private
+var _chain_size: int = 0
+
+## 长按重发使用已经接纳的最后位置，包含尚在队列中的移动。
+## [br]
+## @api private
+var _accepted_position: Vector2 = Vector2.ZERO
+
+## 结束通知期间新按下使旧释放回执失效。
+## [br]
+## @api private
+var _press_serial: int = 0
+
 
 # --- 公共方法 ---
 
@@ -265,7 +290,7 @@ var _stream: _INPUT_EVENT_TOOLS.PointerStream = _INPUT_EVENT_TOOLS.PointerStream
 ## [br]
 ## @param emulated_only: 仅转发模拟指针时整段传 true，按收到的模拟事件立即处理。
 ## [br]
-## @return 识别为受追踪指针事件时返回 true。
+## @return 接纳时返回 true。同步重入的样本在当前样本通知完成后依次派发。
 func handle_input_event(event: InputEvent, emulated_only: bool = false) -> bool:
 	var route: int = _stream.route(
 		event,
@@ -323,6 +348,7 @@ func tick(delta: float) -> void:
 ## [br]
 ## @api public
 func reset_activity() -> void:
+	_pending.clear()
 	_stream.reset()
 	_mouse = null
 	_touch = null
@@ -373,7 +399,8 @@ func _handle_mouse_button(event: InputEventMouseButton, as_touch: bool) -> bool:
 		if _mouse != null or event.button_index != expected:
 			return false
 		_mouse = _INPUT_EVENT_TOOLS.MouseCapture.new(event)
-		_press_pointer(
+		return _dispatch(
+			_press_pointer,
 			0,
 			event.position,
 			event
@@ -382,12 +409,12 @@ func _handle_mouse_button(event: InputEventMouseButton, as_touch: bool) -> bool:
 		if _mouse == null or not _mouse.owns(event):
 			return false
 		_mouse = null
-		_release_pointer(
+		return _dispatch(
+			_release_pointer,
 			0,
 			event.position,
 			event
 		)
-	return true
 
 
 ## 将鼠标移动事件转发为指针 ID 0 的移动。
@@ -395,12 +422,12 @@ func _handle_mouse_button(event: InputEventMouseButton, as_touch: bool) -> bool:
 ## @api private
 ## [br]
 func _handle_mouse_motion(event: InputEventMouseMotion) -> bool:
-	_move_pointer(
+	return _dispatch(
+		_move_pointer,
 		0,
 		event.position,
 		event
 	)
-	return true
 
 
 ## 只接受当前唯一活动触点的按下/释放；其他触点在活动指针冲突时返回 false。
@@ -411,28 +438,28 @@ func _handle_screen_touch(event: InputEventScreenTouch) -> bool:
 	if _touch != null and not _touch.owns(event):
 		return false
 	if event.pressed and not event.long_press:
-		if is_pointer_pressed:
+		if _touch != null or _mouse != null:
 			return false
 		_touch = _TOUCH_CAPTURE.new(event)
-		_press_pointer(
+		return _dispatch(
+			_press_pointer,
 			event.index,
 			event.position,
 			event
 		)
-		return true
 	if _touch == null:
 		return false
 	if event.pressed:
 		_touch.long_press(event)
 		return true
-	var end: Vector2 = _touch.release_position(event, last_position)
+	var end: Vector2 = _touch.release_position(event, _accepted_position)
 	_touch = null
-	_release_pointer(
+	return _dispatch(
+		_release_pointer,
 		event.index,
 		end,
 		event
 	)
-	return true
 
 
 ## 只接受当前捕获设备上的同一触点的拖动。
@@ -443,24 +470,65 @@ func _handle_screen_drag(event: InputEventScreenDrag) -> bool:
 	if _touch == null or not _touch.owns(event):
 		return false
 	_touch.drag(event)
-	_move_pointer(
+	return _dispatch(
+		_move_pointer,
 		event.index,
 		event.position,
 		event
 	)
+
+
+## 同步确认接纳结果。每轮按接收顺序处理回调积累的样本，显式重置使旧批次失效。
+## [br]
+## @api private
+func _dispatch(
+	method: Callable,
+	id: int,
+	position: Vector2,
+	event: InputEvent
+) -> bool:
+	if _chain_size >= _MAX_CHAIN:
+		reset_activity()
+		return false
+	_accepted_position = position
+	if method == _press_pointer:
+		_press_serial += 1
+	_chain_size += 1
+	if _chain_size > 1:
+		_pending.append(
+			method.bind(
+				id,
+				position,
+				event
+			)
+		)
+		return true
+
+	method.call(
+		id,
+		position,
+		event
+	)
+	while not _pending.is_empty():
+		var batch: Array[Callable] = _pending
+		_pending = []
+		var generation: int = _pointer_generation
+		for sample: Callable in batch:
+			if generation != _pointer_generation:
+				break
+			sample.call()
+	_chain_size = 0
 	return true
 
 
-## 初始化按下指针的状态与位置，标记活动并发出 pointer_pressed。
+## 开始新的活动指针。
 ## [br]
 ## @api private
-## [br]
 func _press_pointer(
 	pointer_id: int,
 	position: Vector2,
 	event: InputEvent
 ) -> void:
-	_pointer_generation += 1
 	var generation: int = _pointer_generation
 	active_pointer_id = pointer_id
 	is_pointer_pressed = true
@@ -489,16 +557,16 @@ func _release_pointer(
 	if active_pointer_id != -1 and active_pointer_id != pointer_id:
 		return
 
-	_pointer_generation += 1
 	var generation: int = _pointer_generation
 	# 先结束旧捕获，再通知业务。回调中新建的按压拥有独立的代际。
+	var serial: int = _press_serial
 	var was_dragging: bool = is_pointer_dragging
 	is_pointer_pressed = false
 	is_pointer_dragging = false
 	active_pointer_id = -1
 	last_position = position
 	_mark_pointer_activity(pointer_id, position)
-	if generation != _pointer_generation:
+	if generation != _pointer_generation or serial != _press_serial:
 		return
 	if was_dragging:
 		pointer_drag_ended.emit(
@@ -506,7 +574,7 @@ func _release_pointer(
 			position,
 			event
 		)
-		if generation != _pointer_generation:
+		if generation != _pointer_generation or serial != _press_serial:
 			return
 	pointer_released.emit(
 		pointer_id,

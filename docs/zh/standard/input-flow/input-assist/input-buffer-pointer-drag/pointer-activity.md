@@ -2,6 +2,8 @@
 
 ## 原始触摸与鼠标模拟
 
+同一活动工具在信号回调里再次收到输入时，立即按设备、触点和按键确认接纳。返回值反映接纳结果。当前样本的移动与拖拽通知完成后，再按接纳顺序派发后续移动、释放和按下。原始事件应视为只读。reset_activity() 立即作废旧队列，结束回调重新按下时仍会撤销旧释放回执。一次同步调用链最多接纳 1,024 个样本，超限拒绝新样本并重置，以免回调无限反馈。
+
 Godot 可能先送达模拟事件，再送达原始事件。`GFPointerActivityUtility` 和 `GFPointerGestureUtility` 同时追踪触摸和鼠标时，按 `InputEvent.DEVICE_ID_EMULATION` 跳过模拟副本，保留真实设备编号。只追踪一种来源时，可继续通过另一种设备模拟该来源。例如 `track_touch = false` 的鼠标工具仍可使用触摸模拟鼠标。项目全局开关保持原值。
 
 `track_mouse`、`track_touch` 和 `mouse_button_index` 用于接纳新的按下。按住期间改变这些设置后，原设备和按键或触点编号仍能完成移动和释放，包括已接纳的模拟输入。要立即取消追踪，可调用 `reset_activity()` 或 `reset_gesture()`。
